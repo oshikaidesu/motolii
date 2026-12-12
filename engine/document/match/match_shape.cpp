@@ -11,6 +11,7 @@
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/value_at.h"
 #include "document/match/rebuild.h"
 #include "stage/canvas/canvas_cache.h"
@@ -61,35 +62,21 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
     DocBuildTrackPause pause(d.build_track);
     round = (float)doc_number(d, layer, "round", at, 0);
   }
-  const double wide = doc_number(d, layer, "wide", at,
-                                 line   ? 25
-                                 : wave ? 10
-                                        : 1);
+  const double wide =
+      doc_number(d, layer, "wide", at, shape_default_wide(shape));
   // Read points / inner only for shapes whose flat_path() consumes them.
   const bool uses_points =
       doc_among("wave spiral arc squircle cog polygon star rect", shape);
   const bool uses_inner =
       doc_among("wave spiral ring arc arrow chamfer cog star rect", shape);
   const float points =
-      uses_points ? (float)doc_number(d, layer, "points", at,
-                                      shape == "star"       ? 5
-                                      : shape == "rect"     ? 4
-                                      : shape == "arc"      ? 270
-                                      : shape == "squircle" ? 4
-                                      : shape == "cog"      ? 12
-                                      : shape == "spiral"   ? 3
-                                      : wave                ? 4
-                                                            : 6)
-                  : 6.f;
+      uses_points
+          ? (float)doc_number(d, layer, "points", at, shape_default_points(shape))
+          : 6.f;
   const float inner =
-      uses_inner ? (float)doc_number(d, layer, "inner", at,
-                                     shape == "cog"       ? 0.2
-                                     : shape == "arc"     ? 0.3
-                                     : shape == "spiral"  ? 0.1
-                                     : shape == "chamfer" ? 0.3
-                                     : shape == "rect"    ? 0.0
-                                                          : 0.5)
-                 : 0.5f;
+      uses_inner
+          ? (float)doc_number(d, layer, "inner", at, shape_default_inner(shape))
+          : 0.5f;
   return {(float)wide, points, inner, round};
 }
 

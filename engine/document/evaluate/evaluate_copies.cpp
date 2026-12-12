@@ -78,9 +78,9 @@ void copies_ordered_by_distance(Stage& s, const DocShownLayer& t, const Mesh* m,
 
 // Returns the colors of a layer's copy_fill, in linear RGB. A ramp has two or
 // more.
-std::vector<float3> copy_fill_ramp(Doc& d, int layer) {
+std::vector<float3> copy_fill_ramp(Doc& d, int layer, double now) {
   std::vector<float3> ramp;
-  std::istringstream said(doc_word(d, layer, "copy_fill"));
+  std::istringstream said(doc_word_at(d, layer, "copy_fill", now));
   for (std::string one; said >> one;) {
     if (one == "none") break;
     float rgba[4];
@@ -111,8 +111,12 @@ struct CopyLooks {
   const double fadeTo;
   // True when a staggered copy fades as late as it moves.
   const bool clearLate;
+  // True when opacity is applied on the post-FX sheet rather than per copy.
+  const bool sheetClear;
   // The opacity of the layer's own materials (LayerOpacity).
   const double ownClear;
+  // Group + AbsentMotion opacity multiplier.
+  const double groupFactor;
   const double baseOpacity;
   const bool fillCycle;
   const bool hasSignals;
@@ -185,22 +189,23 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
 
 // Returns the opacity of one copy before its own fade.
 double copy_opacity(const CopyLooks& looks, const Stage::Renderable& made) {
+  if (looks.sheetClear) return 1.0;
   Doc& d = looks.d;
   const int layer = looks.layer;
   const double now = looks.now;
-  const bool clearLate = looks.clearLate;
-  const double ownClear = looks.ownClear;
-  // A staggered copy's opacity is delayed by its stagger; otherwise signals or
-  // the layer's own opacity applies.
-  const double opacity =
-      clearLate
-          ? ownClear / std::max(looks.baseOpacity, 1e-6) *
-                doc_number(d, layer, "opacity",
-                           now - doc_delay(d, layer, made.nth), 1)
-      : looks.hasSignals
-          ? std::clamp(doc_number(d, layer, "opacity", now, ownClear), 0.0, 1.0)
-          : ownClear;
-  return opacity;
+  // A staggered copy's opacity is delayed by its stagger; otherwise per-copy
+  // signals (multiplied by group/absent factor) or the layer's own opacity applies.
+  if (looks.clearLate) {
+    return looks.groupFactor *
+           std::clamp(doc_number(d, layer, "opacity",
+                                 now - doc_delay(d, layer, made.nth), 1.0),
+                      0.0, 1.0);
+  }
+  if (looks.hasSignals) {
+    return looks.groupFactor *
+           std::clamp(doc_number(d, layer, "opacity", now, 1.0), 0.0, 1.0);
+  }
+  return looks.ownClear;
 }
 
 // The edge's own material: a frame alone, filled with nothing, is
@@ -267,7 +272,7 @@ void evaluate_copies_placed(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     std::vector<float> far;
     float minZ = 1e30f, maxZ = -1e30f;
     const mat4f eye = mat4f(s.camera->getViewMatrix());
-    const std::string fills = doc_word(d, layer, "copy_fill");
+    const std::string fills = doc_word_at(d, layer, "copy_fill", now);
     // Copies coloured along their order are drawn in that order and not
     // sorted by distance.
     const bool flatLayer = !solid && (fills.empty() || fills == "none");
@@ -332,7 +337,7 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
   if (MaterialInstance* main = t.video   ? t.video->look
                                : t.drawn ? t.drawn->look
                                          : nullptr) {
-    const std::vector<float3> ramp = copy_fill_ramp(d, layer);
+    const std::vector<float3> ramp = copy_fill_ramp(d, layer, now);
     const std::vector<float2>& letters =
         t.drawn ? t.drawn->letters : std::vector<float2>{};
     // A script can give each copy its own opacity.
@@ -360,8 +365,9 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     // every value of a tween, and After Effects' range selector applies
     // Opacity together with the rest.
     const bool clearLate = !sheetClear &&
-                           doc_number(d, layer, "stagger", 0, 0) > 0.0 &&
-                           doc_key_times(d, layer, "opacity").size() > 1;
+                           doc_number(d, layer, "stagger", now, 0) > 0.0 &&
+                           (doc_key_times(d, layer, "opacity").size() > 1 ||
+                            doc_has_signals(d, layer));
     const bool hasSignals = doc_has_signals(d, layer) && doc_members(d, layer) > 1;
     if (ramp.size() < 2 && letters.empty() && !clears && !scriptedColour &&
         fadeTo == 1 && !clearLate && !hasSignals)
@@ -372,11 +378,23 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
       const double baseOpacity =
           clearLate ? doc_number(d, layer, "opacity", now, 1) : 1.0;
       const bool fillCycle =
-          ramp.size() >= 2 && doc_word(d, layer, "copy_fill_way") == "cycle";
+          ramp.size() >= 2 &&
+          doc_word_at(d, layer, "copy_fill_way", now) == "cycle";
       const float glowing = (float)doc_number(d, layer, "emissive", now, 0);
-      const CopyLooks looks{d,         layer,      t,         now,
-                            ramp,      n,          fadeTo,    clearLate,
-                            ownClear,  baseOpacity, fillCycle, hasSignals};
+      const CopyLooks looks{d,
+                            layer,
+                            t,
+                            now,
+                            ramp,
+                            n,
+                            fadeTo,
+                            clearLate,
+                            sheetClear,
+                            ownClear,
+                            layer_opacity.groupFactor,
+                            baseOpacity,
+                            fillCycle,
+                            hasSignals};
       struct CopyCtxGuard {
         Doc& doc;
         int copy, n;
@@ -442,7 +460,10 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
         own->setParameter(
             "opacity", (float)(opacity * std::clamp(clear, 0.0, 1.0) * fade));
         copy_edge_looked(looks, made, own, opacity, clear);
-        own->setParameter("glowing", glowing);
+        const float copyGlow =
+            hasSignals ? (float)doc_number(d, layer, "emissive", now, 0)
+                       : glowing;
+        own->setParameter("glowing", copyGlow);
       }
     }
   }

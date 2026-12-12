@@ -217,25 +217,6 @@ std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves,
   return result;
 }
 
-bool doc_text_metrics_moves(Doc& d, int layer) {
-  if (d.held.touches(layer)) return true;
-  for (const char* name :
-       {"letter_spacing", "line_spacing", "italic", "wrap_at"}) {
-    const DocKeys& k = doc_keys_of(d, layer, name);
-    if (k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0)) return true;
-  }
-  return false;
-}
-
-std::string doc_text_metrics_sig(Doc& d, int layer, double now) {
-  auto q = [&](const char* name, double def, double scale) {
-    return std::to_string(
-        std::llround(doc_number(d, layer, name, now, def) * scale));
-  };
-  return q("letter_spacing", 0, 100) + "," + q("line_spacing", 1.2, 1000) +
-         "," + q("italic", 0, 100) + "," + q("wrap_at", 0, 100);
-}
-
 bool doc_shutter(Doc& d, int layer, double now, double* open, bool* moves) {
   if (doc_word_ref(d, layer, "fx").find(".am") == std::string::npos)
     return false;
@@ -420,20 +401,21 @@ int doc_members(Doc& d, int layer) {
   if (t != d.on_stage.shown.end() && t->second.drawn &&
       !t->second.drawn->letters.empty())
     return (int)t->second.drawn->letters.size();
-  if (const std::vector<AbsentCopy>& copies =
-          doc_absent_copies(d, layer, d.stage ? d.stage->now : 0.0);
+  const double now = doc_stage_now(d);
+  if (const std::vector<AbsentCopy>& copies = doc_absent_copies(d, layer, now);
       !copies.empty())
     return (int)copies.size();
-  return std::max(1, (int)doc_literal(d, layer, "copies", 0, 1));
+  return std::max(1, (int)std::lround(doc_number(d, layer, "copies", now, 1)));
 }
 
 double doc_delay(Doc& d, int layer, int nth) {
-  const double stagger = doc_literal(d, layer, "stagger", 0, 0);
+  const double now = doc_stage_now(d);
+  const double stagger = doc_number(d, layer, "stagger", now, 0);
   const int n = doc_members(d, layer);
   if (stagger <= 0.0 || n < 2) return 0.0;
   const double along = (double)nth / (double)(n - 1),
                centre = std::fabs(along - 0.5) * 2.0;
-  const std::string& from = doc_literal_word(d, layer, "stagger_from");
+  const std::string from = doc_word_at(d, layer, "stagger_from", now);
   return stagger * (from == "centre"  ? centre
                     : from == "end"   ? 1.0 - along
                     : from == "edges" ? 1.0 - centre
@@ -516,7 +498,7 @@ bool doc_staggered(Doc& d, int layer, double now) {
   // of 1.
   if (!doc_expressions_fx(d, layer).empty()) return true;
   return doc_members(d, layer) > 1 ||
-         doc_number(d, layer, "stagger", 0, 0) > 0.0;
+         doc_number(d, layer, "stagger", now, 0) > 0.0;
 }
 
 }  // namespace motolii

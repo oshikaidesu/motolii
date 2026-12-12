@@ -82,13 +82,9 @@ bool rebuilt_changed_layer(Doc& d, double now) {
     for (auto& [layer, t] : d.on_stage.shown)
       if (t.stylesMove && doc_text_styles_shown(d, layer, now) != t.styles)
         return match_once();
-  // A text layer whose keyframed typesetting numbers changed is rebuilt.
-  if (now == s.now)
-    for (auto& [layer, t] : d.on_stage.shown)
-      if (t.textMove && doc_text_metrics_sig(d, layer, now) != t.textSig)
-        return match_once();
-  // Any build-time dependency (numeric or discrete/word) whose evaluated value
-  // changed at `now` (via keyframes or `signals`) triggers doc_match generically.
+  // Any build-time dependency (numeric or discrete/word, including text metrics)
+  // whose evaluated value changed at `now` (via keyframes or `signals`) triggers
+  // doc_match generically.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)
       if (doc_deps_stale(d, layer, t, now)) return match_once();

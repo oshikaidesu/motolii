@@ -324,9 +324,9 @@ void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
 // The opacity includes AbsentMotion's Pulse Opacity and the opacity of the
 // groups the layer is in.
 LayerOpacity evaluate_opacity(Doc& d, int layer, DocShownLayer& t, double now) {
-  const double whole = doc_number(d, layer, "opacity", now, 1) *
-                       doc_absent_opacity(d, layer, now) *
-                       doc_group_opacity(d, layer, now);
+  const double groupFactor =
+      doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);
+  const double whole = doc_number(d, layer, "opacity", now, 1) * groupFactor;
   const auto fxOf = d.effects.layerFx.find(layer);
   // With effects of its own, opacity is applied after the effects, on the
   // effects sheet.
@@ -349,7 +349,7 @@ LayerOpacity evaluate_opacity(Doc& d, int layer, DocShownLayer& t, double now) {
         look->setParameter("opacity", (float)ownClear);
     });
   }
-  return {sheetClear, ownClear};
+  return {sheetClear, ownClear, groupFactor};
 }
 
 // How much the layer lights itself now: its emissive, which the stage's bloom

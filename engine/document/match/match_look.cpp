@@ -193,9 +193,14 @@ void look_copies_together(LayerBuild& build,
   const bool clears = (sc && sc->clears) ||
                       std::any_of(laying.begin(), laying.end(),
                                   [](const DocScript* e) { return e->clears; });
+  // Copies with staggered animated/signaled opacity also need per-copy alpha.
+  const bool staggeredFade =
+      doc_number(d, layer, "stagger", doc_stage_now(d), 0) > 0.0 &&
+      (doc_key_times(d, layer, "opacity").size() > 1 || connected);
   // At most eight colours, the size of the ramp in flat.mat.
   fx.together = fx.copies > 1 && (kind == "shape" || kind == "text") &&
-                colours <= 8 && !clears && !connected && !faded;
+                colours <= 8 && !clears && !connected && !faded &&
+                !staggeredFade;
 }
 
 // Reads how many copies the layer has and whether they can be drawn in one
@@ -315,9 +320,6 @@ void look_text(LayerBuild& build) {
   fx.letters = (float)doc_number(d, layer, "letter_spacing", at, 0),
   fx.lines = (float)doc_number(d, layer, "line_spacing", at, 1.2),
   fx.italic = (float)doc_number(d, layer, "italic", at, 0);
-  build.made.textMove = doc_text_metrics_moves(d, layer);
-  if (build.made.textMove)
-    build.made.textSig = doc_text_metrics_sig(d, layer, at);
 }
 
 // Returns which of the space-separated `words` the layer's property `name` is,

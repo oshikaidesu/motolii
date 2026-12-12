@@ -41,6 +41,8 @@ struct LayerOpacity {
   // The opacity of the layer's own materials: 1 when the effects sheet takes
   // the opacity.
   double ownClear;
+  // Group + AbsentMotion opacity multiplier independent of per-copy opacity.
+  double groupFactor = 1.0;
 };
 
 // Sets the opacity of a layer, on its effects sheet or on its own materials,

@@ -51,6 +51,10 @@ pub struct Text {
     svg_glyphs: Vec<SvgGlyph>,
     /// The layer's font's ascent above the baseline and descent below it, at the size.
     font: [f32; 2],
+    /// Text with inline ruby markup (`漢字《かんじ》`) stripped to match `letters` / `letter_ys`.
+    clean_words: String,
+    /// Effective font size in px after `auto_fit` shrinking (equals requested `size` otherwise).
+    effective_size: f32,
 }
 
 /// Optional extended layout controls shared across horizontal and vertical paths.
@@ -1771,6 +1775,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         color_layers: Vec::new(),
         svg_glyphs: Vec::new(),
         font: [m.ascent, -m.descent],
+        clean_words: String::new(),
+        effective_size: size,
     };
 
     // Vertical-rl: column 0 sits at the rightmost x, progressing left by `col_pitch`.
@@ -2083,6 +2089,8 @@ where
         color_layers: Vec::new(),
         svg_glyphs: Vec::new(),
         font: font_metrics,
+        clean_words: String::new(),
+        effective_size: 0.0,
     };
 
     // Measure each line's visible advance (excluding one trailing hanging punctuation when enabled).
@@ -2755,6 +2763,8 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Opti
     }
 
     stamp_ruby_and_emphasis(&mut out, &clean_words, fonts, final_size, slant, vertical, &rubies, &emphasis);
+    out.clean_words = clean_words;
+    out.effective_size = final_size;
     Some(out)
 }
 
@@ -3125,6 +3135,18 @@ unsafe fn give<const N: usize>(all: &[[f32; N]], out: *mut f32) -> i32 {
         unsafe { std::ptr::copy_nonoverlapping(all.as_ptr() as *const f32, out, all.len() * N) };
     }
     all.len() as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_clean_words(t: *const Text, out: *mut c_char, cap: i32) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    write_c_string(&t.clean_words, out, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_effective_size(t: *const Text) -> f32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0.0 };
+    t.effective_size
 }
 
 #[unsafe(no_mangle)]

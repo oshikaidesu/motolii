@@ -285,7 +285,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
   // engine/stage/canvas/skia_path_operations.cpp. `morph` turns this shape
   // toward another by `much`.
   Canvas2D::Other join, morph;
-  const std::string how = doc_word(d, layer, "boolean");
+  const std::string how = doc_word_at(d, layer, "boolean", now);
   for (int k = 0; k < 4; ++k)
     if (how == std::array<const char*, 4>{"subtract", "intersect", "union",
                                           "exclude"}[(size_t)k])
@@ -297,7 +297,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
                        (int)doc_number(d, layer, "morph_to", 0, 0), false),
     morph.much = much;
   // Morph steps blend every step at once.
-  if (const int steps = (int)doc_number(d, layer, "morph_steps", 0, 0);
+  if (const int steps = (int)std::lround(doc_number(d, layer, "morph_steps", now, 0));
       steps > 1)
     morph = other_path(d, layer, t, now,
                        (int)doc_number(d, layer, "morph_to", 0, 0), false),
@@ -315,23 +315,9 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
       const float inset = std::max(0.f, 0.5f * (std::min(w, h) - t.drawn->plainSide));
       const std::string& bShape = shSample.b_word;
       const float bPoints =
-          (float)doc_number(d, layer, "points", now,
-                            bShape == "star"       ? 5
-                            : bShape == "rect"     ? 4
-                            : bShape == "arc"      ? 270
-                            : bShape == "squircle" ? 4
-                            : bShape == "cog"      ? 12
-                            : bShape == "spiral"   ? 3
-                            : bShape == "wave"     ? 4
-                                                   : 6);
+          (float)doc_number(d, layer, "points", now, shape_default_points(bShape));
       const float bInner =
-          (float)doc_number(d, layer, "inner", now,
-                            bShape == "cog"       ? 0.2
-                            : bShape == "arc"     ? 0.3
-                            : bShape == "spiral"  ? 0.1
-                            : bShape == "chamfer" ? 0.3
-                            : bShape == "rect"    ? 0.0
-                                                  : 0.5);
+          (float)doc_number(d, layer, "inner", now, shape_default_inner(bShape));
       Canvas2D tmp;
       tvg::Initializer::init(0);
       if (tvg::Shape* tmpShape = tvg::Shape::gen()) {
@@ -363,7 +349,9 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
   if (t.drawn->edgeLook && t.units > 0.0 && t.drawn->fx.overHigh > 0.f) {
     const float wFrac = (float)(std::max(0.0, (double)num("stroke_width", 0)) /
                                 (t.units * t.drawn->fx.overHigh));
-    edgeWide = wFrac * t.drawn->plainHigh;
+    const float strokeRef =
+        t.drawn->strokeScale > 0.f ? t.drawn->strokeScale : t.drawn->plainHigh;
+    edgeWide = wFrac * strokeRef;
   }
   // Subdivide extruded sides along Z when 3D GPU deformers are stacked on this
   // layer so Twist / Bend / Inflate / Jelly bend cleanly without faceting.

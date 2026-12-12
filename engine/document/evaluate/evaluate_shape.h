@@ -7,6 +7,7 @@
 
 #include <math/vec3.h>
 
+#include <string>
 #include <vector>
 
 #include "stage/canvas/path_operations.h"
@@ -15,6 +16,29 @@ namespace motolii {
 
 struct Doc;
 struct DocShownLayer;
+
+// Single source of truth for built-in shape defaults (`wide`, `points`, `inner`).
+inline double shape_default_wide(const std::string& shape) {
+  return shape == "line" ? 25.0 : shape == "wave" ? 10.0 : 1.0;
+}
+inline double shape_default_points(const std::string& shape) {
+  return shape == "star"       ? 5.0
+         : shape == "rect"     ? 4.0
+         : shape == "arc"      ? 270.0
+         : shape == "squircle" ? 4.0
+         : shape == "cog"      ? 12.0
+         : shape == "spiral"   ? 3.0
+         : shape == "wave"     ? 4.0
+                               : 6.0;
+}
+inline double shape_default_inner(const std::string& shape) {
+  return shape == "cog"       ? 0.2
+         : shape == "arc"     ? 0.3
+         : shape == "spiral"  ? 0.1
+         : shape == "chamfer" ? 0.3
+         : shape == "rect"    ? 0.0
+                              : 0.5;
+}
 
 // Reads the layer's ordered `path_ops` stack (empty when unset, in which case
 // legacy single properties apply) and resolves the active trim range.

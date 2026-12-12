@@ -215,15 +215,15 @@ void told_effects(Rebuild& rebuild) {
     if (of.find("kind=text") != std::string::npos) {
       of += " shown=" + doc_text_shown(d, layer, s.now);
       of += " styles=" + doc_text_styles_shown(d, layer, s.now);
-      if (doc_text_metrics_moves(d, layer))
-        of += " tmet=" + doc_text_metrics_sig(d, layer, s.now);
     }
     // The drawing of a level shown now. Rebuilt when its keyframes change it.
     if (of.find("kind=image") != std::string::npos &&
         !doc_keys_of(d, layer, "cel").at.empty())
       of += " cel=" + std::to_string(std::llround(doc_cel(d, layer, s.now)));
-    // A plain mesh shape allocates its edge material only when stroke_width > 0.
-    if (of.find("kind=shape") != std::string::npos &&
+    // Plain cut meshes (shapes and text) allocate their edge material only
+    // when stroke_width > 0.
+    if ((of.find("kind=shape") != std::string::npos ||
+         of.find("kind=text") != std::string::npos) &&
         doc_number(d, layer, "stroke_width", s.now, 0) > 0.0)
       of += " edged";
     of += " order=" + doc_fx_join(doc_fx_list(d, layer));

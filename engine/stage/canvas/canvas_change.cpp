@@ -199,7 +199,7 @@ bool words_at(Stage&, Canvas2D* d, const std::string& words) {
   }
   d->words = words;
   d->retype(words);
-  return true;
+  return !d->outgrown;
 }
 
 }  // namespace motolii

@@ -88,6 +88,11 @@ int32_t motolii_text_classes_read(const char* words, char* out, int32_t cap);
 void motolii_text_path(const MotoliiText* text, const uint8_t** verbs,
                        int32_t* verbCount, const float** points,
                        int32_t* pointCount);
+// Returns the ruby-stripped UTF-8 text matching `letters`/`letter_ys` indices.
+int32_t motolii_text_clean_words(const MotoliiText* text, char* out,
+                                 int32_t cap);
+// Returns the effective layout font size in px (after any `auto_fit` shrink).
+float motolii_text_effective_size(const MotoliiText* text);
 // How many lines (or vertical columns). With `out`, 5 numbers each: baseline,
 // ascent, descent, start x, advance width.
 int32_t motolii_text_lines(const MotoliiText* text, float* out);

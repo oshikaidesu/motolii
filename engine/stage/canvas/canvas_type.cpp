@@ -536,13 +536,16 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           }
           const float iw = rpc > 0 ? (maxX - minX) : 0.f;
           const float ih = rpc > 0 ? (maxY - minY) : 0.f;
-          d->outgrown = iw > d->textWide + 0.5f || ih > d->plainHigh + 0.5f;
+          d->outgrown = (iw + 2.f * halfOutline) > d->textWide + 0.5f ||
+                        (ih + 2.f * halfOutline) > d->plainHigh + 0.5f;
           const float innerWide = std::max(0.f, d->textWide - 2.f * halfOutline);
           const float shiftX =
               rpc > 0 ? (halfOutline + alignRatio * (innerWide - iw) - minX)
                       : 0.f;
           copy_text_path(rv, rvc, rp, rpc, shiftX, d->textAt, d->plain,
                          d->plainAt);
+          // Force bend_at to re-apply active path deformations on the new glyphs.
+          d->bent[0] = -1.f;
           d->shape->reset();
           if (!d->plain.empty() && !d->plainAt.empty())
             d->shape->appendPath(d->plain.data(), (uint32_t)d->plain.size(),
@@ -552,76 +555,149 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         };
       }
 
-      std::string lineStr(words);
+      std::string lineStr;
+      const int32_t cleanLen =
+          motolii_text_clean_words(layout->t, nullptr, 0);
+      if (cleanLen > 0) {
+        lineStr.resize((size_t)cleanLen);
+        motolii_text_clean_words(layout->t, lineStr.data(), cleanLen + 1);
+      } else {
+        lineStr = words;
+      }
       while (!lineStr.empty() &&
              (lineStr.back() == '\n' || lineStr.back() == '\r'))
         lineStr.pop_back();
       if (fx.split && fx.splitLines && !lined.empty()) {
         const size_t many = lined.size();
-        float was = 0.f;
-        for (size_t k = 0; k < many; ++k) {
-          const float cut =
-              k + 1 < many
-                  ? std::clamp((0.5f * (lined[k][0] + lined[k][2] +
-                                        lined[k + 1][0] - lined[k + 1][1]) +
-                                spec.dy) /
-                                   spec.h,
-                               was, 1.f)
-                  : 1.f;
-          spec.letters.push_back(float2{was, cut});
-          spec.boxes.push_back(float2{
-              std::max(0.f, (lined[k][3] + spec.dx - 0.5f * outline) / spec.w),
-              std::min(1.f, (lined[k][4] + outline) / spec.w)});
-          was = cut;
+        if (fx.column) {
+          // Vertical-rl columns lie horizontally: slice along X per column.
+          for (size_t k = 0; k < many; ++k) {
+            const float x0 =
+                std::clamp((lined[k][3] + spec.dx - 0.5f * outline) / spec.w,
+                           0.f, 1.f);
+            const float x1 = std::clamp(
+                (lined[k][3] + lined[k][4] + spec.dx + 0.5f * outline) / spec.w,
+                x0, 1.f);
+            spec.letters.push_back(float2{x0, x1});
+            spec.boxes.push_back(float2{x0, std::max(0.f, x1 - x0)});
+          }
+          spec.lettersDown = false;
+          spec.linePitch =
+              (lined.size() > 1 ? std::fabs(lined[0][3] - lined[1][3])
+                                : sized * kPixelsPerPoint * fx.lines) /
+              spec.w;
+        } else {
+          float was = 0.f;
+          for (size_t k = 0; k < many; ++k) {
+            const float cut =
+                k + 1 < many
+                    ? std::clamp((0.5f * (lined[k][0] + lined[k][2] +
+                                          lined[k + 1][0] - lined[k + 1][1]) +
+                                  spec.dy) /
+                                     spec.h,
+                                 was, 1.f)
+                    : 1.f;
+            spec.letters.push_back(float2{was, cut});
+            spec.boxes.push_back(float2{
+                std::max(0.f, (lined[k][3] + spec.dx - 0.5f * outline) / spec.w),
+                std::min(1.f, (lined[k][4] + outline) / spec.w)});
+            was = cut;
+          }
+          spec.lettersDown = true;
+          spec.linePitch =
+              (lined.size() > 1 ? lined[1][0] - lined[0][0]
+                                : sized * kPixelsPerPoint * fx.lines) /
+              spec.h;
         }
-        spec.lettersDown = true;
-        spec.linePitch =
-            (lined.size() > 1 ? lined[1][0] - lined[0][0]
-                              : sized * kPixelsPerPoint * fx.lines) /
-            spec.h;
       }
       if (fx.split && !fx.splitLines &&
           lineStr.find('\n') == std::string::npos && fx.wrapWidth <= 0.f) {
-        const auto each = layout->get<5>(motolii_text_letters);
-        std::vector<float2> inks;
-        float reach = 0.f;
-        size_t i = 0;
-        for (const char* at = lineStr.c_str(); *at && i < each.size();) {
-          const auto one = [&] {
-            const char* next = at + 1;
-            while (*next && ((unsigned char)*next & 0xC0) == 0x80) ++next;
-            at = next;
-            return each[i++];
-          };
-          const auto first = one();
-          auto last = first;
-          float from = first[2], to = first[3];
-          if (fx.splitWords)
-            while (*at && *at != ' ' && i < each.size())
-              if (last = one(); last[3] > last[2])
-                from = to > from ? std::min(from, last[2]) : last[2],
-                to = std::max(to, last[3]);
-          if (to > from) reach = std::max(reach, to);
-          inks.push_back(
-              float2{(reach + spec.dx + 0.5f * outline) / spec.w,
-                     to > from ? (to - from + outline) / spec.w : 0.f});
-          spec.boxes.push_back(
-              float2{(first[0] + spec.dx) / spec.w,
-                     (last[0] + last[1] - first[0]) / spec.w});
-          if (fx.splitWords)
-            while (*at == ' ') ++at, ++i;
-        }
-        float was = 0.f;
-        for (size_t k = 0; k < inks.size(); ++k) {
-          const float end = std::max(was, inks[k].x);
-          const float cut =
-              k + 1 < inks.size()
-                  ? std::max(end,
-                             0.5f * (end + std::max(end, inks[k + 1].x -
-                                                             inks[k + 1].y)))
-                  : 1.f;
-          spec.letters.push_back(float2{was, cut});
-          was = cut;
+        if (fx.column) {
+          // Single-column vertical text: slice along Y per letter/word.
+          const auto eachY = layout->get<4>(motolii_text_letter_ys);
+          std::vector<float2> inks;
+          float reach = 0.f;
+          size_t i = 0;
+          for (const char* at = lineStr.c_str(); *at && i < eachY.size();) {
+            const auto one = [&] {
+              const char* next = at + 1;
+              while (*next && ((unsigned char)*next & 0xC0) == 0x80) ++next;
+              at = next;
+              return eachY[i++];
+            };
+            const auto first = one();
+            auto last = first;
+            float from = first[2], to = first[3];
+            if (fx.splitWords)
+              while (*at && *at != ' ' && i < eachY.size())
+                if (last = one(); last[3] > last[2])
+                  from = to > from ? std::min(from, last[2]) : last[2],
+                  to = std::max(to, last[3]);
+            if (to > from) reach = std::max(reach, to);
+            inks.push_back(
+                float2{(reach + spec.dy + 0.5f * outline) / spec.h,
+                       to > from ? (to - from + outline) / spec.h : 0.f});
+            spec.boxes.push_back(float2{0.f, 1.f});
+            if (fx.splitWords)
+              while (*at == ' ') ++at, ++i;
+          }
+          float was = 0.f;
+          for (size_t k = 0; k < inks.size(); ++k) {
+            const float end = std::max(was, inks[k].x);
+            const float cut =
+                k + 1 < inks.size()
+                    ? std::max(end,
+                               0.5f * (end + std::max(end, inks[k + 1].x -
+                                                               inks[k + 1].y)))
+                    : 1.f;
+            spec.letters.push_back(float2{was, cut});
+            was = cut;
+          }
+          spec.lettersDown = true;
+          spec.linePitch =
+              inks.empty() ? 1.f : 1.f / (float)std::max<size_t>(1, inks.size());
+        } else {
+          const auto each = layout->get<5>(motolii_text_letters);
+          std::vector<float2> inks;
+          float reach = 0.f;
+          size_t i = 0;
+          for (const char* at = lineStr.c_str(); *at && i < each.size();) {
+            const auto one = [&] {
+              const char* next = at + 1;
+              while (*next && ((unsigned char)*next & 0xC0) == 0x80) ++next;
+              at = next;
+              return each[i++];
+            };
+            const auto first = one();
+            auto last = first;
+            float from = first[2], to = first[3];
+            if (fx.splitWords)
+              while (*at && *at != ' ' && i < each.size())
+                if (last = one(); last[3] > last[2])
+                  from = to > from ? std::min(from, last[2]) : last[2],
+                  to = std::max(to, last[3]);
+            if (to > from) reach = std::max(reach, to);
+            inks.push_back(
+                float2{(reach + spec.dx + 0.5f * outline) / spec.w,
+                       to > from ? (to - from + outline) / spec.w : 0.f});
+            spec.boxes.push_back(
+                float2{(first[0] + spec.dx) / spec.w,
+                       (last[0] + last[1] - first[0]) / spec.w});
+            if (fx.splitWords)
+              while (*at == ' ') ++at, ++i;
+          }
+          float was = 0.f;
+          for (size_t k = 0; k < inks.size(); ++k) {
+            const float end = std::max(was, inks[k].x);
+            const float cut =
+                k + 1 < inks.size()
+                    ? std::max(end,
+                               0.5f * (end + std::max(end, inks[k + 1].x -
+                                                               inks[k + 1].y)))
+                    : 1.f;
+            spec.letters.push_back(float2{was, cut});
+            was = cut;
+          }
         }
       }
       std::vector<float> ends;

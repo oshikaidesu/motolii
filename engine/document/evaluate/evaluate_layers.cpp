@@ -303,13 +303,15 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
   evaluate_cut_shape(d, layer, t, now);
   if (t.drawn && t.drawn->shape) {
     filament::math::float3 trim{};
-    const PathDeform deform = doc_path_deform(d, layer, now, &trim);
-    trim_at(s, t.drawn, trim.x, trim.y, trim.z);
-    // Vector shapes already ran `bend_at(..., &join, &morph, &trace)` inside
-    // `evaluate_cut_shape`; avoid a second call that would clear morph state.
-    if (t.drawn->cut || !t.drawn->vector)
+    if (!t.drawn->cut && !t.drawn->vector) {
+      const PathDeform deform = doc_path_deform(d, layer, now, &trim);
+      trim_at(s, t.drawn, trim.x, trim.y, trim.z);
       bend_at(s, t.drawn, deform.round, deform.bloat, deform.zigzag,
               deform.ridges, deform.smooth, deform.offset, deform.steps);
+    } else {
+      (void)doc_path_op_steps(d, layer, now, trim);
+      trim_at(s, t.drawn, trim.x, trim.y, trim.z);
+    }
     // Live-update primary & extra stroke widths without rebuilding the canvas.
     if (t.drawn->strokeScale > 0.f && t.units > 0.0 &&
         t.drawn->fx.overHigh > 0.f) {

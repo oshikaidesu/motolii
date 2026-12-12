@@ -450,6 +450,44 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
       member ? math::double3{doc_letter_middle(d, layer, copy),
                              doc_line_middle(d, layer, copy), 0.0}
              : math::double3{0.0};
+  math::double3 eachShift{0.0};
+  math::mat4 eachRot;
+  math::double3 eachScale{1.0};
+  if (doc_has_any_each_groups(d)) {
+    const auto& gms = doc_each_group_members_ref(d, layer);
+    if (!gms.empty()) {
+      const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
+      for (const EachGroupMember& gm : gms) {
+        EvalCtx gctx;
+        gctx.time = now;
+        gctx.index = gm.index;
+        gctx.count = gm.count;
+        gctx.x = memberPos.x;
+        gctx.y = memberPos.y;
+        gctx.z = memberPos.z;
+        const int g = gm.group;
+        eachShift += math::double3{doc_number(d, g, "x", gctx, 0),
+                                   doc_number(d, g, "y", gctx, 0),
+                                   doc_number(d, g, "z", gctx, 0)};
+        eachRot =
+            eachRot *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
+                math::double3{0, 0, 1}) *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
+                math::double3{0, 1, 0}) *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
+                math::double3{1, 0, 0});
+        const double gs = doc_number(d, g, "size", gctx, 1);
+        eachScale *= math::double3{
+            gs * doc_number(d, g, "scale_x", gctx, 1),
+            gs * doc_number(d, g, "scale_y", gctx, 1),
+            gs * doc_number(d, g, "scale_z", gctx, 1)};
+      }
+    }
+  }
   bool copiedOn = false;
   // Copies placed evenly along another shape's outline, each rotated to follow
   // the direction of the outline there
@@ -500,8 +538,9 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
               thereOn.upperLeft() *
               math::double3{std::cos(e[2]), -std::sin(e[2]), 0.0};
           const math::mat4 frame =
-              there * helped * turned("rotate", {0, 0, 1}) *
-              turned("rotate_y", {0, 1, 0}) * turned("rotate_x", {1, 0, 0});
+              there * math::mat4::translation(eachShift) * helped *
+              turned("rotate", {0, 0, 1}) * turned("rotate_y", {0, 1, 0}) *
+              turned("rotate_x", {1, 0, 0}) * eachRot;
           const math::mat4 back = inverse(frame);
           // The copy's position in the layer's own rotated frame, without the
           // offsets of rows and scatter.
@@ -528,44 +567,6 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   if (member && !copiedOn && (middle.x != 0.0 || middle.y != 0.0))
     own = math::mat4::translation(middle) * own *
           math::mat4::translation(-middle);
-  math::double3 eachShift{0.0};
-  math::mat4 eachRot;
-  math::double3 eachScale{1.0};
-  if (doc_has_any_each_groups(d)) {
-    const auto& gms = doc_each_group_members_ref(d, layer);
-    if (!gms.empty()) {
-      const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
-      for (const EachGroupMember& gm : gms) {
-        EvalCtx gctx;
-        gctx.time = now;
-        gctx.index = gm.index;
-        gctx.count = gm.count;
-        gctx.x = memberPos.x;
-        gctx.y = memberPos.y;
-        gctx.z = memberPos.z;
-        const int g = gm.group;
-        eachShift += math::double3{doc_number(d, g, "x", gctx, 0),
-                                   doc_number(d, g, "y", gctx, 0),
-                                   doc_number(d, g, "z", gctx, 0)};
-        eachRot =
-            eachRot *
-            math::mat4::rotation(
-                doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
-                math::double3{0, 0, 1}) *
-            math::mat4::rotation(
-                doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
-                math::double3{0, 1, 0}) *
-            math::mat4::rotation(
-                doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
-                math::double3{1, 0, 0});
-        const double gs = doc_number(d, g, "size", gctx, 1);
-        eachScale *= math::double3{
-            gs * doc_number(d, g, "scale_x", gctx, 1),
-            gs * doc_number(d, g, "scale_y", gctx, 1),
-            gs * doc_number(d, g, "scale_z", gctx, 1)};
-      }
-    }
-  }
   math::mat4 place =
       there * math::mat4::translation(eachShift) * helped *
       turned("rotate", {0, 0, 1}) * turned("rotate_y", {0, 1, 0}) *
