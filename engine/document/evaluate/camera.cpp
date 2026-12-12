@@ -754,8 +754,11 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
            math::double4{0, 0, kStageBack * d.working_camera.position[2], 0})
               .xyz,
       focus, (about * math::double4{0, 1, 0, 0}).xyz);
+  // Match the default 45 mm lens vertical FOV (~29.86°) so entering Edit View
+  // at distance 1.0 keeps the Stage at exact 1:1 scale with zero size jump.
+  const double workingFovDeg = 2.0 * std::atan(12.0 / 45.0) * 360.0 / (double)TAU;
   s.camera->setProjection(
-      30.0, double(s.w) / double(s.h), kStageNear,
+      workingFovDeg, double(s.w) / double(s.h), kStageNear,
       std::max(60.0 * std::max(1.0, d.working_camera.position[2]),
                length(focus) + 200.0));
 }
@@ -770,9 +773,7 @@ double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
                             bool working_view) {
   // Default 45 mm lens on 24 mm sensor height: tan(fov0/2) = 12 / 45.
   constexpr double baseTanHalf = 12.0 / 45.0;
-  if (working_view) {
-    return std::tan(15.0 * (double)TAU / 360.0) / baseTanHalf;
-  }
+  if (working_view) return 1.0;
   const bool ortho =
       camera && doc_word(d, camera, "projection") == "orthographic";
   return (ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) / baseTanHalf;
@@ -828,25 +829,26 @@ void evaluate_camera(Evaluation& evaluation) {
                                                  d.working_camera.focus[1],
                                                  d.working_camera.focus[2]});
   }
-  // 2.5D billboards always face the production camera (`s.film`) so inspecting
-  // the scene from the side in 3D View preserves true card orientation.
-  // Scale and counter-shift the 2D screen rig so 2D overlays and backdrops stay
-  // pixel-locked to the frame across any focal length, projection, or lens shift.
+  // 2.5D billboards and the 2D screen rig (backdrop & 2D layers) always anchor
+  // to the production camera (`s.film`) so Edit View orbits smoothly around the
+  // true canvas plane instead of gluing a mismatched backdrop box to `s.god`.
   const math::mat4 filmModel = s.film->getModelMatrix();
-  const math::mat4 rigCamModel =
-      d.working_camera.on ? s.camera->getModelMatrix() : filmModel;
-  const double rigScale =
-      doc_camera_rig_scale(d, camera, seen, d.working_camera.on);
-  const double rigHalfH = kStageBack * (12.0 / 45.0) * rigScale;
+  const bool ortho =
+      camera && doc_word(d, camera, "projection") == "orthographic";
+  const double rigScale = doc_camera_rig_scale(d, camera, seen, false);
+  const double rigDepth =
+      d.working_camera.on ? kStageBack * seen.far : kStageBack;
+  const double effRigScale =
+      d.working_camera.on && !ortho ? rigScale * seen.far : rigScale;
+  const double rigHalfH = kStageBack * (12.0 / 45.0) * effRigScale;
   const double rigHalfW = rigHalfH * double(s.w) / std::max(1.0, double(s.h));
-  const math::double2 rigShift =
-      d.working_camera.on ? math::double2{0.0} : lensShift;
   d.camera.facing = math::mat4(filmModel.upperLeft());
-  d.camera.rig = rigCamModel *
-                 math::mat4::translation(math::double3{
-                     -rigShift.x * rigHalfW, -rigShift.y * rigHalfH,
-                     -kStageBack}) *
-                 math::mat4::scaling(math::double3{rigScale, rigScale, 1.0});
+  d.camera.rig =
+      filmModel *
+      math::mat4::translation(math::double3{-lensShift.x * rigHalfW,
+                                            -lensShift.y * rigHalfH,
+                                            -rigDepth}) *
+      math::mat4::scaling(math::double3{effRigScale, effRigScale, 1.0});
 }
 
 // The camera's lens is enabled on the stage's own view when solid layers are

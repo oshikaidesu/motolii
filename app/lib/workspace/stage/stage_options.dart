@@ -147,9 +147,9 @@ class OptionsStrip extends StatelessWidget {
         onSelect: (i) => ws.setView(
           StageViewKey.eye,
           const [
-            [0.0, 0.0, 2.0],
-            [28.0, -18.0, 2.2],
-            [0.0, -85.0, 2.5],
+            [0.0, 0.0, 1.0],
+            [28.0, -18.0, 1.25],
+            [0.0, -85.0, 1.35],
           ][i],
         ),
       ),

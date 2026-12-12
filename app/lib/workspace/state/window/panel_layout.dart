@@ -81,8 +81,8 @@ class PanelLayout {
       setView(StageViewKey.isolate, id != null && id > 0 ? id : null);
 
   /// The working camera's position as an orbit around the world's centre: yaw, pitch and distance.
-  /// Defaults straight-on and pulled back so the Boxcam frame sits flat over the canvas.
-  List<double> get eye => viewOf(StageViewKey.eye, const [0.0, 0.0, 2.0]);
+  /// Defaults straight-on at 1:1 distance so entering Edit View never shrinks the Stage.
+  List<double> get eye => viewOf(StageViewKey.eye, const [0.0, 0.0, 1.0]);
 
   /// The tool currently open inside the Tool Panel, or null to show the Tools catalog.
   String? toolPanelManual;

@@ -591,6 +591,7 @@ class _StageViewState extends State<StageView>
                   crop: _cropOf(),
                   cameraTarget: lockedTarget,
                   cameraMode: camActive,
+                  editView: wsNow.freeEye,
                   cameraOrbiting: _drag.held?.by == 'orbit',
                   cameraHover:
                       (widget.tool.make == 'camera' && inCamView) ||

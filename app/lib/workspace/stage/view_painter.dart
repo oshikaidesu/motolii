@@ -53,6 +53,7 @@ class ViewPainter extends CustomPainter {
     this.crop = const [],
     this.cameraTarget,
     this.cameraMode = false,
+    this.editView = false,
     this.cameraOrbiting = false,
     this.cameraHover,
     this.falloffRing,
@@ -63,6 +64,9 @@ class ViewPainter extends CustomPainter {
 
   /// True while Camera Mode is active: paints subtle viewfinder chrome and Z-target hover reticles.
   final bool cameraMode;
+
+  /// True while Edit View (3D overview camera) is active: keeps the surround uniform without a static 2D comp cutout.
+  final bool editView;
 
   /// True while actively orbiting in Camera Mode: paints a subtle virtual trackball circle.
   final bool cameraOrbiting;
@@ -124,7 +128,7 @@ class ViewPainter extends CustomPainter {
     if (part != ViewPart.over) {
       if (alpha) {
         _checkerboard(c, comp);
-      } else if (hasDesk) {
+      } else if (hasDesk && !editView) {
         c.drawRect(comp, Paint()..color = DarkGrey.black);
       }
       // Crisp 1px composition boundary when the engine desk texture is not drawing it.
@@ -696,6 +700,7 @@ class ViewPainter extends CustomPainter {
         o.grip != grip ||
         o.cameraTarget != cameraTarget ||
         o.cameraMode != cameraMode ||
+        o.editView != editView ||
         o.cameraOrbiting != cameraOrbiting ||
         o.cameraHover != cameraHover ||
         o.falloffRing != falloffRing ||

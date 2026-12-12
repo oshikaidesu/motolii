@@ -197,7 +197,7 @@ class CameraGestures extends ChangeNotifier {
   }) {
     final y = yaw ?? (cur.isNotEmpty ? cur[0] : 0.0);
     final p = pitch ?? (cur.length > 1 ? cur[1] : 0.0);
-    final d = dist ?? (cur.length > 2 ? cur[2] : 2.0);
+    final d = dist ?? (cur.length > 2 ? cur[2] : 1.0);
     final x = fx ?? (cur.length > 3 ? cur[3] : 0.0);
     final gy = fy ?? (cur.length > 4 ? cur[4] : 0.0);
     final z = fz ?? (cur.length > 5 ? cur[5] : 0.0);

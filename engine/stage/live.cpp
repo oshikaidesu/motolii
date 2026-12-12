@@ -57,29 +57,31 @@ void desk_marks(Stage& s, Live* l, int i) {
     return float2{x + cx * sc, y + cy * sc};
   };
   skia->draw(l->shared[i], [&](SkCanvas& canvas) {
-    // Soft pasteboard dim outside the composition so long scroll artworks stay clearly legible.
-    {
-      SkPathBuilder off;
-      off.setFillType(SkPathFillType::kEvenOdd);
-      off.addRect(SkRect::MakeWH((float)k.w, (float)k.h));
-      off.addRect(SkRect::MakeXYWH(x, y, cw, ch));
-      SkPaint p;
-      p.setAntiAlias(false);
-      p.setStyle(SkPaint::kFill_Style);
-      p.setColor(SkColorSetARGB(76, 0x17, 0x17, 0x17));
-      canvas.drawPath(off.detach(), p);
-    }
-    // Crisp 1pt composition boundary aligned directly to the GPU stage rect.
-    {
-      SkPaint border;
-      border.setAntiAlias(false);
-      border.setStyle(SkPaint::kStroke_Style);
-      border.setStrokeWidth(pt);
-      border.setColor(SkColorSetARGB(255, 0x4A, 0x4A, 0x4A));
-      canvas.drawRect(SkRect::MakeXYWH(std::floor(x) - 0.5f * pt,
-                                       std::floor(y) - 0.5f * pt,
-                                       std::ceil(cw) + pt, std::ceil(ch) + pt),
-                      border);
+    // Soft pasteboard dim & composition boundary in Camera/Stage view only;
+    // in Edit View (`!k.cameras.empty()`), the Boxcam frame itself marks output bounds.
+    if (k.cameras.empty()) {
+      {
+        SkPathBuilder off;
+        off.setFillType(SkPathFillType::kEvenOdd);
+        off.addRect(SkRect::MakeWH((float)k.w, (float)k.h));
+        off.addRect(SkRect::MakeXYWH(x, y, cw, ch));
+        SkPaint p;
+        p.setAntiAlias(false);
+        p.setStyle(SkPaint::kFill_Style);
+        p.setColor(SkColorSetARGB(76, 0x17, 0x17, 0x17));
+        canvas.drawPath(off.detach(), p);
+      }
+      {
+        SkPaint border;
+        border.setAntiAlias(false);
+        border.setStyle(SkPaint::kStroke_Style);
+        border.setStrokeWidth(pt);
+        border.setColor(SkColorSetARGB(255, 0x4A, 0x4A, 0x4A));
+        canvas.drawRect(SkRect::MakeXYWH(std::floor(x) - 0.5f * pt,
+                                         std::floor(y) - 0.5f * pt,
+                                         std::ceil(cw) + pt, std::ceil(ch) + pt),
+                        border);
+      }
     }
 
     // Composition grid & title/action safe area (clipped to composition rect).

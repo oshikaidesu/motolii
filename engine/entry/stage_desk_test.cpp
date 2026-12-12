@@ -291,6 +291,35 @@ TEST(StageDesk, EachGroupFxNoRackThrashAnimatedCropAndViewBehind2DLayers) {
       << (int)rgba[mid + 2];
   live_close(bs, live);
 
+  // 4. Entering Edit View at default distance 1.0 must keep Stage 1:1 with
+  //    zero size jump (no sudden shrinking) and keep d.camera.rig anchored to
+  //    the production camera frame even when orbiting the overview camera.
+  double frameBefore[8] = {};
+  ASSERT_TRUE(doc_frame(d, matteLayer, 0.0, frameBefore));
+  d.working_camera.asked = true;
+  d.working_camera.position[0] = 0.0;
+  d.working_camera.position[1] = 0.0;
+  d.working_camera.position[2] = 1.0;
+  env.Sync(0.0);
+  double frameEdit[8] = {};
+  ASSERT_TRUE(doc_frame(d, matteLayer, 0.0, frameEdit));
+  EXPECT_NEAR(frameEdit[0], frameBefore[0], 1e-2);
+  EXPECT_NEAR(frameEdit[1], frameBefore[1], 1e-2);
+  EXPECT_NEAR(frameEdit[2], frameBefore[2], 1e-2);
+  EXPECT_NEAR(frameEdit[3], frameBefore[3], 1e-2);
+  const auto rigFront = d.camera.rig;
+  d.working_camera.position[0] = 35.0;
+  d.working_camera.position[1] = -20.0;
+  d.working_camera.position[2] = 1.5;
+  env.Sync(0.0);
+  // Orbiting s.god must NOT drag d.camera.rig (production backdrop/2D rig).
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      EXPECT_NEAR(d.camera.rig[col][row], rigFront[col][row], 1e-5);
+    }
+  }
+  d.working_camera.asked = false;
+
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
