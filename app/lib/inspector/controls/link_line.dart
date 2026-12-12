@@ -22,7 +22,8 @@ void openPanelLink(InspectorValues doc, String id, LinkTo to) {
 enum LinkTo {
   fonts('Browser', 'Fonts'),
   colors('Browser', 'Colors'),
-  media('Browser', 'Media');
+  media('Browser', 'Media'),
+  depth('Depth', 'Depth');
 
   const LinkTo(this.panel, this.shelf);
   final String panel, shelf;

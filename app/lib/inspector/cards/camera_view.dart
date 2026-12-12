@@ -1,50 +1,85 @@
-// The Camera card's picture: a small orientation gimbal showing which way the
-// camera looks (pan + tilt) and how it is rolled.  Where the camera is and its
-// numbers live on the Transform card; the lens values stay as blocks on this
-// card.  This picture only reads the three rotation values.  Drag to orbit the
-// view; double-tap to reset.  Follows the orbit pattern of AnchorBox.
+// The Camera card's picture: Z-target Track bar (with keyframe diamond, Missing
+// guard, and Center offset reset), live interactive 3D gimbal editing rotate_y /
+// rotate_x, and lens quick-presets (24/35/50/85/Ortho + F-Stop Off -> f/2.8).
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/controls/link_line.dart'
+    show LinkLine, LinkTo;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart' show KeyframeState;
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
 
 const _rotateXId = '${InspectorKey.valuePrefix}rotate_x';
 const _rotateYId = '${InspectorKey.valuePrefix}rotate_y';
 const _rotateId = '${InspectorKey.valuePrefix}rotate';
 const _targetId = '${InspectorKey.valuePrefix}target';
+const _xId = '${InspectorKey.valuePrefix}x';
+const _yId = '${InspectorKey.valuePrefix}y';
+const _zId = '${InspectorKey.valuePrefix}z';
+const _focalId = '${InspectorKey.valuePrefix}focal_length';
+const _projId = '${InspectorKey.valuePrefix}projection';
+const _apertureId = '${InspectorKey.valuePrefix}aperture';
 
-// Rotation values drive the gimbal; target drives the Z-target status bar.
-const _watched = {_rotateXId, _rotateYId, _rotateId, _targetId};
+const _watched = {
+  _rotateXId,
+  _rotateYId,
+  _rotateId,
+  _targetId,
+  _xId,
+  _yId,
+  _zId,
+  _focalId,
+  _projId,
+  _apertureId,
+};
 
-/// The Camera card's picture: a Z-target status bar above a live orientation gimbal.
-/// Drag the gimbal to orbit; double-tap to reset the view.
+/// The Camera card's body: Track bar, interactive 3D orientation gimbal, and
+/// one-tap lens / DOF quick presets.
 class CameraBody extends StatelessWidget {
   const CameraBody(this.card, {super.key});
   final CardDeclaration card;
 
-  /// The picture reads rotation and target but replaces no block: every lens value on the
-  /// card still shows as its own number below.
-  static const drawn = <String>{};
+  /// Suppresses the raw Target dropdown so target release always routes through
+  /// `_TargetBar` (`cameraReleaseTarget`) without jumping.
+  static const drawn = <String>{'target'};
 
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
     return ListenableBuilder(
-      listenable: Listenable.merge([for (final id in _watched) doc.watch(id)]),
+      listenable: Listenable.merge([
+        for (final id in _watched) doc.watch(id),
+        doc.watch(InspectorKey.keyed(_targetId)),
+      ]),
       builder: (context, _) {
         final targetIdx = (doc.get(_targetId) ?? 0.0).round();
         final choices = doc.actions.layerChoices?.call() ?? const [];
+        final missing = targetIdx < 0;
         final targetChoice = targetIdx > 0 && targetIdx <= choices.length
             ? choices[targetIdx - 1]
             : null;
+        final hasOffset =
+            (targetChoice != null || missing) &&
+            ((doc.get(_xId) ?? 0.0).abs() > 0.5 ||
+                (doc.get(_yId) ?? 0.0).abs() > 0.5 ||
+                (doc.get(_zId) ?? 0.0).abs() > 0.5);
+        final rx = doc.get(_rotateXId) ?? 0.0;
+        final ry = doc.get(_rotateYId) ?? 0.0;
+        final roll = doc.get(_rotateId) ?? 0.0;
+        final focal = doc.get(_focalId) ?? 45.0;
+        final ortho = (doc.get(_projId) ?? 0.0).round() == 1;
+        final aperture = doc.get(_apertureId) ?? 0.0;
+        final targetKey = doc.keys[_targetId] ?? KeyframeState.off;
+
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -52,14 +87,37 @@ class CameraBody extends StatelessWidget {
             _TargetBar(
               targetId: targetChoice?.id,
               targetName: targetChoice?.name,
+              missing: missing,
+              hasOffset: hasOffset,
+              keyState: targetKey,
               picking: doc.actions.pickingTarget,
+              onToggleKey: () {
+                final next = targetKey == KeyframeState.at
+                    ? KeyframeState.off
+                    : KeyframeState.at;
+                doc.setKey(_targetId, next);
+              },
+              onCenter: () => doc.setMany({_xId: 0.0, _yId: 0.0, _zId: 0.0}),
               onPick: doc.actions.onPickTarget,
               onRelease: doc.actions.onReleaseTarget,
             ),
             _Gimbal(
-              rotateX: doc.get(_rotateXId) ?? 0.0,
-              rotateY: doc.get(_rotateYId) ?? 0.0,
-              rotate: doc.get(_rotateId) ?? 0.0,
+              rotateX: rx,
+              rotateY: ry,
+              rotate: roll,
+              onBegin: doc.beginGesture,
+              onDrag: (nextX, nextY) =>
+                  doc.setMany({_rotateXId: nextX, _rotateYId: nextY}),
+              onEnd: doc.endGesture,
+              onReset: () => doc.setMany({_rotateXId: 0.0, _rotateYId: 0.0}),
+            ),
+            _LensQuickBar(
+              focal: focal,
+              ortho: ortho,
+              aperture: aperture,
+              onFocal: (mm) => doc.setMany({_projId: 0.0, _focalId: mm}),
+              onToggleOrtho: () => doc.set(_projId, ortho ? 0.0 : 1.0),
+              onToggleDof: () => doc.set(_apertureId, aperture > 0 ? 0.0 : 2.8),
             ),
           ],
         );
@@ -68,26 +126,57 @@ class CameraBody extends StatelessWidget {
   }
 }
 
+/// Top of the `Depth of Field` fold (`gi == 0`): routes directly to the Depth
+/// top-down focus radar via the shared [LinkTo.depth] panel link.
+class CameraFold extends StatelessWidget {
+  const CameraFold(this.card, {super.key});
+  final CardDeclaration card;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: Shape.s(4)),
+    child: const LinkLine(
+      to: LinkTo.depth,
+      value: 'Focus radar',
+      id: '${InspectorKey.valuePrefix}focus',
+    ),
+  );
+}
+
 class _TargetBar extends StatelessWidget {
   const _TargetBar({
     required this.targetId,
     required this.targetName,
+    required this.missing,
+    required this.hasOffset,
+    required this.keyState,
     required this.picking,
+    required this.onToggleKey,
+    required this.onCenter,
     required this.onPick,
     required this.onRelease,
   });
   final int? targetId;
   final String? targetName;
+  final bool missing;
+  final bool hasOffset;
+  final KeyframeState keyState;
   final bool picking;
+  final VoidCallback onToggleKey;
+  final VoidCallback onCenter;
   final VoidCallback? onPick;
   final VoidCallback? onRelease;
 
   @override
   Widget build(BuildContext context) {
     final locked = targetId != null && targetName != null;
-    final dotColor = locked
+    final dotColor = missing
+        ? WindowTokens.alert
+        : locked
         ? layerLabelColor(targetId!)
         : (picking ? WindowTokens.toneCamera : Grey.g44);
+    final keyed = keyState != KeyframeState.off;
+    final atKey = keyState == KeyframeState.at;
     return Container(
       margin: EdgeInsets.only(bottom: Shape.s(6)),
       padding: EdgeInsets.symmetric(
@@ -98,11 +187,41 @@ class _TargetBar extends StatelessWidget {
         color: WindowTokens.well,
         borderRadius: Shape.round(WindowTokens.chipRadius),
         border: Border.all(
-          color: picking ? WindowTokens.toneCamera : WindowTokens.line,
+          color: missing
+              ? WindowTokens.alert
+              : (picking ? WindowTokens.toneCamera : WindowTokens.line),
         ),
       ),
       child: Row(
         children: [
+          Pressable(
+            key: const ValueKey('ws-camera-target-key'),
+            tip: atKey ? 'Remove Track Keyframe' : 'Keyframe Track',
+            onTap: onToggleKey,
+            builder: (_, hot) => Padding(
+              padding: EdgeInsets.only(right: Shape.s(6)),
+              child: Transform.rotate(
+                angle: math.pi / 4,
+                child: Container(
+                  width: Shape.z(6),
+                  height: Shape.z(6),
+                  decoration: BoxDecoration(
+                    color: atKey
+                        ? Accent.fill
+                        : keyed
+                        ? Accent.fill.withValues(alpha: 0.45)
+                        : null,
+                    border: Border.all(
+                      color: atKey || keyed
+                          ? Accent.fill
+                          : (hot ? Grey.g91 : Grey.g44),
+                      width: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           Container(
             width: Shape.z(6),
             height: Shape.z(6),
@@ -119,14 +238,16 @@ class _TargetBar extends StatelessWidget {
                   )
                 : Row(
                     children: [
-                      Text('Target', style: TextStyles.micro(Grey.g56)),
+                      Text('Track', style: TextStyles.micro(Grey.g56)),
                       SizedBox(width: Shape.s(6)),
                       Expanded(
                         child: Text(
-                          locked ? targetName! : 'Free',
+                          missing ? 'Missing' : (locked ? targetName! : 'Free'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: locked
+                          style: missing
+                              ? TextStyles.micro(WindowTokens.alert).bold
+                              : locked
                               ? TextStyles.micro(Grey.g91).bold
                               : TextStyles.micro(Grey.g63),
                         ),
@@ -134,16 +255,27 @@ class _TargetBar extends StatelessWidget {
                     ],
                   ),
           ),
+          if (hasOffset) ...[
+            SizedBox(width: Shape.s(4)),
+            Chip(
+              key: const ValueKey('ws-camera-center-target'),
+              label: 'Center',
+              look: ChipLook.tool,
+              onTap: onCenter,
+            ),
+          ],
           if (onPick != null) ...[
-            SizedBox(width: Shape.s(6)),
+            SizedBox(width: Shape.s(4)),
             Chip(
               key: const ValueKey('ws-camera-pick-target'),
-              label: picking ? 'Cancel' : (locked ? 'Change' : 'Pick'),
+              label: picking
+                  ? 'Cancel'
+                  : (locked || missing ? 'Change' : 'Pick'),
               look: picking ? ChipLook.action : ChipLook.tool,
               onTap: onPick,
             ),
           ],
-          if (locked && onRelease != null) ...[
+          if ((locked || missing) && onRelease != null) ...[
             SizedBox(width: Shape.s(4)),
             Chip(
               key: const ValueKey('ws-camera-release-target'),
@@ -158,70 +290,156 @@ class _TargetBar extends StatelessWidget {
   }
 }
 
-// ── stateful shell ──────────────────────────────────────────────────────────
+class _LensQuickBar extends StatelessWidget {
+  const _LensQuickBar({
+    required this.focal,
+    required this.ortho,
+    required this.aperture,
+    required this.onFocal,
+    required this.onToggleOrtho,
+    required this.onToggleDof,
+  });
+  final double focal;
+  final bool ortho;
+  final double aperture;
+  final ValueChanged<double> onFocal;
+  final VoidCallback onToggleOrtho;
+  final VoidCallback onToggleDof;
+
+  static const _presets = <double>[24, 35, 50, 85];
+
+  @override
+  Widget build(BuildContext context) {
+    final dofOn = aperture > 0.0;
+    return Padding(
+      padding: EdgeInsets.only(bottom: Shape.s(6)),
+      child: Wrap(
+        spacing: Shape.s(4),
+        runSpacing: Shape.s(4),
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final mm in _presets)
+            Chip(
+              key: ValueKey('ws-camera-focal-${mm.round()}'),
+              label: '${mm.round()}',
+              look: !ortho && (focal - mm).abs() < 1.5
+                  ? ChipLook.action
+                  : ChipLook.tool,
+              onTap: () => onFocal(mm),
+            ),
+          Chip(
+            key: const ValueKey('ws-camera-ortho-toggle'),
+            label: 'Ortho',
+            look: ortho ? ChipLook.action : ChipLook.tool,
+            onTap: onToggleOrtho,
+          ),
+          Chip(
+            key: const ValueKey('ws-camera-dof-toggle'),
+            label: dofOn ? 'DOF f/${aperture.toStringAsFixed(1)} ×' : 'DOF Off',
+            look: dofOn ? ChipLook.action : ChipLook.tool,
+            onTap: onToggleDof,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── interactive 3D orientation gimbal ───────────────────────────────────────
 
 class _Gimbal extends StatefulWidget {
   const _Gimbal({
     required this.rotateX,
     required this.rotateY,
     required this.rotate,
+    required this.onBegin,
+    required this.onDrag,
+    required this.onEnd,
+    required this.onReset,
   });
   final double rotateX, rotateY, rotate;
+  final VoidCallback onBegin;
+  final void Function(double nextX, double nextY) onDrag;
+  final VoidCallback onEnd;
+  final VoidCallback onReset;
 
   @override
   State<_Gimbal> createState() => _GimbalState();
 }
 
 class _GimbalState extends State<_Gimbal> {
-  // Initial viewpoint: front-right, slightly above.
-  double _yaw = 0.7, _pitch = 0.5;
+  static const double _viewYaw = 0.7;
+  static const double _viewPitch = 0.5;
   bool _dragging = false;
+  double _startX = 0.0, _startY = 0.0;
+  double _accumDx = 0.0, _accumDy = 0.0;
 
-  static double get height => Shape.z(104);
+  static double get height => Shape.z(96);
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: LayoutBuilder(
-      builder: (_, box) {
-        return GestureDetector(
-          onDoubleTap: () => setState(() {
-            _yaw = 0.7;
-            _pitch = 0.5;
-          }),
-          child: Listener(
-            onPointerDown: (e) {
-              if (e.buttons != kPrimaryButton) return;
-              setState(() => _dragging = true);
-            },
-            onPointerMove: (e) {
-              if (!_dragging) return;
-              setState(() {
-                _yaw += e.delta.dx * .013;
-                _pitch = (_pitch + e.delta.dy * .013).clamp(-1.4, 1.4);
-              });
-            },
-            onPointerUp: (_) => setState(() => _dragging = false),
-            onPointerCancel: (_) => setState(() => _dragging = false),
-            child: MouseRegion(
-              cursor: _dragging
-                  ? SystemMouseCursors.grabbing
-                  : SystemMouseCursors.grab,
-              child: CustomPaint(
-                size: Size(box.maxWidth, height),
-                painter: _GimbalPaint(
-                  yaw: _yaw,
-                  pitch: _pitch,
-                  rotateX: widget.rotateX,
-                  rotateY: widget.rotateY,
-                  rotate: widget.rotate,
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(
+        height: height,
+        child: LayoutBuilder(
+          builder: (_, box) => GestureDetector(
+            onDoubleTap: widget.onReset,
+            child: Listener(
+              onPointerDown: (e) {
+                if (e.buttons != kPrimaryButton) return;
+                _startX = widget.rotateX;
+                _startY = widget.rotateY;
+                _accumDx = 0.0;
+                _accumDy = 0.0;
+                widget.onBegin();
+                setState(() => _dragging = true);
+              },
+              onPointerMove: (e) {
+                if (!_dragging) return;
+                _accumDx += e.delta.dx;
+                _accumDy += e.delta.dy;
+                final nextY = _startY - _accumDx * 0.45;
+                final nextX = (_startX + _accumDy * 0.45).clamp(-89.0, 89.0);
+                widget.onDrag(nextX, nextY);
+              },
+              onPointerUp: (_) {
+                if (!_dragging) return;
+                setState(() => _dragging = false);
+                widget.onEnd();
+              },
+              onPointerCancel: (_) {
+                if (!_dragging) return;
+                setState(() => _dragging = false);
+                widget.onEnd();
+              },
+              child: MouseRegion(
+                cursor: _dragging
+                    ? SystemMouseCursors.grabbing
+                    : SystemMouseCursors.grab,
+                child: CustomPaint(
+                  size: Size(box.maxWidth, height),
+                  painter: _GimbalPaint(
+                    yaw: _viewYaw,
+                    pitch: _viewPitch,
+                    rotateX: widget.rotateX,
+                    rotateY: widget.rotateY,
+                    rotate: widget.rotate,
+                  ),
                 ),
               ),
             ),
           ),
-        );
-      },
-    ),
+        ),
+      ),
+      Padding(
+        padding: EdgeInsets.only(bottom: Shape.s(4)),
+        child: Text(
+          'Y ${widget.rotateY.round()}° · P ${widget.rotateX.round()}° · R ${widget.rotate.round()}°',
+          style: TextStyles.micro(Grey.g56),
+        ),
+      ),
+    ],
   );
 }
 
@@ -259,7 +477,6 @@ class _GimbalPaint extends CustomPainter {
       return centre + Offset(rx, ry) * scale;
     }
 
-    // Horizontal reference ring on the ground plane, so the orbit reads as 3-D.
     const n = 48;
     final ring = <Offset>[
       for (int i = 0; i <= n; i++)
@@ -267,35 +484,28 @@ class _GimbalPaint extends CustomPainter {
     ];
     final ringPath = Path()..addPolygon(ring, false);
     canvas.drawPath(ringPath, _line(Grey.g20));
-    // The two ground axes and the world up, as a faint frame.
     canvas.drawLine(p(-1, 0, 0), p(1, 0, 0), _line(Grey.g20));
     canvas.drawLine(p(0, 0, -1), p(0, 0, 1), _line(Grey.g20));
     canvas.drawLine(p(0, 0, 0), p(0, -1, 0), _line(Grey.g26));
 
-    // Camera orientation: pan (Y) then tilt (X) then roll (Z).
     final panR = rotateY * math.pi / 180;
-    final tiltR = rotateX * math.pi / 180;
+    final tiltR = -rotateX * math.pi / 180;
     final rollR = rotate * math.pi / 180;
     final fwd = _rot3(0, 0, -1, panR, tiltR, 0);
     final upV = _rot3(0, 1, 0, panR, tiltR, rollR);
     final rt = _cross(fwd, upV);
 
     final o = p(0, 0, 0);
-
-    // Camera body: a small square facing forward, tilted by roll.
     final u = p(upV.$1 * .26, upV.$2 * .26, upV.$3 * .26) - o;
     final r = p(rt.$1 * .34, rt.$2 * .34, rt.$3 * .34) - o;
     final body = Path()
       ..addPolygon([o - u + r, o + u + r, o + u - r, o - u - r], true);
     canvas.drawPath(body, _fill(Grey.g20));
     canvas.drawPath(body, _line(Grey.g76, 1.4));
-    // A tick on the top edge marks "up", so roll is readable.
     canvas.drawLine(o, o + u * 1.5, _line(Grey.g56, 1.2));
 
-    // Forward arrow: the hero — which way the lens looks.
     final tip = p(fwd.$1 * 1.15, fwd.$2 * 1.15, fwd.$3 * 1.15);
     canvas.drawLine(o, tip, _line(Accent.fill, 2.0));
-    // Arrowhead, built from the camera's own right and up so it faces the view.
     final back = p(fwd.$1 * .92, fwd.$2 * .92, fwd.$3 * .92);
     final headR =
         (p(fwd.$1 + rt.$1 * .16, fwd.$2 + rt.$2 * .16, fwd.$3 + rt.$3 * .16) -
@@ -314,13 +524,11 @@ class _GimbalPaint extends CustomPainter {
       ..close();
     canvas.drawPath(head, _fill(Accent.fill));
 
-    // Lens dot where the arrow leaves the body.
     final lens = p(fwd.$1 * .3, fwd.$2 * .3, fwd.$3 * .3);
     canvas.drawCircle(lens, 2.4, _fill(Grey.g13));
     canvas.drawCircle(lens, 2.4, _line(Grey.g76, 1.2));
   }
 
-  // Rotate (x,y,z) by pan around Y, tilt around X, roll around Z.
   (double, double, double) _rot3(
     double x,
     double y,

@@ -18,6 +18,7 @@ class InspectorFold extends StatelessWidget {
     required this.onChanged,
     required this.panel,
     this.summary,
+    this.active = false,
   });
 
   final Key? triggerKey;
@@ -28,6 +29,9 @@ class InspectorFold extends StatelessWidget {
 
   /// Optional accent summary shown inline on the header while collapsed.
   final String? summary;
+
+  /// True when any folded parameter is keyed or non-default (shows a quiet dot).
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +67,17 @@ class InspectorFold extends StatelessWidget {
                         : (theme.muted ?? Grey.g63),
                   ),
                 ),
+                if (!open && active) ...[
+                  SizedBox(width: Shape.s(6)),
+                  Container(
+                    width: Shape.z(5),
+                    height: Shape.z(5),
+                    decoration: BoxDecoration(
+                      color: Accent.fill,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
                 if (!open && summary != null && summary!.isNotEmpty) ...[
                   SizedBox(width: Shape.s(8)),
                   Expanded(

@@ -425,9 +425,9 @@ const char* motolii_reading(Motolii* m, int layer, const char* name) {
                                                     : 1;
       }
     } else if (n == "x")
-      times = p, from = w / 2;
+      times = p, from = camera ? 0.0 : w / 2;
     else if (n == "y")
-      times = -p, from = h / 2;
+      times = -p, from = camera ? 0.0 : h / 2;
     else if (n == "z")
       times = p;
     else if (n == "scale_x" || n == "scale_y" || n == "scale_z" ||

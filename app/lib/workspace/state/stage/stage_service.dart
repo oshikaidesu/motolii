@@ -51,14 +51,16 @@ List<(Offset, Offset)> stagePathHandles(WorkspaceController ws, int layer) =>
     ws.inside?.handles(layer) ?? const [];
 
 /// The camera the Camera tool acts on: the selected camera when selected, else
-/// the active visible camera at the current playhead (matching C++ `camera_layer_now`),
-/// falling back to the topmost camera in the project.
+/// the active visible camera with opacity > 0 at the current playhead (matching
+/// C++ `camera_layer_now`), falling back to the topmost active/any camera.
 int? stageCameraLayer(WorkspaceController ws, int? selected) {
   final m = ws.inside;
   if (m == null) return null;
   if (selected != null && m.word(selected, 'kind') == 'camera') return selected;
   final f = ws.frame;
-  int? active;
+  final at = f / ws.composition.frameRate;
+  int? activeVisible;
+  int? activeAny;
   int? fallback;
   // ws.layers is ordered top-to-bottom in the timeline UI (reverse of stacking
   // order where the last/topmost active camera wins in `camera_layer_now`).
@@ -66,11 +68,15 @@ int? stageCameraLayer(WorkspaceController ws, int? selected) {
     if (m.word(l.id, 'kind') != 'camera') continue;
     fallback ??= l.id;
     if (!l.hidden && f >= l.inF && f < l.outF) {
-      active ??= l.id;
-      break;
+      activeAny ??= l.id;
+      final op = m.value(l.id, 'opacity', at) ?? 1.0;
+      if (op > 1e-6) {
+        activeVisible ??= l.id;
+        break;
+      }
     }
   }
-  return active ?? fallback;
+  return activeVisible ?? activeAny ?? fallback;
 }
 
 /// The engine's own message for the last refused call.
@@ -139,10 +145,60 @@ int stageBrushStroke(
 bool stageTakeStill(WorkspaceController ws, String png) =>
     ws.inside?.still(png) ?? false;
 
+/// Bakes a one-shot Ease In-Out pan onto [camera]'s x/y/z toward [targetId].
+int stageCameraFrameLayer(
+  WorkspaceController ws,
+  int camera,
+  int targetId, {
+  double duration = 0.4,
+}) =>
+    ws.inside?.later(
+      'camera_frame_layer',
+      layer: camera,
+      word: '$targetId $duration',
+    ) ??
+    0;
+
+/// Locks Z-target on [camera] onto [targetId]. Defaults to preserving current
+/// framing (`keepFraming: true`); set `keepFraming: false` to center at (0,0,0).
+int stageCameraLockTarget(
+  WorkspaceController ws,
+  int camera,
+  int targetId, {
+  bool keepFraming = true,
+}) =>
+    ws.inside?.later(
+      'camera_lock_target',
+      layer: camera,
+      word: keepFraming ? '$targetId' : '$targetId center',
+    ) ??
+    0;
+
 /// Releases Z-target on [camera] without jumping, baking the target's exact
 /// world-space anchor into [camera]'s parent-space position in one undo step.
 int stageCameraReleaseTarget(WorkspaceController ws, int camera) =>
     ws.inside?.later('camera_release_target', layer: camera) ?? 0;
+
+/// Aligns [camera] to the current Edit View (working camera) angle, distance,
+/// and focus point in one undo step (preserving Z-target offset).
+int stageCameraAlignToView(WorkspaceController ws, int camera) =>
+    ws.inside?.later('camera_align_to_view', layer: camera) ?? 0;
+
+/// Adds a new camera stacked above existing cameras with current framing and
+/// a Cinemachine-style `opacity` fade-in (`fadeSec`). Locks onto [targetId] if set.
+int stageCameraAddFollow(
+  WorkspaceController ws, {
+  int? targetId,
+  double fadeSec = 0.4,
+  bool center = false,
+}) =>
+    ws.inside?.later(
+      'camera_add_follow',
+      layer: targetId ?? 0,
+      number: fadeSec,
+      word: center ? 'center' : '',
+    ) ??
+    0;
 
 // ---- the pane the engine draws ------------------------------------------------------------------------------------------
 

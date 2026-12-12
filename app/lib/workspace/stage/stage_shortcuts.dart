@@ -122,7 +122,9 @@ bool handleStageKeyEvent(
       ws.setView(StageViewKey.pickTarget, false);
       return true;
     }
-    if (toolMake == 'camera' && camera.releaseIfLocked()) {
+    if (toolMake != null) {
+      ws.setView(StageViewKey.tool, 0);
+      onRebuild();
       return true;
     }
     if (editingPath != null) {
@@ -134,6 +136,15 @@ bool handleStageKeyEvent(
       return true;
     }
     return false;
+  }
+  // Edit View quick focus (`F`): re-centers working camera on selection or active camera.
+  if (key == LogicalKeyboardKey.keyF &&
+      ws.freeEye &&
+      !HardwareKeyboard.instance.isMetaPressed &&
+      !HardwareKeyboard.instance.isControlPressed &&
+      !HardwareKeyboard.instance.isAltPressed) {
+    cameraFocusEditView(ws);
+    return true;
   }
   if (key == LogicalKeyboardKey.enter &&
       toolMake == 'pen' &&
@@ -240,7 +251,7 @@ class StageTapDispatcher {
       final hit = hitsLocal(view, localPosition).firstOrNull;
       ws.setView(StageViewKey.pickTarget, false);
       if (hit != null && hit != activeCam) {
-        camera.tapLayer(hit);
+        camera.tapLayer(hit, pickTarget: true);
       }
       return;
     }
@@ -259,6 +270,24 @@ class StageTapDispatcher {
         ensureCameraLayer(ws, keepTool: true);
         return;
       }
+      if (ws.freeEye) {
+        // In Edit View, clicking a Boxcam frame selects that camera; clicking
+        // scene layers never triggers accidental framing or target locking.
+        for (final id in scene.gizmos.keys) {
+          final g = [
+            for (final p in scene.gizmo(id))
+              p == null ? null : view.toScreen(p),
+          ];
+          if (g.length < 5) continue;
+          final frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
+          if (frame.length == 4 &&
+              (Path()..addPolygon(frame, true)).contains(localPosition)) {
+            applyLayerSelection(ws, [id], lead: id);
+            return;
+          }
+        }
+        return;
+      }
       camera.tapLayer(hitsLocal(view, localPosition).firstOrNull);
       return;
     }
@@ -273,14 +302,10 @@ class StageTapDispatcher {
     final hit = switch (hits) {
       _ when hits.isEmpty => null,
       // Alt+click cycles through overlapping layers under the pointer.
-      _ when alt && !selectedIsCamera && hits.length > 1 =>
+      _ when alt && hits.length > 1 =>
         hits[(hits.indexOf(ws.selected ?? -1) + 1) % hits.length],
       _ => hits.first,
     };
-    if (selectedIsCamera && alt && hit != null && hit != activeCam) {
-      camera.tapLayer(hit);
-      return;
-    }
     final keys = clickKeys();
     if (keys.add || keys.span) {
       return hit == null ? null : clickLayer(ws, hit);

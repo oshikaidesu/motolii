@@ -170,6 +170,14 @@ class _StageState extends State<_Stage> {
                 trailing: [
                   if (ws.freeEye) ...[
                     Toggle(
+                      key: const ValueKey('ws-stage-two-views-toggle'),
+                      label: 'Two Views',
+                      icon: StageIcon.show,
+                      on: ws.layout.openTabs.contains('Camera View'),
+                      onTap: () => ws.front('Camera View'),
+                    ),
+                    SizedBox(width: Shape.s(6)),
+                    Toggle(
                       key: const ValueKey('ws-stage-edit-view-badge'),
                       label: 'Edit View',
                       icon: StageIcon.overview,

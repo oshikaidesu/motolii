@@ -452,11 +452,19 @@ struct Stage {
     uint32_t color = 0xFFB3C66B;
   };
   struct DeskCamera {
-    float frame[8] = {};  // 4 corners (x,y) in composition px
+    float frame[8] = {};        // 4 corners (x,y) in composition px
     bool hasFrame = false;
     float look[2] = {};
     bool hasLook = false;
+    float eye[2] = {};          // perspective lens eye in composition px
+    float frustumBack[8] = {};  // orthographic back-plane corners
+    bool hasEye = false;
+    bool ortho = false;
     bool picked = false;
+    bool handles = true;
+    bool blended = false;
+    float tether[4] = {};       // [anchorX, anchorY, centerX, centerY]
+    bool hasTether = false;
   };
   struct {
     uint32_t w = 0, h = 0;

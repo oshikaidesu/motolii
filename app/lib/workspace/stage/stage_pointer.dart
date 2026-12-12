@@ -145,10 +145,10 @@ class StagePointer {
     if (tool().make == 'camera') {
       final w = ws();
       if (projectOpen(w) &&
-          camera.gizmoDragStart(v, local, wholeFrame: false)) {
+          camera.gizmoDragStart(v, local, wholeFrame: w.freeEye)) {
         return;
       }
-      return camera.orbitDragStart(local);
+      return camera.orbitDragStart(v, local);
     }
     if (tool().make == 'brush') {
       draw.brushDragStart(local);
@@ -191,7 +191,7 @@ class StagePointer {
       return;
     }
     // The camera's drag, when it is one, else the layer's or the handle's.
-    if (camera.dragUpdate(local)) return;
+    if (camera.dragUpdate(v, local)) return;
     drag.dragUpdate(v, local);
   }
 

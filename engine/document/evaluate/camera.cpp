@@ -15,6 +15,7 @@
 #include <ktxreader/Ktx1Reader.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
+#include <math/quat.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
@@ -47,6 +48,7 @@
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
@@ -123,45 +125,198 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
   return (doc_place(d, target_id, now) * math::double4{0, 0, 0, 1}).xyz;
 }
 
+// Resolves `target` keyframes with live drag overlays (`bar_shift` / `key_moves`).
+DocKeys resolved_target_keys(Doc& d, int camera) {
+  DocKeys k = doc_keys_of(d, camera, "target");
+  if (k.at.empty()) return k;
+  const bool shifted = d.held.bar_from_start.count(camera) != 0 &&
+                       std::fabs(d.held.bar_shift) > 1e-12;
+  const auto mvIt = d.held.key_moves.find(camera);
+  bool hasMoves = false;
+  if (mvIt != d.held.key_moves.end()) {
+    for (const auto& m : mvIt->second) {
+      if (m.property.empty() || m.property == "target") {
+        hasMoves = true;
+        break;
+      }
+    }
+  }
+  if (!shifted && !hasMoves) return k;
+  if (shifted) {
+    for (double& t : k.at) t = std::max(0.0, t + d.held.bar_shift);
+  }
+  if (hasMoves) {
+    for (const auto& m : mvIt->second) {
+      if (!m.property.empty() && m.property != "target") continue;
+      for (double& t : k.at) {
+        if (std::fabs(t - m.from) <= 1e-4) {
+          t = std::max(0.0, m.to);
+          break;
+        }
+      }
+    }
+  }
+  // Keep keys sorted by time after overlay edits.
+  std::vector<size_t> idx(k.at.size());
+  for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+  std::stable_sort(idx.begin(), idx.end(),
+                   [&](size_t a, size_t b) { return k.at[a] < k.at[b]; });
+  DocKeys sorted;
+  sorted.at.reserve(idx.size());
+  sorted.value.reserve(idx.size());
+  sorted.interp.reserve(idx.size());
+  sorted.own.reserve(idx.size());
+  for (size_t i : idx) {
+    sorted.at.push_back(k.at[i]);
+    sorted.value.push_back(k.value[i]);
+    sorted.interp.push_back(k.interp[i]);
+    sorted.own.push_back(k.own[i]);
+  }
+  return sorted;
+}
+
+struct TargetSegmentEval {
+  int a_id = 0;
+  int b_id = 0;
+  double t_a = 0.0;
+  double t_b = 0.0;
+  double eased = 0.0;
+  bool transitioning = false;
+};
+
+TargetSegmentEval eval_target_segment(Doc& d, int camera, double now) {
+  TargetSegmentEval seg;
+  if (const auto* tr = d.held.tried_for(camera)) {
+    if (const auto tried = tr->find("target"); tried != tr->end()) {
+      seg.a_id = seg.b_id = (int)std::llround(tried->second);
+      return seg;
+    }
+  }
+  const DocKeys k = resolved_target_keys(d, camera);
+  if (k.at.empty()) return seg;
+  const double at = doc_stepped(d, camera, k, now);
+  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front()) {
+    seg.a_id = seg.b_id = (int)std::llround(k.value.front());
+    return seg;
+  }
+  if (at >= k.at.back()) {
+    seg.a_id = seg.b_id = (int)std::llround(k.value.back());
+    return seg;
+  }
+  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
+  if (upper == k.at.begin() || upper == k.at.end()) {
+    seg.a_id = seg.b_id = (int)std::llround(
+        upper == k.at.begin() ? k.value.front() : k.value.back());
+    return seg;
+  }
+  const size_t i = (size_t)(upper - k.at.begin()) - 1;
+  seg.a_id = (int)std::llround(k.value[i]);
+  seg.b_id = (int)std::llround(k.value[i + 1]);
+  seg.t_a = k.at[i];
+  seg.t_b = k.at[i + 1];
+  if (seg.a_id == seg.b_id) return seg;
+  const double span = seg.t_b - seg.t_a;
+  const double u = span > 0.0 ? (at - seg.t_a) / span : 1.0;
+  seg.eased = k.own[i].empty()
+                  ? interp_ease(k.interp[i], u)
+                  : doc_went_by(d, k.own[i], u, at - seg.t_a, span, 0.0, 1.0);
+  seg.transitioning = (k.interp[i].kind != Interp::Hold || !k.own[i].empty());
+  return seg;
+}
+
+math::double3 camera_own_world_pos(Doc& d, int camera, double now) {
+  math::double3 p =
+      (doc_above(d, camera, now) *
+       math::double4{doc_number(d, camera, "x", now, 0.0),
+                     doc_number(d, camera, "y", now, 0.0),
+                     doc_number(d, camera, "z", now, 0.0), 1.0})
+          .xyz;
+  for (int g : doc_each_groups_for(d, camera)) {
+    if (!doc_layer_active_at(d, g, now)) continue;
+    EvalCtx gctx{now, 0, 1};
+    p += math::double3{doc_number(d, g, "x", gctx, 0.0),
+                       doc_number(d, g, "y", gctx, 0.0),
+                       doc_number(d, g, "z", gctx, 0.0)};
+  }
+  return p;
+}
+
+void fill_frame_corners(DocCameraFrame& f, int w, int h) {
+  const double aspect = double(std::max(1, w)) / double(std::max(1, h));
+  const double high = kStageBack * f.far * std::tan(0.5 * f.fov);
+  const double wide = high * aspect;
+  f.rightVec = (f.round * math::double4{wide, 0, 0, 0}).xyz;
+  f.upVec = (f.round * math::double4{0, high, 0, 0}).xyz;
+  // Filament Camera::setShift shifts clip space by 2*shift, so the visible
+  // frame center shifts by -2*shift in camera local X/Y.
+  f.frameCenter = f.look - (2.0 * f.shift.x) * f.rightVec -
+                  (2.0 * f.shift.y) * f.upVec;
+  f.corners[0] = f.frameCenter - f.rightVec + f.upVec;
+  f.corners[1] = f.frameCenter + f.rightVec + f.upVec;
+  f.corners[2] = f.frameCenter + f.rightVec - f.upVec;
+  f.corners[3] = f.frameCenter - f.rightVec - f.upVec;
+}
+
 }  // namespace
 
-// Resolves a camera's Z-target look-at anchor at `now`, smoothly interpolating
-// world positions across target layer transitions using each segment's easing.
-math::double3 doc_camera_target_anchor(Doc& d, int camera, double now) {
-  if (const auto* tr = d.held.tried_for(camera)) {
-    if (const auto tried = tr->find("target"); tried != tr->end())
-      return target_layer_center(d, camera, (int)std::llround(tried->second),
-                                 now);
+math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
+  math::mat4 parentRot;
+  if (camera <= 0) return parentRot;
+  const math::mat4 above = doc_above(d, camera, now);
+  // Gram-Schmidt orthonormalization forced right-handed (det = +1) so negative
+  // or sheared parent scales never flip the camera frame inside out.
+  math::double3 e0 = above[0].xyz;
+  const double l0 = length(e0);
+  e0 = l0 > 1e-9 ? (e0 / l0) : math::double3{1.0, 0.0, 0.0};
+  math::double3 e1 = above[1].xyz - e0 * dot(above[1].xyz, e0);
+  const double l1 = length(e1);
+  if (l1 > 1e-9) {
+    e1 /= l1;
+  } else {
+    const math::double3 fallback =
+        std::fabs(e0.y) < 0.9 ? math::double3{0.0, 1.0, 0.0}
+                              : math::double3{0.0, 0.0, 1.0};
+    e1 = normalize(fallback - e0 * dot(fallback, e0));
   }
-  const DocKeys& k = doc_keys_of(d, camera, "target");
-  if (k.at.empty()) return math::double3{0.0};
-  const double at = doc_stepped(d, camera, k, now);
-  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
-    return target_layer_center(d, camera, (int)std::llround(k.value.front()),
-                               now);
-  if (at >= k.at.back())
-    return target_layer_center(d, camera, (int)std::llround(k.value.back()),
-                               now);
-  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
-  if (upper == k.at.begin() || upper == k.at.end())
-    return target_layer_center(
-        d, camera,
-        (int)std::llround(upper == k.at.begin() ? k.value.front()
-                                                : k.value.back()),
-        now);
-  const size_t i = (size_t)(upper - k.at.begin()) - 1;
-  const int a_id = (int)std::llround(k.value[i]);
-  const int b_id = (int)std::llround(k.value[i + 1]);
-  const math::double3 pa = target_layer_center(d, camera, a_id, now);
-  if (a_id == b_id) return pa;
-  const math::double3 pb = target_layer_center(d, camera, b_id, now);
-  const double span = k.at[i + 1] - k.at[i];
-  const double u = span > 0.0 ? (at - k.at[i]) / span : 1.0;
-  const double eased =
-      k.own[i].empty()
-          ? interp_ease(k.interp[i], u)
-          : doc_went_by(d, k.own[i], u, at - k.at[i], span, 0.0, 1.0);
-  return pa + (pb - pa) * eased;
+  const math::double3 e2 = cross(e0, e1);
+  parentRot[0] = math::double4{e0, 0.0};
+  parentRot[1] = math::double4{e1, 0.0};
+  parentRot[2] = math::double4{e2, 0.0};
+  // Include Each-group rotations matching place.cpp.
+  const auto eachGroups = doc_each_groups_for(d, camera);
+  if (!eachGroups.empty()) {
+    math::mat4 eachRot;
+    for (int g : eachGroups) {
+      if (!doc_layer_active_at(d, g, now)) continue;
+      EvalCtx gctx{now, 0, 1};
+      eachRot =
+          eachRot *
+          math::mat4::rotation(
+              doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
+              math::double3{0, 0, 1}) *
+          math::mat4::rotation(
+              doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
+              math::double3{0, 1, 0}) *
+          math::mat4::rotation(
+              doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
+              math::double3{1, 0, 0});
+    }
+    parentRot = parentRot * eachRot;
+  }
+  return parentRot;
+}
+
+// Resolves a camera's Z-target look-at anchor at `now`, smoothly interpolating
+// world positions across valid target layer transitions using each segment's easing.
+math::double3 doc_camera_target_anchor(Doc& d, int camera, double now) {
+  const TargetSegmentEval seg = eval_target_segment(d, camera, now);
+  const math::double3 pa = target_layer_center(d, camera, seg.a_id, now);
+  if (!seg.transitioning || seg.a_id == seg.b_id) return pa;
+  // When either endpoint is Free (0), `doc_view_camera_of` interpolates world
+  // endpoints directly; return `pa` here so release/anchor reads never drift to origin.
+  if (seg.a_id == 0 || seg.b_id == 0) return pa;
+  const math::double3 pb = target_layer_center(d, camera, seg.b_id, now);
+  return pa + (pb - pa) * seg.eased;
 }
 
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
@@ -175,23 +330,26 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
                   : math::mat4{};
   };
   DocViewCamera e;
-  math::mat4 parentRot;
-  if (camera) {
-    const math::mat4 above = doc_above(d, camera, now);
-    const math::double3 ax = above[0].xyz, ay = above[1].xyz, az = above[2].xyz;
-    const double lx = length(ax), ly = length(ay), lz = length(az);
-    if (lx > 1e-6 && ly > 1e-6 && lz > 1e-6) {
-      parentRot[0] = math::double4{ax / lx, 0.0};
-      parentRot[1] = math::double4{ay / ly, 0.0};
-      parentRot[2] = math::double4{az / lz, 0.0};
-    }
-  }
+  const math::mat4 parentRot = doc_camera_parent_rot(d, camera, now);
   e.round = parentRot * turned("rotate_y", {0, 1, 0}) *
             turned("rotate_x", {1, 0, 0}) * turned("rotate", {0, 0, 1});
   if (camera) {
-    const math::double3 own =
-        (doc_place(d, camera, now, 0, 0, true) * math::double4{0, 0, 0, 1}).xyz;
-    e.look = doc_camera_target_anchor(d, camera, now) + own;
+    const TargetSegmentEval seg = eval_target_segment(d, camera, now);
+    if (seg.transitioning && seg.a_id != seg.b_id &&
+        (seg.a_id == 0 || seg.b_id == 0)) {
+      // Smooth Free <-> Track transition: interpolate world-space look endpoints
+      // directly so coordinate-frame switches never double-add or bow.
+      const math::double3 worldA =
+          target_layer_center(d, camera, seg.a_id, now) +
+          camera_own_world_pos(d, camera, seg.t_a);
+      const math::double3 worldB =
+          target_layer_center(d, camera, seg.b_id, now) +
+          camera_own_world_pos(d, camera, seg.t_b);
+      e.look = worldA + (worldB - worldA) * seg.eased;
+    } else {
+      const math::double3 own = camera_own_world_pos(d, camera, now);
+      e.look = doc_camera_target_anchor(d, camera, now) + own;
+    }
     e.far = std::max(0.05, doc_number(d, camera, "distance", now, 1.0));
   } else {
     e.look = math::double3{0.0};
@@ -206,6 +364,88 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
       camera ? doc_number(d, camera, "focal_length", now, 45.0) : 45.0;
   e.fov = 2.0 * std::atan(12.0 / std::max(focal, 1.0));
   return e;
+}
+
+DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
+                                      int h) {
+  const DocViewCamera v = doc_view_camera_of(d, camera, now);
+  DocCameraFrame f;
+  f.round = v.round;
+  f.look = v.look;
+  f.eye = v.eye;
+  f.up = v.up;
+  f.far = v.far;
+  f.fov = v.fov;
+  f.activeCamera = camera;
+  if (camera > 0) {
+    f.ortho = doc_word(d, camera, "projection") == "orthographic";
+    f.orthoMix = f.ortho ? 1.0 : 0.0;
+    f.shift = math::double2{doc_number(d, camera, "shift_x", now, 0.0),
+                            doc_number(d, camera, "shift_y", now, 0.0)};
+    f.focus = doc_number(d, camera, "focus", now, 0.0);
+    f.aperture = doc_number(d, camera, "aperture", now, 0.0);
+    f.blurLevel = doc_number(d, camera, "blur_level", now, 1.0);
+  }
+  fill_frame_corners(f, w, h);
+  return f;
+}
+
+DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
+  DocCameraFrame cur = doc_camera_frame_world(d, 0, now, w, h);
+  const std::vector<int> lie = doc_laid(d);
+  bool anyApplied = false;
+  for (int layer : lie) {
+    if (doc_literal_word(d, layer, "kind") != "camera") continue;
+    if (!doc_layer_active_at(d, layer, now)) continue;
+    const double weight =
+        std::clamp(doc_number(d, layer, "opacity", now, 1.0), 0.0, 1.0);
+    if (weight <= 1e-6) continue;
+    const DocCameraFrame next = doc_camera_frame_world(d, layer, now, w, h);
+    if (weight >= 1.0 - 1e-6) {
+      cur = next;
+      cur.blended = false;
+      cur.activeCamera = layer;
+      anyApplied = true;
+      continue;
+    }
+    // Cinemachine-style weighted blend from `cur` to `next`.
+    const double invFA =
+        cur.aperture > 0.0 ? (1.0 / std::max(cur.aperture, 0.5)) : 0.0;
+    const double invFB =
+        next.aperture > 0.0 ? (1.0 / std::max(next.aperture, 0.5)) : 0.0;
+    const double invFMix = invFA + (invFB - invFA) * weight;
+    const double effFocusA =
+        cur.focus > 0.0 ? cur.focus : length(cur.eye - cur.look);
+    const double effFocusB =
+        next.focus > 0.0 ? next.focus : length(next.eye - next.look);
+
+    math::quat qa = cur.round.upperLeft().toQuaternion();
+    math::quat qb = next.round.upperLeft().toQuaternion();
+    if (dot(qa, qb) < 0.0) qb = -qb;
+    const math::quat qm = normalize(slerp(qa, qb, weight));
+
+    cur.round = math::mat4(math::mat3(qm));
+    cur.look = cur.look + (next.look - cur.look) * weight;
+    cur.far = std::max(0.05, cur.far + (next.far - cur.far) * weight);
+    cur.fov = std::clamp(cur.fov + (next.fov - cur.fov) * weight, 0.01, 3.0);
+    cur.shift = cur.shift + (next.shift - cur.shift) * weight;
+    cur.orthoMix = cur.orthoMix + (next.orthoMix - cur.orthoMix) * weight;
+    cur.ortho = cur.orthoMix >= 0.999;
+    cur.aperture = invFMix > 1e-4 ? (1.0 / invFMix) : 0.0;
+    cur.focus = (cur.focus > 0.0 || next.focus > 0.0)
+                    ? (effFocusA + (effFocusB - effFocusA) * weight)
+                    : 0.0;
+    cur.blurLevel = cur.blurLevel + (next.blurLevel - cur.blurLevel) * weight;
+    cur.eye =
+        cur.look + (cur.round * math::double4{0, 0, kStageBack * cur.far, 0}).xyz;
+    cur.up = (cur.round * math::double4{0, 1, 0, 0}).xyz;
+    cur.blended = true;
+    cur.activeCamera = layer;
+    anyApplied = true;
+    fill_frame_corners(cur, w, h);
+  }
+  if (!anyApplied) cur.activeCamera = 0;
+  return cur;
 }
 
 int doc_active_environment(Doc& d, double now) {
@@ -716,14 +956,15 @@ void doc_look(Doc& d) {
 
 namespace {
 
-// Returns the camera layer in use: the last camera layer in stacking order that
-// is active now, or 0 when there is none.
+// Returns the topmost active camera layer with opacity > 0, or 0 when none.
 int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
   int camera = 0;
-  for (int layer : lie)
+  for (int layer : lie) {
     if (d.on_stage.shown.count(layer) && d.on_stage.shown[layer].camera &&
-        doc_layer_active_at(d, layer, now))
+        doc_layer_active_at(d, layer, now) &&
+        doc_number(d, layer, "opacity", now, 1.0) > 1e-6)
       camera = layer;
+  }
   return camera;
 }
 
@@ -731,19 +972,18 @@ int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
 // distance and blurred away from it as the f-number says. The shutter speed
 // follows the f-number, so the image keeps the brightness of the stage's
 // default of f/16 at 1/125 s.
-void lens_at(Doc& d, int camera, double now, math::double3 eye,
+void lens_at(Doc& d, const DocCameraFrame& frame, math::double3 eye,
              math::double3 look) {
   Stage& s = *d.stage;
-  const double said = camera ? doc_number(d, camera, "aperture", now, 0) : 0.0,
-               focus = camera ? doc_number(d, camera, "focus", now, 0) : 0.0;
+  const double said = frame.aperture;
+  const double focus = frame.focus;
   d.camera.blurred = !d.working_camera.on && said > 0.0;
   // Filament's widest aperture is f/0.5.
   const double stop = std::max(said, 0.5);
   View::DepthOfFieldOptions lens = s.view->getDepthOfFieldOptions();
   // Update the circle of confusion scale only when it changed.
-  if (camera &&
-      lens.cocScale != (float)doc_number(d, camera, "blur_level", now, 1))
-    lens.cocScale = (float)doc_number(d, camera, "blur_level", now, 1),
+  if (lens.cocScale != (float)frame.blurLevel)
+    lens.cocScale = (float)frame.blurLevel,
     s.view->setDepthOfFieldOptions(lens);
   s.film->setExposure(d.camera.blurred ? (float)stop : 16.f,
                       d.camera.blurred
@@ -805,42 +1045,71 @@ void evaluate_camera(Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
-  const int camera = isolating ? 0 : camera_layer_now(d, evaluation.lie, now);
   // The working view shows the user's overview camera instead of the document
   // camera whenever requested outside video export (works with or without a
   // camera layer so scroll/emaki layouts can always be inspected freely).
   d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
+  // Mark every contributing active camera layer as evaluated for build tracking.
+  if (!isolating) {
+    for (int layer : evaluation.lie) {
+      if (const auto it = d.on_stage.shown.find(layer);
+          it != d.on_stage.shown.end() && it->second.camera &&
+          doc_layer_active_at(d, layer, now)) {
+        it->second.eval_used = true;
+      }
+    }
+  }
+  const int camera = isolating ? 0 : camera_layer_now(d, evaluation.lie, now);
   DocUsedSet* cam_used = nullptr;
   if (camera > 0) {
     if (const auto it = d.on_stage.shown.find(camera);
         it != d.on_stage.shown.end()) {
       cam_used = &it->second.used;
-      it->second.eval_used = true;
     }
   }
   DocBuildTrackScope cam_track(d.build_track, camera, nullptr, cam_used);
-  const DocViewCamera seen = doc_view_camera_of(d, camera, now);
-  const math::double3 eye = seen.eye, look = seen.look, up = seen.up;
-  const double far = seen.far, fov = seen.fov;
+  const DocCameraFrame frame =
+      isolating ? doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h)
+                : doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
+  math::double3 eye = frame.eye;
+  const math::double3 look = frame.look, up = frame.up;
+  double far = frame.far, fov = frame.fov;
+  const double halfH = kStageBack * far * std::tan(0.5 * fov);
+  const double aspect = double(s.w) / std::max(1.0, double(s.h));
+  // Perspective <-> Orthographic blend: narrow FOV while dollying back so
+  // frame height at `look` stays invariant across the entire transition.
+  const bool pureOrtho = frame.orthoMix >= 0.999;
+  if (!pureOrtho && frame.orthoMix > 0.001) {
+    constexpr double kNearOrthoFov = 0.02;  // ~1.15 deg telephoto limit
+    fov = fov + (kNearOrthoFov - fov) * frame.orthoMix;
+    const double effDist = halfH / std::max(1e-5, std::tan(0.5 * fov));
+    far = effDist / kStageBack;
+    eye = look + (frame.round * math::double4{0, 0, effDist, 0}).xyz;
+  }
   s.film->lookAt(eye, look, up);
   const double farClip =
       std::max(60.0 * std::max(1.0, far), length(eye) + 200.0);
-  // An orthographic camera is as large at the point it looks at as the
-  // perspective camera shows it there.
-  if (camera && doc_word(d, camera, "projection") == "orthographic") {
-    const double high = kStageBack * far * std::tan(0.5 * fov),
-                 wide = high * double(s.w) / double(s.h);
-    s.film->setProjection(Camera::Projection::ORTHO, -wide, wide, -high, high,
+  if (pureOrtho) {
+    const double wide = halfH * aspect;
+    s.film->setProjection(Camera::Projection::ORTHO, -wide, wide, -halfH, halfH,
                           kStageNear, farClip);
-  } else
-    s.film->setProjection(fov * 360.0 / (double)TAU, double(s.w) / double(s.h),
-                          kStageNear, farClip);
-  const math::double2 lensShift =
-      camera ? math::double2{doc_number(d, camera, "shift_x", now, 0),
-                             doc_number(d, camera, "shift_y", now, 0)}
-             : math::double2{0.0};
-  s.film->setShift(lensShift);
-  lens_at(d, camera, now, eye, look);
+  } else {
+    s.film->setProjection(fov * 360.0 / (double)TAU, aspect, kStageNear,
+                          farClip);
+  }
+  s.film->setShift({0.0, 0.0});
+  if (frame.shift.x != 0.0 || frame.shift.y != 0.0) {
+    // Bake clip-space lens shift (2 * shift, matching Filament FCamera) into
+    // the projection matrix so getProjectionMatrix(), desk_lay(), doc_seen(),
+    // hit-testing, and worker FX all share one SSOT.
+    math::mat4 shiftMat;
+    shiftMat[3][0] = frame.shift.x * 2.0;
+    shiftMat[3][1] = frame.shift.y * 2.0;
+    s.film->setCustomProjection(shiftMat * s.film->getProjectionMatrix(),
+                                shiftMat * s.film->getCullingProjectionMatrix(),
+                                kStageNear, farClip);
+  }
+  lens_at(d, frame, eye, look);
   // Switch Stage views between the overview camera (`s.god`) and `s.film`.
   god_view(s, d.working_camera.on);
   if (d.working_camera.on) {
@@ -852,22 +1121,24 @@ void evaluate_camera(Evaluation& evaluation) {
   // to the production camera (`s.film`) so Edit View orbits smoothly around the
   // true canvas plane instead of gluing a mismatched backdrop box to `s.god`.
   const math::mat4 filmModel = s.film->getModelMatrix();
-  const bool ortho =
-      camera && doc_word(d, camera, "projection") == "orthographic";
-  const double rigScale = doc_camera_rig_scale(d, camera, seen, false);
-  const double rigDepth =
-      d.working_camera.on ? kStageBack * seen.far : kStageBack;
+  constexpr double baseTanHalf = 12.0 / 45.0;
+  const double rigScale =
+      (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
+  const double rigDepth = d.working_camera.on ? kStageBack * far : kStageBack;
   const double effRigScale =
-      d.working_camera.on && !ortho ? rigScale * seen.far : rigScale;
-  const double rigHalfH = kStageBack * (12.0 / 45.0) * effRigScale;
-  const double rigHalfW = rigHalfH * double(s.w) / std::max(1.0, double(s.h));
+      d.working_camera.on && !pureOrtho ? rigScale * far : rigScale;
+  const double rigHalfH = kStageBack * baseTanHalf * effRigScale;
+  const double rigHalfW = rigHalfH * aspect;
   d.camera.facing = math::mat4(filmModel.upperLeft());
+  // Filament shifts clip space by 2*shift, and isotropic scaling prevents Z
+  // distortion on tilted 2D layers.
   d.camera.rig =
       filmModel *
-      math::mat4::translation(math::double3{-lensShift.x * rigHalfW,
-                                            -lensShift.y * rigHalfH,
+      math::mat4::translation(math::double3{-2.0 * frame.shift.x * rigHalfW,
+                                            -2.0 * frame.shift.y * rigHalfH,
                                             -rigDepth}) *
-      math::mat4::scaling(math::double3{effRigScale, effRigScale, 1.0});
+      math::mat4::scaling(
+          math::double3{effRigScale, effRigScale, effRigScale});
 }
 
 // The camera's lens is enabled on the stage's own view when solid layers are

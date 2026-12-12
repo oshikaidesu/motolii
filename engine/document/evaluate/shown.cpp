@@ -180,17 +180,15 @@ math::double2 doc_seen(Doc& d, math::double3 p) {
 
 std::string doc_gizmo(Doc& d, int layer, double now) {
   if (!d.working_camera.on || doc_word(d, layer, "kind") != "camera") return "";
+  if (!doc_layer_active_at(d, layer, now)) return "";
   Stage& s = *d.stage;
-  const DocViewCamera e = doc_view_camera_of(d, layer, now);
-  const double high = 6.0 * e.far * std::tan(0.5 * e.fov),
-               wide = high * double(s.w) / double(s.h);
-  const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz,
-                      y = (e.round * math::double4{0, high, 0, 0}).xyz;
+  const DocCameraFrame f =
+      doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h);
   std::string said;
   const math::mat4 P =
       s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
-  for (const math::double3 p : {e.look - x + y, e.look + x + y, e.look + x - y,
-                                e.look - x - y, e.look, e.eye}) {
+  for (const math::double3 p : {f.corners[0], f.corners[1], f.corners[2],
+                                f.corners[3], f.frameCenter, f.eye}) {
     const math::double4 c =
         P * s.camera->getViewMatrix() * math::double4{p, 1.0};
     const math::double2 at = doc_seen(d, p);
@@ -203,25 +201,36 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
 
 double doc_point(Doc& d, int layer, double now) {
   if (!d.stage || !d.stage->camera) return 100.0;
+  const bool isCam = doc_literal_word(d, layer, "kind") == "camera";
   const auto shown = d.on_stage.shown.find(layer);
-  const bool is2d = shown != d.on_stage.shown.end()
-                        ? shown->second.space == 2
-                        : doc_literal_word(d, layer, "space") == "2d";
-  math::double3 at =
-      (doc_above(d, layer, now) *
-       math::double4{doc_number(d, layer, "x", now, 0),
-                     doc_number(d, layer, "y", now, 0),
-                     doc_number(d, layer, "z", now, 0), 1.0})
-          .xyz;
+  const bool is2d = !isCam && (shown != d.on_stage.shown.end()
+                                   ? shown->second.space == 2
+                                   : doc_literal_word(d, layer, "space") == "2d");
+  math::double3 at;
   math::double3 right;
-  if (is2d) {
-    // Match doc_place: 2D layers live on the screen rig plane (z = 0) and scale
-    // with d.camera.rig's FOV/ortho factor so screen-to-local deltas stay exact.
-    at.z = 0.0;
-    at = (d.camera.rig * math::double4{at, 1.0}).xyz;
-    right = d.camera.rig[0].xyz;
-  } else {
+  if (isCam) {
+    // Measure scale at the camera's visible world frameCenter (including
+    // Z-target and lens shift) so behind-eye clamping never freezes cam_pan.
+    const DocCameraFrame f = doc_camera_frame_world(
+        d, layer, now, (int)d.stage->w, (int)d.stage->h);
+    at = f.frameCenter;
     right = d.stage->camera->getModelMatrix().upperLeft()[0];
+  } else {
+    at = (doc_above(d, layer, now) *
+          math::double4{doc_number(d, layer, "x", now, 0),
+                        doc_number(d, layer, "y", now, 0),
+                        doc_number(d, layer, "z", now, 0), 1.0})
+             .xyz;
+    if (is2d) {
+      // Match doc_place: 2D layers live on the screen rig plane (z = 0) and
+      // scale with d.camera.rig's FOV/ortho factor so screen-to-local deltas
+      // stay exact.
+      at.z = 0.0;
+      at = (d.camera.rig * math::double4{at, 1.0}).xyz;
+      right = d.camera.rig[0].xyz;
+    } else {
+      right = d.stage->camera->getModelMatrix().upperLeft()[0];
+    }
   }
   const math::double2 p0 = doc_seen(d, at), p1 = doc_seen(d, at + right);
   return std::max(1e-3, std::hypot(p1.x - p0.x, p1.y - p0.y));

@@ -104,17 +104,43 @@ struct DocViewCamera {
   filament::math::double3 look, eye, up;
   double far, fov;
 };
+// Full camera frame geometry in world space, including lens shift (Filament's
+// 2x clip-space shift), projection, and depth-of-field parameters. Shared by
+// evaluate_camera, d.camera.rig, GPU/Dart gizmos, doc_point, and Depth radar.
+struct DocCameraFrame {
+  filament::math::mat4 round;
+  filament::math::double3 look{0.0}, eye{0.0, 0.0, kStageBack}, up{0.0, 1.0, 0.0};
+  filament::math::double3 frameCenter{0.0};
+  filament::math::double3 rightVec{0.0}, upVec{0.0};
+  filament::math::double3 corners[4] = {};
+  filament::math::double2 shift{0.0, 0.0};
+  double far = 1.0, fov = 2.0 * 0.260602391747341;
+  double focus = 0.0, aperture = 0.0, blurLevel = 1.0;
+  double orthoMix = 0.0;
+  bool ortho = false;
+  bool blended = false;
+  int activeCamera = 0;
+};
+// Orthonormal right-handed parent + Each-group rotation matrix for `camera`.
+filament::math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now);
 // Returns the viewpoint of camera layer `camera` at time `now`. Camera 0 means
 // the canvas's own camera. The viewpoint looks at the layer's position from a
 // direction set by its rotate_y (around the vertical axis), rotate_x (up and
 // down) and rotate (roll). The eye is `distance` times the default distance of
 // 6 units away, and the field of view of 30 degrees narrows with `zoom`.
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now);
+// Computes the complete world-space frame of a single camera layer (0 = default
+// stage camera) at `now` for an output canvas of `w x h`.
+DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
+                                      int h);
+// Evaluates all active camera layers bottom-to-top using each camera's opacity
+// as a Cinemachine-style blend weight (0 = skipped, 1 = full override).
+DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h);
 // Resolves a camera's Z-target world-space anchor at `now` (including parent
 // chains and eased target-layer transitions). Returns (0,0,0) when unlocked.
 filament::math::double3 doc_camera_target_anchor(Doc& d, int camera,
                                                  double now);
-// Returns the active camera layer at `now`, or 0 when none is active.
+// Returns the topmost active camera layer with opacity > 0 at `now`, or 0.
 int doc_active_camera(Doc& d, double now);
 // Returns the active visible in-range `environment` layer at `now` (last in
 // stacking order), or 0 (Stage) when none is active.

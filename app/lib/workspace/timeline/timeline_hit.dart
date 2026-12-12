@@ -73,6 +73,12 @@ final class BarTrimHit extends TrackHit {
   final bool isHead;
 }
 
+final class BarFadeHit extends TrackHit {
+  const BarFadeHit({required this.layer, required this.isHead});
+  final Layer layer;
+  final bool isHead;
+}
+
 final class BarBodyHit extends TrackHit {
   const BarBodyHit({required this.layer});
   final Layer layer;
@@ -262,6 +268,49 @@ TrackHit hitTestTrack({
     }
   }
 
+  // 3b2. Upper-corner fade-in / fade-out handles (opacity blend for cameras & visible layers).
+  final supportsFade =
+      l.kind != LayerKind.audio &&
+      l.kind != LayerKind.light &&
+      l.kind != LayerKind.environment;
+  final barTop = cy - TimelineMetrics.bar / 2;
+  if (supportsFade &&
+      barW >= 24 &&
+      p.dy >= barTop - 2 &&
+      p.dy <= barTop + TimelineMetrics.bar * 0.42) {
+    final fps = ws.composition.frameRate;
+    final opLane = l.lanes.where((a) => a.name == 'opacity').firstOrNull;
+    var fIn = 0, fOut = 0;
+    if (opLane != null &&
+        opLane.at.length >= 2 &&
+        opLane.values.length == opLane.at.length) {
+      final kf = [for (final s in opLane.at) (s * fps).round()];
+      if ((kf.first - l.inF).abs() <= 1 &&
+          opLane.values.first <= 0.05 &&
+          opLane.values[1] >= 0.95 &&
+          kf[1] > l.inF &&
+          kf[1] <= l.outF) {
+        fIn = kf[1] - l.inF;
+      }
+      if ((kf.last - l.outF).abs() <= 1 &&
+          opLane.values.last <= 0.05 &&
+          opLane.values[kf.length - 2] >= 0.95 &&
+          kf[kf.length - 2] >= l.inF &&
+          kf[kf.length - 2] < l.outF) {
+        fOut = l.outF - kf[kf.length - 2];
+      }
+    }
+    final inX = view.x(l.inF + fIn);
+    final outX = view.x(l.outF - fOut);
+    if ((p.dx - inX).abs() <= 7 || (fIn == 0 && p.dx >= a && p.dx <= a + 10)) {
+      return BarFadeHit(layer: l, isHead: true);
+    }
+    if ((p.dx - outX).abs() <= 7 ||
+        (fOut == 0 && p.dx >= b - 10 && p.dx <= b)) {
+      return BarFadeHit(layer: l, isHead: false);
+    }
+  }
+
   // 3c. Inner head/tail trim handles when no keyframe diamond is under the pointer.
   final trimReach = barW < 28 ? math.max(3.0, barW * 0.28) : 10.0;
   if (p.dx >= b - trimReach && p.dx <= b + 8) {
@@ -278,7 +327,9 @@ TrackHit hitTestTrack({
 
 /// Cursor corresponding to [hit], guaranteed to match left-click and drag targets.
 MouseCursor cursorForTrackHit(TrackHit hit) => switch (hit) {
-  StretchHandleHit() || BarTrimHit() => SystemMouseCursors.resizeLeftRight,
+  StretchHandleHit() ||
+  BarTrimHit() ||
+  BarFadeHit() => SystemMouseCursors.resizeLeftRight,
   LaneKeyHit() || LaneStretchHit() || BarKeyHit() => SystemMouseCursors.click,
   BarBodyHit() || BarSlipHit() => SystemMouseCursors.grab,
   LaneBlankHit() => SystemMouseCursors.precise,

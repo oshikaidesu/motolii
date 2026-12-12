@@ -66,7 +66,7 @@ class _DepthToolState extends State<DepthTool> {
               Chip(
                 label: '+ Add Camera',
                 look: ChipLook.action,
-                onTap: () => ensureCameraLayer(ws),
+                onTap: () => ensureCameraLayer(ws, keepTool: true),
               ),
             ],
           ),
@@ -105,10 +105,15 @@ class _DepthToolState extends State<DepthTool> {
               look: ChipLook.flat(WindowTokens.toneCamera),
             ),
             SizedBox(width: Shape.s(8)),
-            Text('${lens.focal.round()} mm', style: TextStyles.value(Grey.g91)),
+            Text(
+              lens.ortho ? 'Ortho' : '${lens.focal.round()} mm',
+              style: TextStyles.value(Grey.g91),
+            ),
             SizedBox(width: Shape.s(8)),
             Text(
-              'f/${lens.fstop.toStringAsFixed(1)}',
+              lens.dofEnabled
+                  ? 'f/${lens.fstop.toStringAsFixed(1)}'
+                  : 'DOF Off',
               style: TextStyles.value(Grey.g91),
             ),
             SizedBox(width: Shape.s(8)),

@@ -2,6 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/workspace/stage/camera_gestures.dart'
+    show cameraTargetOf;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
@@ -20,10 +22,12 @@ const _stageBack = 6.0;
 /// Active camera optics and world-space XZ pose read from the document.
 class DepthLens {
   double focal = 45, focus = 1120, fstop = 22;
-  double eyeX = 0, eyeZ = _stageBack;
-  double lookX = 0, lookZ = 0;
+  double eyeX = 0, eyeY = 0, eyeZ = _stageBack;
+  double lookX = 0, lookY = 0, lookZ = 0;
   double yaw = 0, pitch = 0, distance = 1.0, point = 1.0;
   bool autoFocus = true;
+  bool dofEnabled = false;
+  bool ortho = false;
   int? target;
   int? lockTarget;
 
@@ -32,6 +36,13 @@ class DepthLens {
 
   /// Forward unit vector in XZ (from eye toward look).
   (double, double) get forward => (-math.sin(yaw), -math.cos(yaw));
+
+  /// Full 3D forward unit vector matching camera.cpp R_y(yaw) * R_x(pitch) * (0,0,-1).
+  (double, double, double) get forward3d => (
+    -math.sin(yaw) * math.cos(pitch),
+    math.sin(pitch),
+    -math.cos(yaw) * math.cos(pitch),
+  );
 
   /// Right unit vector in XZ (perpendicular to forward).
   (double, double) get right => (math.cos(yaw), -math.sin(yaw));
@@ -84,13 +95,17 @@ double _liveOrStored(
       at = ws.frame / ws.composition.frameRate,
       p = documentPoint(ws) ?? 1.0;
 
-  final lockId = _liveOrStored(ws, t, 'target', at, 0).round();
-  double tx = 0, tz = 0;
-  if (lockId > 0 && lockId != t && layerWord(ws, lockId, 'kind').isNotEmpty) {
+  final lockId = cameraTargetOf(ws, t);
+  double tx = 0, ty = 0, tz = 0;
+  if (lockId != null &&
+      lockId != t &&
+      layerWord(ws, lockId, 'kind').isNotEmpty) {
     tx = _liveOrStored(ws, lockId, 'x', at, 0);
+    ty = _liveOrStored(ws, lockId, 'y', at, 0);
     tz = _liveOrStored(ws, lockId, 'z', at, 0);
   }
   final lx = tx + _liveOrStored(ws, t, 'x', at, 0),
+      ly = ty + _liveOrStored(ws, t, 'y', at, 0),
       lz = tz + _liveOrStored(ws, t, 'z', at, 0),
       dist = _liveOrStored(ws, t, 'distance', at, 1.0).clamp(0.05, 100.0),
       yawRad = _liveOrStored(ws, t, 'rotate_y', at, 0.0) * math.pi / 180.0,
@@ -98,24 +113,31 @@ double _liveOrStored(
 
   // Matches doc_view_camera_of: eye = look + R_y(yaw) * R_x(pitch) * (0, 0, kStageBack * dist).
   final horiz = _stageBack * dist * math.cos(pitchRad);
-  final ex = lx + horiz * math.sin(yawRad), ez = lz + horiz * math.cos(yawRad);
+  final ex = lx + horiz * math.sin(yawRad),
+      ey = ly - _stageBack * dist * math.sin(pitchRad),
+      ez = lz + horiz * math.cos(yawRad);
 
   final eyePx = _stageBack * dist * p;
   final rawFocal = _liveOrStored(ws, t, 'focal_length', at, 45.0);
   final stop = _liveOrStored(ws, t, 'aperture', at, 0);
   final rawFocus = _liveOrStored(ws, t, 'focus', at, 0);
+  final isOrtho = layerWord(ws, t, 'projection') == 'orthographic';
 
   lens
     ..point = p
     ..eyeX = ex
+    ..eyeY = ey
     ..eyeZ = ez
     ..lookX = lx
+    ..lookY = ly
     ..lookZ = lz
     ..yaw = yawRad
     ..pitch = pitchRad
     ..distance = dist
-    ..lockTarget = lockId > 0 ? lockId : null
+    ..lockTarget = lockId
+    ..ortho = isOrtho
     ..focal = rawFocal > 0 ? rawFocal : 45.0
+    ..dofEnabled = stop > 0
     ..fstop = stop > 0 ? stop : 22
     ..autoFocus = rawFocus <= 0
     ..focus = rawFocus > 0 ? rawFocus * p : eyePx;
@@ -138,9 +160,11 @@ typedef DepthSlab = ({
 List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
   if (!projectOpen(ws)) return const [];
   final at = ws.frame / ws.composition.frameRate, p = documentPoint(ws) ?? 1.0;
-  final (fx, fz) = lens.forward;
+  final frame = ws.frame;
+  final (fx, fy, fz) = lens.forward3d;
   final out = <DepthSlab>[];
   for (final l in ws.layers) {
+    if (l.hidden || frame < l.inF || frame >= l.outF) continue;
     if (l.kind == LayerKind.camera ||
         l.kind == LayerKind.audio ||
         l.kind == LayerKind.light ||
@@ -158,11 +182,13 @@ List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
     // 2D layers always stick to the viewing camera and have no fixed world position on the radar.
     if (layerWord(ws, l.id, 'space') == '2d') continue;
     final x = _liveOrStored(ws, l.id, 'x', at, 0.0);
+    final y = _liveOrStored(ws, l.id, 'y', at, 0.0);
     final z = _liveOrStored(ws, l.id, 'z', at, 0.0);
     final yaw = _liveOrStored(ws, l.id, 'rotate_y', at, 0.0) * math.pi / 180.0;
     final scaleX = _liveOrStored(ws, l.id, 'scale_x', at, 1.0).abs();
     final widthUnits = math.max(0.35, scaleX * 1.4);
-    final depthUnits = (x - lens.eyeX) * fx + (z - lens.eyeZ) * fz;
+    final depthUnits =
+        (x - lens.eyeX) * fx + (y - lens.eyeY) * fy + (z - lens.eyeZ) * fz;
     out.add((
       id: l.id,
       name: l.name,

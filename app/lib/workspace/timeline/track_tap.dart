@@ -116,7 +116,9 @@ class TrackTapSelection {
           return;
         }
         selectTimelineKeyframe(ws, key, add: k.add, span: k.span);
-      case BarTrimHit(:final layer) || BarBodyHit(:final layer):
+      case BarTrimHit(:final layer) ||
+          BarFadeHit(:final layer) ||
+          BarBodyHit(:final layer):
         _selectBarOnDown(ws, layer.id, k);
       case EmptyTrackHit(:final layer, :final locked):
         if (layer != null && locked) {

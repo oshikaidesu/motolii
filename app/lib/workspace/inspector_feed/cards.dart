@@ -271,15 +271,14 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
           weight: weight,
         );
       }
-      final idx = others.values.toList().indexOf(stored),
-          opts = ['None', ...others.keys];
+      final opts = ['None', ...others.keys];
       return Parameter(
         id: n,
         label: shownLabel,
         look: ParameterLook.choice,
         min: 0,
         max: opts.length - 1.0,
-        def: (idx + 1).toDouble(),
+        def: 0.0,
         options: opts,
         advanced: advanced,
         fold: fold,
@@ -297,7 +296,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
         look: ParameterLook.choice,
         min: 0,
         max: opts.length - 1.0,
-        def: math.max(0, words.indexOf(layerWord(ws, t, n))).toDouble(),
+        def: 0.0,
         options: opts,
         advanced: advanced,
         fold: fold,
@@ -352,7 +351,12 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
         look: look,
         min: look == ParameterLook.toggle ? 0 : lo,
         max: look == ParameterLook.toggle ? 1 : hi,
-        def: shownNumber(ws, t, n, layerValue(ws, t, n, at) ?? lo0),
+        def: shownNumber(
+          ws,
+          t,
+          n,
+          layerUsual(ws, t, n) ?? layerValue(ws, t, n, at) ?? lo0,
+        ),
         unit: unit,
         dec: inferDecimals(
           whole: whole,

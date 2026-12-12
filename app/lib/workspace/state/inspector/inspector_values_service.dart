@@ -59,6 +59,10 @@ double shownNumber(WorkspaceController ws, int t, String n, double v) {
   return v * k + f;
 }
 
+/// Engine-reported default (usual) document number for [n] on layer [t].
+double? layerUsual(WorkspaceController ws, int t, String n) =>
+    ws.inside?.usual(t, n);
+
 /// Inspector display number → document value.
 double _unshown(WorkspaceController ws, int t, String n, double x) {
   final (k, f) = ws.inside!.reading(t, n);
@@ -605,6 +609,7 @@ double _onCard(WorkspaceController ws, int t, String n, double at) {
       final pos = others.indexOf(stored);
       return (pos >= 0 ? pos + 2 : 0).toDouble();
     }
+    if (stored > 0 && !others.contains(stored)) return -1.0;
     return (others.indexOf(stored) + 1).toDouble();
   }
   return m.words(t, n).isEmpty

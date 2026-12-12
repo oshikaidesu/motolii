@@ -13,6 +13,7 @@
 #include "core/layer_traits.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/bodies.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"
 #include "document/marks.h"
@@ -256,6 +257,13 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   if (d.isolated_group > 0 && !d.video_export.writing &&
       layer == d.isolated_group)
     return math::mat4{};
+  // Camera layers use Y-X-Z rotation order and Z-target anchor in
+  // doc_view_camera_of; return the exact same world frame so children parented
+  // to a camera never detach.
+  if (doc_literal_word(d, layer, "kind") == "camera") {
+    const DocViewCamera v = doc_view_camera_of(d, layer, now);
+    return math::mat4::translation(v.look) * v.round;
+  }
   // The time itself, before the copy's delay is subtracted. What places the
   // copies is evaluated at this time.
   const double said = now;

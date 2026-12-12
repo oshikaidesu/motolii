@@ -456,8 +456,9 @@ class ProjectReader {
       [
         for (final n in m.values(t))
           if (m.shown(n) case final s? when s.look == 'thing')
-            if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
-              (s.label, o),
+            if (m.keyTimes(t, n).isEmpty)
+              if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
+                (s.label, o),
         for (final o in groupLinks)
           if (o > 0 && o != t && m.has(o)) ('Linked', o),
       ];

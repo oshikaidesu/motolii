@@ -14,6 +14,8 @@ import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show
         cameraAlignToView,
+        cameraCenterOffset,
+        cameraFocusEditView,
         cameraReleaseTarget,
         cameraResetTilt,
         cameraTargetOf,
@@ -138,7 +140,14 @@ class OptionsStrip extends StatelessWidget {
   }
 
   List<Widget> _cameraStrip(BuildContext c, WorkspaceController ws) {
-    final cam = stageCameraLayer(ws, ws.selected);
+    final cam = stageCameraLayer(ws, ws.freeEye ? ws.selected : null);
+    final camLayers = [
+      for (final l in ws.layers)
+        if (l.kind == LayerKind.camera) l,
+    ];
+    final camName = cam == null
+        ? null
+        : camLayers.where((l) => l.id == cam).firstOrNull?.name;
     final editPresets = Forms.worn.segment(
       c,
       ChoiceSpec(
@@ -167,7 +176,7 @@ class OptionsStrip extends StatelessWidget {
         Forms.worn.segment(
           c,
           ChoiceSpec(
-            labels: const ['Stage', 'Edit'],
+            labels: const ['Camera', 'Edit'],
             selected: ws.freeEye ? 1 : 0,
             onSelect: (i) => ws.setOverview(i == 1),
           ),
@@ -175,11 +184,27 @@ class OptionsStrip extends StatelessWidget {
         if (ws.freeEye) editPresets,
       ];
     }
+    final at = ws.frame / ws.composition.frameRate;
     final targetId = cameraTargetOf(ws, cam);
     final targetLayer = targetId == null
         ? null
         : ws.layers.where((l) => l.id == targetId).firstOrNull;
+    final tilted =
+        (layerValue(ws, cam, 'rotate_x', at) ?? 0).abs() > 0.05 ||
+        (layerValue(ws, cam, 'rotate_y', at) ?? 0).abs() > 0.05;
+    final hasOffset =
+        targetId != null &&
+        ((layerValue(ws, cam, 'x', at) ?? 0).abs() > 1e-4 ||
+            (layerValue(ws, cam, 'y', at) ?? 0).abs() > 1e-4 ||
+            (layerValue(ws, cam, 'z', at) ?? 0).abs() > 1e-4);
     return [
+      if (camLayers.length > 1 && camName != null)
+        Chip(
+          label: camName,
+          dot: WindowTokens.toneCamera,
+          look: ChipLook.flat(WindowTokens.toneCamera),
+          onTap: () => ws.select(cam),
+        ),
       Forms.worn.segment(
         c,
         ChoiceSpec(
@@ -192,20 +217,32 @@ class OptionsStrip extends StatelessWidget {
       if (ws.freeEye) ...[
         editPresets,
         Chip(
+          key: const ValueKey('ws-camera-focus-chip'),
+          label: 'Focus (F)',
+          onTap: () => cameraFocusEditView(ws),
+        ),
+        Chip(
           key: const ValueKey('ws-camera-align-chip'),
           label: 'Match View',
           look: ChipLook.action,
           onTap: () => cameraAlignToView(ws, cam),
         ),
       ],
-      Chip(label: 'Flat 0°', onTap: () => cameraResetTilt(ws, cam)),
-      if (targetLayer != null)
+      if (tilted) Chip(label: 'Flat 0°', onTap: () => cameraResetTilt(ws, cam)),
+      if (targetLayer != null) ...[
         Chip(
           label: '${targetLayer.name} ×',
           dot: WindowTokens.toneCamera,
           look: ChipLook.tool,
           onTap: () => cameraReleaseTarget(ws, cam),
         ),
+        if (hasOffset)
+          Chip(
+            key: const ValueKey('ws-camera-center-offset'),
+            label: 'Center',
+            onTap: () => cameraCenterOffset(ws, cam),
+          ),
+      ],
     ];
   }
 
@@ -219,9 +256,7 @@ class OptionsStrip extends StatelessWidget {
 
   int get _tool => tool.clamp(0, stageTools.length - 1);
 
-  bool get _cameraActive =>
-      _tool == toolCamera ||
-      (_tool == toolSelect && layer?.kind == LayerKind.camera);
+  bool get _cameraActive => _tool == toolCamera;
 
   List<Widget> _items(BuildContext c) =>
       _cameraActive ? _cameraStrip(c, ws) : _joined(c, ws, paintOf(ws));

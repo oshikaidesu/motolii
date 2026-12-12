@@ -2226,9 +2226,52 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     if (!p || !p->hasNumeric) return record(otherwise);
     const size_t n = p->key_count();
     const double stepped = doc_stepped_count(d, layer, n, at);
-    double held = p->key_value(0);
-    for (size_t i = 0; i < n && p->key_time(i) <= stepped + 1e-9; ++i)
-      held = p->key_value(i);
+    const bool shifted = d.held.bar_from_start.count(layer) != 0 &&
+                         std::fabs(d.held.bar_shift) > 1e-12;
+    const auto mvIt = d.held.key_moves.find(layer);
+    bool hasMoves = false;
+    if (mvIt != d.held.key_moves.end()) {
+      for (const auto& m : mvIt->second) {
+        if (m.property.empty() || m.property == "target") {
+          hasMoves = true;
+          break;
+        }
+      }
+    }
+    if (!shifted && !hasMoves) {
+      double held = p->key_value(0);
+      for (size_t i = 0; i < n && p->key_time(i) <= stepped + 1e-9; ++i)
+        held = p->key_value(i);
+      return record((double)std::llround(held));
+    }
+    std::vector<std::pair<double, double>> kvs;
+    kvs.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+      double t = p->key_time(i);
+      if (shifted) t = std::max(0.0, t + d.held.bar_shift);
+      kvs.emplace_back(t, p->key_value(i));
+    }
+    if (hasMoves) {
+      for (const auto& m : mvIt->second) {
+        if (!m.property.empty() && m.property != "target") continue;
+        for (auto& kv : kvs) {
+          if (std::fabs(kv.first - m.from) <= 1e-4) {
+            kv.first = std::max(0.0, m.to);
+            break;
+          }
+        }
+      }
+    }
+    std::stable_sort(
+        kvs.begin(), kvs.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    double held = kvs.front().second;
+    for (const auto& kv : kvs) {
+      if (kv.first <= stepped + 1e-9)
+        held = kv.second;
+      else
+        break;
+    }
     return record((double)std::llround(held));
   }
   double val = doc_eval_held_prop(d, layer, name, p, at, otherwise);

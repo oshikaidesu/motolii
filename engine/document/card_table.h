@@ -40,8 +40,8 @@ inline const DocCard doc_cards[] = {
      "scale_y scale_z rotate_x rotate_y rotate opacity",
      nullptr, nullptr, false, false, core::kMaskPlaced},
     {"Camera",
-     "target distance focal_length projection shift_x shift_y focus aperture "
-     "blur_level",
+     "target distance focal_length aperture focus blur_level projection "
+     "shift_x shift_y",
      nullptr, nullptr, false, false, core::kMaskCamera},
     {"Blending", "blend clip clip_matte clip_invert clip_feather"},
     {"Text",

@@ -20,6 +20,7 @@
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
 #include "document/edit/paths.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
@@ -39,6 +40,8 @@ namespace math = filament::math;
 
 bool doc_hold(Doc& d, int layer) {
   if (!doc_knows(d, layer)) return false;
+  if (doc_effectively_locked(d, layer))
+    return d.error = "layer is locked", false;
   if (d.video_export.writing)
     return d.error =
                "the document is being written as a film: nothing is held until "
@@ -784,6 +787,113 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (!inPlaceOk) {
       ok = doc_match(d);
       matched = true;
+    }
+  } else if (!strcmp(by, "cam_pan")) {
+    // Camera View pan: drags the world under the pointer by moving the camera's
+    // look point opposite to pointer travel along the camera's own local XY.
+    if (!d.stage || !d.stage->camera)
+      return d.error = "no stage camera", false;
+    if (!h.from.count(" point"))
+      h.from[" point"] = doc_point(d, h.layer, now);
+    const double point = std::max(1e-3, h.from[" point"]);
+    const DocCameraFrame frame = doc_camera_frame_world(
+        d, h.layer, now, (int)d.stage->w, (int)d.stage->h);
+    const math::double3 worldDelta =
+        frame.round.upperLeft() * math::double3{-a / point, b / point, 0.0};
+    const math::mat3 above = doc_above(d, h.layer, now).upperLeft();
+    const double det = dot(above[0], cross(above[1], above[2]));
+    const math::double3 delta =
+        std::fabs(det) > 1e-9 ? (inverse(above) * worldDelta) : worldDelta;
+    const double x0 = was_base("x"), y0 = was_base("y"), z0 = was_base("z");
+    ok = tries("x", x0 + delta.x) && tries("y", y0 + delta.y) &&
+         tries("z", z0 + delta.z);
+  } else if (!strcmp(by, "cam_frame") || !strcmp(by, "cam_roll")) {
+    // Ray-plane intersection on the camera's Boxcam frame plane for exact
+    // foreshortening-proof distance resize (`cam_frame`) and continuous
+    // unwrapped roll (`cam_roll`) without behind-camera flips or 360 jumps.
+    if (!d.stage || !d.stage->camera || d.stage->w == 0 || d.stage->h == 0)
+      return d.error = "no stage camera", false;
+    const Stage& st = *d.stage;
+    if (!h.from.count(" cf_nx")) {
+      const DocCameraFrame f0 =
+          doc_camera_frame_world(d, h.layer, now, (int)st.w, (int)st.h);
+      const math::double3 normal =
+          normalize((f0.round * math::double4{0, 0, 1, 0}).xyz);
+      const double hw = std::max(1e-5, length(f0.rightVec));
+      const double hh = std::max(1e-5, length(f0.upVec));
+      const math::double3 rx = f0.rightVec / hw;
+      const math::double3 ry = f0.upVec / hh;
+      h.from[" cf_cx"] = f0.frameCenter.x;
+      h.from[" cf_cy"] = f0.frameCenter.y;
+      h.from[" cf_cz"] = f0.frameCenter.z;
+      h.from[" cf_nx"] = normal.x;
+      h.from[" cf_ny"] = normal.y;
+      h.from[" cf_nz"] = normal.z;
+      h.from[" cf_rx"] = rx.x;
+      h.from[" cf_ry"] = rx.y;
+      h.from[" cf_rz"] = rx.z;
+      h.from[" cf_ux"] = ry.x;
+      h.from[" cf_uy"] = ry.y;
+      h.from[" cf_uz"] = ry.z;
+      h.from[" cf_hw"] = hw;
+      h.from[" cf_hh"] = hh;
+      (void)was_base("distance");
+      (void)was_base("rotate");
+    }
+    const math::double3 center{h.from[" cf_cx"], h.from[" cf_cy"],
+                               h.from[" cf_cz"]};
+    const math::double3 normal{h.from[" cf_nx"], h.from[" cf_ny"],
+                               h.from[" cf_nz"]};
+    const math::double3 rAxis{h.from[" cf_rx"], h.from[" cf_ry"],
+                              h.from[" cf_rz"]};
+    const math::double3 uAxis{h.from[" cf_ux"], h.from[" cf_uy"],
+                              h.from[" cf_uz"]};
+    const double hw = h.from[" cf_hw"], hh = h.from[" cf_hh"];
+    // Unproject composition pixel (a, b) through the active stage camera.
+    const double ndcX = (2.0 * a / double(st.w)) - 1.0;
+    const double ndcY = 1.0 - (2.0 * b / double(st.h));
+    const math::mat4 P =
+        st.desk.active ? st.desk.was : st.camera->getProjectionMatrix();
+    const math::mat4 invVP = inverse(P * st.camera->getViewMatrix());
+    const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
+    const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 1.0, 1.0};
+    if (std::fabs(pNear.w) > 1e-9 && std::fabs(pFar.w) > 1e-9) {
+      const math::double3 o = pNear.xyz / pNear.w;
+      const math::double3 dir = (pFar.xyz / pFar.w) - o;
+      const double denom = dot(dir, normal);
+      if (std::fabs(denom) > 1e-6) {
+        const double tHit = dot(center - o, normal) / denom;
+        const math::double3 hit = o + dir * tHit;
+        const math::double3 rel = hit - center;
+        const double lx = dot(rel, rAxis);
+        const double ly = dot(rel, uAxis);
+        if (!strcmp(by, "cam_frame")) {
+          const double rNow = std::hypot(lx / hw, ly / hh);
+          if (!h.from.count(" cf_r0")) {
+            h.from[" cf_r0"] = std::max(0.15, rNow);
+          }
+          const double ratio =
+              std::clamp(rNow / std::max(0.15, h.from[" cf_r0"]), 0.05, 50.0);
+          const double nextDist =
+              std::clamp(was_base("distance") * ratio, 0.05, 100.0);
+          ok = tries("distance", nextDist);
+        } else {
+          const double ang = std::atan2(ly, lx);
+          if (!h.from.count(" cf_last")) {
+            h.from[" cf_last"] = ang;
+            h.from[" cf_acc"] = 0.0;
+          }
+          const double last = h.from[" cf_last"];
+          const double dAng =
+              std::atan2(std::sin(ang - last), std::cos(ang - last));
+          const double acc = h.from[" cf_acc"] + dAng;
+          h.from[" cf_last"] = ang;
+          h.from[" cf_acc"] = acc;
+          const double rawTo = was_base("rotate") + acc * 360.0 / (double)TAU;
+          const double to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
+          ok = tries("rotate", to);
+        }
+      }
     }
   } else if (!strcmp(by, "bar")) {
     // Move the layer (plus any descendants or multi-selected bar members) and

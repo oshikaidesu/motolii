@@ -63,7 +63,7 @@ final hostCards =
         drawn: CameraBody.drawn,
         absorbs: const {},
         body: (card) => CameraBody(card),
-        fold: null,
+        fold: (card) => CameraFold(card),
       ),
       'Room': (
         drawn: RoomBody.drawn,

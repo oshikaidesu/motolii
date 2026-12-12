@@ -13,9 +13,9 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
-    show documentNow;
+    show documentNow, documentPoint;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBounds, layerValue;
+    show layerBounds, layerValue, layerValueOrShown;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
@@ -641,8 +641,9 @@ class StageDrag extends ChangeNotifier {
       return;
     }
     if (h.by == 'cam_pan') {
-      // Camera pan uses Shift as the Orbit<->Pan modifier, so never apply Shift axis-lock here.
-      ws.live.update('place', all.dx, all.dy);
+      // Camera View pan moves the camera opposite to pointer travel via C++
+      // `cam_pan` (camera-local XY, foreshortening & parent safe).
+      ws.live.update('cam_pan', all.dx, all.dy);
       held = (from: h.from, moved: true, by: 'cam_pan');
       notifyListeners();
       return;
@@ -724,9 +725,36 @@ class StageDrag extends ChangeNotifier {
     }
   }
 
-  /// Readout for the current drag: position, size, rotation or anchor.
+  /// Readout for the current drag: position, size, rotation, anchor, or camera optics.
   String? heldSays(String? by) {
-    final ws = _stage.workspace, t = _stage.selected;
+    final ws = _stage.workspace;
+    if (by == 'cam_pan' ||
+        by == 'orbit' ||
+        by == 'gizmo frame' ||
+        by == 'gizmo roll') {
+      if (ws.freeEye && by == 'orbit') {
+        return 'Y ${ws.eye[0].round()}° · P ${ws.eye[1].round()}°';
+      }
+      final cam = stageCameraLayer(ws, ws.freeEye ? _stage.selected : null);
+      if (cam == null) return null;
+      final at = ws.frame / ws.composition.frameRate;
+      return switch (by) {
+        'gizmo frame' =>
+          'Dist ${(layerValueOrShown(ws, cam, 'distance', at) ?? 1.0).toStringAsFixed(2)}×',
+        'gizmo roll' =>
+          'Roll ${((layerValueOrShown(ws, cam, 'rotate', at) ?? 0.0) % 360).round()}°',
+        'orbit' =>
+          'Y ${(layerValueOrShown(ws, cam, 'rotate_y', at) ?? 0.0).round()}° · P ${-(layerValueOrShown(ws, cam, 'rotate_x', at) ?? 0.0).round()}°',
+        'cam_pan' => () {
+          final p = documentPoint(ws) ?? 1.0;
+          final x = ((layerValueOrShown(ws, cam, 'x', at) ?? 0.0) * p).round();
+          final y = (-(layerValueOrShown(ws, cam, 'y', at) ?? 0.0) * p).round();
+          return '$x, $y px';
+        }(),
+        _ => null,
+      };
+    }
+    final t = _stage.selected;
     final f = t == null ? null : layerBounds(ws, t);
     if (f == null || f.length < 7 || !f.take(7).every((v) => v.isFinite)) {
       return null;

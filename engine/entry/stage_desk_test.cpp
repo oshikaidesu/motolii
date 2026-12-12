@@ -418,5 +418,57 @@ TEST(StageDesk, CameraReleaseTargetOrthoProjectionAndEditViewInvariants) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
+TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+
+  // 1. Multi-camera Cinemachine opacity blend: bottom camera A at x=0, f/0 (off),
+  //    top camera B at x=4, distance=2, aperture=2.0, opacity=0.5.
+  const int camA = doc_add(d, "camera", "camera");
+  const int camB = doc_add(d, "camera", "camera");
+  ASSERT_GT(camA, 0);
+  ASSERT_GT(camB, 0);
+  ASSERT_TRUE(doc_set(d, camA, "x", 0.0));
+  ASSERT_TRUE(doc_set(d, camA, "distance", 1.0));
+  ASSERT_TRUE(doc_set(d, camB, "x", 4.0));
+  ASSERT_TRUE(doc_set(d, camB, "distance", 2.0));
+  ASSERT_TRUE(doc_set(d, camB, "aperture", 2.0));
+  ASSERT_TRUE(doc_set(d, camB, "opacity", 0.5));
+  env.Sync(0.0);
+
+  const DocCameraFrame mid = doc_blended_camera_of(d, 0.0, (int)s.w, (int)s.h);
+  EXPECT_TRUE(mid.blended);
+  EXPECT_NEAR(mid.look.x, 2.0, 1e-5);
+  EXPECT_NEAR(mid.far, 1.5, 1e-5);
+  // Aperture blends in 1/f (CoC) space: lerp(0, 1/2.0, 0.5) = 0.25 -> f/4.0.
+  EXPECT_NEAR(mid.aperture, 4.0, 1e-4);
+
+  // opacity=0 skips camB completely so camA stays active.
+  ASSERT_TRUE(doc_set(d, camB, "opacity", 0.0));
+  env.Sync(0.0);
+  const DocCameraFrame skip = doc_blended_camera_of(d, 0.0, (int)s.w, (int)s.h);
+  EXPECT_FALSE(skip.blended);
+  EXPECT_EQ(skip.activeCamera, camA);
+  EXPECT_NEAR(skip.look.x, 0.0, 1e-5);
+
+  // 2. Lens shift 2x consistency between Filament projection and doc_camera_frame_world.
+  ASSERT_TRUE(doc_set(d, camA, "shift_x", 0.2));
+  ASSERT_TRUE(doc_set(d, camA, "shift_y", -0.1));
+  env.Sync(0.0);
+  const DocCameraFrame shifted =
+      doc_camera_frame_world(d, camA, 0.0, (int)s.w, (int)s.h);
+  const filament::math::double2 centerPx = doc_seen(d, shifted.frameCenter);
+  EXPECT_NEAR(centerPx.x, double(s.w) * 0.5, 1.0);
+  EXPECT_NEAR(centerPx.y, double(s.h) * 0.5, 1.0);
+
+  // 3. Locked camera is rejected by doc_hold immediately.
+  ASSERT_TRUE(doc_set(d, camA, "lock", 1.0));
+  EXPECT_FALSE(doc_hold(d, camA));
+  ASSERT_TRUE(doc_set(d, camA, "lock", 0.0));
+  EXPECT_TRUE(doc_hold(d, camA));
+  d.held = DocHeld{};
+}
+
 }  // namespace
 }  // namespace motolii

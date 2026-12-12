@@ -14,7 +14,8 @@ import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
+import 'package:motolii/inspector/inspector_state.dart'
+    show KeyframeState, LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
@@ -524,22 +525,44 @@ class _ValuesCardState extends State<ValuesCard> {
           }
           return [
             for (final (gi, (label, items)) in groups.indexed)
-              InspectorFold(
-                triggerKey: gi == 0
-                    ? null
-                    : ValueKey('card-fold:${card.name}:$label'),
-                label: label,
-                open: gi == 0 ? adv : (doc.flags['$k.fold.$label'] ?? false),
-                onChanged: (v) =>
-                    doc.flag(gi == 0 ? '$k.adv' : '$k.fold.$label', v),
-                panel: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (gi == 0) ?host?.fold?.call(card),
-                    if (items.isNotEmpty) ParameterGrid(items),
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  for (final p in items) ...[
+                    doc.watch(InspectorKey.value(p.id)),
+                    doc.watch(InspectorKey.keyed(InspectorKey.value(p.id))),
                   ],
-                ),
+                ]),
+                builder: (_, _) {
+                  final hasActive = items.any((p) {
+                    final vid = InspectorKey.value(p.id);
+                    if ((doc.keys[vid] ?? KeyframeState.off) !=
+                        KeyframeState.off) {
+                      return true;
+                    }
+                    final cur = doc.get(vid);
+                    return cur != null && (cur - p.def).abs() > 1e-4;
+                  });
+                  return InspectorFold(
+                    triggerKey: gi == 0
+                        ? null
+                        : ValueKey('card-fold:${card.name}:$label'),
+                    label: label,
+                    active: hasActive,
+                    open: gi == 0
+                        ? adv
+                        : (doc.flags['$k.fold.$label'] ?? false),
+                    onChanged: (v) =>
+                        doc.flag(gi == 0 ? '$k.adv' : '$k.fold.$label', v),
+                    panel: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (gi == 0) ?host?.fold?.call(card),
+                        if (items.isNotEmpty) ParameterGrid(items),
+                      ],
+                    ),
+                  );
+                },
               ),
           ];
         }(),

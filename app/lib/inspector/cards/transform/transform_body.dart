@@ -8,6 +8,7 @@ import 'package:motolii/inspector/controls/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/transform/row_marks.dart';
 import 'package:motolii/inspector/cards/transform/transform_canvas.dart';
@@ -62,6 +63,7 @@ class TransformBody extends StatelessWidget {
     final opacityId = InspectorKey.value('opacity');
     final parentId = InspectorKey.value('parent');
     final postProcessId = InspectorKey.value('post_process');
+    final targetId = InspectorKey.value('target');
     final space = params[spaceId];
     final linked = doc.flags['transform.link'] ?? true;
     Widget field(String id, {ValueChanged<double>? onSet}) =>
@@ -74,8 +76,11 @@ class TransformBody extends StatelessWidget {
         doc.watch(parentId),
         doc.watch(postProcessId),
         doc.watch(spaceId),
+        doc.watch(targetId),
       ]),
       builder: (context, _) {
+        final isCamera = doc.kind == LayerKind.camera;
+        final isTracking = isCamera && (doc.get(targetId) ?? 0.0) != 0.0;
         final pos = [
           for (final id in [xId, yId, zId])
             if (params.containsKey(id)) id,
@@ -123,7 +128,7 @@ class TransformBody extends StatelessWidget {
               TransformRow(
                 mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
                 hot: TransformZone.move,
-                label: 'Position',
+                label: isTracking ? 'Offset' : 'Position',
                 unit: params[xId]?.unit ?? '',
                 cells: [for (final id in pos) field(id)],
               ),
@@ -180,7 +185,7 @@ class TransformBody extends StatelessWidget {
               TransformRow(
                 mark: (c, s) =>
                     drawOpacity(c, s, Grey.g76, doc.get(opacityId) ?? 100),
-                label: 'Opacity',
+                label: isCamera ? 'Blend' : 'Opacity',
                 unit: op.unit,
                 cells: [field(opacityId)],
               ),

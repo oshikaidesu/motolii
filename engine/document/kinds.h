@@ -69,7 +69,7 @@ inline const DocValue doc_values[] = {
     {"focus", "camera", 0, 1e4, true, nullptr},
     {"aperture", "camera", 0, 64, true, nullptr},
     {"blur_level", "camera", 0, 100, true, nullptr},
-    {"opacity", "video image text shape solid", 0, 1, true, nullptr},
+    {"opacity", "video image text shape solid camera", 0, 1, true, nullptr},
     {"clip", doc_visible_kinds, 0, 1, false, nullptr},
     // Clipped by the flat layer before it (the render code's matte).
     // clip_matte: alpha or luma. clip_feather: edge softness in screen points.

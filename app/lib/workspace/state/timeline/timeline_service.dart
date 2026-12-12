@@ -588,3 +588,40 @@ void duplicateTime(WorkspaceController ws, int fromF, int toF) {
   }
   ws.after(m.endUndoGroup());
 }
+
+/// Commits an opacity fade-in (`isHead=true`) or fade-out (`isHead=false`) ramp
+/// on [layerId] using standard `opacity` keyframes in a single undo group.
+void commitBarOpacityFade(
+  WorkspaceController ws, {
+  required int layerId,
+  required bool isHead,
+  required int inF,
+  required int outF,
+  required int origFrames,
+  required int frames,
+}) {
+  final m = ws.inside;
+  if (m == null || frames == origFrames) return;
+  final fps = ws.composition.frameRate;
+  m.later('together', number: 1);
+  if (origFrames > 0) {
+    final oldEndSec = (isHead ? inF + origFrames : outF - origFrames) / fps;
+    m.later('unkey_batch', word: '$layerId\topacity\t$oldEndSec\n');
+  }
+  if (frames > 0) {
+    final aSec = isHead ? inF / fps : (outF - frames) / fps;
+    final bSec = isHead ? (inF + frames) / fps : outF / fps;
+    final aVal = isHead ? 0.0 : 1.0;
+    final bVal = isHead ? 1.0 : 0.0;
+    m.later(
+      'paste_keys',
+      word:
+          '$layerId\topacity\t$aSec\t$aVal\tBezier 0.42 0 0.58 1\n'
+          '$layerId\topacity\t$bSec\t$bVal\n',
+    );
+  } else {
+    final edgeSec = (isHead ? inF : outF) / fps;
+    m.later('paste_keys', word: '$layerId\topacity\t$edgeSec\t1.0\n');
+  }
+  ws.after(m.later('together', number: 0), (_, _) => ws.reread());
+}

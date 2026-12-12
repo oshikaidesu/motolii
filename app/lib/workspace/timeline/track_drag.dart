@@ -15,6 +15,8 @@ import 'package:motolii/workspace/state/ease/ease_writes.dart'
 import 'package:motolii/workspace/state/layer.dart' show SelectedKeyframe;
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    show commitBarOpacityFade;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
@@ -178,6 +180,19 @@ class TrackDrag extends ChangeNotifier {
 
   /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
   VoidCallback? onDragStateChanged;
+
+  // Live opacity fade-in / fade-out drag on a bar's upper corner handle.
+  ({int layerId, bool isHead, int inF, int outF, int origFrames, int frames})?
+  _fadeDrag;
+
+  /// Live preview fade duration in frames for [layerId] while dragging its fade corner.
+  int previewFade(int layerId, {required bool isHead, required int fallback}) {
+    final fd = _fadeDrag;
+    if (fd != null && fd.layerId == layerId && fd.isHead == isHead) {
+      return fd.frames;
+    }
+    return fallback;
+  }
 
   // Ableton-style Option+drag curve bending directly on an open property lane segment.
   ({int layerId, String property, double atSec, double startY, double sign})?
@@ -387,6 +402,25 @@ class TrackDrag extends ChangeNotifier {
   /// Drag update: pure local math + CustomPainter repaint only (no widget rebuilds or SQLite writes).
   void move(Offset p, {bool fromAutoScroll = false}) {
     _dragPointer = p;
+    if (_fadeDrag case final fd?) {
+      final f = _viewport.view.frameAt(p.dx).round();
+      final maxLen = math.max(0, fd.outF - fd.inF);
+      final next = fd.isHead
+          ? (f - fd.inF).clamp(0, maxLen)
+          : (fd.outF - f).clamp(0, maxLen);
+      if (next != fd.frames) {
+        _fadeDrag = (
+          layerId: fd.layerId,
+          isHead: fd.isHead,
+          inF: fd.inF,
+          outF: fd.outF,
+          origFrames: fd.origFrames,
+          frames: next,
+        );
+        notifyListeners();
+      }
+      return;
+    }
     if (_curveBend case final bend?) {
       final ws = workspace;
       if (ws == null || !projectOpen(ws)) return;
@@ -444,6 +478,7 @@ class TrackDrag extends ChangeNotifier {
   void _onLiveCancelled() {
     _bars.clearOnCancel(workspace);
     _dragPointer = null;
+    _fadeDrag = null;
     _curveBend = null;
     _curveBendEase = null;
     _keys.clear();
@@ -460,6 +495,24 @@ class TrackDrag extends ChangeNotifier {
     if (!keep) {
       _clearPointerState();
       _tap.clearPending();
+    }
+    if (_fadeDrag case final fd?) {
+      _fadeDrag = null;
+      final ws = workspace;
+      if (keep && ws != null && projectOpen(ws) && fd.frames != fd.origFrames) {
+        commitBarOpacityFade(
+          ws,
+          layerId: fd.layerId,
+          isHead: fd.isHead,
+          inF: fd.inF,
+          outF: fd.outF,
+          origFrames: fd.origFrames,
+          frames: fd.frames,
+        );
+      }
+      onDragStateChanged?.call();
+      notifyListeners();
+      return;
     }
     if (_curveBend case final bend?) {
       final ease = _curveBendEase;
@@ -614,6 +667,40 @@ class TrackDrag extends ChangeNotifier {
           kind: SpanDragKind.slip,
           p: p,
           onCancel: _onLiveCancelled,
+        );
+        return true;
+      case BarFadeHit(:final layer, :final isHead):
+        final fps = ws.composition.frameRate;
+        final opLane = layer.lanes
+            .where((a) => a.name == 'opacity')
+            .firstOrNull;
+        var curFade = 0;
+        if (opLane != null &&
+            opLane.at.length >= 2 &&
+            opLane.values.length == opLane.at.length) {
+          final kf = [for (final s in opLane.at) (s * fps).round()];
+          if (isHead &&
+              (kf.first - layer.inF).abs() <= 1 &&
+              opLane.values.first <= 0.05 &&
+              opLane.values[1] >= 0.95) {
+            curFade = (kf[1] - layer.inF).clamp(0, layer.outF - layer.inF);
+          } else if (!isHead &&
+              (kf.last - layer.outF).abs() <= 1 &&
+              opLane.values.last <= 0.05 &&
+              opLane.values[kf.length - 2] >= 0.95) {
+            curFade = (layer.outF - kf[kf.length - 2]).clamp(
+              0,
+              layer.outF - layer.inF,
+            );
+          }
+        }
+        _fadeDrag = (
+          layerId: layer.id,
+          isHead: isHead,
+          inF: layer.inF,
+          outF: layer.outF,
+          origFrames: curFade,
+          frames: curFade,
         );
         return true;
       case BarTrimHit(:final layer, :final isHead):

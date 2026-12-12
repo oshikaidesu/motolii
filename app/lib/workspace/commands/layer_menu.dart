@@ -17,7 +17,12 @@ import 'package:motolii/workspace/commands/menu_bar.dart' show WorkspaceMenus;
 import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart'
     show easeCopied;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
+    show
+        cameraAddFollow,
+        cameraFrameLayer,
+        cameraLockTarget,
+        cameraReleaseTarget,
+        cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
@@ -71,19 +76,27 @@ List<ContextMenuItem> layerContextMenu(
       ),
       const ContextMenuItem.rule(),
     ],
-    if (cam != null) ...[
+    if (l.kind != LayerKind.camera) ...[
+      if (cam != null)
+        ContextMenuItem(
+          'Frame Layer (Camera)',
+          () => cameraFrameLayer(ws, cam, l.id),
+        ),
       ContextMenuItem(
-        lockedHere ? 'Release Camera Target' : 'Focus Camera Here',
-        () {
-          if (lockedHere) {
-            cameraReleaseTarget(ws, cam);
-            ws.notice = 'Camera target released';
-          } else {
-            cameraLockTarget(ws, cam, l.id);
-            ws.notice = 'Camera locked on ${l.name}';
-          }
-        },
+        'Add Follow Camera',
+        () => cameraAddFollow(ws, targetId: l.id),
       ),
+      if (cam != null)
+        ContextMenuItem(
+          lockedHere ? 'Release Camera Target' : 'Track with Camera',
+          () {
+            if (lockedHere) {
+              cameraReleaseTarget(ws, cam);
+            } else {
+              cameraLockTarget(ws, cam, l.id, keepFraming: true);
+            }
+          },
+        ),
       const ContextMenuItem.rule(),
     ],
     ContextMenuItem('Rename…', () {

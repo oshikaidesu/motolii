@@ -462,7 +462,40 @@ class TimelineRows extends ChangeNotifier {
         (color: g.tone, isLast: lastRowOfGroup[g.id] == rowIdx),
     ];
 
+    /// Extracts standard opacity fade-in / fade-out frame spans from the
+    /// layer's existing `opacity` keyframe lane (zero duplicate properties).
+    (int, int) opacityFadesOf(Layer l, double fps) {
+      final lane = l.lanes.where((a) => a.name == 'opacity').firstOrNull;
+      if (lane == null ||
+          lane.at.length < 2 ||
+          lane.values.length != lane.at.length) {
+        return (0, 0);
+      }
+      final frames = [for (final s in lane.at) (s * fps).round()];
+      var fIn = 0, fOut = 0;
+      if ((frames.first - l.inF).abs() <= 1 &&
+          lane.values.first <= 0.05 &&
+          lane.values[1] >= 0.95 &&
+          frames[1] > l.inF &&
+          frames[1] <= l.outF) {
+        fIn = frames[1] - l.inF;
+      }
+      final n = frames.length;
+      if ((frames.last - l.outF).abs() <= 1 &&
+          lane.values.last <= 0.05 &&
+          lane.values[n - 2] >= 0.95 &&
+          frames[n - 2] >= l.inF &&
+          frames[n - 2] < l.outF) {
+        fOut = l.outF - frames[n - 2];
+      }
+      return (fIn, fOut);
+    }
+
     TimelineRow buildLayerRow(Layer l, int rowIdx, {bool linkedGhost = false}) {
+      final (fadeIn, fadeOut) = opacityFadesOf(
+        l,
+        ws.composition.frameRate.toDouble(),
+      );
       final wave = _media.waveOf(ws, l);
       final audio =
           l.kind == LayerKind.audio ||
@@ -518,6 +551,8 @@ class TimelineRows extends ChangeNotifier {
             : 0,
         linkHighlight: highlightByLayer[l.id]?.tone,
         linkedGhost: linkedGhost,
+        fadeIn: fadeIn,
+        fadeOut: fadeOut,
       );
     }
 

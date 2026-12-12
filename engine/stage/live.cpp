@@ -12,6 +12,7 @@
 #include <include/core/SkPath.h>
 #include <include/core/SkPathBuilder.h>
 #include <include/core/SkRRect.h>
+#include <include/effects/SkDashPathEffect.h>
 #include <math/vec2.h>
 #include <webgpu/webgpu.h>
 
@@ -220,14 +221,57 @@ void desk_marks(Stage& s, Live* l, int i) {
 
     // Camera (Boxcam) gizmos in Edit View (also stay visible during playback).
     for (const auto& cam : k.cameras) {
-      const SkColor ink = cam.picked ? SkColorSetARGB(255, 0xB3, 0xC6, 0x6B)
-                                     : SkColorSetARGB(210, 0xC1, 0xC1, 0xC1);
+      const SkColor ink = cam.blended
+                              ? SkColorSetARGB(230, 0x7A, 0xD7, 0xFF)
+                              : (cam.picked
+                                     ? SkColorSetARGB(255, 0xB3, 0xC6, 0x6B)
+                                     : SkColorSetARGB(210, 0xC1, 0xC1, 0xC1));
       if (cam.hasFrame) {
         float2 f[4];
         for (int idx = 0; idx < 4; ++idx) {
           f[idx] = toDesk(cam.frame[idx * 2], cam.frame[idx * 2 + 1]);
         }
-        strokePoly(f, 4, true, ink, cam.picked ? 1.5f : 1.0f);
+        // Subtle non-interactive frustum hairlines showing direction and FOV.
+        if (cam.hasEye && !cam.blended) {
+          SkPaint hair;
+          hair.setAntiAlias(true);
+          hair.setStyle(SkPaint::kStroke_Style);
+          hair.setStrokeWidth(0.9f * pt);
+          hair.setColor(SkColorSetA(ink, cam.picked ? 88 : 52));
+          if (cam.ortho) {
+            for (int idx = 0; idx < 4; ++idx) {
+              const float2 bp =
+                  toDesk(cam.frustumBack[idx * 2], cam.frustumBack[idx * 2 + 1]);
+              canvas.drawLine(f[idx].x, f[idx].y, bp.x, bp.y, hair);
+            }
+          } else {
+            const float2 eyePt = toDesk(cam.eye[0], cam.eye[1]);
+            for (int idx = 0; idx < 4; ++idx) {
+              canvas.drawLine(f[idx].x, f[idx].y, eyePt.x, eyePt.y, hair);
+            }
+            SkPaint eyeDot;
+            eyeDot.setAntiAlias(true);
+            eyeDot.setStyle(SkPaint::kFill_Style);
+            eyeDot.setColor(SkColorSetA(ink, cam.picked ? 160 : 96));
+            canvas.drawCircle(eyePt.x, eyePt.y, 2.2f * pt, eyeDot);
+          }
+        }
+        if (cam.blended) {
+          SkPaint bp;
+          bp.setAntiAlias(true);
+          bp.setStyle(SkPaint::kStroke_Style);
+          bp.setStrokeWidth(1.35f * pt);
+          bp.setColor(ink);
+          const SkScalar intervals[2] = {5.f * pt, 4.f * pt};
+          bp.setPathEffect(SkDashPathEffect::Make(intervals, 0.f));
+          SkPathBuilder pb;
+          pb.moveTo(f[0].x, f[0].y);
+          for (int idx = 1; idx < 4; ++idx) pb.lineTo(f[idx].x, f[idx].y);
+          pb.close();
+          canvas.drawPath(pb.detach(), bp);
+        } else {
+          strokePoly(f, 4, true, ink, cam.picked ? 1.5f : 1.0f);
+        }
         SkPaint guide;
         guide.setAntiAlias(true);
         guide.setStyle(SkPaint::kStroke_Style);
@@ -241,7 +285,7 @@ void desk_marks(Stage& s, Live* l, int i) {
           const float2 r0 = f[1] + (f[2] - f[1]) * t;
           canvas.drawLine(l0.x, l0.y, r0.x, r0.y, guide);
         }
-        if (cam.picked && !k.hideMarks) {
+        if (cam.picked && cam.handles && !k.hideMarks) {
           for (int idx = 0; idx < 4; ++idx) slideHandleSquare(f[idx], 6.5f, ink);
           const float2 topMid = (f[0] + f[1]) * 0.5f;
           const float2 botMid = (f[3] + f[2]) * 0.5f;
@@ -254,6 +298,18 @@ void desk_marks(Stage& s, Live* l, int i) {
             slideHandleCircle(knob, 3.5f, ink);
           }
         }
+      }
+      if (cam.hasTether) {
+        const float2 a = toDesk(cam.tether[0], cam.tether[1]);
+        const float2 b = toDesk(cam.tether[2], cam.tether[3]);
+        SkPaint tp;
+        tp.setAntiAlias(true);
+        tp.setStyle(SkPaint::kStroke_Style);
+        tp.setStrokeWidth(1.1f * pt);
+        tp.setColor(SkColorSetA(ink, 175));
+        const SkScalar intervals[2] = {4.f * pt, 3.f * pt};
+        tp.setPathEffect(SkDashPathEffect::Make(intervals, 0.f));
+        canvas.drawLine(a.x, a.y, b.x, b.y, tp);
       }
       if (cam.hasLook) {
         const float2 lk = toDesk(cam.look[0], cam.look[1]);

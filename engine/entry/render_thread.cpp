@@ -190,53 +190,104 @@ void sync_desk_marks(Motolii* m) {
     }
   }
   if (d.working_camera.on) {
-    auto pushCam = [&](int camId, bool pickedCam) {
-      const DocViewCamera e = doc_view_camera_of(d, camId, now);
-      const double high = 6.0 * e.far * std::tan(0.5 * e.fov);
-      const double wide = high * double(s.w) / std::max(1.0, double(s.h));
-      const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz;
-      const math::double3 y = (e.round * math::double4{0, high, 0, 0}).xyz;
-      const math::double3 corners[4] = {e.look - x + y, e.look + x + y,
-                                        e.look + x - y, e.look - x - y};
-      const math::mat4 vp =
-          s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+    const math::mat4 vp =
+        s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+    auto pushFrame = [&](const DocCameraFrame& e, bool pickedCam,
+                         bool blendedCam, bool showHandles, int camId) {
       Stage::DeskCamera cam{};
       cam.picked = pickedCam;
+      cam.blended = blendedCam;
+      cam.handles = showHandles;
+      cam.ortho = e.ortho;
       bool allFront = true;
       for (int i = 0; i < 4; ++i) {
-        const math::double4 c = vp * math::double4{corners[i], 1.0};
+        const math::double4 c = vp * math::double4{e.corners[i], 1.0};
         if (c.w <= 0.0) {
           allFront = false;
           break;
         }
-        const math::double2 at = doc_seen(d, corners[i]);
+        const math::double2 at = doc_seen(d, e.corners[i]);
         cam.frame[i * 2] = (float)at.x;
         cam.frame[i * 2 + 1] = (float)at.y;
       }
       cam.hasFrame = allFront;
-      const math::double4 cl = vp * math::double4{e.look, 1.0};
+      if (allFront) {
+        if (e.ortho) {
+          const math::double3 backOff =
+              (e.round * math::double4{0, 0, kStageBack * e.far, 0}).xyz;
+          bool backFront = true;
+          for (int i = 0; i < 4; ++i) {
+            const math::double3 bp = e.corners[i] + backOff;
+            const math::double4 cb = vp * math::double4{bp, 1.0};
+            if (cb.w <= 0.0) {
+              backFront = false;
+              break;
+            }
+            const math::double2 at = doc_seen(d, bp);
+            cam.frustumBack[i * 2] = (float)at.x;
+            cam.frustumBack[i * 2 + 1] = (float)at.y;
+          }
+          cam.hasEye = backFront;
+        } else {
+          const math::double4 ce = vp * math::double4{e.eye, 1.0};
+          if (ce.w > 0.0) {
+            const math::double2 at = doc_seen(d, e.eye);
+            cam.eye[0] = (float)at.x;
+            cam.eye[1] = (float)at.y;
+            cam.hasEye = true;
+          }
+        }
+      }
+      const math::double4 cl = vp * math::double4{e.frameCenter, 1.0};
       if (cl.w > 0.0) {
-        const math::double2 at = doc_seen(d, e.look);
+        const math::double2 at = doc_seen(d, e.frameCenter);
         cam.look[0] = (float)at.x;
         cam.look[1] = (float)at.y;
         cam.hasLook = true;
+        if (camId > 0 &&
+            (int)std::llround(doc_number(d, camId, "target", now, 0.0)) > 0) {
+          const math::double3 anchor = doc_camera_target_anchor(d, camId, now);
+          if (length(e.frameCenter - anchor) > 1e-4) {
+            const math::double4 ca = vp * math::double4{anchor, 1.0};
+            if (ca.w > 0.0) {
+              const math::double2 aa = doc_seen(d, anchor);
+              cam.tether[0] = (float)aa.x;
+              cam.tether[1] = (float)aa.y;
+              cam.tether[2] = (float)at.x;
+              cam.tether[3] = (float)at.y;
+              cam.hasTether = true;
+            }
+          }
+        }
       }
       if (cam.hasFrame || cam.hasLook) dk.cameras.push_back(cam);
     };
     bool hadCam = false;
     for (int layer : layers) {
       if (doc_literal_word(d, layer, "kind") != "camera") continue;
+      if (!doc_layer_active_at(d, layer, now)) continue;
       hadCam = true;
-      pushCam(layer, layer == pick);
+      pushFrame(doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h),
+                layer == pick, false, true, layer);
     }
-    // When Edit View is opened without an explicit Camera layer, show the
-    // default 1920x1080 output frame so the user always sees what gets exported.
-    if (!hadCam) pushCam(0, false);
+    if (hadCam) {
+      const DocCameraFrame blended =
+          doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
+      if (blended.blended) {
+        pushFrame(blended, false, true, false, 0);
+      }
+    } else {
+      // When Edit View is opened without an explicit Camera layer, show the
+      // default 1920x1080 output frame so the user always sees what gets exported.
+      pushFrame(doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h), false,
+                false, false, 0);
+    }
   } else if (ov.camMode && s.w > 0 && s.h > 0) {
-    // Camera View with Camera mode active: draw the Boxcam frame and corner/roll
-    // handles around the composition edges in the GPU desk pass.
+    // Camera View with Camera mode active: draw composition thirds guide only
+    // (no edge corner/roll handles in Camera View).
     Stage::DeskCamera cam{};
     cam.picked = true;
+    cam.handles = false;
     cam.hasFrame = true;
     cam.frame[0] = 0.f;
     cam.frame[1] = 0.f;
@@ -246,6 +297,26 @@ void sync_desk_marks(Motolii* m) {
     cam.frame[5] = (float)s.h;
     cam.frame[6] = 0.f;
     cam.frame[7] = (float)s.h;
+    const int activeCam = doc_active_camera(d, now);
+    if (activeCam > 0 &&
+        (int)std::llround(doc_number(d, activeCam, "target", now, 0.0)) > 0) {
+      const DocCameraFrame f =
+          doc_camera_frame_world(d, activeCam, now, (int)s.w, (int)s.h);
+      const math::double3 anchor = doc_camera_target_anchor(d, activeCam, now);
+      if (length(f.frameCenter - anchor) > 1e-4) {
+        const math::mat4 vp =
+            s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+        const math::double4 ca = vp * math::double4{anchor, 1.0};
+        if (ca.w > 0.0) {
+          const math::double2 aa = doc_seen(d, anchor);
+          cam.tether[0] = (float)aa.x;
+          cam.tether[1] = (float)aa.y;
+          cam.tether[2] = (float)s.w * 0.5f;
+          cam.tether[3] = (float)s.h * 0.5f;
+          cam.hasTether = true;
+        }
+      }
+    }
     dk.cameras.push_back(cam);
   }
 }
@@ -254,22 +325,17 @@ void live_camera(Motolii* m) {
   Stage& s = *m->s;
   Doc& d = *m->d;
   if (!m->window.second) return live_draw(s, m->live);
-  const bool desk = m->live->desk && s.desk.w, camera = d.working_camera.on;
+  const bool desk = m->live->desk && s.desk.w;
+  const bool working = d.working_camera.on;
   if (desk) live_draw(s, m->live);
   const uint32_t w = s.desk.w;
-  if (camera) {
-    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
-    d.working_camera.asked = false;
-    time_is(s, m->playback.now);
-  }
+  // Render the secondary Camera View directly through `s.film` without
+  // mutating `d.working_camera.asked` or re-running `time_is`.
+  if (working) god_view(s, false);
   s.desk.w = 0;
   live_draw(s, m->live);
   s.desk.w = w;
-  if (camera) {
-    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
-    d.working_camera.asked = true;
-    time_is(s, m->playback.now);
-  }
+  if (working) god_view(s, true);
 }
 void stage_scale(Motolii* m) {
   static const double fixed = std::getenv("MOTOLII_SCALE")

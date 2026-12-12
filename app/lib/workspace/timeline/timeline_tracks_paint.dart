@@ -489,6 +489,47 @@ class TimelineTracksPainter extends CustomPainter {
         _videoWaveOverlay(c, bar, inF, w, dim: r.dim, muted: r.audioMuted);
       }
     }
+    // Opacity fade-in / fade-out ramp overlay (cameras & all visible layers).
+    final liveFadeIn = drag.previewFade(r.id, isHead: true, fallback: r.fadeIn);
+    final liveFadeOut = drag.previewFade(
+      r.id,
+      isHead: false,
+      fallback: r.fadeOut,
+    );
+    if (liveFadeIn > 0) {
+      final fx = view.x(inF + liveFadeIn).clamp(bar.left, bar.right);
+      final ramp = Path()
+        ..moveTo(bar.left, bar.top)
+        ..lineTo(fx, bar.top)
+        ..lineTo(bar.left, bar.bottom)
+        ..close();
+      c.drawPath(ramp, Paint()..color = Grey.g00.withValues(alpha: 0.34));
+      c.drawLine(
+        Offset(bar.left, bar.bottom),
+        Offset(fx, bar.top),
+        Paint()
+          ..color = Grey.g100.withValues(alpha: 0.78)
+          ..strokeWidth = 1.25
+          ..isAntiAlias = true,
+      );
+    }
+    if (liveFadeOut > 0) {
+      final fx = view.x(outF - liveFadeOut).clamp(bar.left, bar.right);
+      final ramp = Path()
+        ..moveTo(fx, bar.top)
+        ..lineTo(bar.right, bar.top)
+        ..lineTo(bar.right, bar.bottom)
+        ..close();
+      c.drawPath(ramp, Paint()..color = Grey.g00.withValues(alpha: 0.34));
+      c.drawLine(
+        Offset(fx, bar.top),
+        Offset(bar.right, bar.bottom),
+        Paint()
+          ..color = Grey.g100.withValues(alpha: 0.78)
+          ..strokeWidth = 1.25
+          ..isAntiAlias = true,
+      );
+    }
     // Single unified trim grip per bar edge (drawn above thumbnails/waveforms so it stays legible
     // and aligns visually with the 10px hit reach); widens to 6px and highlights on hover or active trim.
     final limit = drag.limitEdge;

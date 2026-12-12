@@ -63,6 +63,8 @@ class TimelineRow {
     this.linkedMemberCount = 0,
     this.linkHighlight,
     this.linkedGhost = false,
+    this.fadeIn = 0,
+    this.fadeOut = 0,
   });
 
   final int id;
@@ -110,6 +112,10 @@ class TimelineRow {
 
   /// True for a translucent reference bar pulled in under an expanded Group row (edits the real linked layer in sync).
   final bool linkedGhost;
+
+  /// Opacity fade-in / fade-out durations in frames derived directly from the
+  /// layer's `opacity` keyframes (used for cameras and all visible layers).
+  final int fadeIn, fadeOut;
   @override
   bool operator ==(Object other) =>
       other is TimelineRow &&
@@ -146,6 +152,8 @@ class TimelineRow {
       other.linkedMemberCount == linkedMemberCount &&
       other.linkHighlight == linkHighlight &&
       other.linkedGhost == linkedGhost &&
+      other.fadeIn == fadeIn &&
+      other.fadeOut == fadeOut &&
       other.groupClips.length == groupClips.length &&
       [
         for (var i = 0; i < groupClips.length; i++)
@@ -183,6 +191,8 @@ class TimelineRow {
     groupClips.length,
     groupRails.length,
     linkedGhost,
+    fadeIn,
+    fadeOut,
   );
 }
 
