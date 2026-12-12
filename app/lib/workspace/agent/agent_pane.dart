@@ -215,8 +215,13 @@ class _AgentPaneState extends State<AgentPane> {
   final _collapsedTools = <(int, int)>{};
   var _choosing = false;
   var _addingThread = false;
-  var _showSignIn = false;
+  int? _signInOpenedAtEpoch;
   var _importingReference = false;
+
+  bool _isSignInOpen(AcpChatSession talk) =>
+      talk.needsSignIn ||
+      (_signInOpenedAtEpoch != null &&
+          _signInOpenedAtEpoch == talk.signInSuccessCount);
   var _sendingPending = false;
   AcpChatSession? _lastMcpSession;
   int? _handledAskSeq;
@@ -479,7 +484,7 @@ class _AgentPaneState extends State<AgentPane> {
     setState(() {
       _choosing = false;
       _addingThread = false;
-      _showSignIn = false;
+      _signInOpenedAtEpoch = null;
     });
   }
 
@@ -495,7 +500,7 @@ class _AgentPaneState extends State<AgentPane> {
       _activeIndex.value = list.length - 1;
     }
     setState(() {
-      _showSignIn = false;
+      _signInOpenedAtEpoch = null;
     });
   }
 
@@ -794,18 +799,22 @@ class _AgentPaneState extends State<AgentPane> {
                     ShelfSearchField(controller: _find, hint: 'Search agents'),
                     Expanded(child: _list(talk)),
                   ] else ...[
-                    if (talk.needsSignIn || _showSignIn)
+                    if (_isSignInOpen(talk))
                       signInCard(
                         context,
                         talk,
                         onSwitchAgent: () => setState(() {
-                          _showSignIn = false;
+                          _signInOpenedAtEpoch = null;
+                          _addingThread = false;
                           _choosing = true;
                         }),
-                        onDismiss: talk.needsSignIn
+                        onDismiss: talk.needsSignIn || talk.signingIn
                             ? null
-                            : () => setState(() => _showSignIn = false),
+                            : () => setState(() => _signInOpenedAtEpoch = null),
                       ),
+                    if (talk.signInNotice case final notice?
+                        when !talk.needsSignIn)
+                      _signInNoticeBanner(talk, notice),
                     if (talk.plan.isNotEmpty) _planBar(talk.plan),
                     Expanded(child: _conversation(talk)),
                     if (talk.asked case final r?) _question(context, talk, r),

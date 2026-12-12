@@ -24,6 +24,51 @@ List<String> _linuxTerminalCommand(String scriptPath) {
   return const [];
 }
 
+final _validEnvKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+final _blockedSignInEnvKeys = <String>{
+  'PATH',
+  'ZDOTDIR',
+  'BASH_ENV',
+  'ENV',
+  'IFS',
+  'SHELL',
+  'SHELLOPTS',
+  'BASHOPTS',
+  'PS4',
+  'LD_PRELOAD',
+  'LD_LIBRARY_PATH',
+  'LD_AUDIT',
+  'NODE_OPTIONS',
+  'PYTHONSTARTUP',
+  'PYTHONPATH',
+  'RUBYOPT',
+  'PERL5OPT',
+  'CLASSPATH',
+  'COMSPEC',
+  'PATHEXT',
+};
+final _controlChars = RegExp(r'[\r\n\x00]');
+
+bool _isSafeSignInEnvKey(String key) {
+  if (!_validEnvKey.hasMatch(key)) return false;
+  final upper = key.toUpperCase();
+  if (_blockedSignInEnvKeys.contains(upper)) return false;
+  if (upper.startsWith('DYLD_') || upper.startsWith('LD_')) return false;
+  return true;
+}
+
+String _safePosixShell() {
+  final raw = (Platform.environment['SHELL'] ?? '').trim();
+  if (raw.isNotEmpty && !_controlChars.hasMatch(raw)) {
+    final base = raw.split('/').last;
+    if (const {'zsh', 'bash', 'sh', 'dash', 'ksh'}.contains(base) &&
+        File(raw).existsSync()) {
+      return raw;
+    }
+  }
+  return '/bin/sh';
+}
+
 /// Runs [words] (the agent's command and the way's args), with [env] set, in [folder], in the system's terminal, and
 /// gives its exit status once it ends: null if the terminal could not be opened, or once [waiting] says no one waits
 /// any more (the window was closed before it ended).
@@ -34,15 +79,21 @@ Future<int?> runSignInScript({
   required String folder,
   required bool Function() waiting,
 }) async {
+  if (words.isEmpty ||
+      words.first.trim().isEmpty ||
+      words.any(_controlChars.hasMatch) ||
+      _controlChars.hasMatch(folder)) {
+    return null;
+  }
   // createTempSync uses mkdtemp (0700 on POSIX), preventing shared-/tmp symlink races and secret leaks.
   final dir = Directory.systemTemp.createTempSync('motolii-sign-in-');
   final rawStem = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   final stem = rawStem.isEmpty ? 'sign-in' : rawStem;
   final status = File('${dir.path}/$stem.status');
-  final validEnvKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
   final safeEnv = <String, String>{
     for (final e in env.entries)
-      if (validEnvKey.hasMatch(e.key)) e.key: e.value,
+      if (_isSafeSignInEnvKey(e.key) && !_controlChars.hasMatch(e.value))
+        e.key: e.value,
   };
   try {
     final File script;
@@ -50,13 +101,13 @@ Future<int?> runSignInScript({
     if (Platform.isWindows) {
       // PowerShell treats ASCII `'` and Unicode single-quote variants as string delimiters.
       String psQuote(String s) =>
-          "'${s.replaceAll(RegExp(r'[\r\n]'), '').replaceAllMapped(RegExp("['\u2018\u2019\u201A\u201B]"), (m) => '${m[0]}${m[0]}')}'";
+          "'${s.replaceAll(_controlChars, '').replaceAllMapped(RegExp("['\u2018\u2019\u201A\u201B]"), (m) => '${m[0]}${m[0]}')}'";
       final cmdArgs = words.skip(1).map(psQuote).join(', ');
       final psBody = [
         'Set-Location -LiteralPath ${psQuote(folder)}',
         for (final e in safeEnv.entries) '\$env:${e.key} = ${psQuote(e.value)}',
-        if (words.isNotEmpty)
-          '& ${psQuote(words.first)}${cmdArgs.isEmpty ? '' : ' @($cmdArgs)'}',
+        '\$__args = @($cmdArgs)',
+        '& ${psQuote(words.first)} @__args',
         '\$code = if (\$null -eq \$LASTEXITCODE) { if (\$?) { 0 } else { 1 } } else { \$LASTEXITCODE }',
         'Set-Content -LiteralPath ${psQuote(status.path)} -Value "\$code" -NoNewline',
       ].join('\r\n');
@@ -72,16 +123,19 @@ Future<int?> runSignInScript({
       ];
     } else {
       String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
-      final shell = Platform.environment['SHELL'] ?? '/bin/sh';
+      final shell = _safePosixShell();
+      final quotedWords = words.map(q).join(' ');
       script = File('${dir.path}/$stem.command')
         ..writeAsStringSync(
           [
             '#!/bin/sh',
+            'STATUS=${q(status.path)}',
+            'trap \'rc=\$?; [ -s "\$STATUS" ] || echo "\${rc:-1}" > "\$STATUS"\' EXIT HUP INT TERM',
             'cd ${q(folder)}',
             for (final e in safeEnv.entries) 'export ${e.key}=${q(e.value)}',
-            // The login shell, so npx is found as when the agent was started.
-            '${q(shell)} -lc ${q('exec ${words.map(q).join(' ')}')}',
-            'echo \$? > ${q(status.path)}',
+            // Pass argv positionally to a verified POSIX login shell so words are never re-parsed by shell syntax.
+            '${q(shell)} -lc \'exec -- "\$@"\' -- $quotedWords',
+            'echo \$? > "\$STATUS"',
           ].join('\n'),
         );
       await Process.run('chmod', ['700', script.path]);

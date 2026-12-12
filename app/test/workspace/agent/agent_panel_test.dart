@@ -680,17 +680,200 @@ void main() {
         await tester.pump();
         expect(find.text('Sign in to Claude Code'), findsNothing);
 
-        // Toggle open & closed via the header button itself.
+        // Toggle open & closed via the header status pill itself.
         await tester.tap(signInBtn);
         await tester.pump();
         expect(find.text('Sign in to Claude Code'), findsOneWidget);
+        expect(find.text('Disconnected'), findsAtLeastNWidgets(1));
         await tester.tap(signInBtn);
         await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsNothing);
+
+        // Error card exposes a direct Sign in action when disconnected.
+        session.entries.add(Entry(Said.error, 'Agent exited unexpectedly'));
+        session.notifyListeners();
+        await tester.pump();
+        expect(find.text('Agent exited unexpectedly'), findsOneWidget);
+        final errorSignIn = find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Sign in'),
+        );
+        expect(errorSignIn, findsOneWidget);
+        await tester.tap(errorSignIn);
+        await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsOneWidget);
+
+        // Once sign-in succeeds, the notice banner appears, card auto-closes permanently,
+        // and dismissing the banner does NOT reopen the sign-in card.
+        session.entries.removeWhere((e) => e.who == Said.error);
+        session.signInSuccessCount++;
+        session.signInNotice = 'Signed in to Claude Code';
+        session.notifyListeners();
+        await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('agent-sign-in-notice')),
+          findsOneWidget,
+        );
+        expect(find.text('Signed in to Claude Code'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('agent-sign-in-notice-close')),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('agent-sign-in-notice')),
+          findsNothing,
+        );
         expect(find.text('Sign in to Claude Code'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       },
     );
+  });
+
+  group('ACP SignInWay parsing and end-to-end auth + prompt handshake', () {
+    test(
+      'SignInWay parses _meta["terminal-auth"] command, args, env, and label',
+      () {
+        final way = SignInWay({
+          'id': 'claude-login',
+          '_meta': {
+            'terminal-auth': {
+              'command': '/usr/local/bin/claude',
+              'args': ['/login'],
+              'env': {'CLAUDE_LOGIN': '1'},
+              'label': 'Claude Login',
+            },
+          },
+        });
+        expect(way.terminal, isTrue);
+        expect(way.name, 'Claude Login');
+        expect(way.command, '/usr/local/bin/claude');
+        expect(way.args, ['/login']);
+        expect(way.env, {'CLAUDE_LOGIN': '1'});
+      },
+    );
+
+    test('end-to-end stdio ACP auth_required -> authenticate -> session/new -> prompt clears errors and verifies live reply', () async {
+      final tmp = Directory.systemTemp.createTempSync('motolii_acp_e2e_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final script = File('${tmp.path}/mock_acp.py')
+        ..writeAsStringSync(r'''
+import json, os, sys
+
+authed = os.environ.get("MOCK_API_KEY") == "secret-ok"
+caps_seen = {}
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        caps_seen = params.get("clientCapabilities") or {}
+        has_legacy = bool((caps_seen.get("_meta") or {}).get("terminal-auth"))
+        has_new = bool((caps_seen.get("auth") or {}).get("terminal"))
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "MockAgent", "version": "1.0"},
+                "agentCapabilities": {"promptCapabilities": {"image": False}},
+                "authMethods": [
+                    {
+                        "id": "oauth",
+                        "name": "Sign in via ACP",
+                        "description": f"caps:{has_legacy}:{has_new}",
+                    },
+                    {
+                        "id": "api-key",
+                        "name": "API Key",
+                        "vars": [{"name": "MOCK_API_KEY", "label": "API Key"}],
+                    },
+                ],
+            },
+        })
+    elif method == "authenticate":
+        if params.get("methodId") == "oauth":
+            authed = True
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Unknown auth method"}})
+    elif method == "session/new":
+        if not authed:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Not logged in"}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "sess-1"}})
+    elif method == "session/prompt":
+        send({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": "sess-1",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "pong"},
+                },
+            },
+        })
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+''');
+
+      final session = AcpChatSession(
+        'MockAgent',
+        AcpAgentConfig(
+          command: Platform.isWindows ? 'python' : 'python3',
+          args: [script.path],
+          workingDirectory: tmp.path,
+        ),
+        tmp.path,
+        line: [Platform.isWindows ? 'python' : 'python3', script.path],
+      );
+      addTearDown(session.dispose);
+
+      await session.start();
+      expect(session.needsSignIn, isTrue);
+      expect(session.ready, isFalse);
+      expect(session.signInWhy, 'Not logged in');
+      expect(session.ways, hasLength(2));
+      // Both legacy `_meta['terminal-auth']` and new `auth.terminal` capabilities were advertised.
+      expect(session.ways.first.about, 'caps:True:True');
+
+      // Stale error entry must disappear once sign-in succeeds.
+      session.entries.add(Entry(Said.error, 'Previous auth failure'));
+      await session.signIn(session.ways.first);
+      expect(session.needsSignIn, isFalse);
+      expect(session.ready, isTrue);
+      expect(session.signInWhy, isEmpty);
+      expect(session.entries.where((e) => e.who == Said.error), isEmpty);
+      expect(session.signInNotice, 'Signed in to MockAgent');
+
+      // Live prompt round-trip proves the authenticated session actually communicates.
+      await session.send('ping');
+      expect(session.signInNotice, isNull);
+      expect(
+        session.entries.any((e) => e.who == Said.agent && e.text == 'pong'),
+        isTrue,
+      );
+
+      // env_var sign-in restarts the process with session-only env and reconnects cleanly.
+      await session.signIn(
+        session.ways[1],
+        envValues: const {'MOCK_API_KEY': 'secret-ok'},
+      );
+      expect(session.needsSignIn, isFalse);
+      expect(session.ready, isTrue);
+      expect(session.signInNotice, 'Signed in to MockAgent');
+    });
   });
 }

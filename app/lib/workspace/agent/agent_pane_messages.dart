@@ -109,7 +109,19 @@ extension _AgentPaneMessages on _AgentPaneState {
                     ),
                   ),
                 ),
-              if (!talk.ready && !talk.starting) ...[
+              if (!talk.ready && !talk.starting && !talk.signingIn) ...[
+                if (!_isSignInOpen(talk) &&
+                    (talk.line.isNotEmpty || talk.ways.isNotEmpty))
+                  Forms.worn.action(
+                    context,
+                    ActionSpec(
+                      'Sign in',
+                      () => _refresh(() {
+                        talk.clearSignInNotice();
+                        _signInOpenedAtEpoch = talk.signInSuccessCount;
+                      }),
+                    ),
+                  ),
                 Forms.worn.action(
                   context,
                   ActionSpec('Retry', () => talk.retry()),
@@ -118,7 +130,11 @@ extension _AgentPaneMessages on _AgentPaneState {
                   context,
                   ActionSpec(
                     'Switch Agent',
-                    () => _refresh(() => _choosing = true),
+                    () => _refresh(() {
+                      _signInOpenedAtEpoch = null;
+                      _addingThread = false;
+                      _choosing = true;
+                    }),
                   ),
                 ),
               ],

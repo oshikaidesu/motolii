@@ -16,44 +16,71 @@ import 'package:motolii/workspace/agent/acp_chat_session.dart';
 class SignInWay {
   SignInWay(Map<Object?, Object?> m)
     : id = '${m['id']}',
-      name = '${m['name'] ?? m['id']}',
+      name = '${m['name'] ?? _termMeta(m)?['label'] ?? m['id']}',
       about = m['description'] is String ? '${m['description']}'.trim() : '',
-      terminal =
-          m['type'] == 'terminal' ||
-          (m['_meta'] is Map &&
-              (m['_meta'] as Map).containsKey('terminal-auth')),
+      terminal = m['type'] == 'terminal' || _termMeta(m) != null,
+      command = _termCommand(m),
       args = [
         for (final a
-            in (m['args'] as List?) ??
-                ((m['_meta'] is Map &&
-                        (m['_meta'] as Map)['terminal-auth'] is Map)
-                    ? (((m['_meta'] as Map)['terminal-auth'] as Map)['args']
-                              as List?) ??
-                          const []
-                    : const []))
-          '$a',
+            in _listOf(m['args']) ?? _listOf(_termMeta(m)?['args']) ?? const [])
+          if (!_controlChars.hasMatch('$a')) '$a',
       ],
       env = {
-        for (final e in ((m['env'] as Map?) ?? const {}).entries)
-          '${e.key}': '${e.value}',
+        for (final e in (_mapOf(m['env']) ?? const {}).entries)
+          if (!_controlChars.hasMatch('${e.key}') &&
+              !_controlChars.hasMatch('${e.value}'))
+            '${e.key}': '${e.value}',
+        for (final e in (_mapOf(_termMeta(m)?['env']) ?? const {}).entries)
+          if (!_controlChars.hasMatch('${e.key}') &&
+              !_controlChars.hasMatch('${e.value}'))
+            '${e.key}': '${e.value}',
       },
       envVars = [
-        for (final v in (m['vars'] as List?) ?? const [])
-          if (v is Map && v['name'] is String)
+        for (final v in _listOf(m['vars']) ?? const [])
+          if (v is Map &&
+              v['name'] is String &&
+              _validEnvVar.hasMatch('${v['name']}'))
             (
               name: '${v['name']}',
               label: '${v['label'] ?? v['name']}',
               optional: v['optional'] == true,
             ),
       ];
+
+  static final _controlChars = RegExp(r'[\r\n\x00]');
+  static final _validEnvVar = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+  static List<Object?>? _listOf(Object? v) => v is List ? v : null;
+  static Map<Object?, Object?>? _mapOf(Object? v) => v is Map ? v : null;
+
+  static Map<Object?, Object?>? _termMeta(Map<Object?, Object?> m) {
+    final meta = _mapOf(m['_meta']);
+    return meta == null ? null : _mapOf(meta['terminal-auth']);
+  }
+
+  static String? _termCommand(Map<Object?, Object?> m) {
+    final raw = m['command'] ?? _termMeta(m)?['command'];
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty && !_controlChars.hasMatch(trimmed)) {
+        return trimmed;
+      }
+    }
+    return null;
+  }
+
   final String id, name, about;
   final bool terminal;
+
+  /// Explicit executable declared by `_meta['terminal-auth'].command`, if different from the ACP adapter binary.
+  final String? command;
   final List<String> args;
   final Map<String, String> env;
   final List<({String name, String label, bool optional})> envVars;
 }
 
-/// Runs [line], the agent's own command, with [way]'s args and env in the system's terminal, and gives its exit
+/// Runs [way]'s terminal sign-in command (using [way.command] when declared by `_meta['terminal-auth']`,
+/// or [line] otherwise) with [way]'s args and env in the system's terminal, and gives its exit
 /// status once it ends: null if the terminal could not be opened, or once [waiting] says no one waits any more (the
 /// window was closed before it ended).
 Future<int?> signInInTerminal(
@@ -62,13 +89,17 @@ Future<int?> signInInTerminal(
   SignInWay way,
   String folder,
   bool Function() waiting,
-) => runSignInScript(
-  id: way.id,
-  words: [...line, ...way.args],
-  env: {...env, ...way.env},
-  folder: folder,
-  waiting: waiting,
-);
+) {
+  final base = way.command != null ? <String>[way.command!] : line;
+  if (base.isEmpty) return Future<int?>.value(null);
+  return runSignInScript(
+    id: way.id,
+    words: [...base, ...way.args],
+    env: {...env, ...way.env},
+    folder: folder,
+    waiting: waiting,
+  );
+}
 
 /// The pane's card while the agent waits for sign-in: clear auth instructions,
 /// ACP authMethods buttons (terminal, agent, or inline env_var), and fallback
@@ -76,13 +107,23 @@ Future<int?> signInInTerminal(
 Widget signInCard(
   BuildContext context,
   AcpChatSession talk, {
+  Key? key,
   VoidCallback? onSwitchAgent,
   VoidCallback? onDismiss,
-}) =>
-    _SignInCard(talk: talk, onSwitchAgent: onSwitchAgent, onDismiss: onDismiss);
+}) => _SignInCard(
+  key: key ?? ValueKey(talk),
+  talk: talk,
+  onSwitchAgent: onSwitchAgent,
+  onDismiss: onDismiss,
+);
 
 class _SignInCard extends StatefulWidget {
-  const _SignInCard({required this.talk, this.onSwitchAgent, this.onDismiss});
+  const _SignInCard({
+    super.key,
+    required this.talk,
+    this.onSwitchAgent,
+    this.onDismiss,
+  });
   final AcpChatSession talk;
   final VoidCallback? onSwitchAgent;
   final VoidCallback? onDismiss;
@@ -126,11 +167,56 @@ class _SignInCardState extends State<_SignInCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            talk.signingIn
-                ? 'Signing in to ${talk.agentName}…'
-                : 'Sign in to ${talk.agentName}',
-            style: TextStyles.name(Grey.g95).bold,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  talk.signingIn
+                      ? 'Signing in to ${talk.agentName}…'
+                      : 'Sign in to ${talk.agentName}',
+                  style: TextStyles.name(Grey.g95).bold,
+                ),
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: Shape.s(6),
+                  vertical: Shape.s(1.5),
+                ),
+                decoration: BoxDecoration(
+                  color: WindowTokens.well,
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                  border: Border.all(
+                    color: talk.signingIn
+                        ? Role.warning.withValues(alpha: 0.55)
+                        : talk.starting
+                        ? WindowTokens.line
+                        : talk.ready
+                        ? WindowTokens.accentInk.withValues(alpha: 0.55)
+                        : Role.error.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Text(
+                  talk.signingIn
+                      ? 'Waiting'
+                      : talk.starting
+                      ? 'Connecting'
+                      : talk.ready
+                      ? 'Signed in'
+                      : talk.needsSignIn
+                      ? 'Not signed in'
+                      : 'Disconnected',
+                  style: TextStyles.micro(
+                    talk.signingIn
+                        ? Role.warning
+                        : talk.starting
+                        ? Grey.g63
+                        : talk.ready
+                        ? WindowTokens.accentInk
+                        : Role.error,
+                  ),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: Shape.s(4)),
           Text(
@@ -173,7 +259,7 @@ class _SignInCardState extends State<_SignInCard> {
                       context,
                       ActionSpec(
                         'Open Terminal',
-                        talk.signInWithTerminalFallback,
+                        talk.starting ? null : talk.signInWithTerminalFallback,
                       ),
                     ),
                     SizedBox(width: Shape.s(8)),
@@ -262,7 +348,8 @@ class _SignInCardState extends State<_SignInCard> {
                           style: TextStyles.value(Grey.g95),
                           cursorColor: WindowTokens.accent,
                           cursorWidth: 1.5,
-                          onChanged: (val) => _values[v.name] = val,
+                          onChanged: (val) =>
+                              setState(() => _values[v.name] = val),
                         ),
                       ),
                     ),
@@ -271,31 +358,58 @@ class _SignInCardState extends State<_SignInCard> {
               ),
             Forms.worn.action(
               context,
-              ActionSpec('Connect', () {
-                final values = <String, String>{
-                  for (final v in w.envVars)
-                    if ((_values[v.name] ?? '').trim().isNotEmpty)
-                      v.name: _values[v.name]!.trim(),
-                };
-                if (values.isNotEmpty) talk.signIn(w, envValues: values);
-              }),
+              ActionSpec(
+                'Connect',
+                talk.starting ||
+                        w.envVars.any(
+                          (v) =>
+                              !v.optional &&
+                              (_values[v.name] ?? '').trim().isEmpty,
+                        )
+                    ? null
+                    : () {
+                        final values = <String, String>{
+                          for (final v in w.envVars)
+                            if ((_values[v.name] ?? '').trim().isNotEmpty)
+                              v.name: _values[v.name]!.trim(),
+                        };
+                        if (values.isNotEmpty) {
+                          talk.signIn(w, envValues: values);
+                        }
+                      },
+              ),
             ),
           ],
         ),
       );
     }
+    final cmdPreview = w.terminal
+        ? [
+            if (w.command case final cmd?)
+              cmd.split('/').last
+            else if (talk.line.isNotEmpty)
+              talk.line.first.split('/').last,
+            ...w.args,
+          ].join(' ')
+        : '';
     return Padding(
       padding: EdgeInsets.only(bottom: Shape.s(6)),
       child: Row(
         children: [
-          Forms.worn.action(context, ActionSpec(w.name, () => talk.signIn(w))),
+          Forms.worn.action(
+            context,
+            ActionSpec(w.name, talk.starting ? null : () => talk.signIn(w)),
+          ),
           SizedBox(width: Shape.s(8)),
           Expanded(
             child: Text(
               [
                 if (w.about.isNotEmpty)
                   RegExp(r'[.!?]$').hasMatch(w.about) ? w.about : '${w.about}.',
-                if (w.terminal) 'Opens a terminal.',
+                if (w.terminal)
+                  cmdPreview.isNotEmpty
+                      ? 'Runs `$cmdPreview` in Terminal.'
+                      : 'Opens a terminal.',
               ].join(' '),
               style: TextStyles.label(Grey.g56),
             ),

@@ -19,7 +19,7 @@ extension _AgentPaneChrome on _AgentPaneState {
             if (i > 0) SizedBox(width: Shape.s(4)),
             Pressable(
               onTap: () {
-                _refresh(() => _showSignIn = false);
+                _refresh(() => _signInOpenedAtEpoch = null);
                 _activeIndex.value = i;
                 _syncMcpFor(s);
               },
@@ -429,23 +429,15 @@ extension _AgentPaneChrome on _AgentPaneState {
         if (talk.line.isNotEmpty ||
             talk.ways.isNotEmpty ||
             talk.needsSignIn) ...[
-          IconPress(
-            _headerGlyph(AppGlyphs.person),
-            key: const ValueKey('agent-sign-in'),
-            tip: 'Sign in / Account',
-            on: talk.needsSignIn || _showSignIn,
-            onTap: talk.needsSignIn
-                ? null
-                : () => _refresh(() => _showSignIn = !_showSignIn),
-          ),
-          SizedBox(width: Shape.s(2)),
+          _authTrigger(talk),
+          SizedBox(width: Shape.s(4)),
         ],
         IconPress(
           _headerGlyph(AppGlyphs.plus),
           key: const ValueKey('agent-new-thread'),
           tip: 'New thread',
           onTap: () => _refresh(() {
-            _showSignIn = false;
+            _signInOpenedAtEpoch = null;
             _addingThread = true;
             _choosing = true;
           }),
@@ -453,7 +445,7 @@ extension _AgentPaneChrome on _AgentPaneState {
         SizedBox(width: Shape.s(2)),
         _switchTrigger(
           onTap: () => _refresh(() {
-            _showSignIn = false;
+            _signInOpenedAtEpoch = null;
             _addingThread = false;
             _choosing = true;
           }),
@@ -461,6 +453,129 @@ extension _AgentPaneChrome on _AgentPaneState {
       ],
     );
   }
+
+  Widget _authTrigger(AcpChatSession talk) {
+    final open = _isSignInOpen(talk);
+    final disconnected = !talk.ready && !talk.starting && !talk.signingIn;
+    final String label;
+    final Color dot;
+    final Color borderColor;
+    final Color textColor;
+    if (talk.signingIn) {
+      label = 'Signing in…';
+      dot = Role.warning;
+      borderColor = Role.warning.withValues(alpha: 0.55);
+      textColor = Grey.g91;
+    } else if (talk.starting) {
+      label = 'Connecting…';
+      dot = Grey.g56;
+      borderColor = WindowTokens.line;
+      textColor = Grey.g63;
+    } else if (talk.needsSignIn) {
+      label = 'Sign in';
+      dot = Role.error;
+      borderColor = Role.error.withValues(alpha: 0.65);
+      textColor = Role.error;
+    } else if (disconnected) {
+      label = 'Disconnected';
+      dot = Role.error;
+      borderColor = Role.error.withValues(alpha: 0.65);
+      textColor = Role.error;
+    } else {
+      label = 'Signed in';
+      dot = WindowTokens.accentInk;
+      borderColor = open
+          ? WindowTokens.accentInk.withValues(alpha: 0.7)
+          : WindowTokens.line;
+      textColor = open ? Grey.g95 : Grey.g76;
+    }
+    final locked = talk.needsSignIn || talk.signingIn;
+    return Pressable(
+      key: const ValueKey('agent-sign-in'),
+      tip: talk.ready
+          ? 'Account & sign-in options'
+          : 'Sign in to ${talk.agentName}',
+      onTap: locked
+          ? null
+          : () => _refresh(() {
+              if (!open) {
+                talk.clearSignInNotice();
+                _signInOpenedAtEpoch = talk.signInSuccessCount;
+              } else {
+                _signInOpenedAtEpoch = null;
+              }
+            }),
+      builder: (_, hot) => AnimatedContainer(
+        duration: Motion.dur,
+        curve: Motion.ease,
+        height: Shape.z(20),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+        decoration: BoxDecoration(
+          color: open || hot
+              ? WindowTokens.card
+              : (disconnected
+                    ? Role.error.withValues(alpha: 0.12)
+                    : WindowTokens.well),
+          borderRadius: Shape.round(WindowTokens.chipRadius),
+          border: Border.all(
+            color: hot && !disconnected ? Grey.g44 : borderColor,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: Shape.z(5),
+              height: Shape.z(5),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
+            ),
+            SizedBox(width: Shape.s(4)),
+            Text(label, style: TextStyles.micro(hot ? Grey.g95 : textColor)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _signInNoticeBanner(AcpChatSession talk, String notice) => Container(
+    key: const ValueKey('agent-sign-in-notice'),
+    margin: EdgeInsets.fromLTRB(
+      WindowTokens.inset,
+      Shape.s(6),
+      WindowTokens.inset,
+      0,
+    ),
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(8), vertical: Shape.s(5)),
+    decoration: BoxDecoration(
+      color: WindowTokens.card,
+      borderRadius: Shape.round(WindowTokens.radius),
+      border: Border.all(color: WindowTokens.accentInk.withValues(alpha: 0.55)),
+    ),
+    child: Row(
+      children: [
+        Glyph(
+          AppGlyphs.check,
+          size: Shape.z(11),
+          color: WindowTokens.accentInk,
+        ),
+        SizedBox(width: Shape.s(6)),
+        Expanded(
+          child: Text(
+            notice,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyles.micro(Grey.g91),
+          ),
+        ),
+        IconPress(
+          _headerGlyph(AppGlyphs.close),
+          key: const ValueKey('agent-sign-in-notice-close'),
+          tip: 'Dismiss',
+          onTap: talk.clearSignInNotice,
+        ),
+      ],
+    ),
+  );
 
   Widget _switchTrigger({required VoidCallback onTap}) => Pressable(
     key: const ValueKey('agent-switch-trigger'),

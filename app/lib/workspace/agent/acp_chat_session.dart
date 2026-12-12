@@ -153,10 +153,12 @@ class AcpChatSession extends ChangeNotifier {
   var commands = <AvailableCommand>[];
 
   /// The ways to sign in the agent offered (ACP authMethods), shown while [needsSignIn]; [signInWhy] says what the
-  /// agent or the last try said, and [signingIn] is true while a way is under way.
+  /// agent or the last try said, [signInNotice] shows the latest sign-in confirmation, and [signingIn] is true while a way is under way.
   var ways = <SignInWay>[];
   var needsSignIn = false, signingIn = false;
   var signInWhy = '';
+  String? signInNotice;
+  var signInSuccessCount = 0;
 
   /// The folder the agent works in: the user's own folder, where the code a layer runs is kept.
   final String folder;
@@ -383,6 +385,7 @@ class AcpChatSession extends ChangeNotifier {
           'clientCapabilities': {
             ...?hello['clientCapabilities'] as Map<String, Object?>?,
             'auth': {'terminal': line.isNotEmpty},
+            '_meta': {'terminal-auth': line.isNotEmpty},
           },
         },
         mapResult: (r) => r is Map ? r : const {},
@@ -415,6 +418,7 @@ class AcpChatSession extends ChangeNotifier {
       final full = '$e\n$tail'.trim();
       if (_looksLikeAuthFailure(full)) {
         needsSignIn = true;
+        signInNotice = null;
         signInWhy = _cleanAuthReason(full);
       } else {
         entries.add(Entry(Said.error, '$agentName did not start: $full'));
@@ -426,11 +430,26 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   /// Restarts the agent process (optionally with session-only [extraEnv], e.g. an API key).
-  Future<void> retry({Map<String, String> extraEnv = const {}}) async {
+  Future<void> retry({Map<String, String> extraEnv = const {}}) =>
+      _retryInternal(extraEnv: extraEnv, fromSignIn: false);
+
+  Future<void> _retryInternal({
+    Map<String, String> extraEnv = const {},
+    required bool fromSignIn,
+  }) async {
     if (_disposed) return;
+    final wasNeedsSignIn = needsSignIn;
     final gen = ++_startGen;
+    if (!fromSignIn) {
+      _signInGen++;
+      signingIn = false;
+    }
     starting = true;
     sending = false;
+    needsSignIn = false;
+    signInWhy = '';
+    signInNotice = null;
+    ways = const [];
     _cancelAllPermissions(notify: false);
     _toolAt.clear();
     _pendingVisuals.clear();
@@ -449,6 +468,29 @@ class AcpChatSession extends ChangeNotifier {
     if (_disposed || gen != _startGen) return;
     entries.removeWhere((e) => e.who == Said.error);
     await _startWithGen(gen, extraEnv: extraEnv);
+    if (!_disposed &&
+        gen == _startGen &&
+        !fromSignIn &&
+        !needsSignIn &&
+        _session != null) {
+      if (wasNeedsSignIn) {
+        signInSuccessCount++;
+        signInNotice = 'Signed in to $agentName';
+      }
+      final again = _again;
+      if (again != null) {
+        _again = null;
+        unawaited(again());
+      }
+      notifyListeners();
+    }
+  }
+
+  /// Dismisses the temporary sign-in confirmation banner.
+  void clearSignInNotice() {
+    if (signInNotice == null) return;
+    signInNotice = null;
+    notifyListeners();
   }
 
   /// Opens a terminal running the agent's CLI command so the user can authenticate interactively,
@@ -467,19 +509,15 @@ class AcpChatSession extends ChangeNotifier {
               'Terminal sign-in exited with status $status. Try again or retry after signing in.',
         );
 
-  static bool _looksLikeAuthFailure(String text) {
-    final s = text.toLowerCase();
-    return s.contains('auth') ||
-        s.contains('unauthoriz') ||
-        s.contains('401') ||
-        s.contains('api key') ||
-        s.contains('api_key') ||
-        s.contains('not logged in') ||
-        s.contains('sign in') ||
-        s.contains('login') ||
-        s.contains('credential') ||
-        s.contains('token');
-  }
+  static final _authFailurePattern = RegExp(
+    r'(\b401\b|unauthoriz|unauthenticat|not authenticated|authentication|api[_\s-]?key|oauth|not logged in|logged out|sign[\s-]?in|login|credential|(?:invalid|expired|missing|revoked)\s+(?:access\s+|auth\s+|session\s+)?token)',
+    caseSensitive: false,
+  );
+
+  static bool _looksLikeAuthFailure(String text) =>
+      _authFailurePattern.hasMatch(text) ||
+      text.contains('認証') ||
+      text.contains('ログイン');
 
   static String _cleanAuthReason(String raw) {
     final lines = [
@@ -508,6 +546,8 @@ class AcpChatSession extends ChangeNotifier {
       options = session.configOptions;
       modes = session.modes;
       needsSignIn = false;
+      signInWhy = '';
+      entries.removeWhere((e) => e.who == Said.error);
     } on RpcError catch (e) {
       if (_disposed || !identical(_client, client)) return;
       if (e.code != ErrorCode.authRequired.code &&
@@ -515,29 +555,30 @@ class AcpChatSession extends ChangeNotifier {
         rethrow;
       }
       needsSignIn = true;
+      signInNotice = null;
       signInWhy = _cleanAuthReason(e.message);
     }
   }
 
-  /// Signs in by [way], then opens the session (or carries on with the open one).
+  /// Signs in by [way], then restarts or opens the session so fresh credentials take effect.
   Future<void> signIn(SignInWay way, {Map<String, String>? envValues}) {
     if (way.envVars.isNotEmpty && envValues != null && envValues.isNotEmpty) {
       return _runSignIn(extraEnv: envValues);
     }
     final client = _client;
-    if (client == null) {
+    if (client == null || way.terminal) {
+      // Terminal sign-in writes credentials outside the running agent process, so always restart the session.
       return way.terminal ? _runSignIn(terminalWay: way) : Future.value();
     }
     return _runSignIn(
       client: client,
-      terminalWay: way.terminal ? way : null,
-      authMethodId: way.terminal ? null : way.id,
+      authMethodId: way.id,
       retrySession: false,
     );
   }
 
   /// Shared sign-in lifecycle: guards `_signInGen`/`signingIn`, runs terminal or ACP auth,
-  /// retries or opens the session, and replays any deferred prompt.
+  /// retries or opens the session, clears stale errors, and replays any deferred prompt.
   Future<void> _runSignIn({
     ClientConnection? client,
     SignInWay? terminalWay,
@@ -555,6 +596,8 @@ class AcpChatSession extends ChangeNotifier {
         (client != null && !identical(_client, client));
 
     signingIn = true;
+    signInWhy = '';
+    signInNotice = null;
     notifyListeners();
     try {
       if (terminalWay != null) {
@@ -580,20 +623,29 @@ class AcpChatSession extends ChangeNotifier {
         if (stale()) return;
       }
       if (retrySession) {
-        await retry(extraEnv: extraEnv ?? const {});
+        await _retryInternal(extraEnv: extraEnv ?? const {}, fromSignIn: true);
       } else if (_session == null) {
         await _open();
       } else {
         needsSignIn = false;
+        signInWhy = '';
+        entries.removeWhere((e) => e.who == Said.error);
       }
       if (stale()) return;
-      final again = _again;
-      if (!needsSignIn && again != null) {
-        _again = null;
-        unawaited(again());
+      if (!needsSignIn && _session != null) {
+        signInWhy = '';
+        entries.removeWhere((e) => e.who == Said.error);
+        signInSuccessCount++;
+        signInNotice = 'Signed in to $agentName';
+        final again = _again;
+        if (again != null) {
+          _again = null;
+          unawaited(again());
+        }
       }
     } catch (e) {
       if (stale()) return;
+      signInNotice = null;
       signInWhy = _cleanAuthReason(e is RpcError ? e.message : '$e');
     } finally {
       if (!_disposed && signGen == _signInGen) {
@@ -620,6 +672,7 @@ class AcpChatSession extends ChangeNotifier {
     String? stagePreviewPath,
   }) async {
     if (_client == null || _session == null || text.trim().isEmpty) return;
+    signInNotice = null;
     if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
       latestVisual = (
         path: stagePreviewPath,
@@ -671,6 +724,7 @@ class AcpChatSession extends ChangeNotifier {
       if (e.code == ErrorCode.authRequired.code ||
           _looksLikeAuthFailure(e.message)) {
         needsSignIn = true;
+        signInNotice = null;
         signInWhy = _cleanAuthReason(e.message);
         _again = () => _prompt(text, more);
       } else if (hadImages) {
@@ -690,6 +744,7 @@ class AcpChatSession extends ChangeNotifier {
           if (e2.code == ErrorCode.authRequired.code ||
               _looksLikeAuthFailure(e2.message)) {
             needsSignIn = true;
+            signInNotice = null;
             signInWhy = _cleanAuthReason(e2.message);
             _again = () => _prompt(text, more);
           } else {
@@ -706,6 +761,7 @@ class AcpChatSession extends ChangeNotifier {
       if (_disposed || !identical(_client, client)) return;
       if (_looksLikeAuthFailure('$e')) {
         needsSignIn = true;
+        signInNotice = null;
         signInWhy = _cleanAuthReason('$e');
         _again = () => _prompt(text, more);
       } else {
