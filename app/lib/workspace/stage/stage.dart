@@ -27,6 +27,8 @@ import 'package:motolii/storage/project/window_paths.dart';
 
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -44,7 +46,7 @@ class StagePane extends StatelessWidget {
 /// Photoshop do, not only while the stage has focus.
 Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
   for (final (i, t) in stageTools.indexed)
-    'tool.${t.$2.toLowerCase()}': () => ws.setView('stage.tool', i),
+    'tool.${t.$2.toLowerCase()}': () => ws.setView(StageViewKey.tool, i),
 };
 
 class _Stage extends StatefulWidget {
@@ -56,20 +58,22 @@ class _Stage extends StatefulWidget {
 class _StageState extends State<_Stage> {
   // The stage's look is kept in the app's view state, so any panel can read it and a reopened app shows the same.
   WorkspaceController get _ws => WorkspaceScope.read(context);
-  int get _zoom => _ws.viewOf('stage.zoom', 0).clamp(0, stageZooms.length - 1);
-  set _zoom(int v) => _ws.setView('stage.zoom', v);
-  int get _tool => _ws.viewOf('stage.tool', 0).clamp(0, stageTools.length - 1);
-  set _tool(int v) => _ws.setView('stage.tool', v);
-  bool get _safe => _ws.viewOf('stage.safe', false);
-  set _safe(bool v) => _ws.setView('stage.safe', v);
-  bool get _grid => _ws.viewOf('stage.grid', false);
-  set _grid(bool v) => _ws.setView('stage.grid', v);
-  bool get _alpha => _ws.viewOf('stage.alpha', false);
-  set _alpha(bool v) => _ws.setView('stage.alpha', v);
-  bool get _rulers => _ws.viewOf('stage.rulers', false);
-  set _rulers(bool v) => _ws.setView('stage.rulers', v);
-  bool get _navigator => _ws.viewOf('stage.navigator', false);
-  set _navigator(bool v) => _ws.setView('stage.navigator', v);
+  int get _zoom =>
+      _ws.viewOf(StageViewKey.zoom, 0).clamp(0, stageZooms.length - 1);
+  set _zoom(int v) => _ws.setView(StageViewKey.zoom, v);
+  int get _tool =>
+      _ws.viewOf(StageViewKey.tool, 0).clamp(0, stageTools.length - 1);
+  set _tool(int v) => _ws.setView(StageViewKey.tool, v);
+  bool get _safe => _ws.viewOf(StageViewKey.safe, false);
+  set _safe(bool v) => _ws.setView(StageViewKey.safe, v);
+  bool get _grid => _ws.viewOf(StageViewKey.grid, false);
+  set _grid(bool v) => _ws.setView(StageViewKey.grid, v);
+  bool get _alpha => _ws.viewOf(StageViewKey.alpha, false);
+  set _alpha(bool v) => _ws.setView(StageViewKey.alpha, v);
+  bool get _rulers => _ws.viewOf(StageViewKey.rulers, false);
+  set _rulers(bool v) => _ws.setView(StageViewKey.rulers, v);
+  bool get _navigator => _ws.viewOf(StageViewKey.navigator, false);
+  set _navigator(bool v) => _ws.setView(StageViewKey.navigator, v);
   final _eyeTold = ViewCameraLink();
   final _alphaTold = StageAlphaLink();
 
@@ -78,7 +82,7 @@ class _StageState extends State<_Stage> {
       _eyeTold.tell(ws, ws.freeEye ? ws.eye.join(' ') : '');
 
   Map<String, int> get _opts =>
-      _ws.view.putIfAbsent('stage.options', () => <String, int>{})
+      _ws.view.putIfAbsent(StageViewKey.options, () => <String, int>{})
           as Map<String, int>;
   final _cursor = ValueNotifier<Offset?>(null);
   final _focus = FocusNode(debugLabel: 'stage');
@@ -449,7 +453,7 @@ class _AtFrame extends StatelessWidget {
 /// A shape tool clicked twice adds a shape as large as the canvas at once, as in After Effects.
 void _whole(WorkspaceController ws, String kind) {
   ws.whole(kind);
-  ws.setView('stage.tool', 0);
+  ws.setView(StageViewKey.tool, 0);
 }
 
 // ---- header menu -------------------------------------------------------------------------------------------------------

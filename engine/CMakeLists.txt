@@ -208,6 +208,7 @@ target_include_directories(motolii_flags INTERFACE
 
 # Small parts every module may use (JSON, subprocess, sandboxed worker, hashing, text/alpha utils).
 add_library(motolii_base STATIC
+  base/runtime_errors.cpp
   base/subprocess.cpp
   base/worker_proc.cpp)
 target_link_libraries(motolii_base PUBLIC motolii_flags)
@@ -275,7 +276,7 @@ endif()
 add_library(motolii_community_subtitles STATIC
   community/subtitles/subtitles.cpp
   community/subtitles/subtitles_from_ffmpeg.cpp)
-target_link_libraries(motolii_community_subtitles PUBLIC motolii_flags PkgConfig::FFMPEG)
+target_link_libraries(motolii_community_subtitles PUBLIC motolii_flags motolii_base PkgConfig::FFMPEG)
 target_include_directories(motolii_community_subtitles PRIVATE ${ASS_INCLUDE})
 if(APPLE)
   target_link_directories(motolii_community_subtitles PUBLIC ${HOMEBREW}/opt/libass/lib)
@@ -507,7 +508,7 @@ add_library(motolii_community_script_runner STATIC
   community/script_runner/run_cavalry.cpp
   community/script_runner/run_p5.cpp
   community/script_runner/script_runner.cpp)
-target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_subtitles motolii_media motolii_motion)
+target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_subtitles motolii_media motolii_motion)
 
 
 # 2D vector/canvas layers (Skia Graphite 2D rendering, ThorVG path geometry/Lottie, libtess2 3D extrusion).
@@ -647,7 +648,7 @@ add_library(motolii_entry OBJECT
   entry/render_thread_loop.cpp
   entry/snapshot.cpp
   entry/window.cpp)
-target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_shelf motolii_stage_render motolii_media motolii_motion motolii_stage_canvas motolii_document motolii_stage motolii_preview)
+target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_community_css motolii_shelf motolii_stage_render motolii_media motolii_motion motolii_stage_canvas motolii_document motolii_stage motolii_preview)
 # ONNX Runtime is the release deps/onnxruntime.sh fetches: one library that carries its own dependencies.
 # Where it could not be fetched the engine is built without it (entry/calls_map.cpp): everything else of the engine
 # does not wait on one download.

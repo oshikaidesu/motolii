@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "base/runtime_errors.h"
 #include "media/gstreamer_file_source.h"
 
 namespace motolii {
@@ -51,6 +52,16 @@ SoundRead sound_read(const std::string& file) {
         GstMessage* msg = gst_bus_pop_filtered(
             bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
         if (msg) {
+          if (GST_MESSAGE_TYPE(msg) == GST_MESSAGE_ERROR) {
+            GError* err = nullptr;
+            gchar* dbg = nullptr;
+            gst_message_parse_error(msg, &err, &dbg);
+            report_runtime_error("gstreamer", err && err->message
+                                                  ? err->message
+                                                  : "sound_read pipeline error");
+            if (err) g_error_free(err);
+            if (dbg) g_free(dbg);
+          }
           gst_message_unref(msg);
           break;
         }
@@ -98,7 +109,11 @@ std::vector<float> sound_loudness(const char* file, double rate) {
       std::to_string((guint64)(1e9 / rate)) + " ! fakesink sync=false";
   GError* wrong = nullptr;
   GstElement* reads = gst_parse_launch(said.c_str(), &wrong);
-  if (wrong) g_error_free(wrong);
+  if (wrong) {
+    report_runtime_error("gstreamer", wrong->message ? wrong->message
+                                                     : "gst_parse_launch error");
+    g_error_free(wrong);
+  }
   if (!reads) return db;
   gst_read_from(reads, file);
   GstBus* bus = gst_element_get_bus(reads);
@@ -109,7 +124,17 @@ std::vector<float> sound_loudness(const char* file, double rate) {
         (GstMessageType)(GST_MESSAGE_ELEMENT | GST_MESSAGE_EOS |
                          GST_MESSAGE_ERROR));
     if (!heard) break;
-    if (GST_MESSAGE_TYPE(heard) != GST_MESSAGE_ELEMENT)
+    if (GST_MESSAGE_TYPE(heard) == GST_MESSAGE_ERROR) {
+      GError* err = nullptr;
+      gchar* dbg = nullptr;
+      gst_message_parse_error(heard, &err, &dbg);
+      report_runtime_error("gstreamer", err && err->message
+                                            ? err->message
+                                            : "sound_loudness pipeline error");
+      if (err) g_error_free(err);
+      if (dbg) g_free(dbg);
+      going = false;
+    } else if (GST_MESSAGE_TYPE(heard) != GST_MESSAGE_ELEMENT)
       going = false;
     else if (const GstStructure* s = gst_message_get_structure(heard);
              s && gst_structure_has_name(s, "level")) {

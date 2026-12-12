@@ -13,6 +13,7 @@
 #include <string>
 
 #include "base/file_read.h"
+#include "base/runtime_errors.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_natives.h"
 #include "community/script_runner/script_runner.h"
@@ -166,8 +167,11 @@ static std::string script_said(JSContext* cx, const char* js,
     JSValue e = JS_GetException(cx), stack = JS_GetPropertyStr(cx, e, "stack");
     const char *m = JS_ToCString(cx, e),
                *where = JS_IsString(stack) ? JS_ToCString(cx, stack) : nullptr;
-    std::fprintf(stderr, "the sketch, asked %.40s: %s\n%s\n", js, m ? m : "?",
-                 where ? where : "");
+    std::string msg = std::string("sketch error (") +
+                      std::string(js, std::min<size_t>(strlen(js), 40)) +
+                      "): " + (m ? m : "?");
+    if (where && *where) msg += std::string("\n") + where;
+    report_runtime_error("quickjs", msg);
     if (where) JS_FreeCString(cx, where);
     JS_FreeCString(cx, m), JS_FreeValue(cx, stack), JS_FreeValue(cx, e);
   }
@@ -214,7 +218,7 @@ std::vector<double> extract_f64_result(JSContext* cx, JSValue out,
     if (trouble.empty()) {
       const char* s = JS_ToCString(cx, e);
       trouble = std::string("the sketch ") + file + ": " + (s ? s : "?");
-      std::fprintf(stderr, "%s\n", trouble.c_str());
+      report_runtime_error("quickjs", trouble);
       JS_FreeCString(cx, s);
     }
     JS_FreeValue(cx, e);

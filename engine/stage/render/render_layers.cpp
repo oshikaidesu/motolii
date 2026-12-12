@@ -434,6 +434,11 @@ void stage_run_pre_passes(Stage& s) {
   if (s.continuousRasterize) {
     if (s.scene && s.camera && s.view)
       s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
+    if (s.hasOverlay && s.view_overlay && s.view_overlay->getScene() &&
+        s.camera && s.view) {
+      s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera,
+                            s.view->getViewport());
+    }
     for (const Stage::Matte& m : s.mattes) {
       if (m.scene && m.view && m.eye)
         s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());

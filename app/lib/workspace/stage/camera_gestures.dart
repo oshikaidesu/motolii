@@ -15,6 +15,8 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
@@ -33,7 +35,7 @@ void ensureCameraLayer(WorkspaceController ws, {bool keepTool = false}) {
   ws.after(groupEnd(ws), (done, _) {
     if (!done || made <= 0) return;
     ws.select(made);
-    if (!keepTool) ws.setView('stage.tool', 0);
+    if (!keepTool) ws.setView(StageViewKey.tool, 0);
   });
 }
 
@@ -202,7 +204,7 @@ class CameraGestures extends ChangeNotifier {
       final next = ws.eye[2] * math.exp(by * .002);
       if (!next.isFinite) return;
       return ws.setView(
-        'stage.eye',
+        StageViewKey.eye,
         _withEye(ws.eye, dist: next.clamp(.05, 100.0)),
       );
     }
@@ -423,7 +425,7 @@ class CameraGestures extends ChangeNotifier {
       final ux = sy * sp, uy = cp, uz = cy * sp;
       final scale = e[2] * 0.0035;
       ws.setView(
-        'stage.eye',
+        StageViewKey.eye,
         _withEye(
           e,
           fx: f.fx + (-rx * d.dx + ux * d.dy) * scale,
@@ -438,7 +440,7 @@ class CameraGestures extends ChangeNotifier {
       final d = local - h.from, o = _orbitFrom!;
       if (ws.freeEye) {
         ws.setView(
-          'stage.eye',
+          StageViewKey.eye,
           _withEye(
             ws.eye,
             yaw: o.y - d.dx * .25,
@@ -470,12 +472,12 @@ class CameraGestures extends ChangeNotifier {
     final ws = _stage.workspace;
     if (ws.freeEye && _orbitFrom != null) {
       ws.setView(
-        'stage.eye',
+        StageViewKey.eye,
         _withEye(ws.eye, yaw: _orbitFrom!.y, pitch: _orbitFrom!.x),
       );
     } else if (ws.freeEye && _focusFrom != null) {
       ws.setView(
-        'stage.eye',
+        StageViewKey.eye,
         _withEye(
           ws.eye,
           fx: _focusFrom!.fx,

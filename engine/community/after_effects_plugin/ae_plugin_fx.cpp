@@ -15,6 +15,7 @@
 #include <unordered_map>
 
 #include "base/pixel_alpha.h"
+#include "base/runtime_errors.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
@@ -435,7 +436,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     if (!exporting) r.stuck = cur_sig;
     r.proc.stop();
     if (!r.reported) {
-      std::fprintf(stderr, "AE plugin %s: %s\n", r.file.c_str(), why.c_str());
+      report_runtime_error("ae_plugin", "AE plugin " + r.file + ": " + why);
       r.reported = true;
     }
     screen_place(s, from, to, w, h, nullptr);

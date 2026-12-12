@@ -53,6 +53,8 @@ import 'package:motolii/workspace/state/inspector/card_guidance.dart'
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
@@ -405,7 +407,7 @@ class _InspectorPanelState extends State<InspectorPane> {
       ws.view[inspectorPickPropGroupViewKey],
       ws.view[multiEditOpViewKey],
       ws.view[multiKindFilterViewKey],
-      ws.view['stage.pickTarget'],
+      ws.view[StageViewKey.pickTarget],
     );
   }
 
@@ -934,12 +936,12 @@ class _InspectorPanelState extends State<InspectorPane> {
           pickingTarget:
               !isMulti &&
               l?.kind == LayerKind.camera &&
-              ws.viewOf('stage.pickTarget', false),
+              ws.viewOf(StageViewKey.pickTarget, false),
           onPickTarget: isMulti || l?.kind != LayerKind.camera
               ? null
               : () => ws.setView(
-                  'stage.pickTarget',
-                  !ws.viewOf('stage.pickTarget', false),
+                  StageViewKey.pickTarget,
+                  !ws.viewOf(StageViewKey.pickTarget, false),
                 ),
           onReleaseTarget: isMulti || l?.kind != LayerKind.camera
               ? null

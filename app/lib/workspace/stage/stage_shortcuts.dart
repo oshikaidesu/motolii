@@ -27,6 +27,8 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
@@ -112,12 +114,12 @@ bool handleStageKeyEvent(
     }
     if (toolMake == 'pen' && draw.penLast != null) {
       draw.endPenPath();
-      ws.setView('stage.tool', 0);
+      ws.setView(StageViewKey.tool, 0);
       onRebuild();
       return true;
     }
-    if (ws.viewOf('stage.pickTarget', false)) {
-      ws.setView('stage.pickTarget', false);
+    if (ws.viewOf(StageViewKey.pickTarget, false)) {
+      ws.setView(StageViewKey.pickTarget, false);
       return true;
     }
     if (toolMake == 'camera' && camera.releaseIfLocked()) {
@@ -137,7 +139,7 @@ bool handleStageKeyEvent(
       toolMake == 'pen' &&
       draw.penLast != null) {
     draw.endPenPath();
-    ws.setView('stage.tool', 0);
+    ws.setView(StageViewKey.tool, 0);
     onRebuild();
     return true;
   }
@@ -236,7 +238,7 @@ class StageTapDispatcher {
     onPoke?.call();
     if (pickingTarget) {
       final hit = hitsLocal(view, localPosition).firstOrNull;
-      ws.setView('stage.pickTarget', false);
+      ws.setView(StageViewKey.pickTarget, false);
       if (hit != null && hit != activeCam) {
         camera.tapLayer(hit);
       }

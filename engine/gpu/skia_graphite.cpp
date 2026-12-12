@@ -22,6 +22,7 @@
 #include <mutex>
 #include <vector>
 
+#include "base/runtime_errors.h"
 #include "gpu/dawn_host.h"
 #include "gpu/shared_image.h"
 
@@ -64,12 +65,12 @@ std::unique_ptr<SkiaGraphiteHost> SkiaGraphiteHost::create(DawnHost& dawn) {
   skgpu::graphite::ContextOptions opts{};
   auto ctx = skgpu::graphite::ContextFactory::MakeDawn(bc, opts);
   if (!ctx) {
-    std::fprintf(stderr, "SkiaGraphiteHost: ContextFactory::MakeDawn failed\n");
+    report_runtime_error("skia", "ContextFactory::MakeDawn failed");
     return nullptr;
   }
   auto rec = ctx->makeRecorder();
   if (!rec) {
-    std::fprintf(stderr, "SkiaGraphiteHost: makeRecorder failed\n");
+    report_runtime_error("skia", "makeRecorder failed");
     return nullptr;
   }
   auto impl = std::make_unique<Impl>();
@@ -109,7 +110,10 @@ bool SkiaGraphiteHost::draw(WGPUTexture target,
   vd.arrayLayerCount = 1;
   vd.aspect = WGPUTextureAspect_All;
   WGPUTextureView view = wgpuTextureCreateView(target, &vd);
-  if (!view) return false;
+  if (!view) {
+    report_runtime_error("skia", "wgpuTextureCreateView failed");
+    return false;
+  }
 
   const skgpu::graphite::DawnTextureInfo info(
       skgpu::graphite::SampleCount::k1, skgpu::Mipmapped::kNo,
@@ -122,6 +126,9 @@ bool SkiaGraphiteHost::draw(WGPUTexture target,
   sk_sp<SkSurface> surface = SkSurfaces::WrapBackendTexture(
       impl_->recorder.get(), btex, SkColorSpace::MakeSRGB(), nullptr);
   if (!surface) {
+    report_runtime_error("skia", "WrapBackendTexture failed (" +
+                                     std::to_string(w) + "x" +
+                                     std::to_string(h) + ")");
     wgpuTextureViewRelease(view);
     return false;
   }

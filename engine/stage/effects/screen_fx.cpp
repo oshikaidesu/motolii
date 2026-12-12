@@ -44,12 +44,12 @@ void screen_place(Stage& s, Texture* from, RenderTarget* to, uint32_t,
   if (!s.dawn) return;
   WGPUTexture fromW = stage_wgpu_of(s, from);
   WGPUTexture toW = stage_wgpu_of(s, to);
-  DawnPass* copy = screen_shared_copy(s);
-  if (!copy || !fromW || !toW) return;
+  if (!fromW || !toW) return;
   if (at) {
-    const int vp[4] = {at[0], (int)h - at[1] - at[3], at[2], at[3]};
-    copy->draw(*s.dawn, &fromW, 1, toW, nullptr, 0, true, false, vp);
-  } else {
+    screen_place_texture(s, fromW, toW, (float)at[0],
+                         (float)((int)h - at[1] - at[3]), (float)at[2],
+                         (float)at[3], /*clearDst=*/true, /*flipY=*/false);
+  } else if (DawnPass* copy = screen_shared_copy(s)) {
     copy->draw(*s.dawn, &fromW, 1, toW);
   }
 }

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "base/runtime_errors.h"
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
 #include "community/aviutl/aviutl_load.h"
@@ -177,8 +178,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
   auto r = std::make_shared<AviutlRun>();
   r->file = file, r->s = &s;
   if (!aviutl_text(file, r->own, r->all, r->trouble))
-    return std::fprintf(stderr, "the AviUtl2 script %s is not taken: %s\n",
-                        file.c_str(), r->trouble.c_str()),
+    return report_runtime_error("luajit",
+                                "AviUtl2 script " + file + ": " + r->trouble),
            r;
   r->vars = aviutl_vars(r->own);
   // Detect framebuffer reads and explicit draw calls without regex.
@@ -721,8 +722,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   // printed once.
   if (!trouble.empty()) {
     if (r.said.insert(trouble).second)
-      std::fprintf(stderr, "the AviUtl2 script %s stops: %s\n", r.file.c_str(),
-                   trouble.substr(0, 400).c_str());
+      report_runtime_error("luajit", "AviUtl2 script " + r.file +
+                                         " stopped: " + trouble.substr(0, 400));
     return aviutl_lay(r, in, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
   }
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.

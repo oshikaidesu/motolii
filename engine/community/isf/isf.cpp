@@ -20,6 +20,7 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "base/runtime_errors.h"
 #include "base/text_util.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "gpu/angle_host.h"
@@ -248,8 +249,8 @@ std::string isf_file(const std::string& asked) {
     std::string why;
     const std::string wgsl = tgpu_compile_wgsl(file, why);
     if (wgsl.empty()) {
-      std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
+      report_runtime_error("shader", "TypeGPU effect " + file + ": " +
+                                         why.substr(0, 600));
       std::lock_guard<std::mutex> hold(isf_lock);
       return finish(isf_fallback(file, why));
     }
@@ -297,8 +298,8 @@ std::string isf_file(const std::string& asked) {
     const char* vsPtr =
         prep.vertex_source.empty() ? nullptr : prep.vertex_source.c_str();
     if (!angle->compile_program(vsPtr, prep.source.c_str(), &why)) {
-      std::fprintf(stderr, "the GLSL/ISF effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
+      report_runtime_error("shader", "GLSL/ISF effect " + file + ": " +
+                                         why.substr(0, 600));
       std::lock_guard<std::mutex> hold(isf_lock);
       return finish(isf_fallback(file, why));
     }

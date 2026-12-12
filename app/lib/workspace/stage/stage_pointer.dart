@@ -12,6 +12,8 @@ import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
@@ -77,7 +79,7 @@ class StagePointer {
     final w = ws();
     if (tool().make != null ||
         !projectOpen(w) ||
-        w.viewOf('stage.pickTarget', false)) {
+        w.viewOf(StageViewKey.pickTarget, false)) {
       return;
     }
     final keys = clickKeys();
@@ -138,7 +140,7 @@ class StagePointer {
     last = local;
     final w0 = ws();
     // Never start a drag or tool stroke while picking a camera target.
-    if (w0.viewOf('stage.pickTarget', false)) return;
+    if (w0.viewOf(StageViewKey.pickTarget, false)) return;
     camera.flushDolly();
     if (tool().make == 'camera') {
       final w = ws();

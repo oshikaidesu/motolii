@@ -15,6 +15,23 @@ String? shippedLayoutOf(String name) {
   return existsFile(file) ? readTextNow(file).trim() : null;
 }
 
+/// Canonical keys for Stage panel view state so typos fail at compile time
+/// instead of silently writing dead entries into [PanelLayout.view].
+abstract final class StageViewKey {
+  static const tool = 'stage.tool';
+  static const zoom = 'stage.zoom';
+  static const safe = 'stage.safe';
+  static const grid = 'stage.grid';
+  static const alpha = 'stage.alpha';
+  static const rulers = 'stage.rulers';
+  static const navigator = 'stage.navigator';
+  static const options = 'stage.options';
+  static const overview = 'stage.overview';
+  static const isolate = 'stage.isolate';
+  static const eye = 'stage.eye';
+  static const pickTarget = 'stage.pickTarget';
+}
+
 /// The window's panels: its tabs, the panel last brought to the front, the tool open in the tool panel, and the view
 /// state each panel keeps by name.
 class PanelLayout {
@@ -47,25 +64,25 @@ class PanelLayout {
 
   /// Whether the stage shows the editing overview (working camera) instead of active camera / comp output.
   /// Works with or without a Camera layer (Blender-style view/render camera separation).
-  bool get freeEye => viewOf('stage.overview', false);
+  bool get freeEye => viewOf(StageViewKey.overview, false);
 
   /// Switches the stage between the active camera and the 3D overview.
-  void setOverview(bool on) => setView('stage.overview', on);
+  void setOverview(bool on) => setView(StageViewKey.overview, on);
 
   /// The group/parent layer currently isolated for pre-comp-style centered local editing, or null.
   int? get isolatedGroup {
-    final id = viewOf<int?>('stage.isolate', null);
+    final id = viewOf<int?>(StageViewKey.isolate, null);
     if (id == null || id <= 0) return null;
     return _layers().any((l) => l.id == id) ? id : null;
   }
 
   /// Sets the isolated group/parent layer ID (null exits back to the full stage).
   void setIsolatedGroup(int? id) =>
-      setView('stage.isolate', id != null && id > 0 ? id : null);
+      setView(StageViewKey.isolate, id != null && id > 0 ? id : null);
 
   /// The working camera's position as an orbit around the world's centre: yaw, pitch and distance.
   /// Defaults straight-on and pulled back so the Boxcam frame sits flat over the canvas.
-  List<double> get eye => viewOf('stage.eye', const [0.0, 0.0, 2.0]);
+  List<double> get eye => viewOf(StageViewKey.eye, const [0.0, 0.0, 2.0]);
 
   /// The tool currently open inside the Tool Panel, or null to show the Tools catalog.
   String? toolPanelManual;

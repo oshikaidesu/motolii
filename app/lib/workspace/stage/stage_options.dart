@@ -29,6 +29,8 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -143,7 +145,7 @@ class OptionsStrip extends StatelessWidget {
         labels: const ['Front', '3D', 'Top'],
         selected: _editViewPreset(ws.eye),
         onSelect: (i) => ws.setView(
-          'stage.eye',
+          StageViewKey.eye,
           const [
             [0.0, 0.0, 2.0],
             [28.0, -18.0, 2.2],

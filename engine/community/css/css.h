@@ -14,6 +14,10 @@
 
 extern "C" {
 
+typedef void (*MotoliiCssErrorFn)(const char* runtime, const char* message);
+// Registers the host runtime error reporter so Blitz/Stylo panics surface cleanly.
+void motolii_css_set_error_reporter(MotoliiCssErrorFn fn);
+
 struct MotoliiCss;
 
 // Opens a page. `css` and `html` are as posted (either may be null).

@@ -25,6 +25,7 @@
 #include <set>
 
 #include "base/file_read.h"
+#include "base/runtime_errors.h"
 #include "stage/render/render_layers.h"
 
 namespace motolii {
@@ -100,8 +101,8 @@ Stage open_stage(int w, int h) {
   std::string dawn_err;
   s.dawn = DawnHost::create(&dawn_err);
   if (!s.dawn) {
-    fprintf(stderr, "[open_stage] DawnHost::create failed (%s)\n",
-            dawn_err.c_str());
+    report_runtime_error("dawn", "open_stage DawnHost::create failed: " +
+                                     dawn_err);
     return s;
   }
   s.engine = Engine::Builder()
@@ -109,7 +110,7 @@ Stage open_stage(int w, int h) {
                  .platform(s.dawn->filament_platform())
                  .build();
   if (!s.engine) {
-    fprintf(stderr, "[open_stage] Filament Engine creation failed\n");
+    report_runtime_error("filament", "open_stage Engine creation failed");
     s.dawn.reset();
     return s;
   }
@@ -164,7 +165,8 @@ Stage open_stage(int w, int h) {
       s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
       Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
   if (!s.behind || !depth) {
-    fprintf(stderr, "[open_stage] failed to create stage_behind textures\n");
+    report_runtime_error("filament",
+                         "open_stage failed to create stage_behind textures");
     close_stage(s);
     return s;
   }

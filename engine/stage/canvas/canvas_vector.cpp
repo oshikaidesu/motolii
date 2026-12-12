@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "base/hash.h"
+#include "base/runtime_errors.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
@@ -746,10 +747,10 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
           if (!ensure_backing_texture(s, d, v, wantW, wantH, false)) continue;
           if (v.kind == VectorScene::Kind::Lottie) {
             if (d->canvas && v.lottiePaint) {
-              if (d->canvas->target((void*)s.dawn_device(),
-                                    (void*)s.dawn_instance(), d->target, wantW,
-                                    wantH, tvg::ColorSpace::ABGR8888S,
-                                    1) == tvg::Result::Success) {
+              if (const auto res = d->canvas->target(
+                      (void*)s.dawn_device(), (void*)s.dawn_instance(),
+                      d->target, wantW, wantH, tvg::ColorSpace::ABGR8888S, 1);
+                  res == tvg::Result::Success) {
                 // Apply normalized 3x3 projective homography from z=0 plane.
                 const tvg::Matrix hom{total[0][0], total[1][0], total[3][0],
                                       total[0][1], total[1][1], total[3][1],
@@ -757,9 +758,16 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                 v.lottiePaint->size(v.lottieSrcW, v.lottieSrcH);
                 v.lottiePaint->transform(hom);
                 d->canvas->viewport(0, 0, (int32_t)cropW, (int32_t)cropH);
-                d->canvas->update();
-                d->canvas->draw(true);
-                d->canvas->sync();
+                if (d->canvas->update() != tvg::Result::Success ||
+                    d->canvas->draw(true) != tvg::Result::Success ||
+                    d->canvas->sync() != tvg::Result::Success) {
+                  report_runtime_error("thorvg",
+                                       "Lottie screen-space render failed");
+                }
+              } else {
+                report_runtime_error(
+                    "thorvg", "Lottie screen-space WgCanvas::target failed (" +
+                                  std::to_string((int)res) + ")");
               }
             }
           } else if (skia) {
@@ -867,16 +875,22 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     if (!ensure_backing_texture(s, d, v, wantW, wantH, true)) continue;
     if (v.kind == VectorScene::Kind::Lottie) {
       if (d->canvas && v.lottiePaint) {
-        if (d->canvas->target((void*)s.dawn_device(), (void*)s.dawn_instance(),
-                              d->target, wantW, wantH,
-                              tvg::ColorSpace::ABGR8888S,
-                              1) == tvg::Result::Success) {
+        if (const auto res = d->canvas->target(
+                (void*)s.dawn_device(), (void*)s.dawn_instance(), d->target,
+                wantW, wantH, tvg::ColorSpace::ABGR8888S, 1);
+            res == tvg::Result::Success) {
           v.lottiePaint->transform(tvg::Matrix{1, 0, 0, 0, 1, 0, 0, 0, 1});
           v.lottiePaint->size((float)wantW, (float)wantH);
           d->canvas->viewport(0, 0, (int32_t)wantW, (int32_t)wantH);
-          d->canvas->update();
-          d->canvas->draw(true);
-          d->canvas->sync();
+          if (d->canvas->update() != tvg::Result::Success ||
+              d->canvas->draw(true) != tvg::Result::Success ||
+              d->canvas->sync() != tvg::Result::Success) {
+            report_runtime_error("thorvg", "Lottie local render failed");
+          }
+        } else {
+          report_runtime_error("thorvg",
+                               "Lottie local WgCanvas::target failed (" +
+                                   std::to_string((int)res) + ")");
         }
       }
     } else if (skia) {

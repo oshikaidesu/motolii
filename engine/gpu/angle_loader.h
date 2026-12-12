@@ -75,6 +75,7 @@ namespace motolii::angle_dyn {
   X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays)             \
   X(PFNGLGETACTIVEUNIFORMPROC, glGetActiveUniform)           \
   X(PFNGLGETATTRIBLOCATIONPROC, glGetAttribLocation)         \
+  X(PFNGLGETERRORPROC, glGetError)                           \
   X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog)         \
   X(PFNGLGETPROGRAMIVPROC, glGetProgramiv)                   \
   X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog)           \
@@ -218,6 +219,7 @@ inline bool ensure_loaded(std::string* error = nullptr) {
 #define glGenVertexArrays motolii::angle_dyn::table().p_glGenVertexArrays
 #define glGetActiveUniform motolii::angle_dyn::table().p_glGetActiveUniform
 #define glGetAttribLocation motolii::angle_dyn::table().p_glGetAttribLocation
+#define glGetError motolii::angle_dyn::table().p_glGetError
 #define glGetProgramInfoLog motolii::angle_dyn::table().p_glGetProgramInfoLog
 #define glGetProgramiv motolii::angle_dyn::table().p_glGetProgramiv
 #define glGetShaderInfoLog motolii::angle_dyn::table().p_glGetShaderInfoLog

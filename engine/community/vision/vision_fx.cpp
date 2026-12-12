@@ -16,6 +16,7 @@
 
 #include "base/hash.h"
 #include "base/pixel_alpha.h"
+#include "base/runtime_errors.h"
 #include "community/isf/isf.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
@@ -191,7 +192,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       else
         ok = vision_mask_mac(r.spec.task, feed, cw, ch, subMask, why);
       if (!ok) {
-        std::fprintf(stderr, "vision %s: %s\n", r.file.c_str(), why.c_str());
+        report_runtime_error("vision", "vision " + r.file + ": " + why);
         return screen_place(s, from, to, w, h, nullptr);
       }
       std::vector<float> fullMask((size_t)w * h * channels, 0.f);

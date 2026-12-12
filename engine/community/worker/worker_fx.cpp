@@ -33,6 +33,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "base/pixel_alpha.h"
+#include "base/runtime_errors.h"
 #include "base/text_util.h"
 #include "community/isf/isf.h"
 #include "shelf/shelf_folders.h"
@@ -1870,7 +1871,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   if (!rpc_ok) {
     r.stuck = cur_sig;
     if (!r.reported) {
-      std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
+      report_runtime_error("worker", "worker fx " + r.file + " timed out");
       r.reported = true;
     }
     return passthrough();
@@ -1880,8 +1881,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     discard_worker(r);
     r.stuck = cur_sig;
     if (!r.reported) {
-      std::fprintf(stderr, "worker fx %s protocol error: %s\n", r.file.c_str(),
-                   resp.c_str());
+      report_runtime_error("worker",
+                           "worker fx " + r.file + " protocol error: " + resp);
       r.reported = true;
     }
     return passthrough();
@@ -1892,7 +1893,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       const char* msg = (d.HasMember("error") && d["error"].IsString())
                             ? d["error"].GetString()
                             : resp.c_str();
-      std::fprintf(stderr, "worker fx %s error: %s\n", r.file.c_str(), msg);
+      report_runtime_error("worker", "worker fx " + r.file + ": " + msg);
       r.reported = true;
     }
     return passthrough();

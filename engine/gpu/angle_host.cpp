@@ -2,6 +2,7 @@
 // zero-copy IOSurface + EGL_ANGLE_metal_shared_event_sync SharedImage bridge.
 #include "gpu/angle_host.h"
 
+#include "base/runtime_errors.h"
 #include "gpu/shared_image.h"
 
 #if defined(__APPLE__) && defined(MOTOLII_HAS_ANGLE)
@@ -807,6 +808,12 @@ bool AngleHost::draw_pass(const AngleProgram& program,
   glDisableVertexAttribArray(loc);
   glBindVertexArray(0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  if (const GLenum glErr = glGetError(); glErr != GL_NO_ERROR) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "GLES draw error 0x%x", (unsigned)glErr);
+    report_runtime_error("angle", buf);
+  }
 
   for (SharedImage* in_img : acquired_inputs) in_img->end_angle(*this, false);
   if (shared_target) {

@@ -33,6 +33,7 @@
 
 #include "base/cache_folder.h"
 #include "base/hash.h"
+#include "base/runtime_errors.h"
 
 namespace motolii {
 
@@ -536,13 +537,16 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
       [](wgpu::Device const&, wgpu::DeviceLostReason reason,
          wgpu::StringView msg) {
         if (reason == wgpu::DeviceLostReason::Destroyed) return;
-        std::fprintf(stderr, "[DawnHost] device lost (%d): %.*s\n", (int)reason,
-                     (int)msg.length, msg.data ? msg.data : "");
+        std::string text = "device lost (" + std::to_string((int)reason) + "): ";
+        if (msg.data && msg.length) text.append(msg.data, msg.length);
+        report_runtime_error("dawn", text);
       });
   desc.SetUncapturedErrorCallback(
       [](wgpu::Device const&, wgpu::ErrorType type, wgpu::StringView msg) {
-        std::fprintf(stderr, "[DawnHost] uncaptured error (%d): %.*s\n",
-                     (int)type, (int)msg.length, msg.data ? msg.data : "");
+        std::string text =
+            "uncaptured error (" + std::to_string((int)type) + "): ";
+        if (msg.data && msg.length) text.append(msg.data, msg.length);
+        report_runtime_error("dawn", text);
       });
 
   std::string dev_err;

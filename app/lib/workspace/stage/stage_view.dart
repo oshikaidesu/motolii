@@ -35,6 +35,8 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -553,7 +555,8 @@ class _StageViewState extends State<StageView>
                 widget.selected != null &&
                 scene.layer(widget.selected)?.kind == LayerKind.camera;
             final pickingTarget =
-                wsNow.viewOf('stage.pickTarget', false) && activeCam != null;
+                wsNow.viewOf(StageViewKey.pickTarget, false) &&
+                activeCam != null;
             final lockedTarget = activeCam == null
                 ? null
                 : cameraTargetOf(wsNow, activeCam);

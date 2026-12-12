@@ -21,6 +21,8 @@ import 'package:motolii/workspace/stage/stroke_smooth.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;
@@ -313,7 +315,7 @@ class DrawTools extends ChangeNotifier {
       ws.select(made);
     });
     // Back to the select tool after one shape.
-    ws.setView('stage.tool', 0);
+    ws.setView(StageViewKey.tool, 0);
   }
 
   /// Places a pen point at [down] with its handle pulled out to [up]; a click, where the two are the same, makes a
@@ -355,7 +357,7 @@ class DrawTools extends ChangeNotifier {
               if (!done || made <= 0) return;
               if (layerWord(ws, made, 'path').trimRight().endsWith('Z')) {
                 endPenPath();
-                ws.setView('stage.tool', 0);
+                ws.setView(StageViewKey.tool, 0);
                 notifyListeners();
               }
             },
@@ -441,7 +443,7 @@ class DrawTools extends ChangeNotifier {
       groupEnd(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
-    ws.setView('stage.tool', 0);
+    ws.setView(StageViewKey.tool, 0);
   }
 
   /// Turns the brush stroke into a drawing layer, or erases from the selected drawing with the eraser.

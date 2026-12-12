@@ -237,8 +237,8 @@ pub struct MotoliiSvg {
 pub unsafe extern "C" fn motolii_svg_new(text: *const c_char) -> *mut MotoliiSvg {
     if text.is_null() { return std::ptr::null_mut(); }
     let text = unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("");
-    match std::panic::catch_unwind(|| Svg::new(text)) {
-        Ok(Some(svg)) => Box::into_raw(Box::new(MotoliiSvg { svg, out: CString::default() })),
+    match crate::catch_stylo("motolii_svg_new", || Svg::new(text)) {
+        Some(Some(svg)) => Box::into_raw(Box::new(MotoliiSvg { svg, out: CString::default() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn motolii_svg_new(text: *const c_char) -> *mut MotoliiSvg
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_svg_at(svg: *mut MotoliiSvg, t: f64) -> *const c_char {
     let Some(s) = (unsafe { svg.as_mut() }) else { return std::ptr::null() };
-    let Ok(text) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.svg.at(t))) else { return std::ptr::null() };
+    let Some(text) = crate::catch_stylo("motolii_svg_at", || s.svg.at(t)) else { return std::ptr::null() };
     s.out = CString::new(text).unwrap_or_default();
     s.out.as_ptr()
 }
@@ -254,8 +254,8 @@ pub unsafe extern "C" fn motolii_svg_at(svg: *mut MotoliiSvg, t: f64) -> *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_svg_free(svg: *mut MotoliiSvg) {
     if !svg.is_null() {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = crate::catch_stylo("motolii_svg_free", || {
             drop(unsafe { Box::from_raw(svg) });
-        }));
+        });
     }
 }

@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "base/runtime_errors.h"
 #include "gpu/dawn_pass.h"
 #include "gpu/shared_image.h"
 #include "gpu/skia_graphite.h"
@@ -196,6 +197,53 @@ TEST(DawnHost, SkiaGraphiteOnDawnZeroCopy1080p) {
                "[Skia Graphite on Dawn 1080p SharedImage] %.3f ms/frame (%.0f FPS)\n",
                ms, 1000.0 / ms);
   EXPECT_LT(ms, 8.0);
+}
+
+TEST(DawnHost, DawnPassRejectsOutOfBoundsViewportInsteadOfSilentClamp) {
+  std::string err;
+  auto host = DawnHost::create(&err);
+  ASSERT_NE(host, nullptr) << err;
+
+  const char* wgsl = R"(
+@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  return vec4f(1.0, 0.0, 0.0, 1.0);
+}
+)";
+  auto pass = DawnPass::create(*host, "vp_check", wgsl, 0, 0, {}, &err);
+  ASSERT_NE(pass, nullptr) << err;
+
+  WGPUTexture dst = host->create_texture(
+      64, 64, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+      "vp_check_dst");
+  ASSERT_NE(dst, nullptr);
+
+  // In-bounds viewport succeeds with zero runtime errors.
+  const uint64_t errBeforeOk = runtime_error_count();
+  const int goodVp[4] = {8, 8, 32, 32};
+  EXPECT_TRUE(pass->draw(*host, nullptr, 0, dst, nullptr, 0, true, false,
+                         goodVp));
+  host->wait_idle();
+  EXPECT_EQ(runtime_error_count(), errBeforeOk);
+
+  // Out-of-bounds viewports (negative origin or spilling past right/bottom)
+  // must fail explicitly and surface a dawn runtime error instead of silently
+  // clamping and distorting UVs.
+  const uint64_t errBeforeNeg = runtime_error_count();
+  const int negVp[4] = {-10, 0, 64, 64};
+  EXPECT_FALSE(pass->draw(*host, nullptr, 0, dst, nullptr, 0, true, false,
+                          negVp));
+  EXPECT_GT(runtime_error_count(), errBeforeNeg);
+  EXPECT_EQ(last_runtime_error().runtime, "dawn");
+
+  const uint64_t errBeforeOver = runtime_error_count();
+  const int overVp[4] = {40, 0, 64, 64};
+  EXPECT_FALSE(pass->draw(*host, nullptr, 0, dst, nullptr, 0, true, false,
+                          overVp));
+  EXPECT_GT(runtime_error_count(), errBeforeOver);
+  EXPECT_EQ(last_runtime_error().runtime, "dawn");
+
+  wgpuTextureRelease(dst);
 }
 
 }  // namespace

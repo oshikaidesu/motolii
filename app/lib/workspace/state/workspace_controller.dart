@@ -158,7 +158,7 @@ class WorkspaceController extends ChangeNotifier {
     playhead.strikes = const [];
     trying = false;
     activity.clear();
-    layout.view.remove('stage.isolate');
+    layout.view.remove(StageViewKey.isolate);
     live.reset();
     selection.reset();
     folds.reset();

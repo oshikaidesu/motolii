@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/runtime_errors.h"
 #include "media/audio_fx.h"
 #include "media/gstreamer_file_source.h"
 
@@ -122,6 +123,16 @@ bool decode_audio_pcm(const std::string& file, int sampleRate,
         GstMessage* msg = gst_bus_pop_filtered(
             bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
         if (msg) {
+          if (GST_MESSAGE_TYPE(msg) == GST_MESSAGE_ERROR) {
+            GError* err = nullptr;
+            gchar* dbg = nullptr;
+            gst_message_parse_error(msg, &err, &dbg);
+            report_runtime_error("gstreamer", err && err->message
+                                                  ? err->message
+                                                  : "audio decode error");
+            if (err) g_error_free(err);
+            if (dbg) g_free(dbg);
+          }
           gst_message_unref(msg);
           break;
         }
@@ -265,6 +276,16 @@ bool apply_audio_fx_gst(const std::string& fxSpec, int sampleRate,
         GstMessage* msg = gst_bus_pop_filtered(
             bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
         if (msg) {
+          if (GST_MESSAGE_TYPE(msg) == GST_MESSAGE_ERROR) {
+            GError* err = nullptr;
+            gchar* dbg = nullptr;
+            gst_message_parse_error(msg, &err, &dbg);
+            report_runtime_error("gstreamer", err && err->message
+                                                  ? err->message
+                                                  : "audio decode error");
+            if (err) g_error_free(err);
+            if (dbg) g_free(dbg);
+          }
           gst_message_unref(msg);
           break;
         }

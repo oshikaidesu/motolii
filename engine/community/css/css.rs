@@ -575,7 +575,43 @@ fn resolved(list: &Transform, size: &Rect<Length>) -> Vec<TransformOperation> {
     }).collect()
 }
 
-// The C side (css.h). A panic inside Blitz or Stylo is caught here and the page treated as not there.
+// The C side (css.h). A panic inside Blitz or Stylo is caught here and reported via the host error sink.
+
+pub type CssErrorFn = extern "C" fn(*const c_char, *const c_char);
+static ERROR_REPORTER: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motolii_css_set_error_reporter(cb: Option<CssErrorFn>) {
+    let p = cb.map_or(std::ptr::null_mut(), |f| f as *mut ());
+    ERROR_REPORTER.store(p, std::sync::atomic::Ordering::Release);
+}
+
+pub(crate) fn catch_stylo<T, F: FnOnce() -> T>(where_: &str, f: F) -> Option<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Some(v),
+        Err(payload) => {
+            let detail = if let Some(s) = payload.downcast_ref::<&str>() {
+                *s
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.as_str()
+            } else {
+                "unknown panic"
+            };
+            let msg = format!("{where_} panicked: {detail}");
+            let ptr = ERROR_REPORTER.load(std::sync::atomic::Ordering::Acquire);
+            if !ptr.is_null() {
+                let cb: CssErrorFn = unsafe { std::mem::transmute(ptr) };
+                if let (Ok(rt), Ok(cm)) = (std::ffi::CString::new("stylo"), std::ffi::CString::new(msg.as_str())) {
+                    cb(rt.as_ptr(), cm.as_ptr());
+                    return None;
+                }
+            }
+            eprintln!("[motolii:stylo] {msg}");
+            None
+        }
+    }
+}
 
 unsafe fn text<'a>(p: *const c_char) -> &'a str {
     if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
@@ -585,14 +621,14 @@ unsafe fn text<'a>(p: *const c_char) -> &'a str {
 pub unsafe extern "C" fn motolii_css_new(css: *const c_char, html: *const c_char, words: *const c_char, nth: i32,
                                          by_words: i32, width: u32, height: u32, font: f32) -> *mut Page {
     let (css, html, words) = unsafe { (text(css), text(html), text(words)) };
-    std::panic::catch_unwind(|| Page::new(css, html, words, nth.max(0) as usize, by_words != 0, (width, height), font))
+    catch_stylo("motolii_css_new", || Page::new(css, html, words, nth.max(0) as usize, by_words != 0, (width, height), font))
         .map_or(std::ptr::null_mut(), |p| Box::into_raw(Box::new(p)))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_letters(page: *const Page) -> i32 {
     let Some(p) = (unsafe { page.as_ref() }) else { return 0 };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.letters() as i32)).unwrap_or(0)
+    catch_stylo("motolii_css_letters", || p.letters() as i32).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -602,7 +638,7 @@ pub unsafe extern "C" fn motolii_css_at(page: *mut Page, t: f64, boxes: *const f
     let n = n as usize;
     let (Some(in_len), Some(out_len)) = (n.checked_mul(4), n.checked_mul(17)) else { return 0 };
     let boxes: Vec<[f32; 4]> = unsafe { std::slice::from_raw_parts(boxes, in_len) }.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-    let Ok(all) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.at(t, &boxes))) else { return 0 };
+    let Some(all) = catch_stylo("motolii_css_at", || p.at(t, &boxes)) else { return 0 };
     let out = unsafe { std::slice::from_raw_parts_mut(out, out_len) };
     for (i, one) in all.iter().take(n).enumerate() { out[i * 17..i * 17 + 17].copy_from_slice(one); }
     all.len().min(n) as i32
@@ -611,9 +647,9 @@ pub unsafe extern "C" fn motolii_css_at(page: *mut Page, t: f64, boxes: *const f
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_free(page: *mut Page) {
     if !page.is_null() {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = catch_stylo("motolii_css_free", || {
             drop(unsafe { Box::from_raw(page) });
-        }));
+        });
     }
 }
 
@@ -839,7 +875,7 @@ pub unsafe extern "C" fn motolii_css_group_new(
     height: u32,
 ) -> *mut GroupLayout {
     let (css, html) = unsafe { (text(css), text(html)) };
-    std::panic::catch_unwind(|| GroupLayout::new(css, html, (width, height)))
+    catch_stylo("motolii_css_group_new", || GroupLayout::new(css, html, (width, height)))
         .map_or(std::ptr::null_mut(), |g| Box::into_raw(Box::new(g)))
 }
 
@@ -872,7 +908,7 @@ pub unsafe extern "C" fn motolii_css_group_at(
             .map(|&p| unsafe { text(p) }.to_string())
             .collect()
     };
-    let Ok(all) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.at(t, &sizes, &names)))
+    let Some(all) = catch_stylo("motolii_css_group_at", || g.at(t, &sizes, &names))
     else {
         return 0;
     };

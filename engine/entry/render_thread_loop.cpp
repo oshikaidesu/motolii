@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/runtime_errors.h"
+#include "community/css/css.h"
 #include "document/document.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -70,6 +72,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
 #ifdef __APPLE__
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
+  motolii_css_set_error_reporter(motolii_report_runtime_error);
+  uint64_t seen_runtime_errors = runtime_error_count();
   // A document that stores its own size is opened at that size.
   const bool says = doc_size(document.c_str(), &wide, &high);
   m->s = new Stage(open_stage(wide, high));
@@ -479,6 +483,18 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
            m->resolution.gpu_ms > m->resolution.budget)) {
         if (++m->playback.cache.heavy_streak >= 2)
           stage_cache_mark_needed(m->playback.cache);
+      }
+      // Surface any newly reported borrowed-runtime errors (Dawn, Skia, ANGLE,
+      // ThorVG, Filament, QuickJS, LuaJIT, GStreamer, Stylo, etc.) into m->error
+      // so neither the app nor tests miss silent runtime failures.
+      if (const uint64_t now_err = runtime_error_count();
+          now_err > seen_runtime_errors) {
+        seen_runtime_errors = now_err;
+        const RuntimeErrorEntry last_err = last_runtime_error();
+        if (!last_err.message.empty() && m->d) {
+          std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+          m->error = "[" + last_err.runtime + "] " + last_err.message;
+        }
       }
       // Redraw if a bend changed the outline after this frame's snapshot.
       m->render_thread.changed =

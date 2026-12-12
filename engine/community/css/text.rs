@@ -2896,7 +2896,7 @@ pub unsafe extern "C" fn motolii_text_new_ex(words: *const c_char, styles: *cons
     } else {
         TextExtras::default()
     };
-    std::panic::catch_unwind(|| {
+    crate::catch_stylo("motolii_text_new", || {
         let mut keys = Vec::new();
         let mut bytes = Vec::new();
         for path in fonts.lines() {
@@ -2924,7 +2924,6 @@ pub unsafe extern "C" fn motolii_text_new_ex(words: *const c_char, styles: *cons
             extras,
         )
     })
-    .ok()
     .flatten()
     .map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)))
 }
@@ -3026,7 +3025,7 @@ fn font_tags(bytes: &[u8]) -> String {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let path = unsafe { text(font_file) };
-    let Some(meta) = std::panic::catch_unwind(|| load_font_bytes(path).and_then(|b| font_meta(&b))).ok().flatten() else {
+    let Some(meta) = crate::catch_stylo("motolii_font_meta_read", || load_font_bytes(path).and_then(|b| font_meta(&b))).flatten() else {
         return 0;
     };
     write_c_string(&meta, out, cap)
@@ -3042,7 +3041,7 @@ pub unsafe extern "C" fn motolii_font_alternates_read(
     let path = unsafe { text(font_file) };
     let sample = unsafe { text(words) };
     let Some(report) =
-        std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_alternates(&b, sample))).ok().flatten()
+        crate::catch_stylo("motolii_font_alternates_read", || load_font_bytes(path).map(|b| font_alternates(&b, sample))).flatten()
     else {
         return 0;
     };
@@ -3063,7 +3062,7 @@ pub unsafe extern "C" fn motolii_font_glyphs_read(
     let lim = limit.clamp(1, 256) as u32;
     let unenc = unencoded_only != 0;
     let Some(report) =
-        std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_glyphs(&b, off, lim, unenc))).ok().flatten()
+        crate::catch_stylo("motolii_font_glyphs_read", || load_font_bytes(path).map(|b| font_glyphs(&b, off, lim, unenc))).flatten()
     else {
         return 0;
     };
@@ -3079,7 +3078,7 @@ pub unsafe extern "C" fn motolii_font_lacks_read(
 ) -> i32 {
     let path = unsafe { text(font_file) };
     let words = unsafe { text(words) };
-    let Some(lacks) = std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_lacks(&b, words))).ok().flatten() else {
+    let Some(lacks) = crate::catch_stylo("motolii_font_lacks_read", || load_font_bytes(path).map(|b| font_lacks(&b, words))).flatten() else {
         return 0;
     };
     write_c_string(&lacks, out, cap)
@@ -3088,7 +3087,7 @@ pub unsafe extern "C" fn motolii_font_lacks_read(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_font_tags_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let path = unsafe { text(font_file) };
-    let Some(tags) = std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_tags(&b))).ok().flatten() else {
+    let Some(tags) = crate::catch_stylo("motolii_font_tags_read", || load_font_bytes(path).map(|b| font_tags(&b))).flatten() else {
         return 0;
     };
     write_c_string(&tags, out, cap)
@@ -3097,7 +3096,7 @@ pub unsafe extern "C" fn motolii_font_tags_read(font_file: *const c_char, out: *
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_classes_read(words: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let words = unsafe { text(words) };
-    let Ok(report) = std::panic::catch_unwind(|| detect_text_classes(words)) else { return 0 };
+    let Some(report) = crate::catch_stylo("motolii_text_classes_read", || detect_text_classes(words)) else { return 0 };
     write_c_string(&report, out, cap)
 }
 
@@ -3244,9 +3243,9 @@ pub unsafe extern "C" fn motolii_text_font(t: *const Text, ascent: *mut f32, des
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_free(t: *mut Text) {
     if !t.is_null() {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = crate::catch_stylo("motolii_text_free", || {
             drop(unsafe { Box::from_raw(t) });
-        }));
+        });
     }
 }
 

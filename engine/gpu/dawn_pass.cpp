@@ -2,6 +2,7 @@
 // without Filament DriverApi interop.
 #include "gpu/dawn_pass.h"
 
+#include "base/runtime_errors.h"
 #include "gpu/shared_image.h"
 
 #include <algorithm>
@@ -223,7 +224,11 @@ struct DawnPass::Impl {
     rpd.fragment = &frag;
 
     WGPURenderPipeline pipe = wgpuDeviceCreateRenderPipeline(dev, &rpd);
-    if (pipe) pipes.emplace(key, pipe);
+    if (pipe) {
+      pipes.emplace(key, pipe);
+    } else {
+      report_runtime_error("dawn", "render pipeline creation failed: " + label);
+    }
     return pipe;
   }
 };
@@ -525,16 +530,35 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(dev, nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
   wgpuRenderPassEncoderSetPipeline(pass, pipe);
-  if (opts.viewport && opts.viewport[2] > 0 && opts.viewport[3] > 0) {
-    const float tw = (float)wgpuTextureGetWidth(target);
-    const float th = (float)wgpuTextureGetHeight(target);
-    const float vx = std::max(0.f, std::min(tw, (float)opts.viewport[0]));
-    const float vy = std::max(0.f, std::min(th, (float)opts.viewport[1]));
-    const float vw = std::max(0.f, std::min(tw - vx, (float)opts.viewport[2]));
-    const float vh = std::max(0.f, std::min(th - vy, (float)opts.viewport[3]));
-    if (vw > 0.f && vh > 0.f) {
-      wgpuRenderPassEncoderSetViewport(pass, vx, vy, vw, vh, 0.f, 1.f);
+  if (opts.viewport) {
+    const int tw = (int)wgpuTextureGetWidth(target);
+    const int th = (int)wgpuTextureGetHeight(target);
+    const int vx = opts.viewport[0];
+    const int vy = opts.viewport[1];
+    const int vw = opts.viewport[2];
+    const int vh = opts.viewport[3];
+    if (vw <= 0 || vh <= 0 || vx < 0 || vy < 0 || vx + vw > tw ||
+        vy + vh > th) {
+      // Never silently clamp out-of-bounds viewports (which squashes UVs and
+      // hides WebGPU validation errors); callers placing off-canvas rects must
+      // UV-crop explicitly via screen_place_texture / screen_place_shared.
+      report_runtime_error(
+          "dawn", "DawnPass(" + impl_->label + ") viewport [" +
+                      std::to_string(vx) + "," + std::to_string(vy) + "," +
+                      std::to_string(vw) + "," + std::to_string(vh) +
+                      "] out of target bounds " + std::to_string(tw) + "x" +
+                      std::to_string(th));
+      wgpuRenderPassEncoderEnd(pass);
+      wgpuRenderPassEncoderRelease(pass);
+      wgpuCommandEncoderRelease(enc);
+      if (owns_bg) {
+        wgpuBindGroupRelease(bg);
+        for (WGPUTextureView v : transient_views) wgpuTextureViewRelease(v);
+      }
+      return false;
     }
+    wgpuRenderPassEncoderSetViewport(pass, (float)vx, (float)vy, (float)vw,
+                                     (float)vh, 0.f, 1.f);
   }
   wgpuRenderPassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
   if (impl_->mesh) {

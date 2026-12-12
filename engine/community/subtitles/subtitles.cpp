@@ -8,6 +8,8 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "base/runtime_errors.h"
+
 namespace motolii {
 
 struct Subtitles::Own {
@@ -27,8 +29,9 @@ Subtitles::Subtitles(const std::string& text) : own(new Own) {
       own->library,
       [](int level, const char* format, va_list said, void*) {
         if (level > 2) return;
-        std::fputs("[libass] ", stderr), std::vfprintf(stderr, format, said),
-            std::fputc('\n', stderr);
+        char buf[512];
+        std::vsnprintf(buf, sizeof buf, format, said);
+        report_runtime_error("libass", buf);
       },
       nullptr);
   own->renderer = ass_renderer_init(own->library);
