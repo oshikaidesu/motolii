@@ -324,7 +324,14 @@ class StageCanvasStack extends StatelessWidget {
       ),
       ?stageHeldSays(drag: drag, last: pointerLast),
       if (texture != null)
-        IgnorePointer(child: CustomPaint(painter: painterOf(ViewPart.over))),
+        IgnorePointer(
+          child: CustomPaint(
+            painter: painterOf(
+              ViewPart.over,
+              hasDesk: deskTextureId != null && texture != null,
+            ),
+          ),
+        ),
       if (rulers)
         IgnorePointer(
           child: CustomPaint(painter: RulerPainter(view, cursor, scene)),

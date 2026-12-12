@@ -439,12 +439,33 @@ struct Stage {
     double box[4] = {0, 0, 0, 0};
   };
   std::vector<Scissor> scissors;
-  // Preview panel state: viewport (w/h/x/y/scale). 0×0 = no panel.
+  // Preview panel state: viewport (w/h/x/y/scale/point) and same-frame Skia
+  // gizmo geometry so GPU frames and selection/camera chrome never diverge.
+  struct DeskBox {
+    bool active = false;
+    float corners[8] = {};  // 4 corners (x,y) in composition px
+    float pivot[2] = {};
+    float top[2] = {};
+    float center[2] = {};
+    bool rotateHandle = true;
+    uint32_t color = 0xFFB3C66B;
+  };
+  struct DeskCamera {
+    float frame[8] = {};  // 4 corners (x,y) in composition px
+    bool hasFrame = false;
+    float look[2] = {};
+    bool hasLook = false;
+    bool picked = false;
+  };
   struct {
     uint32_t w = 0, h = 0;
-    double x = 0, y = 0, scale = 1;
+    double x = 0, y = 0, scale = 1, point = 1;
     filament::math::mat4 was, wasCulled;
     bool active = false;
+    bool hideMarks = false;
+    DeskBox picked;
+    DeskBox hover;
+    std::vector<DeskCamera> cameras;
   } desk;
   // Optional Filament depth pre-pass inside beginFrame/endFrame, set only when
   // a stage effect requires depth (nullptr otherwise).

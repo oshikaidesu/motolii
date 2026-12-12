@@ -88,6 +88,7 @@ class _StageState extends State<_Stage> {
   String? _shot;
   bool _showing = false;
   int _zoomReset = 0;
+  int _fitAllSeq = 0;
 
   @override
   void dispose() {
@@ -198,6 +199,12 @@ class _StageState extends State<_Stage> {
                           id: 'ws-stage-zoom-$i',
                           keys: _zoom == i ? '✓' : '',
                         ),
+                      const ContextMenuItem.rule(),
+                      ContextMenuItem(
+                        'Fit All',
+                        () => setState(() => _fitAllSeq++),
+                        id: 'ws-stage-zoom-all',
+                      ),
                     ],
                   ),
                   SizedBox(width: WindowTokens.gap),
@@ -328,6 +335,7 @@ class _StageState extends State<_Stage> {
                                   selected: ws.selected,
                                   zoom: _zoom,
                                   zoomReset: _zoomReset,
+                                  fitAllSeq: _fitAllSeq,
                                   grid: _grid,
                                   safe: _safe,
                                   alpha: _alpha,

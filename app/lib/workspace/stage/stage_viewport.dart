@@ -5,6 +5,10 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart' show immutable;
 
+/// Smooth zoom bounds: 1% lets ultra-wide scroll/emaki canvases fit in view, up to 1600% for pixel detail.
+const stageMinScale = 0.01;
+const stageMaxScale = 16.0;
+
 /// Zoom steps of the header chip: fit, then fixed scales.
 const stageZooms = ['Fit', '50%', '100%'];
 
@@ -44,7 +48,7 @@ class StageViewport {
     );
     final z = zoom.clamp(0, _fixedScales.length - 1);
     final s = (customScale != null && customScale.isFinite)
-        ? customScale.clamp(.05, 16.0)
+        ? customScale.clamp(stageMinScale, stageMaxScale)
         : (z == 0 ? fit : _fixedScales[z]);
     final half = Offset(compW * s, compH * s) / 2;
     return StageViewport(area.center - half + pan, s, area, composition);
@@ -79,20 +83,67 @@ class StageViewport {
     return anchorLocal - area.center + (halfComp - compPt) * nextScale;
   }
 
-  /// The [pan] nearest to the one asked for that keeps the composition in reach.
-  /// The composition may be moved off the middle of [area] until 60 screen pixels of it are left inside, on each axis.
-  Offset clampPan(Offset pan) {
-    final limitX = math.max(
-      0.0,
-      composition.width * scale / 2 + area.width / 2 - 60,
+  /// Computes `(scale, pan)` that centres and fits [worldRect] (in composition px,
+  /// e.g. the union of all layers on an ultra-wide scroll canvas) into [area].
+  ({double scale, Offset pan}) fitRect(Rect worldRect, {double margin = 28.0}) {
+    final w = math.max(1.0, worldRect.width);
+    final h = math.max(1.0, worldRect.height);
+    final availW = math.max(16.0, area.width - margin * 2);
+    final availH = math.max(16.0, area.height - margin * 2);
+    final nextScale = math
+        .min(availW / w, availH / h)
+        .clamp(stageMinScale, stageMaxScale);
+    final compCenter = Offset(composition.width / 2, composition.height / 2);
+    final nextPan = (compCenter - worldRect.center) * nextScale;
+    return (scale: nextScale, pan: nextPan);
+  }
+
+  /// The [pan] nearest to the one asked for that keeps the reachable canvas in view.
+  /// When [contentBounds] is omitted, keeps at least 60 screen pixels of the composition inside [area].
+  /// When [contentBounds] is given (e.g. a wide scroll canvas extending far outside the composition),
+  /// allows panning freely across the full union of the composition and all layer bounds plus generous workspace margin.
+  Offset clampPan(Offset pan, {Rect? contentBounds}) {
+    if (contentBounds == null) {
+      final limitX = math.max(
+        0.0,
+        composition.width * scale / 2 + area.width / 2 - 60,
+      );
+      final limitY = math.max(
+        0.0,
+        composition.height * scale / 2 + area.height / 2 - 60,
+      );
+      return Offset(
+        pan.dx.isFinite ? pan.dx.clamp(-limitX, limitX) : 0.0,
+        pan.dy.isFinite ? pan.dy.clamp(-limitY, limitY) : 0.0,
+      );
+    }
+    final compRect = Rect.fromLTWH(0, 0, composition.width, composition.height);
+    final world = compRect.expandToInclude(contentBounds);
+    // Allow panning at least one extra composition width/height beyond the outermost artwork.
+    final padX = math.max(composition.width, world.width * 0.25);
+    final padY = math.max(composition.height, world.height * 0.25);
+    final reachable = Rect.fromLTRB(
+      world.left - padX,
+      world.top - padY,
+      world.right + padX,
+      world.bottom + padY,
     );
-    final limitY = math.max(
-      0.0,
-      composition.height * scale / 2 + area.height / 2 - 60,
-    );
+    final compCenter = compRect.center;
+    final minPanX =
+        (compCenter.dx - reachable.right) * scale - area.width / 2 + 60;
+    final maxPanX =
+        (compCenter.dx - reachable.left) * scale + area.width / 2 - 60;
+    final minPanY =
+        (compCenter.dy - reachable.bottom) * scale - area.height / 2 + 60;
+    final maxPanY =
+        (compCenter.dy - reachable.top) * scale + area.height / 2 - 60;
+    final loX = math.min(minPanX, maxPanX);
+    final hiX = math.max(minPanX, maxPanX);
+    final loY = math.min(minPanY, maxPanY);
+    final hiY = math.max(minPanY, maxPanY);
     return Offset(
-      pan.dx.isFinite ? pan.dx.clamp(-limitX, limitX) : 0.0,
-      pan.dy.isFinite ? pan.dy.clamp(-limitY, limitY) : 0.0,
+      pan.dx.isFinite ? pan.dx.clamp(loX, hiX) : 0.0,
+      pan.dy.isFinite ? pan.dy.clamp(loY, hiY) : 0.0,
     );
   }
 

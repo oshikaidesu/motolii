@@ -419,6 +419,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       m->render_thread.status = "drawing";
       breadcrumb("draw");
+      sync_desk_marks(m);
       // During playback, use a cached frame if one exists (never while editing
       // camera, isolated group, transparent preview, or secondary camera view).
       const uint64_t submitsBefore = m->live ? m->live->submitCount : 0;

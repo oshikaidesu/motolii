@@ -86,6 +86,9 @@ struct DynamicResolution {
 // This is After Effects' Two Views: one composition seen through two cameras.
 // The stage is evaluated at the current time through that camera and drawn
 // again.
+// Populates `Stage::desk` gizmo geometry (picked/hover boxes and Boxcam frames)
+// from the current evaluated document state so Skia draws in lockstep with GPU.
+void sync_desk_marks(Motolii* m);
 void live_camera(Motolii* m);
 // Sets the resolution scale of the stage's views. While playing, if the GPU
 // takes longer than the budget, the views are drawn smaller and scaled up

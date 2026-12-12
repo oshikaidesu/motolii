@@ -22,13 +22,8 @@ import 'package:motolii/workspace/state/layer.dart';
 Paint linePaint(Color c, [double w = 1]) => Paint()
   ..style = PaintingStyle.stroke
   ..strokeWidth = w
+  ..strokeJoin = StrokeJoin.round
   ..color = c;
-
-/// Draws a line that reads on any artwork: a dark under-stroke, then the colour.
-void _legible(Canvas c, Path p, Color col, [double w = 1.5]) {
-  c.drawPath(p, linePaint(Grey.g00, w + 2));
-  c.drawPath(p, linePaint(col, w));
-}
 
 /// What one painter draws: everything (including the stand-in art), or one side of the engine's preview.
 /// With the preview in the composition, [under] is what lies beneath it (surround, captions), [over] what lies above (grid, guides, selection).
@@ -179,8 +174,8 @@ class ViewPainter extends CustomPainter {
             ..lineTo(o.dx, o.dy + r)
             ..lineTo(o.dx - r, o.dy)
             ..close();
-          c.drawPath(d, Paint()..color = filled ? accent : Grey.g07);
-          c.drawPath(d, linePaint(filled ? Grey.g00 : accent, 1.3));
+          c.drawPath(d, Paint()..color = filled ? accent : DarkGrey.g100);
+          c.drawPath(d, linePaint(accent, 1.25));
         }
 
         for (var i = 0; i < t.keyPoints.length; i++) {
@@ -220,7 +215,7 @@ class ViewPainter extends CustomPainter {
     }
     if (gaps.isNotEmpty) _drawGaps(c);
     if (hideGizmos) {
-      if (keepCameraGizmos) {
+      if (keepCameraGizmos && !hasDesk) {
         for (final id in scene.gizmos.keys) {
           if (scene.layer(id)?.kind == LayerKind.camera) _gizmo(c, id);
         }
@@ -231,16 +226,25 @@ class ViewPainter extends CustomPainter {
       for (final MapEntry(:key, :value) in scene.boxes.entries) {
         if (key == sel) continue;
         final a = v.toScreen(value.anchor);
-        c.drawCircle(a, 3.5, linePaint(Grey.g00, 3));
-        c.drawCircle(a, 3.5, linePaint(Grey.g91, 1.2));
+        c.drawCircle(
+          a,
+          3.0,
+          Paint()..color = DarkGrey.g100.withValues(alpha: .8),
+        );
+        c.drawCircle(a, 3.0, linePaint(Grey.g76, 1.1));
       }
     }
     // The selected layer's parent frame, in grey.
     if (ArtGeometry.boxOf(scene, parent) case final b?) {
       c.drawPath(_boxPath(b), linePaint(Grey.g63, 1));
     }
-    for (final id in scene.gizmos.keys) {
-      _gizmo(c, id);
+    // When the GPU desk texture is active, Skia Graphite draws Boxcam, hover, and
+    // standard selection gizmos directly in lockstep with GPU frames; Flutter only
+    // draws fallback gizmos (tests/no-desk) and interactive overlays (crop/lock/guides).
+    if (!hasDesk) {
+      for (final id in scene.gizmos.keys) {
+        _gizmo(c, id);
+      }
     }
     if (cameraMode && scene.gizmos.isEmpty) {
       final frame = [
@@ -264,24 +268,36 @@ class ViewPainter extends CustomPainter {
       c.drawCircle(
         ring.center,
         ring.radius,
-        linePaint(Grey.g00.withValues(alpha: .45), 2.4),
-      );
-      c.drawCircle(
-        ring.center,
-        ring.radius,
-        linePaint(WindowTokens.accent.withValues(alpha: .65), 1.1),
+        linePaint(WindowTokens.accent.withValues(alpha: .72), 1.1),
       );
     }
     if (cameraMode && scene.gizmos.isEmpty) {
       return c.restore();
     }
-    // The hovered layer's outline uses its label colour, like its row in the layer list.
-    if (ArtGeometry.boxOf(scene, hover) case final b?) {
-      _legible(c, _boxPath(b), layerLabelColor(hover!), 1.0);
-    }
-    if (ArtGeometry.boxOf(scene, sel) case final b?) {
-      final l = scene.layer(sel)!;
-      _selection(c, b, l);
+    // Hover & selection gizmos are drawn by Skia Graphite when `hasDesk` is true;
+    // Flutter draws them in fallback/test mode, and always draws active crop chrome.
+    if (!hasDesk) {
+      if (ArtGeometry.boxOf(scene, hover) case final b?) {
+        c.drawPath(
+          _boxPath(b),
+          linePaint(layerLabelColor(hover!).withValues(alpha: .85), 1.0),
+        );
+      }
+      if (ArtGeometry.boxOf(scene, sel) case final b?) {
+        final l = scene.layer(sel)!;
+        _selection(c, b, l);
+      }
+    } else if (crop.length == 4) {
+      if (ArtGeometry.boxOf(scene, sel) case final b?) {
+        final l = scene.layer(sel)!;
+        final h = selectionHandles(
+          v.toScreen,
+          b,
+          knob: l.kind != LayerKind.camera,
+          crop: crop,
+        );
+        _own(c, h);
+      }
     }
     c.restore();
   }
@@ -349,8 +365,7 @@ class ViewPainter extends CustomPainter {
   /// like Google Slides / Illustrator / Figma.
   void _drawGaps(Canvas c) {
     final accent = WindowTokens.accent;
-    final stroke = linePaint(accent, 1.2);
-    final shadow = linePaint(Grey.g00, 3.0);
+    final stroke = linePaint(accent, 1.15);
     const cap = 4.5;
     for (final g in gaps) {
       final p0 = g.horizontal
@@ -375,7 +390,6 @@ class ViewPainter extends CustomPainter {
           ..moveTo(p1.dx - cap, p1.dy)
           ..lineTo(p1.dx + cap, p1.dy);
       }
-      c.drawPath(path, shadow);
       c.drawPath(path, stroke);
       final mid = (p0 + p1) / 2;
       final label = '${g.size.round()}';
@@ -412,8 +426,11 @@ class ViewPainter extends CustomPainter {
   }) {
     final ink = picked ? WindowTokens.accent : Grey.g76;
     if (frame.length == 4) {
-      _legible(c, Path()..addPolygon(frame, true), ink, picked ? 2 : 1.2);
-      final guide = linePaint(ink.withValues(alpha: .24), 1);
+      c.drawPath(
+        Path()..addPolygon(frame, true),
+        linePaint(ink, picked ? 1.5 : 1.0),
+      );
+      final guide = linePaint(ink.withValues(alpha: .22), 1);
       for (final t in const [1 / 3, 2 / 3]) {
         c.drawLine(
           Offset.lerp(frame[0], frame[1], t)!,
@@ -428,33 +445,23 @@ class ViewPainter extends CustomPainter {
       }
       if (picked) {
         for (final p in frame) {
-          c.drawRect(
-            Rect.fromCenter(center: p, width: 9, height: 9),
-            Paint()..color = Grey.g00,
+          final r = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: p, width: 6.5, height: 6.5),
+            const Radius.circular(1.5),
           );
-          c.drawRect(
-            Rect.fromCenter(center: p, width: 7, height: 7),
-            Paint()..color = ink,
-          );
+          c.drawRRect(r, Paint()..color = DarkGrey.g100);
+          c.drawRRect(r, linePaint(ink, 1.25));
         }
         if (cameraFrameRollKnob(frame) case final knob?) {
           final topMid = (frame[0] + frame[1]) * .5;
-          _legible(
-            c,
-            Path()
-              ..moveTo(topMid.dx, topMid.dy)
-              ..lineTo(knob.dx, knob.dy),
-            ink,
-            1.2,
-          );
-          c.drawCircle(knob, 4.5, Paint()..color = Grey.g00);
-          c.drawCircle(knob, 3.5, Paint()..color = ink);
+          c.drawLine(topMid, knob, linePaint(ink, 1.0));
+          c.drawCircle(knob, 3.5, Paint()..color = DarkGrey.g100);
+          c.drawCircle(knob, 3.5, linePaint(ink, 1.25));
         }
       }
     }
     if (look != null) {
-      c.drawCircle(look, 3.5, linePaint(Grey.g00, 2.8));
-      c.drawCircle(look, 3.5, linePaint(ink, 1.4));
+      c.drawCircle(look, 3.2, linePaint(ink, 1.25));
     }
   }
 
@@ -477,7 +484,7 @@ class ViewPainter extends CustomPainter {
         ..lineTo(p.dx, p.dy)
         ..lineTo(d.dx, d.dy);
     }
-    _legible(c, path, WindowTokens.toneCamera, 1.8);
+    c.drawPath(path, linePaint(WindowTokens.toneCamera, 1.6));
   }
 
   /// Visual invitation reticle on a hovered layer in Camera Mode (click to Z-target).
@@ -500,10 +507,9 @@ class ViewPainter extends CustomPainter {
         ..lineTo(p.dx, p.dy)
         ..lineTo(d.dx, d.dy);
     }
-    _legible(c, path, cam, 1.2);
+    c.drawPath(path, linePaint(cam, 1.15));
     final ctr = v.toScreen(b.c);
-    c.drawCircle(ctr, 3.2, linePaint(Grey.g00.withValues(alpha: .6), 2.2));
-    c.drawCircle(ctr, 3.2, linePaint(cam, 1.2));
+    c.drawCircle(ctr, 3.0, linePaint(cam, 1.15));
   }
 
   void _selection(Canvas c, ArtBox b, ArtLayer l) {
@@ -514,88 +520,74 @@ class ViewPainter extends CustomPainter {
           crop: crop,
         ),
         pts = [for (var i = 0; i < 4; i++) h['corner $i']!];
-    _legible(c, Path()..addPolygon(pts, true), WindowTokens.accent, 1.15);
-    final top = v.toScreen(b.top);
     final lit = WindowTokens.accent.withValues(alpha: 1);
+    c.drawPath(Path()..addPolygon(pts, true), linePaint(lit, 1.25));
+    final top = v.toScreen(b.top);
     bool seen(String k) => grip == null || grip == k;
     if (h['turn'] case final knob? when seen('turn')) {
-      _legible(
-        c,
-        Path()
-          ..moveTo(top.dx, top.dy)
-          ..lineTo(knob.dx, knob.dy),
-        WindowTokens.accent,
-        1,
-      );
-      final big = grip == 'turn' ? 1.5 : 1.0;
-      c.drawCircle(knob, 4.0 * big, Paint()..color = Grey.g07);
-      c.drawCircle(knob, 4.0 * big, linePaint(lit, 1.5));
+      c.drawLine(top, knob, linePaint(lit, 1.0));
+      final big = grip == 'turn' ? 1.35 : 1.0;
+      c.drawCircle(knob, 3.6 * big, Paint()..color = DarkGrey.g100);
+      c.drawCircle(knob, 3.6 * big, linePaint(lit, 1.25));
     }
-    // Hollow precision corner handles (Suika/Graphite/Figma craft) so artwork corners stay visible.
+    // Google Slides-style clean white-filled corner handles with crisp 1.25px accent rim (no black border).
     for (final (i, p) in pts.indexed) {
       final key = 'corner $i';
       if (!seen(key)) continue;
-      final size = grip == key ? StageTokens.handle + 2.5 : StageTokens.handle;
+      final size = grip == key ? StageTokens.handle + 2.0 : StageTokens.handle;
       final r = RRect.fromRectAndRadius(
         Rect.fromCenter(center: p, width: size, height: size),
         const Radius.circular(1.5),
       );
-      c.drawRRect(
-        r.inflate(0.8),
-        Paint()..color = Grey.g00.withValues(alpha: 0.7),
-      );
-      c.drawRRect(r, Paint()..color = grip == key ? lit : Grey.g07);
-      c.drawRRect(r, linePaint(lit, 1.4));
+      c.drawRRect(r, Paint()..color = grip == key ? lit : DarkGrey.g100);
+      c.drawRRect(r, linePaint(lit, 1.25));
     }
-    // Slim edge-aligned pill side handles so sides read cleanly without heavy neon squares.
+    // Slim edge-aligned pill side handles in the same clean style.
     for (var i = 0; i < 4; i++) {
       final key = 'side $i';
       if (h[key] case final s? when seen(key)) {
         final edge = i.isEven ? (pts[3] - pts[0]) : (pts[1] - pts[0]);
         final angle = math.atan2(edge.dy, edge.dx);
-        final pillLen = grip == key ? 11.0 : 8.5;
-        final pillThk = grip == key ? 4.2 : 3.2;
+        final pillLen = grip == key ? 10.5 : 8.5;
+        final pillThk = grip == key ? 4.0 : 3.5;
         c.save();
         c.translate(s.dx, s.dy);
         c.rotate(angle);
         final r = RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset.zero, width: pillLen, height: pillThk),
-          const Radius.circular(1.8),
+          const Radius.circular(1.6),
         );
-        c.drawRRect(
-          r.inflate(0.8),
-          Paint()..color = Grey.g00.withValues(alpha: 0.7),
-        );
-        c.drawRRect(r, Paint()..color = grip == key ? lit : Grey.g07);
-        c.drawRRect(r, linePaint(lit, 1.3));
+        c.drawRRect(r, Paint()..color = grip == key ? lit : DarkGrey.g100);
+        c.drawRRect(r, linePaint(lit, 1.25));
         c.restore();
       }
     }
     _own(c, h);
     final a = h['anchor']!;
-    // Quiet minimal anchor ring at rest; expands to crosshair when dragging anchor.
+    // Quiet minimal anchor ring at rest; expands to clean crosshair when dragging anchor.
     if (seen('anchor')) {
       if (grip == 'anchor') {
-        c.drawCircle(a, 7.5, linePaint(Grey.g00, 3.2));
-        c.drawCircle(a, 7.5, linePaint(lit, 1.5));
+        c.drawCircle(a, 7.0, linePaint(lit, 1.25));
         for (final d in const [
           Offset(1, 0),
           Offset(-1, 0),
           Offset(0, 1),
           Offset(0, -1),
         ]) {
-          c.drawLine(a + d * 3, a + d * 12, linePaint(Grey.g00, 2.8));
-          c.drawLine(a + d * 3, a + d * 12, linePaint(lit, 1.2));
+          c.drawLine(a + d * 3, a + d * 11, linePaint(lit, 1.15));
         }
       } else {
-        c.drawCircle(a, 3.5, Paint()..color = Grey.g07.withValues(alpha: 0.85));
-        c.drawCircle(a, 3.5, linePaint(lit.withValues(alpha: 0.85), 1.2));
+        c.drawCircle(
+          a,
+          3.2,
+          Paint()..color = DarkGrey.g100.withValues(alpha: 0.85),
+        );
+        c.drawCircle(a, 3.2, linePaint(lit, 1.15));
       }
     }
   }
 
-  /// Draws the selected layer's own handles (roundness, points, crop), besides the frame handles that the engine marks
-  /// too (see desk_marks in live.h).
+  /// Draws the selected layer's crop handles and dim mask.
   void _own(Canvas c, Map<String, Offset> h) {
     final lit = WindowTokens.accent.withValues(alpha: 1);
     bool seen(String k) => grip == null || grip == k;
@@ -618,26 +610,25 @@ class ViewPainter extends CustomPainter {
           ], true);
         c.drawPath(
           Path.combine(PathOperation.difference, outer, inner),
-          Paint()..color = Grey.g00.withValues(alpha: 0.4),
+          Paint()..color = Grey.g00.withValues(alpha: 0.35),
         );
       }
-      c.drawPath(inner, linePaint(lit, 1.5));
+      c.drawPath(inner, linePaint(lit, 1.25));
       for (var i = 0; i < 4; i++) {
         // A grip at each corner of the kept rectangle.
         if (h['crop c$i'] case final p? when seen('crop c$i')) {
-          final big = grip == 'crop c$i' ? 1.6 : 1.0;
-          c.drawCircle(p, 4.5 * big, Paint()..color = Grey.g00);
-          c.drawCircle(p, 3 * big, Paint()..color = lit);
+          final big = grip == 'crop c$i' ? 1.4 : 1.0;
+          c.drawCircle(p, 3.6 * big, Paint()..color = DarkGrey.g100);
+          c.drawCircle(p, 3.6 * big, linePaint(lit, 1.25));
         }
       }
     }
     for (var i = 0; i < 4; i++) {
-      // Crop: a bar on each side where the layer is cut.
+      // Crop: a clean bar on each side where the layer is cut.
       if (h['crop $i'] case final p? when seen('crop $i')) {
-        final big = grip == 'crop $i' ? 1.6 : 1.0,
+        final big = grip == 'crop $i' ? 1.4 : 1.0,
             along = i.isEven ? Offset(0, 7 * big) : Offset(7 * big, 0);
-        c.drawLine(p - along, p + along, linePaint(Grey.g00, 6));
-        c.drawLine(p - along, p + along, linePaint(lit, 3));
+        c.drawLine(p - along, p + along, linePaint(lit, 2.5));
       }
     }
   }
@@ -687,6 +678,7 @@ class ViewPainter extends CustomPainter {
           (o.scene.gizmos.isEmpty != scene.gizmos.isEmpty);
     }
     return o.scene != scene ||
+        o.hasDesk != hasDesk ||
         o.sel != sel ||
         o.hover != hover ||
         o.grid != grid ||

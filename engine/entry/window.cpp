@@ -193,8 +193,9 @@ int pick_is(Motolii* m, int layer, int hover) {
   const bool hoverChanged = m->window.hover != hover;
   if (!pickChanged && !hoverChanged) return 1;
   m->window.pick = layer, m->window.hover = hover;
-  // Selection/hover chrome is drawn by Flutter's ViewPainter, so changing pick
-  // or hover never forces a full GPU scene redraw or resets idle cache timers.
+  // Selection/hover chrome is drawn directly into the GPU desk texture by
+  // Skia Graphite (desk_marks), so trigger a lightweight frame refresh.
+  if (m->s && m->s->desk.w > 0) m->render_thread.changed = true;
   if (pickChanged && m->d) snapshot_time(m);
   return 1;
 }
@@ -222,9 +223,8 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
     s.desk.w = 0, s.desk.h = 0;
     return 0;
   }
-  (void)point;
   s.desk.w = (uint32_t)w, s.desk.h = (uint32_t)h, s.desk.x = x, s.desk.y = y,
-  s.desk.scale = scale;
+  s.desk.scale = scale, s.desk.point = std::clamp(point, 1.0, 4.0);
   m->render_thread.changed = true;
   return 1;
 }

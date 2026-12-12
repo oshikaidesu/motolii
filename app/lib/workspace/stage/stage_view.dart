@@ -49,6 +49,7 @@ class StageView extends StatefulWidget {
     required this.selected,
     required this.zoom,
     this.zoomReset = 0,
+    this.fitAllSeq = 0,
     required this.grid,
     required this.safe,
     this.alpha = false,
@@ -73,6 +74,7 @@ class StageView extends StatefulWidget {
   final int? selected;
   final int zoom;
   final int zoomReset;
+  final int fitAllSeq;
   final bool grid, safe, alpha, rulers, navigator;
 
   /// The pointer in composition px while it is over the viewport; the HUD and the rulers read it.
@@ -297,6 +299,8 @@ class _StageViewState extends State<StageView>
       _stopZoomAnim();
       _customScale = null;
       _pan = Offset.zero;
+    } else if (oldWidget.fitAllSeq != widget.fitAllSeq) {
+      fitAll();
     }
     if (oldWidget.tool.make != widget.tool.make) {
       _draw.endPenPath(); // Another tool: the pen's next point starts a new shape.
@@ -351,8 +355,32 @@ class _StageViewState extends State<StageView>
 
   double get _ruler => widget.rulers ? StageTokens.ruler : 0;
 
+  /// Fits the entire scene (composition + all placed off-stage layers, e.g. a wide scroll canvas) into view.
+  void fitAll() {
+    final v = _shown;
+    if (v == null) return;
+    _stopZoomAnim();
+    final fitted = v.fitRect(_contentBounds(), margin: StageTokens.fitMargin);
+    setState(() {
+      _customScale = fitted.scale;
+      _pan = fitted.pan;
+    });
+  }
+
+  Rect _contentBounds() {
+    final comp = WorkspaceScope.read(context).composition.size;
+    var bounds = Rect.fromLTWH(0, 0, comp.width, comp.height);
+    for (final box in widget.scene.boxes.values) {
+      for (final c in box.corners) {
+        if (!c.dx.isFinite || !c.dy.isFinite) continue;
+        bounds = bounds.expandToInclude(Rect.fromPoints(c, c));
+      }
+    }
+    return bounds;
+  }
+
   void _applyZoom(StageViewport v, double nextScale, Offset anchor) {
-    final clamped = nextScale.clamp(.05, 16.0);
+    final clamped = nextScale.clamp(stageMinScale, stageMaxScale);
     final nextPan = v.zoomPan(anchor, clamped);
     final nextV = StageViewport.of(
       Size(v.area.right, v.area.bottom),
@@ -365,15 +393,15 @@ class _StageViewState extends State<StageView>
     );
     setState(() {
       _customScale = clamped;
-      _pan = nextV.clampPan(nextPan);
+      _pan = nextV.clampPan(nextPan, contentBounds: _contentBounds());
     });
   }
 
   void _smoothZoomWheel(StageViewport v, Offset delta, Offset at) {
     final cur = _targetScale ?? _customScale ?? v.scale;
     _targetScale = (cur * math.exp(-delta.dy * Gestures.zoomWheelRate)).clamp(
-      .05,
-      16.0,
+      stageMinScale,
+      stageMaxScale,
     );
     _zoomAnchor = at;
     _customScale ??= v.scale;
@@ -457,7 +485,7 @@ class _StageViewState extends State<StageView>
     _stopZoomAnim();
     setState(() {
       _customScale ??= v.scale;
-      _pan = v.clampPan(_pan + by);
+      _pan = v.clampPan(_pan + by, contentBounds: _contentBounds());
     });
   }
 
@@ -575,9 +603,15 @@ class _StageViewState extends State<StageView>
               textured: widget.texture != null,
             );
             final liveHover = quiet ? null : _hover;
-            // Engine only needs selected layer id for snapshot_time details;
-            // hover is handled locally by ViewPainter without GPU redraws.
-            desk.pick(widget.selected, null);
+            // Send live selection & hover to Skia Graphite (`desk_marks`) so GPU
+            // draws Google Slides-style gizmos directly on the frame texture with zero lag.
+            final skiaPick =
+                quiet ||
+                    editingThisPath ||
+                    (_cropping != null && _cropping == widget.selected)
+                ? null
+                : widget.selected;
+            desk.pick(skiaPick, quiet ? null : liveHover);
             final stageCursor = resolveStageCursor(
               midPanning: _midPanning,
               spacePanning: _spacePanning,

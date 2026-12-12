@@ -18,6 +18,8 @@
 #include <utility>
 
 #include "document/document.h"
+#include "document/evaluate/camera.h"
+#include "document/evaluate/shown.h"
 #include "entry/motolii_handle.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
@@ -30,6 +32,108 @@ using filament::View;
 namespace math = filament::math;
 
 thread_local std::string why_asked;
+
+namespace {
+
+constexpr uint32_t kLayerLabelPalette[16] = {
+    0xFFFF94A6, 0xFFFFA529, 0xFFF7F47C, 0xFFBFFB00, 0xFF1AFF2F, 0xFF25FFA8,
+    0xFF5CFFE8, 0xFF8BC5FF, 0xFF5480E4, 0xFF92A7FF, 0xFFD86CE4, 0xFFE553A0,
+    0xFFFF3636, 0xFFF66C03, 0xFF10A4EE, 0xFF00BFAF,
+};
+
+bool fill_desk_box(Doc& d, int layer, double now, Stage::DeskBox& out,
+                   uint32_t color) {
+  out = {};
+  if (layer <= 0) return false;
+  double f[8] = {};
+  if (!doc_frame(d, layer, now, f)) return false;
+  const double cx = f[0], cy = f[1], hw = 0.5 * f[2], hh = 0.5 * f[3];
+  const double rad = f[4] * (M_PI / 180.0);
+  const double cs = std::cos(rad), sn = std::sin(rad);
+  auto put = [&](int idx, double sx, double sy) {
+    const double lx = sx * hw, ly = sy * hh;
+    out.corners[idx * 2] = (float)(cx + lx * cs - ly * sn);
+    out.corners[idx * 2 + 1] = (float)(cy + lx * sn + ly * cs);
+  };
+  put(0, -1.0, -1.0);
+  put(1, 1.0, -1.0);
+  put(2, 1.0, 1.0);
+  put(3, -1.0, 1.0);
+  out.top[0] = (float)(cx + hh * sn);
+  out.top[1] = (float)(cy - hh * cs);
+  out.center[0] = (float)cx;
+  out.center[1] = (float)cy;
+  out.pivot[0] = (float)f[5];
+  out.pivot[1] = (float)f[6];
+  out.rotateHandle = doc_literal_word(d, layer, "kind") != "camera";
+  out.color = color;
+  out.active = true;
+  return true;
+}
+
+}  // namespace
+
+void sync_desk_marks(Motolii* m) {
+  if (!m || !m->s || !m->d) return;
+  Stage& s = *m->s;
+  Doc& d = *m->d;
+  s.desk.picked = {};
+  s.desk.hover = {};
+  s.desk.cameras.clear();
+  if (s.desk.w == 0) return;
+  std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+  const double now = m->playback.now;
+  s.desk.hideMarks = m->playback.playing;
+  const int pick = m->window.pick;
+  const int hover = m->window.hover;
+  if (!s.desk.hideMarks) {
+    if (pick > 0 && doc_literal_word(d, pick, "kind") != "camera") {
+      fill_desk_box(d, pick, now, s.desk.picked, 0xFFB3C66B);
+    }
+    if (hover > 0 && hover != pick &&
+        doc_literal_word(d, hover, "kind") != "camera") {
+      const uint32_t col =
+          kLayerLabelPalette[(size_t)((hover * 5) & 15)];
+      fill_desk_box(d, hover, now, s.desk.hover, col);
+    }
+  }
+  if (d.working_camera.on) {
+    for (int layer : doc_layers(d)) {
+      if (doc_literal_word(d, layer, "kind") != "camera") continue;
+      const DocViewCamera e = doc_view_camera_of(d, layer, now);
+      const double high = 6.0 * e.far * std::tan(0.5 * e.fov);
+      const double wide = high * double(s.w) / std::max(1.0, double(s.h));
+      const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz;
+      const math::double3 y = (e.round * math::double4{0, high, 0, 0}).xyz;
+      const math::double3 corners[4] = {e.look - x + y, e.look + x + y,
+                                        e.look + x - y, e.look - x - y};
+      const math::mat4 vp =
+          s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+      Stage::DeskCamera cam{};
+      cam.picked = (layer == pick);
+      bool allFront = true;
+      for (int i = 0; i < 4; ++i) {
+        const math::double4 c = vp * math::double4{corners[i], 1.0};
+        if (c.w <= 0.0) {
+          allFront = false;
+          break;
+        }
+        const math::double2 at = doc_seen(d, corners[i]);
+        cam.frame[i * 2] = (float)at.x;
+        cam.frame[i * 2 + 1] = (float)at.y;
+      }
+      cam.hasFrame = allFront;
+      const math::double4 cl = vp * math::double4{e.look, 1.0};
+      if (cl.w > 0.0) {
+        const math::double2 at = doc_seen(d, e.look);
+        cam.look[0] = (float)at.x;
+        cam.look[1] = (float)at.y;
+        cam.hasLook = true;
+      }
+      if (cam.hasFrame || cam.hasLook) s.desk.cameras.push_back(cam);
+    }
+  }
+}
 
 void live_camera(Motolii* m) {
   Stage& s = *m->s;

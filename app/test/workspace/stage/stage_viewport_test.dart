@@ -159,4 +159,34 @@ void main() {
       expect(after.dy, closeTo(before.dy, 1e-6));
     },
   );
+
+  test('scroll/emaki canvas: clampPan with contentBounds allows panning to far off-stage layers and fitRect frames all', () {
+    // A 12,000 px wide scroll placed across x = 0..12000 beside a 1920x1080 composition.
+    const scrollBounds = Rect.fromLTWH(0, 0, 12000, 1080);
+    final v = viewport(zoom: 2); // 100%
+    // Panning right to inspect x = 11000 requires pan.dx ≈ -(11000 - 960) = -10040.
+    final reached = v.clampPan(
+      const Offset(-10040, 0),
+      contentBounds: scrollBounds,
+    );
+    expect(reached.dx, closeTo(-10040, 1e-6));
+
+    // fitRect zooms out below 5% (down to 1%) if needed so the entire scroll fits in area.
+    final fit = v.fitRect(scrollBounds, margin: 28);
+    final fitted = StageViewport.of(
+      pane,
+      composition: composition,
+      zoom: 0,
+      customScale: fit.scale,
+      pan: fit.pan,
+      ruler: 16,
+      margin: 28,
+    );
+    expect(fitted.scale, closeTo((1016 - 56) / 12000, 1e-6));
+    expect(fitted.toScreen(Offset.zero).dx, closeTo(area.left + 28, 0.5));
+    expect(
+      fitted.toScreen(const Offset(12000, 0)).dx,
+      closeTo(area.right - 28, 0.5),
+    );
+  });
 }
