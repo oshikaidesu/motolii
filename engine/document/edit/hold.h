@@ -154,6 +154,8 @@ double doc_own_clock(Doc& d, int t, double by);
 // the table at the top of this file. Returns false and sets d.error when
 // nothing is being dragged, when a mode that needs "grip" did not get one, or
 // when a property rejects the new value. Evaluates the stage at the end.
+bool doc_carry_defer_set(bool on);
+bool doc_carry_defer_take();
 bool doc_carry(Doc& d, const char* by, double a, double b);
 // Updates a word property (colour, gradient, enum, text...) purely in memory
 // on the held layer (DocHeld::said) without writing to SQLite until doc_let_go.

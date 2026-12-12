@@ -98,17 +98,35 @@ class StageDrag extends ChangeNotifier {
         );
   }
 
-  /// Collects snap targets. Layers in the same parent chain are excluded.
+  /// Collects snap targets, excluding only the layers that actually move during
+  /// this drag (selected layers, their descendants, and linked Each-group members)
+  /// so siblings inside a group still snap cleanly to one another.
   void _snapFrom(int id) {
     final boxes = _stage.scene.boxes, ws = _stage.workspace;
     final grabbed = boxes[id];
     if (grabbed == null || !projectOpen(ws)) {
       return _snapTo = null;
     }
-    final movingRoots = <int>{
-      stageOutermost(ws, id),
-      for (final p in ws.many) stageOutermost(ws, p),
-    };
+    final moving = <int>{id, ...ws.many};
+    final byId = {for (final l in ws.layers) l.id: l};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final l in ws.layers) {
+        if (moving.contains(l.id)) continue;
+        if (l.parent != null && moving.contains(l.parent)) {
+          moving.add(l.id);
+          grew = true;
+        }
+      }
+      for (final mId in moving.toList()) {
+        final links = byId[mId]?.groupLinks;
+        if (links == null || links.isEmpty) continue;
+        for (final lid in links) {
+          if (moving.add(lid)) grew = true;
+        }
+      }
+    }
     final c = ws.composition.size;
     final xs = <(double, double)>[(0, c.width)],
         ys = <(double, double)>[(0, c.height)];
@@ -120,7 +138,7 @@ class StageDrag extends ChangeNotifier {
       ys.add((g, g));
     }
     for (final MapEntry(:key, :value) in boxes.entries) {
-      if (movingRoots.contains(stageOutermost(ws, key))) continue;
+      if (moving.contains(key)) continue;
       final r = _bounds(value);
       others.add(r);
       xs.add((r.left, r.right));

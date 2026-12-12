@@ -175,11 +175,22 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
                   : math::mat4{};
   };
   DocViewCamera e;
-  e.round = turned("rotate_y", {0, 1, 0}) * turned("rotate_x", {1, 0, 0}) *
-            turned("rotate", {0, 0, 1});
+  math::mat4 parentRot;
+  if (camera) {
+    const math::mat4 above = doc_above(d, camera, now);
+    const math::double3 ax = above[0].xyz, ay = above[1].xyz, az = above[2].xyz;
+    const double lx = length(ax), ly = length(ay), lz = length(az);
+    if (lx > 1e-6 && ly > 1e-6 && lz > 1e-6) {
+      parentRot[0] = math::double4{ax / lx, 0.0};
+      parentRot[1] = math::double4{ay / ly, 0.0};
+      parentRot[2] = math::double4{az / lz, 0.0};
+    }
+  }
+  e.round = parentRot * turned("rotate_y", {0, 1, 0}) *
+            turned("rotate_x", {1, 0, 0}) * turned("rotate", {0, 0, 1});
   if (camera) {
     const math::double3 own =
-        (doc_place(d, camera, now) * math::double4{0, 0, 0, 1}).xyz;
+        (doc_place(d, camera, now, 0, 0, true) * math::double4{0, 0, 0, 1}).xyz;
     e.look = camera_target_anchor(d, camera, now) + own;
     e.far = std::max(0.05, doc_number(d, camera, "distance", now, 1.0));
   } else {
@@ -743,8 +754,10 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
            math::double4{0, 0, kStageBack * d.working_camera.position[2], 0})
               .xyz,
       focus, (about * math::double4{0, 1, 0, 0}).xyz);
-  s.camera->setProjection(30.0, double(s.w) / double(s.h), kStageNear,
-                          60.0 * std::max(1.0, d.working_camera.position[2]));
+  s.camera->setProjection(
+      30.0, double(s.w) / double(s.h), kStageNear,
+      std::max(60.0 * std::max(1.0, d.working_camera.position[2]),
+               length(focus) + 200.0));
 }
 
 }  // namespace
@@ -790,20 +803,23 @@ void evaluate_camera(Evaluation& evaluation) {
   const math::double3 eye = seen.eye, look = seen.look, up = seen.up;
   const double far = seen.far, fov = seen.fov;
   s.film->lookAt(eye, look, up);
+  const double farClip =
+      std::max(60.0 * std::max(1.0, far), length(eye) + 200.0);
   // An orthographic camera is as large at the point it looks at as the
   // perspective camera shows it there.
   if (camera && doc_word(d, camera, "projection") == "orthographic") {
     const double high = kStageBack * far * std::tan(0.5 * fov),
                  wide = high * double(s.w) / double(s.h);
     s.film->setProjection(Camera::Projection::ORTHO, -wide, wide, -high, high,
-                          kStageNear, 60.0 * std::max(1.0, far));
+                          kStageNear, farClip);
   } else
     s.film->setProjection(fov * 360.0 / (double)TAU, double(s.w) / double(s.h),
-                          kStageNear, 60.0 * std::max(1.0, far));
-  s.film->setShift(camera
-                       ? math::double2{doc_number(d, camera, "shift_x", now, 0),
-                                       doc_number(d, camera, "shift_y", now, 0)}
-                       : math::double2{0.0});
+                          kStageNear, farClip);
+  const math::double2 lensShift =
+      camera ? math::double2{doc_number(d, camera, "shift_x", now, 0),
+                             doc_number(d, camera, "shift_y", now, 0)}
+             : math::double2{0.0};
+  s.film->setShift(lensShift);
   lens_at(d, camera, now, eye, look);
   // Switch Stage views between the overview camera (`s.god`) and `s.film`.
   god_view(s, d.working_camera.on);
@@ -812,16 +828,24 @@ void evaluate_camera(Evaluation& evaluation) {
                                                  d.working_camera.focus[1],
                                                  d.working_camera.focus[2]});
   }
-  // The stage view faces s.camera when the working camera is on; the camera
-  // view always faces s.film. Scale the 2D rig by FOV so 2D backgrounds and
-  // overlays stay screen-locked at any focal length.
-  filament::Camera* const facing_cam = d.working_camera.on ? s.camera : s.film;
-  const math::mat4 camModel = facing_cam->getModelMatrix();
+  // 2.5D billboards always face the production camera (`s.film`) so inspecting
+  // the scene from the side in 3D View preserves true card orientation.
+  // Scale and counter-shift the 2D screen rig so 2D overlays and backdrops stay
+  // pixel-locked to the frame across any focal length, projection, or lens shift.
+  const math::mat4 filmModel = s.film->getModelMatrix();
+  const math::mat4 rigCamModel =
+      d.working_camera.on ? s.camera->getModelMatrix() : filmModel;
   const double rigScale =
       doc_camera_rig_scale(d, camera, seen, d.working_camera.on);
-  d.camera.facing = math::mat4(camModel.upperLeft());
-  d.camera.rig = camModel *
-                 math::mat4::translation(math::double3{0, 0, -kStageBack}) *
+  const double rigHalfH = kStageBack * (12.0 / 45.0) * rigScale;
+  const double rigHalfW = rigHalfH * double(s.w) / std::max(1.0, double(s.h));
+  const math::double2 rigShift =
+      d.working_camera.on ? math::double2{0.0} : lensShift;
+  d.camera.facing = math::mat4(filmModel.upperLeft());
+  d.camera.rig = rigCamModel *
+                 math::mat4::translation(math::double3{
+                     -rigShift.x * rigHalfW, -rigShift.y * rigHalfH,
+                     -kStageBack}) *
                  math::mat4::scaling(math::double3{rigScale, rigScale, 1.0});
 }
 
@@ -862,10 +886,10 @@ void evaluate_depth_of_field(const Evaluation& evaluation) {
   }
   if (s.viewerDofOverride) return;
   const std::vector<int>& sorts = evaluation.sorts;
-  const int base = evaluation.base;
+  const bool hasDepthLayer =
+      std::any_of(sorts.begin(), sorts.end(), [](int v) { return v != 0; });
   View::DepthOfFieldOptions lens = s.view->getDepthOfFieldOptions();
-  if (lens.enabled !=
-      (d.camera.blurred && (base == 1 || (!sorts.empty() && sorts[0]))))
+  if (lens.enabled != (d.camera.blurred && hasDepthLayer))
     lens.enabled = !lens.enabled, s.view->setDepthOfFieldOptions(lens);
 }
 

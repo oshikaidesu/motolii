@@ -78,15 +78,26 @@ void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
   });
 }
 
-/// Releases Z-target on [cam] without jumping by baking the target's current position into the camera frame.
+/// Releases Z-target on [cam] without jumping by baking the target's world
+/// position (accumulating parent chain offsets) into the camera frame.
 void cameraReleaseTarget(WorkspaceController ws, int cam) {
   if (!projectOpen(ws)) return;
   final targetId = cameraTargetOf(ws, cam);
   if (targetId == null) return;
   final at = ws.frame / ws.composition.frameRate;
-  final tx = layerValue(ws, targetId, 'x', at) ?? 0;
-  final ty = layerValue(ws, targetId, 'y', at) ?? 0;
-  final tz = layerValue(ws, targetId, 'z', at) ?? 0;
+  (double, double, double) chainPos(int id) {
+    var x = 0.0, y = 0.0, z = 0.0;
+    var cur = id;
+    for (var hop = 0; cur > 0 && hop < 64; hop++) {
+      x += layerValue(ws, cur, 'x', at) ?? 0;
+      y += layerValue(ws, cur, 'y', at) ?? 0;
+      z += layerValue(ws, cur, 'z', at) ?? 0;
+      cur = (layerValue(ws, cur, 'parent', 0) ?? 0).round();
+    }
+    return (x, y, z);
+  }
+
+  final (tx, ty, tz) = chainPos(targetId);
   final cx = layerValue(ws, cam, 'x', at) ?? 0;
   final cy = layerValue(ws, cam, 'y', at) ?? 0;
   final cz = layerValue(ws, cam, 'z', at) ?? 0;
@@ -104,13 +115,13 @@ void cameraResetTilt(WorkspaceController ws, int cam) {
   _putCameraValues(ws, cam, {'rotate_x': 0, 'rotate_y': 0});
 }
 
-/// Aligns camera [cam]'s look-in angle (`rotate_y`, `rotate_x`) to face the current
-/// 3D View angle squarely, keeping frame size and position/Z-target intact.
+/// Aligns camera [cam]'s look-in angle (`rotate_y`, `rotate_x`, and zero `rotate` roll)
+/// to face the current 3D View angle squarely, keeping frame size and position/Z-target intact.
 void cameraAlignToView(WorkspaceController ws, int cam) {
   if (!projectOpen(ws) || !ws.freeEye) return;
   final yaw = ws.eye[0];
   final pitch = ws.eye[1].clamp(-89.0, 89.0);
-  _putCameraValues(ws, cam, {'rotate_y': yaw, 'rotate_x': pitch});
+  _putCameraValues(ws, cam, {'rotate_y': yaw, 'rotate_x': pitch, 'rotate': 0});
   ws.notice = 'Aligned frame to view (${yaw.round()}°, ${pitch.round()}°)';
 }
 

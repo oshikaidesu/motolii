@@ -87,12 +87,16 @@ namespace {
 thread_local bool g_defer_carry_eval = false;
 thread_local bool g_carry_eval_deferred = false;
 
-// True when any ancestor of `id` is already held in the same multi-layer drag.
+// True when any ancestor (parent or Each group link) of `id` is already held in
+// the same multi-layer drag so transforms are never double-applied.
 bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
   int up = (int)doc_number(d, id, "parent", 0, 0);
   for (int hop = 0; up > 0 && hop < 64; ++hop) {
     if (h.holds_layer(up)) return true;
     up = (int)doc_number(d, up, "parent", 0, 0);
+  }
+  for (int g : doc_each_groups_for(d, id)) {
+    if (g != id && h.holds_layer(g)) return true;
   }
   return false;
 }
@@ -358,7 +362,8 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // layer stood, measured along the active camera's right vector.
     if (!h.from.count(" point"))
       h.from[" point"] = doc_point(d, h.layer, now);
-    const double x = was("x"), y = was("y"), z = moveZ ? was("z") : 0.0,
+    const double x = was_base("x"), y = was_base("y"),
+                 z = moveZ ? was_base("z") : 0.0,
                  point = std::max(1e-3, h.from[" point"]);
     // The pointer's travel is in stage space. A layer that moves with another
     // layer, its parent, is moved in the parent's rotated and scaled space.
@@ -386,8 +391,8 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
             !p2d &&
             (d.working_camera.on || std::fabs(pCamWays[0].z) > 1e-6 ||
              std::fabs(pCamWays[1].z) > 1e-6);
-        const double px = peer_was(p, "x"), py = peer_was(p, "y"),
-                     pz = pMoveZ ? peer_was(p, "z") : 0.0,
+        const double px = peer_was_base(p, "x"), py = peer_was_base(p, "y"),
+                     pz = pMoveZ ? peer_was_base(p, "z") : 0.0,
                      ppt = std::max(1e-3, p.from[" point"]);
         const math::double3 pdelta =
             inverse(doc_above(d, p.layer, now).upperLeft()) *
@@ -448,31 +453,35 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                              h.from[" uniform3d"] > 0.5;
       if (even || uniform3d) alike(k0, k1, on0, on1, g0, g1, n0, n1);
       if (!leadHasAncestor) {
-        ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
-             tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
-        if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
+        ok = tries("scale_x",
+                   on0 ? was_base("scale_x") * k0 : was_base("scale_x")) &&
+             tries("scale_y",
+                   on1 ? was_base("scale_y") * k1 : was_base("scale_y"));
+        if (ok && doc_knows(d, h.layer, "scale_z") &&
+            was_base("scale_z") != 0.0 &&
             (uniform3d || h.tried.count("scale_z")))
-          ok = tries("scale_z",
-                     uniform3d && (on0 || on1) ? was("scale_z") * k0
-                                               : was("scale_z"));
+          ok = tries("scale_z", uniform3d && (on0 || on1)
+                                    ? was_base("scale_z") * k0
+                                    : was_base("scale_z"));
         // Reset position if switching from "side" to "scale" (Alt) mid-drag.
-        if (ok && h.tried.count("x")) ok = tries("x", was("x"));
-        if (ok && h.tried.count("y")) ok = tries("y", was("y"));
-        if (ok && h.tried.count("z")) ok = tries("z", was("z"));
+        if (ok && h.tried.count("x")) ok = tries("x", was_base("x"));
+        if (ok && h.tried.count("y")) ok = tries("y", was_base("y"));
+        if (ok && h.tried.count("z")) ok = tries("z", was_base("z"));
       }
       if (ok) {
         for (auto& p : h.peers) {
           if (peer_has_held_ancestor(d, h, p.layer)) continue;
-          if (on0) peer_tries(p, "scale_x", peer_was(p, "scale_x") * k0);
-          if (on1) peer_tries(p, "scale_y", peer_was(p, "scale_y") * k1);
+          if (on0) peer_tries(p, "scale_x", peer_was_base(p, "scale_x") * k0);
+          if (on1) peer_tries(p, "scale_y", peer_was_base(p, "scale_y") * k1);
           if (doc_knows(d, p.layer, "scale_z") &&
               (uniform3d || p.tried.count("scale_z")))
             peer_tries(p, "scale_z",
-                       uniform3d && (on0 || on1) ? peer_was(p, "scale_z") * k0
-                                                 : peer_was(p, "scale_z"));
-          if (p.tried.count("x")) peer_tries(p, "x", peer_was(p, "x"));
-          if (p.tried.count("y")) peer_tries(p, "y", peer_was(p, "y"));
-          if (p.tried.count("z")) peer_tries(p, "z", peer_was(p, "z"));
+                       uniform3d && (on0 || on1)
+                           ? peer_was_base(p, "scale_z") * k0
+                           : peer_was_base(p, "scale_z"));
+          if (p.tried.count("x")) peer_tries(p, "x", peer_was_base(p, "x"));
+          if (p.tried.count("y")) peer_tries(p, "y", peer_was_base(p, "y"));
+          if (p.tried.count("z")) peer_tries(p, "z", peer_was_base(p, "z"));
         }
       }
     } else if (!strcmp(by, "turn")) {
@@ -480,14 +489,14 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       // counts angles clockwise and the stage counts them the other way, hence
       // the minus sign.
       const double sweep = std::atan2(hy, hx) - std::atan2(gy, gx),
-                   rawTo = was("rotate") - sweep * 360.0 / (double)TAU,
+                   rawTo = was_base("rotate") - sweep * 360.0 / (double)TAU,
                    to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
       if (!leadHasAncestor) ok = tries("rotate", to);
       if (ok) {
-        const double delta = to - was("rotate");
+        const double delta = to - was_base("rotate");
         for (auto& p : h.peers) {
           if (peer_has_held_ancestor(d, h, p.layer)) continue;
-          peer_tries(p, "rotate", peer_was(p, "rotate") + delta);
+          peer_tries(p, "rotate", peer_was_base(p, "rotate") + delta);
         }
       }
     } else {
@@ -576,13 +585,16 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (even || uniform3d) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
     double kApplied0 = k0, kApplied1 = k1;
     if (!leadHasAncestor) {
-      ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
-           tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
-      if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
+      ok = tries("scale_x",
+                 on0 ? was_base("scale_x") * k0 : was_base("scale_x")) &&
+           tries("scale_y",
+                 on1 ? was_base("scale_y") * k1 : was_base("scale_y"));
+      if (ok && doc_knows(d, h.layer, "scale_z") &&
+          was_base("scale_z") != 0.0 &&
           (uniform3d || h.tried.count("scale_z")))
-        ok = tries("scale_z",
-                   uniform3d && (on0 || on1) ? was("scale_z") * k0
-                                             : was("scale_z"));
+        ok = tries("scale_z", uniform3d && (on0 || on1)
+                                  ? was_base("scale_z") * k0
+                                  : was_base("scale_z"));
       // Scaling about the pivot moves the opposite side. `back` is how far to
       // move the layer to put that side back, in the layer's upright axes.
       const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
@@ -592,8 +604,8 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       const math::mat3 invAbove = inverse(doc_above(d, h.layer, now).upperLeft());
       const math::double3 move =
           invAbove * (cameraWays * math::double3{dx / point, -dy / point, 0.0});
-      double posX = was("x") + move.x, posY = was("y") + move.y,
-             posZ = moveZ ? was("z") + move.z : 0.0;
+      double posX = was_base("x") + move.x, posY = was_base("y") + move.y,
+             posZ = moveZ ? was_base("z") + move.z : 0.0;
       ok = ok && tries("x", posX) && tries("y", posY) &&
            (!moveZ || tries("z", posZ));
       // Under perspective or non-uniform parent transforms, scaling shifts AABB
@@ -933,11 +945,13 @@ bool doc_pivot(Doc& d, int layer, double ax, double ay) {
   const math::double3 da{(ax - ax0) * half.x, (ay - ay0) * half.y, 0.0},
       dp = L.upperLeft() * da;
   const double x0 = doc_literal(d, layer, "x", now, 0.0),
-               y0 = doc_literal(d, layer, "y", now, 0.0);
+               y0 = doc_literal(d, layer, "y", now, 0.0),
+               z0 = doc_literal(d, layer, "z", now, 0.0);
   const bool ok = doc_set(d, layer, "anchor_x", ax) &&
                   doc_set(d, layer, "anchor_y", ay) &&
                   doc_set(d, layer, "x", x0 + dp.x) &&
-                  doc_set(d, layer, "y", y0 + dp.y);
+                  doc_set(d, layer, "y", y0 + dp.y) &&
+                  (std::fabs(dp.z) <= 1e-9 || doc_set(d, layer, "z", z0 + dp.z));
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }

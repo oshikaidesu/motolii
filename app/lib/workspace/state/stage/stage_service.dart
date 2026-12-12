@@ -50,15 +50,27 @@ List<Offset> stagePathPoints(WorkspaceController ws, int layer) =>
 List<(Offset, Offset)> stagePathHandles(WorkspaceController ws, int layer) =>
     ws.inside?.handles(layer) ?? const [];
 
-/// The camera the Camera tool acts on: the selected one when it is a camera, else the first camera of the project.
+/// The camera the Camera tool acts on: the selected camera when selected, else
+/// the active visible camera at the current playhead (matching C++ `camera_layer_now`),
+/// falling back to the topmost camera in the project.
 int? stageCameraLayer(WorkspaceController ws, int? selected) {
   final m = ws.inside;
   if (m == null) return null;
   if (selected != null && m.word(selected, 'kind') == 'camera') return selected;
+  final f = ws.frame;
+  int? active;
+  int? fallback;
+  // ws.layers is ordered top-to-bottom in the timeline UI (reverse of stacking
+  // order where the last/topmost active camera wins in `camera_layer_now`).
   for (final l in ws.layers) {
-    if (m.word(l.id, 'kind') == 'camera') return l.id;
+    if (m.word(l.id, 'kind') != 'camera') continue;
+    fallback ??= l.id;
+    if (!l.hidden && f >= l.inF && f < l.outF) {
+      active ??= l.id;
+      break;
+    }
   }
-  return null;
+  return active ?? fallback;
 }
 
 /// The engine's own message for the last refused call.

@@ -362,9 +362,15 @@ EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now) {
     if (gm.group == owner) {
       ctx.index = gm.index;
       ctx.count = gm.count;
-      ctx.x = doc_number(d, member, "x", now, 0);
-      ctx.y = doc_number(d, member, "y", now, 0);
-      ctx.z = doc_number(d, member, "z", now, 0);
+      const math::double3 worldPos =
+          (doc_above(d, member, now) *
+           math::double4{doc_number(d, member, "x", now, 0),
+                         doc_number(d, member, "y", now, 0),
+                         doc_number(d, member, "z", now, 0), 1.0})
+              .xyz;
+      ctx.x = worldPos.x;
+      ctx.y = worldPos.y;
+      ctx.z = worldPos.z;
       break;
     }
   }

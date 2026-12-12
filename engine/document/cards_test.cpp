@@ -1671,5 +1671,68 @@ TEST(Cards, UnifiedSignalsEnvironmentDefaultsAndShapeKinds) {
   st.d->stage = nullptr;
 }
 
+TEST(Cards, CameraParentRotationEachWorldCtxAndSignalSafeStageDrag) {
+  Layer doc("shape");
+  Stage dummy{1280, 720};
+  doc.d->stage = &dummy;
+  doc.d->act.depth = 1;
+  doc.d->act.together = true;
+  sqlite3_exec(doc.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+
+  // 1. Camera parented to a Null rotated 90° around Y orbits eye along +X.
+  const int rig = doc_add(*doc.d, "shape", "null");
+  const int cam = doc_add(*doc.d, "camera", "");
+  ASSERT_GT(rig, 0);
+  ASSERT_GT(cam, 0);
+  EXPECT_TRUE(doc_set(*doc.d, rig, "rotate_y", 90.0));
+  EXPECT_TRUE(doc_set(*doc.d, cam, "parent", (double)rig));
+  const DocViewCamera vc = doc_view_camera_of(*doc.d, cam, 0.0);
+  EXPECT_NEAR(vc.eye.x, kStageBack, 1e-4);
+  EXPECT_NEAR(vc.eye.z, 0.0, 1e-4);
+
+  // 2. doc_each_eval_ctx returns world coords (parent + local), matching place.cpp.
+  const int grp = doc_add(*doc.d, "shape", "null");
+  const int pNull = doc_add(*doc.d, "shape", "null");
+  const int child = doc_add(*doc.d, "shape", "rect");
+  EXPECT_TRUE(doc_say(*doc.d, grp, "group_apply", "each"));
+  EXPECT_TRUE(doc_set(*doc.d, pNull, "x", 3.0));
+  EXPECT_TRUE(doc_set(*doc.d, child, "parent", (double)pNull));
+  EXPECT_TRUE(doc_set(*doc.d, child, "x", 1.5));
+  EXPECT_TRUE(doc_say(*doc.d, grp, "group_links", std::to_string(child).c_str()));
+  const EvalCtx ectx = doc_each_eval_ctx(*doc.d, grp, child, 0.0);
+  EXPECT_NEAR(ectx.x, 4.5, 1e-4);
+
+  // 3. Stage "place" drag on a signal-driven layer edits Base(t) without signal warp.
+  const int sigLayer = doc_add(*doc.d, "shape", "rect");
+  EXPECT_TRUE(doc_set(*doc.d, sigLayer, "x", 1.0));
+  EXPECT_TRUE(doc_say(*doc.d, sigLayer, "signals", "x + 0 2.0 wave sine 1.0 0.0"));
+  // At t=0.25, wave sine(0.25)=1.0, so signal adds +2.0 (shown x = 3.0, Base = 1.0).
+  dummy.now = 0.25;
+  EXPECT_NEAR(doc_number(*doc.d, sigLayer, "x", 0.25, 0.0), 3.0, 1e-4);
+  doc.d->act.depth = 0;
+  doc.d->act.together = false;
+  const bool prevDefer = doc_carry_defer_set(true);
+  ASSERT_TRUE(doc_hold(*doc.d, sigLayer));
+  ASSERT_TRUE(doc_carry(*doc.d, "place", 0.0, 0.0));
+  // Zero pointer drag must keep Base(t) at 1.0 (NOT warp Base to 3.0!).
+  EXPECT_NEAR(doc.d->held.tried["x"], 1.0, 1e-4);
+  doc_carry_defer_set(prevDefer);
+  doc_carry_defer_take();
+  doc.d->held = {};
+
+  // 4. doc_pivot writes dp.z on a 3D-tilted layer so depth stays pinned.
+  doc.d->act.depth = 1;
+  doc.d->act.together = true;
+  const int tilted = doc_add(*doc.d, "shape", "rect");
+  EXPECT_TRUE(doc_set(*doc.d, tilted, "rotate_y", 90.0));
+  EXPECT_TRUE(doc_pivot(*doc.d, tilted, 1.0, 0.0));
+  EXPECT_GT(std::fabs(doc_literal(*doc.d, tilted, "z", 0.0, 0.0)), 0.1);
+
+  doc.d->stage = nullptr;
+}
+
 }  // namespace
 }  // namespace motolii

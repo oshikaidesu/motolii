@@ -213,13 +213,16 @@ double doc_point(Doc& d, int layer, double now) {
                      doc_number(d, layer, "y", now, 0),
                      doc_number(d, layer, "z", now, 0), 1.0})
           .xyz;
+  math::double3 right;
   if (is2d) {
-    // Matches doc_place: 2D layers live on the camera's z=0 plane regardless of
-    // any stored z offset.
+    // Match doc_place: 2D layers live on the screen rig plane (z = 0) and scale
+    // with d.camera.rig's FOV/ortho factor so screen-to-local deltas stay exact.
     at.z = 0.0;
     at = (d.camera.rig * math::double4{at, 1.0}).xyz;
+    right = d.camera.rig[0].xyz;
+  } else {
+    right = d.stage->camera->getModelMatrix().upperLeft()[0];
   }
-  const math::double3 right = d.stage->camera->getModelMatrix().upperLeft()[0];
   const math::double2 p0 = doc_seen(d, at), p1 = doc_seen(d, at + right);
   return std::max(1e-3, std::hypot(p1.x - p0.x, p1.y - p0.y));
 }
@@ -262,51 +265,42 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   // The last number is the depth of the layer in points, 0 for a flat layer.
   frame[5] = pivot.x, frame[6] = pivot.y,
   frame[7] = 2.0 * deep * size * std::fabs(sz) * point;
-  // A layer that is rotated about an axis other than the camera's, or that has
-  // a parent, gets its exact projected oriented box when still flat and
-  // orthogonal on screen, otherwise the upright box of its outline.
-  double box[4];
-  if (doc_number(d, layer, "rotate_x", now, 0) != 0.0 ||
-      doc_number(d, layer, "rotate_y", now, 0) != 0.0 ||
-      doc_number(d, layer, "parent", 0, 0) != 0.0 ||
-      !doc_each_group_members_ref(d, layer).empty()) {
-    bool oriented = false;
-    if (deep <= 1e-6f) {
-      math::double2 ex =
-          doc_seen(d, (place * math::double4{half.x, 0, 0, 1}).xyz) - middle;
-      const math::double2 ey =
-          doc_seen(d, (place * math::double4{0, -half.y, 0, 1}).xyz) - middle;
-      const double lx = std::hypot(ex.x, ex.y), ly = std::hypot(ey.x, ey.y);
-      if (lx > 1e-3 && ly > 1e-3 &&
-          std::fabs(ex.x * ey.x + ex.y * ey.y) <= 1e-3 * lx * ly) {
-        // Keep right-handed screen orientation when scale_x is negated.
-        if (ex.x * ey.y - ex.y * ey.x < 0.0) ex = -ex;
-        frame[2] = 2.0 * lx;
-        frame[3] = 2.0 * ly;
-        frame[4] = std::atan2(ex.y, ex.x) * (180.0 / M_PI);
-        oriented = true;
-      }
+  // Always project the frame from `place` (the actual rendered transform) so
+  // camera roll, 2D FOV rigScale, tall, roll, scripts, parents, and Each groups
+  // never diverge from what is drawn on Stage.
+  bool oriented = false;
+  if (deep <= 1e-6f) {
+    math::double2 ex =
+        doc_seen(d, (place * math::double4{half.x, 0, 0, 1}).xyz) - middle;
+    const math::double2 ey =
+        doc_seen(d, (place * math::double4{0, -half.y, 0, 1}).xyz) - middle;
+    const double lx = std::hypot(ex.x, ex.y), ly = std::hypot(ey.x, ey.y);
+    if (lx > 1e-3 && ly > 1e-3 &&
+        std::fabs(ex.x * ey.x + ex.y * ey.y) <= 1e-3 * lx * ly) {
+      // Keep right-handed screen orientation when scale_x is negated.
+      if (ex.x * ey.y - ex.y * ey.x < 0.0) ex = -ex;
+      frame[2] = 2.0 * lx;
+      frame[3] = 2.0 * ly;
+      frame[4] = std::atan2(ex.y, ex.x) * (180.0 / M_PI);
+      oriented = true;
     }
-    if (!oriented) {
-      // Pairs of x and y that outline what the layer covers, taken from its own
-      // points where they are at hand, see doc_outline.
-      double around[128];
-      const int n = doc_outline(d, layer, now, around);
-      if (n > 2) {
-        double x0 = around[0], x1 = x0, y0 = around[1], y1 = y0;
-        for (int i = 1; i < n; ++i)
-          x0 = std::min(x0, around[2 * i]), x1 = std::max(x1, around[2 * i]),
-          y0 = std::min(y0, around[2 * i + 1]),
-          y1 = std::max(y1, around[2 * i + 1]);
-        // Tight outline bounds without symmetric overhang; pivot stays in [5..6].
-        frame[0] = 0.5 * (x0 + x1);
-        frame[1] = 0.5 * (y0 + y1);
-        frame[2] = x1 - x0;
-        frame[3] = y1 - y0;
-        frame[4] = 0.0;
-      } else if (doc_covers(d, layer, now, box))
-        frame[2] = box[2], frame[3] = box[3], frame[4] = 0.0;
-    }
+  }
+  if (!oriented) {
+    double around[128];
+    const int n = doc_outline(d, layer, now, around);
+    if (n > 2) {
+      double x0 = around[0], x1 = x0, y0 = around[1], y1 = y0;
+      for (int i = 1; i < n; ++i)
+        x0 = std::min(x0, around[2 * i]), x1 = std::max(x1, around[2 * i]),
+        y0 = std::min(y0, around[2 * i + 1]),
+        y1 = std::max(y1, around[2 * i + 1]);
+      frame[0] = 0.5 * (x0 + x1);
+      frame[1] = 0.5 * (y0 + y1);
+      frame[2] = x1 - x0;
+      frame[3] = y1 - y0;
+      frame[4] = 0.0;
+    } else if (double box[4]; doc_covers(d, layer, now, box))
+      frame[2] = box[2], frame[3] = box[3], frame[4] = 0.0;
   }
   return true;
 }
@@ -421,6 +415,7 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
   struct LayerHit {
     int id = 0;
     int order = 0;
+    bool is2d = false;
     bool exact = false;
     double vz = -1e30;
     double dist2 = 1e30;
@@ -446,150 +441,166 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
     if (kind == "shape" && doc_literal_word(d, layer, "shape") == "null")
       continue;
 
-    const math::mat4 place = doc_shown_at(d, layer, now);
-    const math::mat4 MV = V * place;
+    const int copyCount = std::clamp(doc_members(d, layer), 1, 64);
+    const bool singleStagger = copyCount == 1 && doc_staggered(d, layer, now);
     HitProbe res;
-    double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
+    for (int copyIdx = 0; copyIdx < copyCount; ++copyIdx) {
+      const math::mat4 place =
+          copyCount == 1
+              ? doc_place(d, layer, now, 0, 0, singleStagger)
+              : doc_place(d, layer, now, 0, copyIdx, true);
+      const math::mat4 MV = V * place;
+      double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
 
-    // Prefer exact triangulated meshes (extruded 3D shapes, cut text, 3D meshes).
-    const Mesh* exactMesh =
-        (t.drawn && t.drawn->cut && t.drawn->sheet &&
-         !t.drawn->sheet->pos.empty() && !t.drawn->sheet->idx.empty())
-            ? t.drawn->sheet
-        : (t.shape && !t.shape->pos.empty() && !t.shape->idx.empty())
-            ? t.shape
-            : nullptr;
-    const bool usedExactMesh = exactMesh && exactMesh->pos.size() <= 65536;
-    bool handledVectorPath = false;
-    if (usedExactMesh) {
-      projectVerts(exactMesh->pos.data(), exactMesh->pos.size(), MV, pts, minX,
-                   maxX, minY, maxY);
-      if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-          y <= maxY + slop) {
-        probe_triangles(pts, exactMesh->idx.data(), exactMesh->idx.size(), x, y,
-                        slop, res);
-      }
-    } else if (t.drawn && t.drawn->vector && t.drawn->shape &&
-               t.drawn->boxed.z <= 0.f && t.drawn->sheet &&
-               !t.drawn->sheet->pos.empty()) {
-      // Exact curve-accurate ray-plane hit test for 2D continuous vector paths.
-      projectVerts(t.drawn->sheet->pos.data(), t.drawn->sheet->pos.size(), MV,
-                   pts, minX, maxX, minY, maxY);
-      if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-          y <= maxY + slop) {
-        const math::mat4 M = P * MV;
-        const double nx = 2.0 * x / sw - 1.0;
-        const double ny = 1.0 - 2.0 * y / sh;
-        const double a00 = M[0][0] - nx * M[0][3];
-        const double a01 = M[1][0] - nx * M[1][3];
-        const double a10 = M[0][1] - ny * M[0][3];
-        const double a11 = M[1][1] - ny * M[1][3];
-        const double b0 = nx * M[3][3] - M[3][0];
-        const double b1 = ny * M[3][3] - M[3][1];
-        const double det = a00 * a11 - a01 * a10;
-        if (std::fabs(det) > 1e-12) {
-          const double u = (b0 * a11 - b1 * a01) / det;
-          const double v = (a00 * b1 - a10 * b0) / det;
-          const math::double4 vp = MV * math::double4{u, v, 0.0, 1.0};
-          const math::double4 clip = P * vp;
-          if (clip.w > 1e-6) {
-            // Convert screen slop (pixels) to local stage units via Jacobian.
-            const double dnx = 2.0 / sw, dny = -2.0 / sh;
-            const double du_dx = (dnx * clip.w * a11) / det;
-            const double dv_dx = (-dnx * clip.w * a10) / det;
-            const double du_dy = (-dny * clip.w * a01) / det;
-            const double dv_dy = (dny * clip.w * a00) / det;
-            const double localPerPx =
-                std::max(std::hypot(du_dx, dv_dx), std::hypot(du_dy, dv_dy));
-            const float slopLocal =
-                (slop > 0.0 && std::isfinite(localPerPx) && localPerPx > 0.0)
-                    ? (float)(slop * localPerPx)
-                    : 0.f;
-            bool exactHit = false;
-            float dist2Local = 1e30f;
-            if (vector_hit_test(t.drawn, (float)u, (float)v, slopLocal,
-                                exactHit, dist2Local)) {
-              handledVectorPath = true;
-              if (exactHit) {
-                res.exact = true;
-                res.vz = vp.z;
-                res.dist2 = 0.0;
-              } else if (slop > 0.0 && dist2Local < 1e29f && localPerPx > 0.0) {
-                const double pxDist = std::sqrt((double)dist2Local) / localPerPx;
-                if (pxDist <= slop) {
-                  res.slopHit = true;
-                  res.vz = vp.z;
-                  res.dist2 = pxDist * pxDist;
+      // Prefer exact triangulated meshes (extruded 3D shapes, cut text, 3D meshes).
+      const Mesh* exactMesh =
+          (t.drawn && t.drawn->cut && t.drawn->sheet &&
+           !t.drawn->sheet->pos.empty() && !t.drawn->sheet->idx.empty())
+              ? t.drawn->sheet
+          : (t.shape && !t.shape->pos.empty() && !t.shape->idx.empty())
+              ? t.shape
+              : nullptr;
+      const bool usedExactMesh = exactMesh && exactMesh->pos.size() <= 65536;
+      bool handledVectorPath = false;
+      if (usedExactMesh) {
+        projectVerts(exactMesh->pos.data(), exactMesh->pos.size(), MV, pts, minX,
+                     maxX, minY, maxY);
+        if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+            y <= maxY + slop) {
+          probe_triangles(pts, exactMesh->idx.data(), exactMesh->idx.size(), x,
+                          y, slop, res);
+        }
+      } else if (t.drawn && t.drawn->vector && t.drawn->shape &&
+                 t.drawn->boxed.z <= 0.f && t.drawn->sheet &&
+                 !t.drawn->sheet->pos.empty()) {
+        // Exact curve-accurate ray-plane hit test for 2D continuous vector paths.
+        projectVerts(t.drawn->sheet->pos.data(), t.drawn->sheet->pos.size(), MV,
+                     pts, minX, maxX, minY, maxY);
+        if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+            y <= maxY + slop) {
+          const math::mat4 M = P * MV;
+          const double nx = 2.0 * x / sw - 1.0;
+          const double ny = 1.0 - 2.0 * y / sh;
+          const double a00 = M[0][0] - nx * M[0][3];
+          const double a01 = M[1][0] - nx * M[1][3];
+          const double a10 = M[0][1] - ny * M[0][3];
+          const double a11 = M[1][1] - ny * M[1][3];
+          const double b0 = nx * M[3][3] - M[3][0];
+          const double b1 = ny * M[3][3] - M[3][1];
+          const double det = a00 * a11 - a01 * a10;
+          if (std::fabs(det) > 1e-12) {
+            const double u = (b0 * a11 - b1 * a01) / det;
+            const double v = (a00 * b1 - a10 * b0) / det;
+            const math::double4 vp = MV * math::double4{u, v, 0.0, 1.0};
+            const math::double4 clip = P * vp;
+            if (clip.w > 1e-6) {
+              // Convert screen slop (pixels) to local stage units via Jacobian.
+              const double dnx = 2.0 / sw, dny = -2.0 / sh;
+              const double du_dx = (dnx * clip.w * a11) / det;
+              const double dv_dx = (-dnx * clip.w * a10) / det;
+              const double du_dy = (-dny * clip.w * a01) / det;
+              const double dv_dy = (dny * clip.w * a00) / det;
+              const double localPerPx =
+                  std::max(std::hypot(du_dx, dv_dx), std::hypot(du_dy, dv_dy));
+              const float slopLocal =
+                  (slop > 0.0 && std::isfinite(localPerPx) && localPerPx > 0.0)
+                      ? (float)(slop * localPerPx)
+                      : 0.f;
+              bool exactHit = false;
+              float dist2Local = 1e30f;
+              if (vector_hit_test(t.drawn, (float)u, (float)v, slopLocal,
+                                  exactHit, dist2Local)) {
+                handledVectorPath = true;
+                if (exactHit) {
+                  if (!res.exact || vp.z > res.vz) {
+                    res.exact = true;
+                    res.vz = vp.z;
+                    res.dist2 = 0.0;
+                  }
+                } else if (!res.exact && slop > 0.0 && dist2Local < 1e29f &&
+                           localPerPx > 0.0) {
+                  const double pxDist =
+                      std::sqrt((double)dist2Local) / localPerPx;
+                  if (pxDist <= slop &&
+                      (!res.slopHit || pxDist * pxDist < res.dist2)) {
+                    res.slopHit = true;
+                    res.vz = vp.z;
+                    res.dist2 = pxDist * pxDist;
+                  }
                 }
               }
             }
           }
+        } else {
+          handledVectorPath = true;
         }
-      } else {
-        handledVectorPath = true;
       }
-    }
-    if (!usedExactMesh && !handledVectorPath) {
-      if (math::float4 b; t.drawn && t.drawn->read_bent(b) && t.drawn->sheet &&
-                          !t.drawn->sheet->pos.empty()) {
-        float3 quad{0.f};
-        for (const float3& v : t.drawn->sheet->pos) quad = max(quad, abs(v));
-        const float x0 = quad.x * (2.f * b.x - 1.f),
-                    x1 = quad.x * (2.f * b.z - 1.f),
-                    y0 = quad.y * (1.f - 2.f * b.w),
-                    y1 = quad.y * (1.f - 2.f * b.y);
-        const float3 qv[4] = {{x0, y0, 0.f}, {x1, y0, 0.f}, {x1, y1, 0.f},
-                              {x0, y1, 0.f}};
-        projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
-        if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-            y <= maxY + slop) {
-          probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
-        }
-      } else if (const Mesh* sheet =
-                     t.video ? t.video->sheet
-                             : (t.drawn ? t.drawn->sheet : nullptr);
-                 sheet && !sheet->pos.empty() && !sheet->idx.empty() &&
-                 sheet->pos.size() <= 65536) {
-        projectVerts(sheet->pos.data(), sheet->pos.size(), MV, pts, minX, maxX,
-                     minY, maxY);
-        if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-            y <= maxY + slop) {
-          probe_triangles(pts, sheet->idx.data(), sheet->idx.size(), x, y, slop,
-                          res);
-        }
-      } else {
-        float2 half{0.f};
-        float deep = 0.f;
-        if (doc_half(d, layer, &half, &deep)) {
-          if (deep > 1e-6f) {
-            float3 bv[8];
-            for (int c = 0; c < 8; ++c)
-              bv[c] = {c & 1 ? half.x : -half.x, c & 2 ? half.y : -half.y,
-                       c & 4 ? deep : -deep};
-            projectVerts(bv, 8, MV, pts, minX, maxX, minY, maxY);
-            if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-                y <= maxY + slop) {
-              probe_triangles(pts, kBoxIdx, 36, x, y, slop, res);
-            }
-          } else {
-            const float3 qv[4] = {{-half.x, -half.y, 0.f},
-                                  {half.x, -half.y, 0.f},
-                                  {half.x, half.y, 0.f},
-                                  {-half.x, half.y, 0.f}};
-            projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
-            if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
-                y <= maxY + slop) {
-              probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
+      if (!usedExactMesh && !handledVectorPath) {
+        if (math::float4 b; t.drawn && t.drawn->read_bent(b) &&
+                            t.drawn->sheet && !t.drawn->sheet->pos.empty()) {
+          float3 quad{0.f};
+          for (const float3& v : t.drawn->sheet->pos) quad = max(quad, abs(v));
+          const float x0 = quad.x * (2.f * b.x - 1.f),
+                      x1 = quad.x * (2.f * b.z - 1.f),
+                      y0 = quad.y * (1.f - 2.f * b.w),
+                      y1 = quad.y * (1.f - 2.f * b.y);
+          const float3 qv[4] = {{x0, y0, 0.f},
+                                {x1, y0, 0.f},
+                                {x1, y1, 0.f},
+                                {x0, y1, 0.f}};
+          projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
+          if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+              y <= maxY + slop) {
+            probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
+          }
+        } else if (const Mesh* sheet =
+                       t.video ? t.video->sheet
+                               : (t.drawn ? t.drawn->sheet : nullptr);
+                   sheet && !sheet->pos.empty() && !sheet->idx.empty() &&
+                   sheet->pos.size() <= 65536) {
+          projectVerts(sheet->pos.data(), sheet->pos.size(), MV, pts, minX,
+                       maxX, minY, maxY);
+          if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+              y <= maxY + slop) {
+            probe_triangles(pts, sheet->idx.data(), sheet->idx.size(), x, y,
+                            slop, res);
+          }
+        } else {
+          float2 half{0.f};
+          float deep = 0.f;
+          if (doc_half(d, layer, &half, &deep)) {
+            if (deep > 1e-6f) {
+              float3 bv[8];
+              for (int c = 0; c < 8; ++c)
+                bv[c] = {c & 1 ? half.x : -half.x, c & 2 ? half.y : -half.y,
+                         c & 4 ? deep : -deep};
+              projectVerts(bv, 8, MV, pts, minX, maxX, minY, maxY);
+              if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+                  y <= maxY + slop) {
+                probe_triangles(pts, kBoxIdx, 36, x, y, slop, res);
+              }
+            } else {
+              const float3 qv[4] = {{-half.x, -half.y, 0.f},
+                                    {half.x, -half.y, 0.f},
+                                    {half.x, half.y, 0.f},
+                                    {-half.x, half.y, 0.f}};
+              projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
+              if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+                  y <= maxY + slop) {
+                probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
+              }
             }
           }
         }
       }
     }
     if (res.exact || res.slopHit) {
-      hits.push_back({layer, idx, res.exact, res.vz, res.dist2});
+      hits.push_back({layer, idx, t.space == 2, res.exact, res.vz, res.dist2});
     }
   }
 
+  // Match actual compositing order: exact hits over slop hits, 2D layers by
+  // strict stacking order above depth-sorted 2.5D/3D layers, and 2.5D/3D by vz.
   std::sort(hits.begin(), hits.end(), [](const LayerHit& a, const LayerHit& b) {
     if (a.exact != b.exact) return a.exact;
     if (!a.exact) {
@@ -598,6 +609,11 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
       const long long db =
           std::isfinite(b.dist2) ? std::llround(b.dist2 * 1e6) : LLONG_MAX;
       if (da != db) return da < db;
+    }
+    if (a.is2d && b.is2d) return a.order > b.order;
+    if (a.is2d != b.is2d) {
+      // A 2D layer stacked above a 3D layer always composites in front of it.
+      return a.is2d ? (a.order > b.order) : !(b.order > a.order);
     }
     const long long za =
         std::isfinite(a.vz) ? std::llround(a.vz * 1e3) : LLONG_MIN;

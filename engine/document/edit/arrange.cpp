@@ -39,7 +39,12 @@ namespace {
 // Moves a layer by (dx, dy) canvas points by changing its x and y in the plane
 // it lies in. Returns false and sets d.error if the layer is seen edge on.
 bool doc_move_seen(Doc& d, int layer, double dx, double dy, double now) {
-  const math::mat4 above = doc_above(d, layer, now);
+  const auto sh = d.on_stage.shown.find(layer);
+  const bool is2d = sh != d.on_stage.shown.end()
+                        ? sh->second.space == 2
+                        : doc_literal_word(d, layer, "space") == "2d";
+  math::mat4 above = doc_above(d, layer, now);
+  if (is2d) above = d.camera.rig * above;
   // `o` is the layer's origin on the canvas and `ex` and `ey` are the canvas
   // vectors of its unit x and y. Solving the two by two system gives the change
   // of x and y that moves the layer by (dx, dy).

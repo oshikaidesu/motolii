@@ -18,7 +18,6 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
 
-import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart'
@@ -209,9 +208,8 @@ class DrawTools extends ChangeNotifier {
     final hits = <int>[];
     for (final l in scene.layers) {
       if (scene.isLocked(l.id)) continue;
-      if (l.kind == LayerKind.audio || l.kind == LayerKind.environment) {
-        continue;
-      }
+      // Match C++ `doc_hits_at`: skip non-visual layers and invisible null groups.
+      if (!l.kind.isVisual) continue;
       final b = scene.box(l.id);
       if (b == null) continue;
       final screenCorners = [for (final c in b.corners) v.toScreen(c)];
