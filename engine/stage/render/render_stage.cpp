@@ -251,6 +251,9 @@ void close_stage(Stage& s) {
   for (int k = 0; k < 2; ++k) s.place_fsr[k].reset();
   for (auto& sc : s.edge_screens) sc.reset();
   s.wgpuTextures.clear();
+  s.backdropMesh = nullptr;
+  s.backdropHigh = 0.f;
+  s.backdropAspect = 0.f;
   s.god = nullptr;
   s.film = nullptr;
   s.camera = nullptr;

@@ -454,6 +454,16 @@ class CameraGestures extends ChangeNotifier {
     }
   }
 
+  /// Materializes the implicit default Boxcam into a real Timeline Camera layer
+  /// and holds it immediately in the same render-thread queue (zero dropped first drag).
+  void _materializeAndHoldDefaultCamera(WorkspaceController ws) {
+    var made = 0;
+    ws.after(addLayer(ws, 'camera', 'camera'), (done, _) {
+      if (done && made > 0) ws.select(made);
+    }, (t) => made = t);
+    ws.live.hold(-1);
+  }
+
   /// Starts the Camera tool's drag at [local]: pans the Boxcam frame by default,
   /// Shift flips Pan <-> Orbit, Option rolls around the frame center.
   void orbitDragStart(StageViewport v, Offset local) {
@@ -476,15 +486,15 @@ class CameraGestures extends ChangeNotifier {
     }
     final cam = _cameraOf(ws);
     if (cam == null) {
-      ensureCameraLayer(ws, keepTool: true);
-      return;
-    }
-    if (_isCameraLocked(ws, cam)) {
-      ws.notice = 'Camera layer is locked';
-      return;
+      _materializeAndHoldDefaultCamera(ws);
+    } else {
+      if (_isCameraLocked(ws, cam)) {
+        ws.notice = 'Camera layer is locked';
+        return;
+      }
+      ws.live.hold(cam);
     }
     final at = ws.frame / ws.composition.frameRate;
-    ws.live.hold(cam);
     if (HardwareKeyboard.instance.isAltPressed) {
       final comp = v.toComposition(local);
       ws.live.update('cam_roll', comp.dx, comp.dy);
@@ -499,8 +509,8 @@ class CameraGestures extends ChangeNotifier {
       return;
     }
     _orbitFrom = (
-      x: layerValue(ws, cam, 'rotate_x', at) ?? 0,
-      y: layerValue(ws, cam, 'rotate_y', at) ?? 0,
+      x: cam == null ? 0.0 : (layerValue(ws, cam, 'rotate_x', at) ?? 0),
+      y: cam == null ? 0.0 : (layerValue(ws, cam, 'rotate_y', at) ?? 0),
     );
     _drag.held = (from: local, moved: false, by: 'orbit');
   }
@@ -534,13 +544,17 @@ class CameraGestures extends ChangeNotifier {
       } else {
         return false;
       }
-      if (_isCameraLocked(ws, id)) {
+      if (id == 0) {
+        _materializeAndHoldDefaultCamera(ws);
+      } else {
+        if (_isCameraLocked(ws, id)) {
+          ws.select(id);
+          ws.notice = 'Camera layer is locked';
+          return true;
+        }
+        ws.live.hold(id);
         ws.select(id);
-        ws.notice = 'Camera layer is locked';
-        return true;
       }
-      ws.live.hold(id);
-      ws.select(id);
       if (by == 'gizmo frame' || by == 'gizmo roll') {
         final comp = v.toComposition(local);
         ws.live.update(
@@ -559,7 +573,9 @@ class CameraGestures extends ChangeNotifier {
       ];
       if (g.length < 5) continue;
       final frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
-      if (tryFrame(id, frame, g[4], _stage.selected == id)) return true;
+      if (tryFrame(id, frame, g[4], id == 0 || _stage.selected == id)) {
+        return true;
+      }
     }
     return false;
   }

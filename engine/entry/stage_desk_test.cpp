@@ -23,6 +23,7 @@
 #include "document/match.h"
 #include "document/undo.h"
 #include "stage/live.h"
+#include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -528,6 +529,103 @@ TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
     }
   }
   d.working_camera.asked = false;
+}
+
+TEST(StageDesk, SeamlessBackdropAndImplicitDefaultBoxcam) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  const uint64_t errBefore = runtime_error_count();
+
+  ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
+  ASSERT_TRUE(doc_say(d, 0, "background", "ffffff"));
+  d.working_camera.asked = true;
+  env.Sync(0.0);
+
+  // 1. Implicit default Boxcam (`layer == 0`) exposes valid 4 corners + center
+  //    with zero Camera layers in the document (`eye` coincides with s.god at 1:1).
+  const std::string g0 = doc_gizmo(d, 0, 0.0);
+  std::istringstream gs(g0);
+  double vals[10] = {};
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_TRUE(bool(gs >> vals[i])) << "gizmo(0) = " << g0;
+  }
+  EXPECT_NEAR(vals[0], 0.0, 2.0);
+  EXPECT_NEAR(vals[1], 0.0, 2.0);
+  EXPECT_NEAR(vals[4], 320.0, 2.0);
+  EXPECT_NEAR(vals[5], 180.0, 2.0);
+  EXPECT_NEAR(vals[8], 160.0, 2.0);
+  EXPECT_NEAR(vals[9], 90.0, 2.0);
+
+  // 2. Seamless infinite canvas backdrop fills the entire widened desk viewport
+  //    (outer corner pixel stays bright white, tinted only by the subtle ~14%
+  //    rangefinder veil — never a black surround frame).
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+  live->desk = live_open(s, 400, 240);
+  ASSERT_NE(live->desk, nullptr);
+  s.desk.w = 400;
+  s.desk.h = 240;
+  s.desk.x = 100.0;
+  s.desk.y = 60.0;
+  s.desk.scale = 0.5;
+  s.desk.point = 1.0;
+  s.desk.workingView = true;
+  Stage::DeskCamera defCam{};
+  defCam.hasFrame = true;
+  defCam.isOutput = true;
+  defCam.frame[0] = 0.f;
+  defCam.frame[1] = 0.f;
+  defCam.frame[2] = 320.f;
+  defCam.frame[3] = 0.f;
+  defCam.frame[4] = 320.f;
+  defCam.frame[5] = 180.f;
+  defCam.frame[6] = 0.f;
+  defCam.frame[7] = 180.f;
+  s.desk.cameras = {defCam};
+  live_draw(s, live);
+  s.dawn->wait_idle();
+  const int slot = (live->desk->next + Live::N - 1) % Live::N;
+  std::vector<uint8_t> rgba(400u * 240u * 4u, 0);
+  ASSERT_TRUE(
+      s.dawn->readback_rgba8(live->desk->shared[slot], 400, 240, rgba.data()));
+  // Top-left outside-frame corner (10, 10) must be bright (> 190, i.e. white
+  // under ~14% veil), never black (< 30).
+  const size_t cornerIdx = (10u * 400u + 10u) * 4u;
+  EXPECT_GT(rgba[cornerIdx + 0], 190)
+      << "expected seamless white canvas at outer desk corner, got RGB="
+      << (int)rgba[cornerIdx + 0] << "," << (int)rgba[cornerIdx + 1] << ","
+      << (int)rgba[cornerIdx + 2];
+  EXPECT_GT(rgba[cornerIdx + 1], 190);
+  EXPECT_GT(rgba[cornerIdx + 2], 190);
+
+  // 3. Secondary Camera View pass (`s.film`, `s.desk.w = 0`) with a 35° tilted
+  //    camera still fills all four corners with white backdrop (never tilted card).
+  const int cam = doc_add(d, "camera", "camera");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 35.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_y", -25.0));
+  env.Sync(0.0);
+  god_view(s, false);
+  s.desk.w = 0;
+  live_draw(s, live);
+  s.dawn->wait_idle();
+  const int filmSlot = (live->next + Live::N - 1) % Live::N;
+  std::vector<uint8_t> filmRgba(320u * 180u * 4u, 0);
+  ASSERT_TRUE(s.dawn->readback_rgba8(live->shared[filmSlot], 320, 180,
+                                     filmRgba.data()));
+  const size_t filmCorner = (8u * 320u + 8u) * 4u;
+  EXPECT_GT(filmRgba[filmCorner + 0], 235)
+      << "tilted Camera View corner should stay pure white, got RGB="
+      << (int)filmRgba[filmCorner + 0] << "," << (int)filmRgba[filmCorner + 1]
+      << "," << (int)filmRgba[filmCorner + 2];
+  god_view(s, true);
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+  live_close(s, live->desk);
+  live->desk = nullptr;
+  live_close(s, live);
 }
 
 }  // namespace

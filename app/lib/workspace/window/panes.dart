@@ -501,7 +501,18 @@ class _PanesState extends State<Panes> {
   void _toggleSplitPane(String paneName, {required String beside}) {
     final existing = _layout.findDockingItem(paneName);
     if (existing != null && _isSplitSideBySide(paneName, beside)) {
-      _layout.removeItem(item: existing);
+      final DropArea? backTarget =
+          _layout.findDockingTabsWithItem(beside) ??
+          _layout.findDockingItem(beside);
+      if (backTarget != null && backTarget != existing) {
+        _layout.moveItem(
+          draggedItem: existing,
+          targetArea: backTarget,
+          dropIndex: backTarget is DockingTabs ? backTarget.childrenCount : 1,
+        );
+      } else {
+        _layout.removeItem(item: existing);
+      }
       _toFront(beside);
       _syncOpenTabs();
       return;

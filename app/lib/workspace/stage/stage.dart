@@ -17,8 +17,6 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/widgets/painting/glyphs.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
-import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show ensureCameraLayer;
 import 'package:motolii/workspace/stage/stage_options.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_view.dart';
@@ -42,26 +40,13 @@ class StagePane extends StatelessWidget {
   Widget build(BuildContext context) => const Panel(child: _Stage());
 }
 
-/// Activates stage tool [index]. Entering Camera mode immediately enters the
-/// Boxcam overview (pulling back slightly from the default 1:1 eye so the full
-/// frame and corner/roll handles are visible right away) and creates a camera
-/// when none exists; switching back to Select keeps the user's current view.
+/// Activates stage tool [index]. Entering Camera mode ensures the Boxcam view
+/// is active without eagerly creating a Camera layer (the implicit default 16:9
+/// Boxcam frame promotes to a Timeline layer the moment it is dragged).
 void activateStageTool(WorkspaceController ws, int index) {
   ws.setView(StageViewKey.tool, index);
   if (index != toolCamera || !projectOpen(ws)) return;
-  if (!ws.hasCamera) {
-    ensureCameraLayer(ws, keepTool: true);
-  }
-  if (!ws.freeEye) {
-    final eye = ws.eye;
-    if (eye.length >= 3 &&
-        eye[0].abs() < 1e-3 &&
-        eye[1].abs() < 1e-3 &&
-        (eye[2] - 1.0).abs() < 1e-3) {
-      ws.setView(StageViewKey.eye, const [0.0, 0.0, 1.45]);
-    }
-    ws.setOverview(true);
-  }
+  if (!ws.freeEye) ws.setOverview(true);
 }
 
 /// The tools as app commands (`tool.select`, `tool.text` ...). Their letters are in the keymap (keymap.dart).
@@ -192,27 +177,25 @@ class _StageState extends State<_Stage> {
                     ? ''
                     : 'Stage  ›  ${ws.layers.where((l) => l.id == ws.isolatedGroup).firstOrNull?.name ?? 'Group'}',
                 trailing: [
-                  if (ws.freeEye) ...[
-                    Toggle(
-                      key: const ValueKey('ws-stage-two-views-toggle'),
-                      label: 'Two Views',
-                      icon: StageIcon.show,
-                      on: ws.layout.isTwoViews,
-                      onTap: () => ws.layout.toggleSplitPane(
-                        'Camera View',
-                        beside: 'Stage',
-                      ),
+                  Toggle(
+                    key: const ValueKey('ws-stage-two-views-toggle'),
+                    label: 'Two Views',
+                    icon: StageIcon.show,
+                    on: ws.layout.isTwoViews,
+                    onTap: () => ws.layout.toggleSplitPane(
+                      'Camera View',
+                      beside: 'Stage',
                     ),
-                    SizedBox(width: Shape.s(6)),
-                    Toggle(
-                      key: const ValueKey('ws-stage-edit-view-badge'),
-                      label: 'Boxcam',
-                      icon: StageIcon.overview,
-                      on: true,
-                      onTap: () => ws.setOverview(false),
-                    ),
-                    SizedBox(width: Shape.s(6)),
-                  ],
+                  ),
+                  SizedBox(width: Shape.s(6)),
+                  Toggle(
+                    key: const ValueKey('ws-stage-edit-view-badge'),
+                    label: ws.freeEye ? 'Boxcam' : 'Preview',
+                    icon: StageIcon.overview,
+                    on: !ws.freeEye,
+                    onTap: () => ws.setOverview(!ws.freeEye),
+                  ),
+                  SizedBox(width: Shape.s(6)),
                   if (ws.isolatedGroup != null) ...[
                     Toggle(
                       key: const ValueKey('ws-stage-exit-isolate'),
@@ -250,17 +233,11 @@ class _StageState extends State<_Stage> {
                   _HeaderMenu(
                     buttonKey: const ValueKey('ws-stage-view'),
                     label: 'View',
-                    active:
-                        _safe ||
-                        _grid ||
-                        _alpha ||
-                        _rulers ||
-                        _navigator ||
-                        ws.freeEye,
+                    active: _safe || _grid || _alpha || _rulers || _navigator,
                     width: Shape.z(164),
                     items: [
                       ContextMenuItem(
-                        'Edit View',
+                        'Boxcam View',
                         () => ws.setOverview(!ws.freeEye),
                         id: 'ws-stage-overview',
                         keys: ws.freeEye ? '✓' : '',

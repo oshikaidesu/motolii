@@ -96,6 +96,7 @@ void sync_desk_marks(Motolii* m) {
   std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
   const double now = m->playback.now;
   const auto& ov = m->window.overlay;
+  dk.workingView = d.working_camera.on;
   dk.hideMarks = m->playback.playing;
   dk.grid = ov.grid;
   dk.safe = ov.safe;
@@ -194,10 +195,11 @@ void sync_desk_marks(Motolii* m) {
         s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
     auto pushFrame = [&](const DocCameraFrame& e, bool pickedCam,
                          bool blendedCam, bool showHandles, bool ghostCam,
-                         int camId) {
+                         int camId, bool isOutputCam = false) {
       Stage::DeskCamera cam{};
       cam.picked = pickedCam;
       cam.blended = blendedCam;
+      cam.isOutput = isOutputCam;
       cam.handles = showHandles;
       cam.ghost = ghostCam;
       cam.ortho = e.ortho;
@@ -265,32 +267,32 @@ void sync_desk_marks(Motolii* m) {
       if (cam.hasFrame || cam.hasLook) dk.cameras.push_back(cam);
     };
     if (!ov.camMode) {
-      // Object-editing mode in Edit View: show only one subtle passive output
-      // frame outline (no handles, thirds, frustum, or tether) so camera gizmos
-      // never clutter or intercept object editing.
+      // Object-editing mode in Boxcam view: show one subtle passive output
+      // frame outline (no handles or tether) framed by the rangefinder veil.
       const DocCameraFrame outFrame =
           doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
-      pushFrame(outFrame, false, false, false, true, 0);
+      pushFrame(outFrame, false, false, false, true, 0, true);
     } else {
       bool hadCam = false;
+      const int activeCam = doc_active_camera(d, now);
       for (int layer : layers) {
         if (doc_literal_word(d, layer, "kind") != "camera") continue;
         if (!doc_layer_active_at(d, layer, now)) continue;
         hadCam = true;
         pushFrame(doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h),
-                  layer == pick, false, true, false, layer);
+                  layer == pick, false, true, false, layer, layer == activeCam);
       }
       if (hadCam) {
         const DocCameraFrame blended =
             doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
         if (blended.blended) {
-          pushFrame(blended, false, true, false, false, 0);
+          pushFrame(blended, false, true, false, false, 0, true);
         }
       } else {
-        // When Edit View is opened without an explicit Camera layer, show the
-        // default 1920x1080 output frame so the user always sees what gets exported.
-        pushFrame(doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h), false,
-                  false, false, true, 0);
+        // Implicit default 16:9 Boxcam frame (no Camera layer in TL yet):
+        // interactive handles ready; dragging promotes it into a Camera layer.
+        pushFrame(doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h), true,
+                  false, true, false, 0, true);
       }
     }
   } else if (ov.camMode && s.w > 0 && s.h > 0) {

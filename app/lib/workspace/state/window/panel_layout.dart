@@ -62,9 +62,9 @@ class PanelLayout {
   /// Whether the project currently has any camera layer.
   bool get hasCamera => _layers().any((l) => l.kind == LayerKind.camera);
 
-  /// Whether the stage shows the editing overview (working camera) instead of active camera / comp output.
-  /// Works with or without a Camera layer (Blender-style view/render camera separation).
-  bool get freeEye => viewOf(StageViewKey.overview, false);
+  /// Whether the stage shows the infinite Boxcam canvas (default true) instead of active camera preview.
+  /// Works with or without a Camera layer (implicit default Boxcam until moved).
+  bool get freeEye => viewOf(StageViewKey.overview, true);
 
   /// Switches the stage between the active camera and the 3D overview.
   void setOverview(bool on) => setView(StageViewKey.overview, on);

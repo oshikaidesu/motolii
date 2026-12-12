@@ -179,8 +179,10 @@ math::double2 doc_seen(Doc& d, math::double3 p) {
 }
 
 std::string doc_gizmo(Doc& d, int layer, double now) {
-  if (!d.working_camera.on || doc_word(d, layer, "kind") != "camera") return "";
-  if (!doc_layer_active_at(d, layer, now)) return "";
+  if (!d.working_camera.on) return "";
+  if (layer > 0 && (doc_word(d, layer, "kind") != "camera" ||
+                    !doc_layer_active_at(d, layer, now)))
+    return "";
   Stage& s = *d.stage;
   const DocCameraFrame f =
       doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h);

@@ -127,9 +127,7 @@ class ViewPainter extends CustomPainter {
     c.clipRect(v.area);
     if (part != ViewPart.over) {
       if (alpha) {
-        _checkerboard(c, comp);
-      } else if (hasDesk && !editView) {
-        c.drawRect(comp, Paint()..color = DarkGrey.black);
+        _checkerboard(c, v.area);
       }
       // Crisp 1px composition boundary when the engine desk texture is not drawing it.
       if (!hasDesk) {

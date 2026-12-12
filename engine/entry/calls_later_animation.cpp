@@ -37,14 +37,15 @@ namespace {
 
 // With space-separated ids in word: layer > 0 holds lead + peers; <= 0 holds bars.
 int handle_drag_start(LaterContext& ctx) {
+  const int target = ctx.layer < 0 ? ctx.m->later.last_added : ctx.layer;
   if (!ctx.word.empty()) {
     std::vector<int> ids;
     std::istringstream in(ctx.word);
     for (int id; in >> id;) ids.push_back(id);
-    return (int)(ctx.layer > 0 ? doc_hold_layers(doc(ctx.m), ctx.layer, ids)
-                               : doc_hold_bars(doc(ctx.m), ids));
+    return (int)(target > 0 ? doc_hold_layers(doc(ctx.m), target, ids)
+                            : doc_hold_bars(doc(ctx.m), ids));
   }
-  return (int)doc_hold(doc(ctx.m), ctx.layer);
+  return (int)doc_hold(doc(ctx.m), target);
 }
 
 // name "effect" | "keys" | "say:<prop>" | numeric prop: in-memory drag preview.

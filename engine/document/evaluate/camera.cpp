@@ -1021,7 +1021,14 @@ void doc_look(Doc& d) {
   if (Mesh* bm = d.look.backdropMesh ? d.look.backdropMesh
                                      : (d.look.backdrop ? d.look.backdrop->sheet
                                                         : nullptr)) {
-    move(s, bm, [&](int, const mat4f&) { return mat4f(d.camera.rig); });
+    s.backdropMesh = bm;
+    s.backdropHigh = d.look.backdropHigh;
+    s.backdropAspect = stageAspect;
+    stage_fit_backdrop(s, s.camera);
+  } else {
+    s.backdropMesh = nullptr;
+    s.backdropHigh = 0.f;
+    s.backdropAspect = 0.f;
   }
 }
 

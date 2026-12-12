@@ -514,8 +514,14 @@ void textures_of(Stage& s) {
   }
   // The image of what is behind is drawn only once glass or paper reads it,
   // because it is a whole pass over the points of every entity.
-  if (s.behindRead) s.renderer->render(s.view_behind);
+  if (s.behindRead) {
+    stage_fit_backdrop(s, s.film);
+    s.renderer->render(s.view_behind);
+  }
   if (s.view_through) s.renderer->render(s.view_through);
+  // Fit backdrop to the active view camera (widened desk `s.god` or `s.film`)
+  // so infinite canvas and Camera View both fill edge-to-edge without seams.
+  stage_fit_backdrop(s, s.camera);
   // A single view, because everything is in the stage's own scene.
   s.renderer->render(s.view);
   // Composite post-processing-free overlay layers (`post_process == 0`) on top
@@ -534,6 +540,50 @@ void textures_of(Stage& s) {
   }
   for (const auto& one : s.after) one();
   if (s.over) s.over();
+}
+
+void stage_fit_backdrop(Stage& s, filament::Camera* cam) {
+  if (!s.backdropMesh || !cam || s.backdropHigh <= 0.f ||
+      s.backdropAspect <= 0.f)
+    return;
+  using filament::math::double3;
+  using filament::math::double4;
+  using filament::math::mat4;
+  using filament::math::mat4f;
+  const mat4 proj = cam->getProjectionMatrix();
+  const mat4 invProj = inverse(proj);
+  const double near = cam->getNear();
+  const double far = cam->getCullingFar();
+  const double depth =
+      std::clamp(6.0, near * 2.0, std::max(near * 4.0, far * 0.5));
+  const double4 pClip = proj * double4{0.0, 0.0, -depth, 1.0};
+  const double cz = pClip.z, cw = pClip.w;
+  if (!std::isfinite(cz) || !std::isfinite(cw) || std::fabs(cw) < 1e-9) return;
+  const double4 q0 = invProj * double4{0.0, 0.0, cz, cw};
+  const double4 qR = invProj * double4{cw, 0.0, cz, cw};
+  const double4 qT = invProj * double4{0.0, cw, cz, cw};
+  if (std::fabs(q0.w) < 1e-9 || std::fabs(qR.w) < 1e-9 ||
+      std::fabs(qT.w) < 1e-9)
+    return;
+  const double cx = q0.x / q0.w;
+  const double cy = q0.y / q0.w;
+  const double halfW = std::fabs(qR.x / qR.w - cx);
+  const double halfH = std::fabs(qT.y / qT.w - cy);
+  if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(halfW) ||
+      !std::isfinite(halfH) || halfW <= 0.0 || halfH <= 0.0)
+    return;
+  const double sx = (2.0 * halfW * 1.002) /
+                    ((double)s.backdropHigh * (double)s.backdropAspect);
+  const double sy = (2.0 * halfH * 1.002) / (double)s.backdropHigh;
+  const mat4f world(cam->getModelMatrix() *
+                    mat4::translation(double3{cx, cy, -depth}) *
+                    mat4::scaling(double3{sx, sy, 1.0}));
+  auto& tm = s.engine->getTransformManager();
+  for (size_t idx : stage_renderables_for(s, s.backdropMesh)) {
+    Stage::Renderable& r = s.renderables[idx];
+    r.place = world;
+    if (const auto ti = tm.getInstance(r.thing)) tm.setTransform(ti, world);
+  }
 }
 
 bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {

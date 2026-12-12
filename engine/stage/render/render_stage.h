@@ -463,6 +463,7 @@ struct Stage {
     bool picked = false;
     bool handles = true;
     bool blended = false;
+    bool isOutput = false;      // active output Boxcam framed by the rangefinder veil
     bool ghost = false;         // passive reference outline only (non-camera mode)
     float tether[4] = {};       // [anchorX, anchorY, centerX, centerY]
     bool hasTether = false;
@@ -472,6 +473,7 @@ struct Stage {
     double x = 0, y = 0, scale = 1, point = 1;
     filament::math::mat4 was, wasCulled;
     bool active = false;
+    bool workingView = false;
     bool hideMarks = false;
     bool grid = false, safe = false, pivots = false;
     bool hasCrop = false, hasLasso = false, hasSnapX = false, hasSnapY = false;
@@ -568,6 +570,11 @@ struct Stage {
   // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred
   // materials apply tone_keep.glsl and preserve exact sRGB colors.
   float toneKeep = 0.f;
+  // Active stage backdrop quad (managed by evaluate_backdrop), auto-fitted
+  // edge-to-edge to whichever camera (`s.god` or `s.film`) draws each pass.
+  Mesh* backdropMesh = nullptr;
+  float backdropHigh = 0.f;
+  float backdropAspect = 0.f;
   // Set by doc_look when a Filament viewer .json explicitly sets shadowType or
   // depthOfField so per-frame helpers do not overwrite the .json choice.
   bool viewerShadowOverride = false;
@@ -594,6 +601,11 @@ void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
 // Switches viewports between the preview panel (on=true) and the stage
 // (on=false). Matte cameras are left as they are.
 void desk_lay(Stage& s, bool on);
+
+// Fits `s.backdropMesh` edge-to-edge in `cam`'s current viewport/projection so
+// solid/gradient/image backdrops never leave black edges or tilt in Boxcam or
+// Camera View.
+void stage_fit_backdrop(Stage& s, filament::Camera* cam);
 
 // Applies a composition-space scissor box (x, y, w, h from top-left) to `look`
 // in either the preview panel viewport (`desk=true`) or stage pixels.

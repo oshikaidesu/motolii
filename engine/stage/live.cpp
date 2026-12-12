@@ -58,9 +58,42 @@ void desk_marks(Stage& s, Live* l, int i) {
     return float2{x + cx * sc, y + cy * sc};
   };
   skia->draw(l->shared[i], [&](SkCanvas& canvas) {
-    // Soft pasteboard dim & composition boundary in Camera/Stage view only;
-    // in Edit View (`!k.cameras.empty()`), the Boxcam frame itself marks output bounds.
-    if (k.cameras.empty()) {
+    // Rangefinder outer veil: keeps the output frame 100% clear while gently
+    // tinting the infinite canvas outside (~14%) so off-frame animation stays
+    // fully readable at identical contrast on both light and dark canvases.
+    if (k.workingView) {
+      const Stage::DeskCamera* outputCam = nullptr;
+      for (const auto& cam : k.cameras) {
+        if (!cam.hasFrame) continue;
+        if (cam.blended) {
+          outputCam = &cam;
+          break;
+        }
+        if (cam.isOutput) {
+          outputCam = &cam;
+        } else if (!outputCam || (cam.picked && !outputCam->isOutput)) {
+          outputCam = &cam;
+        }
+      }
+      if (outputCam) {
+        SkPathBuilder veil;
+        veil.setFillType(SkPathFillType::kEvenOdd);
+        veil.addRect(SkRect::MakeWH((float)k.w, (float)k.h));
+        float2 f[4];
+        for (int idx = 0; idx < 4; ++idx) {
+          f[idx] = toDesk(outputCam->frame[idx * 2],
+                          outputCam->frame[idx * 2 + 1]);
+        }
+        veil.moveTo(f[0].x, f[0].y);
+        for (int idx = 1; idx < 4; ++idx) veil.lineTo(f[idx].x, f[idx].y);
+        veil.close();
+        SkPaint vp;
+        vp.setAntiAlias(true);
+        vp.setStyle(SkPaint::kFill_Style);
+        vp.setColor(SkColorSetARGB(36, 0x00, 0x00, 0x00));
+        canvas.drawPath(veil.detach(), vp);
+      }
+    } else {
       {
         SkPathBuilder off;
         off.setFillType(SkPathFillType::kEvenOdd);
@@ -69,7 +102,7 @@ void desk_marks(Stage& s, Live* l, int i) {
         SkPaint p;
         p.setAntiAlias(false);
         p.setStyle(SkPaint::kFill_Style);
-        p.setColor(SkColorSetARGB(76, 0x17, 0x17, 0x17));
+        p.setColor(SkColorSetARGB(36, 0x00, 0x00, 0x00));
         canvas.drawPath(off.detach(), p);
       }
       {
@@ -77,7 +110,7 @@ void desk_marks(Stage& s, Live* l, int i) {
         border.setAntiAlias(false);
         border.setStyle(SkPaint::kStroke_Style);
         border.setStrokeWidth(pt);
-        border.setColor(SkColorSetARGB(255, 0x4A, 0x4A, 0x4A));
+        border.setColor(SkColorSetARGB(110, 0x80, 0x80, 0x80));
         canvas.drawRect(SkRect::MakeXYWH(std::floor(x) - 0.5f * pt,
                                          std::floor(y) - 0.5f * pt,
                                          std::ceil(cw) + pt, std::ceil(ch) + pt),
@@ -227,7 +260,7 @@ void desk_marks(Stage& s, Live* l, int i) {
           for (int idx = 0; idx < 4; ++idx) {
             f[idx] = toDesk(cam.frame[idx * 2], cam.frame[idx * 2 + 1]);
           }
-          strokePoly(f, 4, true, SkColorSetARGB(96, 0xC1, 0xC1, 0xC1), 1.0f);
+          strokePoly(f, 4, true, SkColorSetARGB(135, 0x7A, 0x7A, 0x7A), 1.0f);
         }
         continue;
       }
@@ -664,7 +697,7 @@ void live_close(Stage& s, Live* l) {
 void live_draw(Stage& s, Live* l) {
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
   const bool hasOver = (s.vizOver != nullptr);
-  const bool placed = desk && hasOver;
+  const bool placed = desk && hasOver && !s.desk.workingView;
   s.out = desk && !placed ? desk->target[desk->next] : l->target[l->next];
   s.outShared = desk && !placed ? desk->sharedImg[desk->next].get()
                                 : l->sharedImg[l->next].get();
@@ -686,6 +719,7 @@ void live_draw(Stage& s, Live* l) {
       RenderTarget* savedRt = s.view->getRenderTarget();
       const auto savedBlend = s.view->getBlendMode();
       desk_lay(s, true);
+      stage_fit_backdrop(s, s.camera);
       if (s.continuousRasterize && s.scene && s.camera) {
         // Re-rasterize screen-space vector shapes/text against the widened desk
         // camera & viewport so artwork extending onto the pasteboard is not

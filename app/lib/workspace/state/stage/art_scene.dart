@@ -132,9 +132,11 @@ class ArtScene {
        rev = ws.rev,
        eye = ws.eye,
        gizmos = {
-         if (ws.freeEye)
+         if (ws.freeEye) ...{
            for (final l in ws.layers)
              if (l.kind == LayerKind.camera) l.id: ws.inside?.gizmo(l.id) ?? '',
+           if (!ws.hasCamera) 0: ws.inside?.gizmo(0) ?? '',
+         },
        },
        _inside = ws.inside;
 

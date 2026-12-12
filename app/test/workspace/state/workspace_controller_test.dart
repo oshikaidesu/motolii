@@ -282,23 +282,23 @@ void main() {
       },
     );
 
-    test('overview (freeEye) works with or without a camera, defaults off, and toggles on demand', () {
+    test('overview (freeEye) works with or without a camera, defaults on (Boxcam), and toggles on demand', () {
       final ws = _ws();
       expect(ws.hasCamera, isFalse);
-      expect(ws.freeEye, isFalse);
-      // Edit View works even before any Camera layer exists (Blender-style view/render separation).
-      ws.setOverview(true);
       expect(ws.freeEye, isTrue);
+      // Boxcam overview is the default even before any Camera layer exists.
       ws.setOverview(false);
       expect(ws.freeEye, isFalse);
+      ws.setOverview(true);
+      expect(ws.freeEye, isTrue);
       ws.layers.add(_layer(1, LayerKind.camera));
       expect(ws.hasCamera, isTrue);
-      // Adding a camera stays in 1:1 Camera View rather than jumping to the pulled-back overview.
-      expect(ws.freeEye, isFalse);
-      ws.setOverview(true);
+      // Adding a camera keeps the user's current view mode.
       expect(ws.freeEye, isTrue);
       ws.setOverview(false);
       expect(ws.freeEye, isFalse);
+      ws.setOverview(true);
+      expect(ws.freeEye, isTrue);
     });
 
     test('front tells fronted every time and counts up, so fronting the same panel again is heard', () {

@@ -468,10 +468,12 @@ void doc_teardown(Doc& d) {
   }
   d.effects.reads.clear();
   if (d.look.backdrop) {
+    if (s.backdropMesh == d.look.backdrop->sheet) s.backdropMesh = nullptr;
     canvas_off(s, d.look.backdrop);
     d.look.backdrop = nullptr;
   }
   if (d.look.backdropMesh) {
+    if (s.backdropMesh == d.look.backdropMesh) s.backdropMesh = nullptr;
     take_off(s, d.look.backdropMesh);
     delete d.look.backdropMesh;
     d.look.backdropMesh = nullptr;
