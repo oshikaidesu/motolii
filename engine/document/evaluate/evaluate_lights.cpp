@@ -162,27 +162,53 @@ void evaluate_lights(const Evaluation& evaluation) {
                        math::float3((place * math::double4{0, 0, 0, 1}).xyz));
     lights.setDirection(
         it, normalize(math::float3((place * math::double4{0, 0, -1, 0}).xyz)));
-    const std::string fill = doc_word(d, one.layer, "fill");
+    const std::string fill = doc_word_at(d, one.layer, "fill", now);
     float rgba[4] = {1.f, 1.f, 1.f, 1.f};
     if (!fill.empty()) parse_hex_rgba(fill, rgba);
     lights.setColor(it, filament::Color::toLinear<filament::ACCURATE>(
                             filament::sRGBColor{rgba[0], rgba[1], rgba[2]}));
+    const auto ltype = lights.getType(it);
     const float strong = (float)doc_number(d, one.layer, "intensity", now, 1);
     // A sun light is in lux, like the stage's own light. Other lights are in
     // candela, chosen so that at six units, where the stage's own camera
     // stands, they are as bright as that light.
-    if (lights.getType(it) == LightManager::Type::SUN)
+    if (ltype == LightManager::Type::SUN)
       lights.setIntensity(it, 42000.f * strong);
     else {
       lights.setIntensityCandela(it, 42000.f * 36.f * strong);
       lights.setFalloff(it, (float)doc_number(d, one.layer, "falloff", now, 10));
     }
-    if (lights.getType(it) == LightManager::Type::SUN)
+    const bool castShadows = doc_number(d, one.layer, "shadows", now, 0) > 0.5;
+    if (lights.isShadowCaster(it) != castShadows)
+      lights.setShadowCaster(it, castShadows);
+    const float soft = (float)doc_number(d, one.layer, "shadow_softness", now, 0);
+    const bool contact =
+        doc_number(d, one.layer, "contact_shadows", now, 0) > 0.5;
+    const float bulb =
+        soft > 0.f ? (ltype == LightManager::Type::SUN ? 0.05f * soft
+                                                       : 0.5f * soft)
+                   : -1.f;
+    const LightManager::ShadowOptions& curShade = lights.getShadowOptions(it);
+    if (curShade.screenSpaceContactShadows != contact ||
+        std::fabs(curShade.shadowBulbRadius - bulb) > 1e-4f) {
+      LightManager::ShadowOptions nextShade = curShade;
+      nextShade.mapSize = 2048;
+      nextShade.screenSpaceContactShadows = contact;
+      nextShade.shadowBulbRadius = bulb;
+      lights.setShadowOptions(it, nextShade);
+    }
+    const int group =
+        std::clamp((int)std::lround(doc_number(d, one.layer, "light_group", now, 0)),
+                   0, 7);
+    lights.setLightChannel(it, 0, group == 0);
+    for (unsigned ch = 1; ch <= 7; ++ch)
+      lights.setLightChannel(it, ch, (int)ch == group);
+    if (ltype == LightManager::Type::SUN)
       lights.setSunAngularRadius(
           it, (float)doc_number(d, one.layer, "sun_size", now, 1.09) / 2.f),
           lights.setSunHaloSize(
               it, (float)doc_number(d, one.layer, "sun_halo", now, 10));
-    if (lights.getType(it) == LightManager::Type::FOCUSED_SPOT) {
+    if (ltype == LightManager::Type::FOCUSED_SPOT) {
       const float cone = (float)(doc_number(d, one.layer, "cone", now, 30) *
                                  (double)TAU / 360.0);
       lights.setSpotLightCone(it, 0.8f * cone, cone);

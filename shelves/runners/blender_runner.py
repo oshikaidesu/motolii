@@ -251,13 +251,41 @@ def _apply_motolii_camera(cam_obj, cam_dict):
 
     cam_obj.data.sensor_fit = "VERTICAL"
     cam_obj.data.lens_unit = "FOV"
-    if isinstance(proj, (list, tuple)) and len(proj) == 16 and abs(float(proj[5])) > 1e-5:
-        vfov = 2.0 * math.atan(1.0 / abs(float(proj[5])))
-        cam_obj.data.angle = max(math.radians(5.0), min(math.radians(170.0), vfov))
+    is_ortho = bool(cam_dict.get("orthographic"))
+    if not is_ortho and isinstance(proj, (list, tuple)) and len(proj) == 16:
+        is_ortho = abs(float(proj[11])) < 1e-6 and abs(float(proj[15]) - 1.0) < 1e-4
+    if is_ortho:
+        cam_obj.data.type = "ORTHO"
+        ortho_h = cam_dict.get("orthoHeight")
+        if not isinstance(ortho_h, (int, float)) or float(ortho_h) <= 0.0:
+            if isinstance(proj, (list, tuple)) and len(proj) == 16 and abs(float(proj[5])) > 1e-6:
+                ortho_h = 2.0 / abs(float(proj[5]))
+            else:
+                ortho_h = 2.0
+        cam_obj.data.ortho_scale = max(0.01, float(ortho_h))
     else:
-        fov = cam_dict.get("fov")
-        if isinstance(fov, (int, float)) and 5.0 <= float(fov) <= 170.0:
-            cam_obj.data.angle = math.radians(float(fov))
+        cam_obj.data.type = "PERSP"
+        if isinstance(proj, (list, tuple)) and len(proj) == 16 and abs(float(proj[5])) > 1e-5:
+            vfov = 2.0 * math.atan(1.0 / abs(float(proj[5])))
+            cam_obj.data.angle = max(math.radians(5.0), min(math.radians(170.0), vfov))
+        else:
+            fov = cam_dict.get("fov")
+            if isinstance(fov, (int, float)) and 5.0 <= float(fov) <= 170.0:
+                cam_obj.data.angle = math.radians(float(fov))
+
+    shift = cam_dict.get("shift")
+    if isinstance(shift, (list, tuple)) and len(shift) >= 2:
+        # NDC shift in [-1, 1] maps to Blender sensor shift (fraction of sensor size).
+        cam_obj.data.shift_x = float(shift[0]) * 0.5
+        cam_obj.data.shift_y = float(shift[1]) * 0.5
+    elif isinstance(proj, (list, tuple)) and len(proj) == 16:
+        sx = -float(proj[12] if is_ortho else proj[8]) * 0.5
+        sy = -float(proj[13] if is_ortho else proj[9]) * 0.5
+        cam_obj.data.shift_x = sx
+        cam_obj.data.shift_y = sy
+    else:
+        cam_obj.data.shift_x = 0.0
+        cam_obj.data.shift_y = 0.0
 
     near = cam_dict.get("near")
     far = cam_dict.get("far")
@@ -344,15 +372,15 @@ def _discover_geonodes_params(scene):
                 continue
             val = obj[prop_name]
             key = _sanitize_key(f"cp_{obj.name}_{prop_name}")
-            if key in seen_keys:
+            if key in used:
                 continue
             label = f"{obj.name}: {prop_name}" if len(scene.objects) > 1 else prop_name
             if isinstance(val, bool):
-                seen_keys.add(key)
+                used.add(key)
                 params.append({"name": key, "label": label, "kind": "check", "default": val})
                 bindings.append(("cp_bool", obj.name, prop_name, key))
             elif isinstance(val, int):
-                seen_keys.add(key)
+                used.add(key)
                 params.append({
                     "name": key, "label": label, "kind": "track",
                     "min": float(min(0, val - 20)), "max": float(max(20, val + 20)),
@@ -360,7 +388,7 @@ def _discover_geonodes_params(scene):
                 })
                 bindings.append(("cp_int", obj.name, prop_name, key))
             elif isinstance(val, float) and math.isfinite(val):
-                seen_keys.add(key)
+                used.add(key)
                 params.append({
                     "name": key, "label": label, "kind": "track",
                     "min": float(min(0.0, val * 2.0 - 10.0)), "max": float(max(10.0, val * 2.0 + 10.0)),

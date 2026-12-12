@@ -989,16 +989,21 @@ struct WorkerCamera {
   double far_plane = 100.0;
   double fov_deg = 45.0;
   double aspect = 1.0;
+  double shift[2] = {0.0, 0.0};
+  bool orthographic = false;
+  double ortho_height = 2.0;
 };
 
 WorkerCamera camera_of(Stage& s) {
   WorkerCamera out;
   // Use active render camera (s.camera tracks s.god in 3D View and s.film otherwise)
-  // so live worker draws match mixCacheKey and interactive 3D viewport orbits.
+  // and read the pre-desk_lay projection (`s.desk.was`) when Stage pan/zoom is
+  // active so viewport pan/zoom never corrupts worker FOV/aspect or busts cache.
   filament::Camera* cam = s.camera ? s.camera : s.film;
   if (!cam) return out;
   const filament::math::mat4 view = cam->getViewMatrix();
-  const filament::math::mat4 proj = cam->getProjectionMatrix();
+  const filament::math::mat4 proj =
+      s.desk.active ? s.desk.was : cam->getProjectionMatrix();
   for (int c = 0; c < 4; ++c) {
     for (int r = 0; r < 4; ++r) {
       out.view[c * 4 + r] = view[c][r];
@@ -1017,10 +1022,19 @@ WorkerCamera camera_of(Stage& s) {
   out.position[2] = -(rz * tx + uz * ty + bz * tz);
   out.near_plane = (double)cam->getNear();
   out.far_plane = (double)cam->getCullingFar();
+  out.orthographic =
+      std::fabs(proj[2][3]) < 1e-6 && std::fabs(proj[3][3] - 1.0) < 1e-4;
+  out.shift[0] = out.orthographic ? -proj[3][0] : -proj[2][0];
+  out.shift[1] = out.orthographic ? -proj[3][1] : -proj[2][1];
   const double fy = std::fabs(proj[1][1]);
   const double fx = std::fabs(proj[0][0]);
   if (fy > 1e-6) {
-    out.fov_deg = 2.0 * std::atan(1.0 / fy) * (180.0 / 3.14159265358979323846);
+    if (out.orthographic) {
+      out.ortho_height = 2.0 / fy;
+    } else {
+      out.fov_deg =
+          2.0 * std::atan(1.0 / fy) * (180.0 / 3.14159265358979323846);
+    }
     if (fx > 1e-6) out.aspect = fy / fx;
   }
   out.valid = true;
@@ -1220,6 +1234,12 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
     wr.Key("far"), wr.Double(cam.far_plane);
     wr.Key("fov"), wr.Double(cam.fov_deg);
     wr.Key("aspect"), wr.Double(cam.aspect);
+    wr.Key("orthographic"), wr.Bool(cam.orthographic);
+    wr.Key("orthoHeight"), wr.Double(cam.ortho_height);
+    wr.Key("shift"), wr.StartArray();
+    wr.Double(std::isfinite(cam.shift[0]) ? cam.shift[0] : 0.0);
+    wr.Double(std::isfinite(cam.shift[1]) ? cam.shift[1] : 0.0);
+    wr.EndArray();
     auto write3 = [&](const char* k, const double v[3]) {
       wr.Key(k), wr.StartArray();
       for (int i = 0; i < 3; ++i) wr.Double(std::isfinite(v[i]) ? v[i] : 0.0);
@@ -1573,7 +1593,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     params[p.name] = v;
     sig << p.name << '=' << v << ',';
   }
-  if ((r.desc.needs_camera || r.desc.outputs_depth) && cam.valid) {
+  if (cam.valid) {
     sig << "|cam:";
     for (int i = 0; i < 16; ++i) sig << cam.view[i] << ',';
     for (int i = 0; i < 16; ++i) sig << cam.proj[i] << ',';
@@ -1845,7 +1865,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const int frame = cur_frame;
   const std::string req = build_render_request(
-      rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
+      rw, rh, s.now, s.duration, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
       gpu_in_ptr, gpu_out_slot ? gpu_out_slot->image.get() : nullptr,

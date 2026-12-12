@@ -355,6 +355,7 @@ const bool kEvalHostAutoRegistered = (doc_register_eval_host(), true);
 void doc_evaluate(Doc& d, double now) {
   doc_register_eval_host();
   Stage& s = *d.stage;
+  s.duration = doc_seconds(d);
   // Differential document revision for temporal GPU feedback caches:
   // constant while scrubbing the playhead, bumped whenever SQLite keyframes,
   // external scripts, or interactive drags mutate the document.

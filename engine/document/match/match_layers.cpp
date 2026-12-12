@@ -318,7 +318,8 @@ void layer_shadows(LayerBuild& build) {
   // A solid layer casts shadows from lights that throw them, and receives
   // them. The grains of a point cloud are their own light.
   if ((made.solid || made.shape) && !made.grains) {
-    const int group = (int)build.number("light_group", 0);
+    const int group =
+        std::clamp((int)std::lround(build.number("light_group", 0)), 0, 7);
     doc_parts(
         s, d.on_stage.shown[layer],
         [group](RenderableManager& faces, RenderableManager::Instance one) {
@@ -326,7 +327,8 @@ void layer_shadows(LayerBuild& build) {
           // as well.
           faces.setCastShadows(one, true), faces.setReceiveShadows(one, true),
               faces.setScreenSpaceContactShadows(one, true);
-          if (group > 0) faces.setLightChannel(one, (unsigned)group, true);
+          for (unsigned ch = 1; ch <= 7; ++ch)
+            faces.setLightChannel(one, ch, (int)ch == group);
         });
   }
 }
@@ -338,11 +340,12 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
     DocBuildTrackScope track(rebuild.d.build_track, layer, &build.made.deps,
                              &build.made.used);
     layer_words(build);
-    // Compute stage units once for every layer (previously done in match_stroke).
-    build.up = build.s.camera->getProjectionMatrix() *
-               build.s.camera->getViewMatrix() *
-               filament::math::double4{0, 1, 0, 1};
-    build.units = 0.5 * build.s.h * build.up.y / build.up.w;
+    // Compute camera-independent canonical stage units at z=0 (45mm lens at
+    // kStageBack = 6.0 -> stage height 2 * 6 * 12 / 45 = 3.2) so Edit View or
+    // zoomed cameras never bake distorted strokes or solid fills.
+    constexpr double kStageUnitHigh = 2.0 * 6.0 * (12.0 / 45.0);
+    build.up = {0.0, 2.0 / kStageUnitHigh, 0.0, 1.0};
+    build.units = (double)build.s.h / kStageUnitHigh;
     if (build.traits.canFill) match_fill(build);
     if (build.traits.canStroke) match_stroke(build);
     if (build.traits.canFlatLook)

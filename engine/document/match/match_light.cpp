@@ -7,6 +7,8 @@
 #include <utils/Entity.h>
 #include <utils/EntityManager.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "document/card_table.h"
@@ -35,29 +37,34 @@ void match_light(LayerBuild& build) {
     why = "a light is a sun, a point or a spot";
   else {
     made.light = utils::EntityManager::get().create();
-    // Use a finer shadow map than the default so the edge is not stepped,
-    // and a bulb as large as the softness says.
+    // Dynamic light parameters (falloff, shadows, shadow_softness,
+    // contact_shadows, light_group) are evaluated live in evaluate_lights so
+    // animating them never rebuilds the light entity.
     LightManager::ShadowOptions shade;
     shade.mapSize = 2048;
-    const float soft = (float)build.number("shadow_softness", 0);
-    shade.screenSpaceContactShadows = build.number("contact_shadows", 0) > 0.5;
-    if (soft > 0.f)
-      shade.shadowBulbRadius =
-          type == LightManager::Type::SUN ? 0.05f * soft : 0.5f * soft;
-    auto builder =
-        LightManager::Builder(type)
-            .color(filament::Color::toLinear<filament::ACCURATE>(
-                filament::sRGBColor{fill.empty() ? float3{1.f} : colour}))
-            .castShadows(build.number("shadows", 0) > 0.5)
-            .shadowOptions(shade);
-    if (type != LightManager::Type::SUN)
-      builder.falloff((float)build.number("falloff", 10));
-    builder.build(*s.engine, made.light);
-    if (const int group = (int)build.number("light_group", 0); group > 0) {
+    {
+      DocBuildTrackPause pause(build.d.build_track);
+      const float soft = (float)build.number("shadow_softness", 0);
+      shade.screenSpaceContactShadows = build.number("contact_shadows", 0) > 0.5;
+      if (soft > 0.f)
+        shade.shadowBulbRadius =
+            type == LightManager::Type::SUN ? 0.05f * soft : 0.5f * soft;
+      auto builder =
+          LightManager::Builder(type)
+              .color(filament::Color::toLinear<filament::ACCURATE>(
+                  filament::sRGBColor{fill.empty() ? float3{1.f} : colour}))
+              .castShadows(build.number("shadows", 0) > 0.5)
+              .shadowOptions(shade);
+      if (type != LightManager::Type::SUN)
+        builder.falloff((float)build.number("falloff", 10));
+      builder.build(*s.engine, made.light);
+      const int group =
+          std::clamp((int)std::lround(build.number("light_group", 0)), 0, 7);
       auto& lights = s.engine->getLightManager();
-      lights.setLightChannel(lights.getInstance(made.light), 0, false),
-          lights.setLightChannel(lights.getInstance(made.light),
-                                 (unsigned)group, true);
+      const auto inst = lights.getInstance(made.light);
+      lights.setLightChannel(inst, 0, group == 0);
+      for (unsigned ch = 1; ch <= 7; ++ch)
+        lights.setLightChannel(inst, ch, (int)ch == group);
     }
     // The light enters the scenes only when it is on.
     made.in = false;

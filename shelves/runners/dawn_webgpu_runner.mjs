@@ -831,6 +831,49 @@ async function handleRender(inst, req) {
     }
     const params = req.params || {};
     inst.gui.applyParams(params);
+    const syncThreeCamera = (threeCam) => {
+      const c = req.camera;
+      if (!threeCam || !c || !Array.isArray(c.view) || c.view.length !== 16) return false;
+      if (typeof c.near === 'number' && c.near > 0) threeCam.near = c.near;
+      if (typeof c.far === 'number' && c.far > threeCam.near) threeCam.far = c.far;
+      if (c.orthographic && threeCam.isOrthographicCamera) {
+        const oh = (typeof c.orthoHeight === 'number' && c.orthoHeight > 0) ? c.orthoHeight : 2.0;
+        const asp = (typeof c.aspect === 'number' && c.aspect > 0.05) ? c.aspect : (w / Math.max(1, h));
+        threeCam.top = oh * 0.5;
+        threeCam.bottom = -oh * 0.5;
+        threeCam.left = -oh * 0.5 * asp;
+        threeCam.right = oh * 0.5 * asp;
+      } else {
+        if (typeof c.fov === 'number' && c.fov > 1 && c.fov < 179) threeCam.fov = c.fov;
+        if (typeof c.aspect === 'number' && c.aspect > 0.05) threeCam.aspect = c.aspect;
+      }
+      if (typeof threeCam.updateProjectionMatrix === 'function') threeCam.updateProjectionMatrix();
+      if (Array.isArray(c.shift) && c.shift.length >= 2 && threeCam.projectionMatrix && Array.isArray(threeCam.projectionMatrix.elements)) {
+        const sx = Number(c.shift[0]) || 0;
+        const sy = Number(c.shift[1]) || 0;
+        if (c.orthographic) {
+          threeCam.projectionMatrix.elements[12] -= sx;
+          threeCam.projectionMatrix.elements[13] -= sy;
+        } else {
+          threeCam.projectionMatrix.elements[8] -= sx;
+          threeCam.projectionMatrix.elements[9] -= sy;
+        }
+        if (threeCam.projectionMatrixInverse && typeof threeCam.projectionMatrixInverse.copy === 'function') {
+          threeCam.projectionMatrixInverse.copy(threeCam.projectionMatrix).invert();
+        }
+      }
+      if (threeCam.matrixWorldInverse && typeof threeCam.matrixWorldInverse.fromArray === 'function') {
+        threeCam.matrixWorldInverse.fromArray(c.view);
+        if (threeCam.matrixWorld && typeof threeCam.matrixWorld.copy === 'function') {
+          threeCam.matrixWorld.copy(threeCam.matrixWorldInverse).invert();
+          if (threeCam.position && threeCam.quaternion && threeCam.scale && typeof threeCam.matrixWorld.decompose === 'function') {
+            threeCam.matrixWorld.decompose(threeCam.position, threeCam.quaternion, threeCam.scale);
+          }
+        }
+        threeCam.matrixAutoUpdate = false;
+      }
+      return true;
+    };
     if (typeof inst.userMod.render === 'function') {
       await inst.userMod.render({
         gl,
@@ -844,6 +887,7 @@ async function handleRender(inst, req) {
         fps: Number(req.fps || 60),
         params,
         camera: req.camera || null,
+        syncThreeCamera,
         audio: req.audio || null,
         scene: req.scene || { bodies: [] },
         hasInput: Boolean(req.hasInput),
@@ -984,11 +1028,34 @@ async function handleRender(inst, req) {
     const syncThreeCamera = (threeCam) => {
       const c = req.camera;
       if (!threeCam || !c || !Array.isArray(c.view) || c.view.length !== 16) return false;
-      if (typeof c.fov === 'number' && c.fov > 1 && c.fov < 179) threeCam.fov = c.fov;
-      if (typeof c.aspect === 'number' && c.aspect > 0.05) threeCam.aspect = c.aspect;
       if (typeof c.near === 'number' && c.near > 0) threeCam.near = c.near;
       if (typeof c.far === 'number' && c.far > threeCam.near) threeCam.far = c.far;
+      if (c.orthographic && threeCam.isOrthographicCamera) {
+        const oh = (typeof c.orthoHeight === 'number' && c.orthoHeight > 0) ? c.orthoHeight : 2.0;
+        const asp = (typeof c.aspect === 'number' && c.aspect > 0.05) ? c.aspect : (w / Math.max(1, h));
+        threeCam.top = oh * 0.5;
+        threeCam.bottom = -oh * 0.5;
+        threeCam.left = -oh * 0.5 * asp;
+        threeCam.right = oh * 0.5 * asp;
+      } else {
+        if (typeof c.fov === 'number' && c.fov > 1 && c.fov < 179) threeCam.fov = c.fov;
+        if (typeof c.aspect === 'number' && c.aspect > 0.05) threeCam.aspect = c.aspect;
+      }
       if (typeof threeCam.updateProjectionMatrix === 'function') threeCam.updateProjectionMatrix();
+      if (Array.isArray(c.shift) && c.shift.length >= 2 && threeCam.projectionMatrix && Array.isArray(threeCam.projectionMatrix.elements)) {
+        const sx = Number(c.shift[0]) || 0;
+        const sy = Number(c.shift[1]) || 0;
+        if (c.orthographic) {
+          threeCam.projectionMatrix.elements[12] -= sx;
+          threeCam.projectionMatrix.elements[13] -= sy;
+        } else {
+          threeCam.projectionMatrix.elements[8] -= sx;
+          threeCam.projectionMatrix.elements[9] -= sy;
+        }
+        if (threeCam.projectionMatrixInverse && typeof threeCam.projectionMatrixInverse.copy === 'function') {
+          threeCam.projectionMatrixInverse.copy(threeCam.projectionMatrix).invert();
+        }
+      }
       if (threeCam.matrixWorldInverse && typeof threeCam.matrixWorldInverse.fromArray === 'function') {
         threeCam.matrixWorldInverse.fromArray(c.view);
         if (threeCam.matrixWorld && typeof threeCam.matrixWorld.copy === 'function') {

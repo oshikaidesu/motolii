@@ -286,8 +286,9 @@ struct Stage {
   filament::Texture* through = nullptr;
   // Far-face depth; thick_glass.mat measures glass thickness with it.
   filament::Texture* through_depth = nullptr;
-  // The stage's time in seconds.
+  // The stage's time and total composition duration in seconds.
   double now = 0.0;
+  double duration = 0.0;
   // Project frame rate. 0 = continuous.
   double frames = 0.0;
   // True: real-time playback. False: frame-accurate stepping.

@@ -57,7 +57,8 @@ class WorkerPlugin final : public FxPlugin {
     fnv1a64_mix(hash, &s.now, sizeof(s.now));
     if (s.camera) {
       const math::mat4 camModel = s.camera->getModelMatrix();
-      const math::mat4 camProj = s.camera->getProjectionMatrix();
+      const math::mat4 camProj =
+          s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
       fnv1a64_mix(hash, &camModel, sizeof(camModel));
       fnv1a64_mix(hash, &camProj, sizeof(camProj));
     }

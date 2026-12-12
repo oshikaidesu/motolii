@@ -593,12 +593,9 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   // Account for stroke/rim and text_bg padding added by canvas_type.cpp so
   // converted glyph coordinates and ownHalf match the rendered text box.
   out.outline = 0.f;
-  if (d.stage && d.stage->camera && d.stage->h > 0) {
-    const math::double4 up = d.stage->camera->getProjectionMatrix() *
-                             d.stage->camera->getViewMatrix() *
-                             math::double4{0, 1, 0, 1};
-    const double units =
-        std::fabs(up.w) > 1e-9 ? 0.5 * (double)d.stage->h * up.y / up.w : 0.0;
+  if (d.stage && d.stage->h > 0) {
+    constexpr double kStageUnitHigh = 2.0 * 6.0 * (12.0 / 45.0);
+    const double units = (double)d.stage->h / kStageUnitHigh;
     if (units > 1e-6) {
       if (has_valid_hex_color(doc_word_at(d, layer, "stroke", now))) {
         const double sw =
