@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -178,7 +177,7 @@ void main() {
       expect(bench.seen.doc, same(first));
       expect(bench.seen.builds, 1);
       expect(
-        (first.cards.single.params.single.def, first.numbers['v_amount']),
+        (first.cards.single.params.first.def, first.numbers['v_amount']),
         (4, 4),
       );
 
@@ -414,6 +413,22 @@ void main() {
         ],
         '}',
       ]);
+    },
+  );
+
+  testWidgets(
+    'pinSig change on CardActions rebuilds InspectorScope immediately',
+    (tester) async {
+      final bench = _Bench(tester);
+      await bench.pump(actions: const CardActions(pinSig: 1));
+      final before = bench.seen.builds;
+
+      await bench.pump(actions: const CardActions(pinSig: 1));
+      expect(bench.seen.builds, before);
+
+      // Unpinning changes pinSig and must rebuild InspectorScope right away.
+      await bench.pump(actions: const CardActions(pinSig: 2));
+      expect(bench.seen.builds, before + 1);
     },
   );
 }

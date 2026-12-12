@@ -217,6 +217,22 @@ void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
   if (!m.scene) return;  // already free
+  // Rebind any surviving MaterialInstance referencing this slot's frameTexture
+  // back to white_point(s) before destroying the texture, preventing Filament
+  // descriptor-set PreconditionPanic / UAF on the next render pass.
+  static const char* const matteNames[] = {"matte0", "matte1", "matte2",
+                                           "matte3"};
+  Texture* wp = white_point(s);
+  const TextureSampler wpSamp;
+  for (const Stage::Cut& c : s.cuts) {
+    if (c.matte != slot || !c.look) continue;
+    if (c.look->getMaterial()->hasParameter("matteUse")) {
+      if (c.slot >= 0 && c.slot < 4)
+        c.look->setParameter(matteNames[c.slot], wp, wpSamp);
+      c.look->setParameter("matteUse", float4{0.f});
+    }
+  }
+  std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   // View::setRenderTarget only replaces its pointer without destroying the old target.
   if (m.view) {
     filament::RenderTarget* rt = m.view->getRenderTarget();
@@ -232,7 +248,6 @@ void release_matte(Stage& s, int slot) {
     s.engine->destroyCameraComponent(m.eyeOwned);
     utils::EntityManager::get().destroy(m.eyeOwned);
   }
-  std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   m = Stage::Matte{};  // scene = nullptr marks the slot free for reuse.
 }
 
@@ -353,6 +368,19 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
   // A solid draws its near faces only, so that it covers once.
   if (!frameTexture) shape->setCullingMode(backend::CullingMode::BACK);
   return into;
+}
+
+void unmatte_look(Stage& s, MaterialInstance* look) {
+  if (!look) return;
+  std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
+  if (look->getMaterial()->hasParameter("matteUse")) {
+    Texture* wp = white_point(s);
+    const TextureSampler wpSamp;
+    for (const char* name : {"matte0", "matte1", "matte2", "matte3"})
+      look->setParameter(name, wp, wpSamp);
+    look->setParameter("matteUse", float4{0.f});
+    look->setParameter("matteSoft", float4{0.f});
+  }
 }
 
 bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,

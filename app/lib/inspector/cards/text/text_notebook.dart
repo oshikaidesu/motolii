@@ -14,6 +14,7 @@ import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 
 import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_state.dart' show KeyframeState;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/text/text_craft.dart'
     show applySmartTypographyValue;
@@ -277,6 +278,7 @@ class _TextNotebookState extends State<TextNotebook> {
               ? labelForClass(widget.activeClass!, detected)
               : null);
     final hasRuler =
+        doc.keys.containsKey(InspectorKey.value('text')) ||
         layer.containsKey('writing') ||
         layer.containsKey('align') ||
         layer.containsKey('wrap') ||
@@ -768,6 +770,10 @@ class _NotebookRuler extends StatelessWidget {
       ),
       child: Row(
         children: [
+          if (doc.keys.containsKey(InspectorKey.value('text')) && !scoped) ...[
+            _TextKeyframeMark(doc: doc),
+            SizedBox(width: Shape.s(6)),
+          ],
           if (layer.containsKey('writing') && !scoped)
             _RulerMark(
               key: const ValueKey('text:writing'),
@@ -882,6 +888,60 @@ class _NotebookRuler extends StatelessWidget {
 }
 
 /// Borderless interactive ruler mark (text + optional tiny vector glyph).
+class _TextKeyframeMark extends StatelessWidget {
+  const _TextKeyframeMark({required this.doc});
+
+  final InspectorValues doc;
+
+  static final _textId = InspectorKey.value('text');
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: doc.watch(InspectorKey.keyed(_textId)),
+    builder: (context, _, _) {
+      final ks = doc.keys[_textId] ?? KeyframeState.off;
+      final keyed = ks != KeyframeState.off;
+      final atKey = ks == KeyframeState.at;
+      return Tip(
+        atKey ? 'Remove text keyframe' : 'Keyframe text',
+        child: Pressable(
+          key: const ValueKey('text:key'),
+          onTap: () => doc.setKey(
+            _textId,
+            atKey ? KeyframeState.anim : KeyframeState.at,
+          ),
+          builder: (_, hot) => Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(2),
+              vertical: Shape.s(2),
+            ),
+            child: Transform.rotate(
+              angle: math.pi / 4,
+              child: Container(
+                width: Shape.z(6),
+                height: Shape.z(6),
+                decoration: BoxDecoration(
+                  color: atKey
+                      ? Accent.fill
+                      : keyed
+                      ? Accent.fill.withValues(alpha: 0.45)
+                      : null,
+                  border: Border.all(
+                    color: atKey || keyed
+                        ? Accent.fill
+                        : (hot ? Grey.g95 : Grey.g63),
+                    width: 1.1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _RulerMark extends StatelessWidget {
   const _RulerMark({
     required this.tip,

@@ -24,8 +24,13 @@ bool doc_unkey(Doc& d, int layer, const char* name, double at) {
   if (!doc_keys(d, layer, name) || !doc_resolve_key_at(d, layer, name, at, &exact))
     return d.error = std::string(name) + " has no key at that moment", false;
   // Last keyframe: the property stays at the value the keyframe held.
-  if (doc_keys(d, layer, name) == 1)
+  if (doc_keys(d, layer, name) == 1) {
+    if (doc_is_word_prop(d, layer, name)) {
+      const std::string cur = doc_word_at(d, layer, name, exact);
+      return doc_write_word(d, layer, name, cur.c_str());
+    }
     return doc_set(d, layer, name, doc_number(d, layer, name, exact, 0));
+  }
   return doc_erase_key(d, layer, name, exact);
 }
 

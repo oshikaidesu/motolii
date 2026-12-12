@@ -10,7 +10,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
+import 'package:motolii/inspector/cards/text/text_ranges.dart'
+    show charMatchesClassAt, detectedCharClasses;
 import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
@@ -92,6 +93,7 @@ void main() {
   late List<Map<String, String>> words;
   late List<bool> stylesLive;
   late List<bool> textLive;
+  late List<(String, KeyframeState)> keyedEvents;
   late int drops;
 
   Future<void> mount(
@@ -109,11 +111,13 @@ void main() {
     void Function(String?)? onTextStyleExpr,
     void Function(String)? onRoute,
     bool withOverlay = true,
+    Map<String, KeyframeState> keyMarks = const {},
   }) async {
     numbers = [];
     words = [];
     stylesLive = [];
     textLive = [];
+    keyedEvents = [];
     drops = 0;
     wordsPicked.value = null;
     textClassPicked.value = null;
@@ -147,6 +151,7 @@ void main() {
             if (file.isNotEmpty) 'v_file': file,
             if (lacks.isNotEmpty) 'lacks': lacks,
           },
+          keyMarks: keyMarks,
         ),
         actions: CardActions(
           fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
@@ -159,7 +164,7 @@ void main() {
         edits: InspectorEdits(
           onValues: (changed, {required live}) => numbers.add(Map.of(changed)),
           onDrop: () => drops++,
-          onKey: (_, _) {},
+          onKey: (prop, mark) => keyedEvents.add((prop, mark)),
           onWords: (changed, {required live}) {
             words.add(Map.of(changed));
             if (changed.containsKey('v_text_styles')) stylesLive.add(live);
@@ -904,6 +909,51 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
       expect(words.last['v_text'], 'A → B → ⟶');
+    },
+  );
+
+  test('prolonged sound mark ー inherits hiragana/katakana from preceding kana (Rust parity)', () {
+    bool matchAt(String s, int i, String cls) =>
+        charMatchesClassAt(s.runes.toList(), i, cls);
+
+    expect(matchAt('あー', 1, 'hiragana'), isTrue);
+    expect(matchAt('あー', 1, 'katakana'), isFalse);
+    expect(matchAt('あー', 1, 'punct'), isFalse);
+    for (var i = 2; i <= 4; i++) {
+      expect(matchAt('ふぁーーー', i, 'hiragana'), isTrue);
+      expect(matchAt('ふぁーーー', i, 'katakana'), isFalse);
+    }
+    expect(matchAt('アー', 1, 'katakana'), isTrue);
+    expect(matchAt('アー', 1, 'hiragana'), isFalse);
+    expect(matchAt('コーヒー', 1, 'katakana'), isTrue);
+    expect(matchAt('コーヒー', 3, 'katakana'), isTrue);
+    expect(matchAt('ー', 0, 'punct'), isTrue);
+    expect(matchAt('ー', 0, 'katakana'), isFalse);
+    expect(matchAt('漢字ー', 2, 'punct'), isTrue);
+    expect(matchAt('漢字ー', 2, 'katakana'), isFalse);
+
+    final hiraIds = detectedCharClasses('あーいーーー', '').map((c) => c.id);
+    expect(hiraIds, isNot(contains('katakana')));
+  });
+
+  testWidgets(
+    'TextNotebook shows text keyframe diamond when text is keyable and toggles v_text key',
+    (tester) async {
+      await mount(
+        tester,
+        text: 'Hello',
+        keyMarks: const {'v_text': KeyframeState.off},
+      );
+      final keyBtn = find.byKey(const ValueKey('text:key'));
+      expect(keyBtn, findsOneWidget);
+
+      await tester.tap(keyBtn);
+      await tester.pump();
+      expect(keyedEvents, [('v_text', KeyframeState.at)]);
+
+      await tester.tap(keyBtn);
+      await tester.pump();
+      expect(keyedEvents.last, ('v_text', KeyframeState.anim));
     },
   );
 }

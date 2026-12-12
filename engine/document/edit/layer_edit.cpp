@@ -43,6 +43,35 @@
 
 namespace motolii {
 
+bool doc_is_word_prop(Doc& d, int layer, const char* name) {
+  if (!name || !*name) return false;
+  const std::string kind = doc_word(d, layer, "kind");
+  if (kind.empty()) return false;
+  const char* const base = fx_entry_id(name).empty() ? name : name + 7;
+  for (const DocValue& one : doc_values)
+    if (!strcmp(one.name, base) && doc_among(one.kinds, kind))
+      return one.words != nullptr;
+  const size_t len = strlen(name);
+  if (len > 5 && !strcmp(name + len - 5, "_loop")) return true;
+  static thread_local int pub_depth = 0;
+  if (!strncmp(name, "pub_", 4) && kind == "shape" && pub_depth < 8) {
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+      if (slot.slot_key == name) {
+        ++pub_depth;
+        const bool isWord =
+            doc_is_word_prop(d, slot.child_layer, slot.child_prop.c_str());
+        --pub_depth;
+        return isWord;
+      }
+    }
+  }
+  if (!strncmp(base, "js_", 3) && core::layer_traits(kind).canScriptParams)
+    for (const DocScript* sc : doc_scripts_on(d, layer))
+      for (const DocValue& one : sc->values)
+        if (!strcmp(one.name, base)) return one.words != nullptr;
+  return false;
+}
+
 bool doc_knows(Doc& d, int layer, const char* name, const double* number,
                const char* word, bool key) {
   const std::string kind = doc_word(d, layer, "kind");
@@ -556,6 +585,27 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
     }
   }
   if (doc_knows(d, layer, name, nullptr, word)) {
+    // Keyable word properties (e.g. `text`) respect existing keyframes and
+    // Animate-all mode at the playhead, matching `doc_put` for numeric values.
+    const std::string prevErr = d.error;
+    const bool keyable = doc_knows(d, layer, name, nullptr, word, true);
+    d.error = prevErr;
+    if (keyable && (doc_keys(d, layer, name) > 0 || d.keying.on)) {
+      const double at = d.stage ? d.stage->now : 0.0;
+      if (doc_keys(d, layer, name) > 0 || at <= d.keying.from) {
+        // Preserve existing keyframe easing (e.g. "scramble") when updating an
+        // existing key; default new keys to "step".
+        const char* easing = doc_keys(d, layer, name, at) > 0 ? nullptr : "step";
+        return doc_key_word(d, layer, name, at, word, easing);
+      }
+      const std::string was = doc_word_at(d, layer, name, d.keying.from);
+      doc_act(d);
+      const bool ok =
+          doc_key_word(d, layer, name, d.keying.from, was.c_str(), "step") &&
+          doc_key_word(d, layer, name, at, word, "step");
+      if (!ok) d.act.ok = false;
+      return doc_acted(d) && ok;
+    }
     DocScript* sc =
         !strcmp(name, "script") && doc_word(d, layer, "kind") == "solid"
             ? doc_script_of(d, word)

@@ -653,6 +653,42 @@ impl CharClassifier {
         }
     }
 
+    /// Resolves JIS X 4051 script inheritance for `ー` (U+30FC): inherits Hiragana
+    /// or Katakana from the nearest preceding non-whitespace character (skipping
+    /// consecutive `ー`), otherwise falls back to `Script::Common` (punct).
+    fn prolonged_script(&self, chars: &[char], idx: usize) -> Script {
+        let mut k = idx;
+        while k > 0 {
+            k -= 1;
+            let prev = chars[k];
+            if prev.is_whitespace() || prev.is_control() || prev == 'ー' || prev == 'ｰ' {
+                continue;
+            }
+            let s = self.scripts.get(prev);
+            return if matches!(s, Script::Hiragana | Script::Katakana) {
+                s
+            } else {
+                Script::Common
+            };
+        }
+        Script::Common
+    }
+
+    fn matches_at(&self, chars: &[char], idx: usize, cls: &CompiledClass) -> bool {
+        let c = chars[idx];
+        if c == 'ー' || c == 'ｰ' {
+            let resolved = self.prolonged_script(chars, idx);
+            return match *cls {
+                CompiledClass::Hiragana => resolved == Script::Hiragana,
+                CompiledClass::Katakana => resolved == Script::Katakana,
+                CompiledClass::Punct => !matches!(resolved, Script::Hiragana | Script::Katakana),
+                CompiledClass::Script(want) => want == resolved,
+                _ => false,
+            };
+        }
+        self.matches(c, cls)
+    }
+
     fn matches(&self, c: char, cls: &CompiledClass) -> bool {
         match *cls {
             CompiledClass::Kanji => self.scripts.get(c) == Script::Han || c == '々',
@@ -686,14 +722,23 @@ fn char_matches_class(c: char, cls: &str) -> bool {
     classifier.matches(c, &compiled)
 }
 
-/// Canonical class key for one character, or None for whitespace/control characters.
-fn primary_class_of(
-    c: char,
+/// Canonical class key for one character in context, or None for whitespace/control characters.
+fn primary_class_at(
+    chars: &[char],
+    idx: usize,
     classifier: &CharClassifier,
     script_names: &icu_properties::PropertyNamesLongBorrowed<'static, Script>,
 ) -> Option<(String, String, String)> {
+    let c = chars[idx];
     if c.is_whitespace() || c.is_control() {
         return None;
+    }
+    if c == 'ー' || c == 'ｰ' {
+        return match classifier.prolonged_script(chars, idx) {
+            Script::Hiragana => Some(("hiragana".into(), "かな".into(), "Hiragana".into())),
+            Script::Katakana => Some(("katakana".into(), "カナ".into(), "Katakana".into())),
+            _ => Some(("punct".into(), "、。".into(), "Punctuation".into())),
+        };
     }
     let script = classifier.scripts.get(c);
     let gc = classifier.gc.get(c);
@@ -703,7 +748,7 @@ fn primary_class_of(
     if gc == GeneralCategory::DecimalNumber {
         return Some(("digit".into(), "123".into(), "Digits".into()));
     }
-    if GeneralCategoryGroup::Punctuation.contains(gc) || matches!(c, 'ー' | '〜' | '～') {
+    if GeneralCategoryGroup::Punctuation.contains(gc) || matches!(c, '〜' | '～') {
         return Some(("punct".into(), "、。".into(), "Punctuation".into()));
     }
     if script == Script::Han || c == '々' {
@@ -747,9 +792,10 @@ fn primary_class_of(
 pub fn detect_text_classes(words: &str) -> String {
     let classifier = CharClassifier::new();
     let script_names = PropertyNamesLong::<Script>::new();
+    let chars: Vec<char> = words.chars().collect();
     let mut found: Vec<(String, String, String)> = Vec::new();
-    for c in words.chars() {
-        let Some((id, label, name)) = primary_class_of(c, &classifier, &script_names) else { continue };
+    for i in 0..chars.len() {
+        let Some((id, label, name)) = primary_class_at(&chars, i, &classifier, &script_names) else { continue };
         if !found.iter().any(|(existing, _, _)| existing == &id) {
             found.push((id, label, name));
         }
@@ -832,12 +878,12 @@ fn parse_range_styles(words: &str, styles: &str, chars: &[char]) -> Vec<RangeSty
                 }
                 let mut i = 0;
                 while i < n {
-                    if !cl.matches(chars[i], &compiled) {
+                    if !cl.matches_at(&chars, i, &compiled) {
                         i += 1;
                         continue;
                     }
                     let start = i;
-                    while i < n && cl.matches(chars[i], &compiled) {
+                    while i < n && cl.matches_at(&chars, i, &compiled) {
                         i += 1;
                     }
                     class_ranges.push(RangeStyle { start, end: i, decls: decls.clone() });
@@ -4053,5 +4099,43 @@ mod tests {
         assert!(v_emph.verbs.len() > v_plain.verbs.len(), "first kanji should still draw vertical emphasis");
         let v_both = set("強調", "@kanji emphasis: sesame", std::slice::from_ref(&jp), 80.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, true, "normal", false, "").unwrap();
         assert!(v_emph.verbs.len() < v_both.verbs.len(), "second kanji emphasis should be cleared by `emphasis: none`");
+    }
+
+    #[test]
+    fn prolonged_sound_mark_inherits_kana_context() {
+        let clf = super::CharClassifier::new();
+        let matches = |s: &str, idx: usize, cls: &str| {
+            let chars: Vec<char> = s.chars().collect();
+            let compiled = clf.compile_class(cls);
+            clf.matches_at(&chars, idx, &compiled)
+        };
+        // Hiragana context: あー and chained ふぁーーー inherit hiragana, not katakana/punct.
+        assert!(matches("あー", 1, "hiragana"));
+        assert!(!matches("あー", 1, "katakana"));
+        assert!(!matches("あー", 1, "punct"));
+        for idx in 2..=4 {
+            assert!(matches("ふぁーーー", idx, "hiragana"), "idx={idx}");
+            assert!(!matches("ふぁーーー", idx, "katakana"), "idx={idx}");
+        }
+        // Katakana context: アー and コーヒー inherit katakana, not hiragana/punct.
+        assert!(matches("アー", 1, "katakana"));
+        assert!(!matches("アー", 1, "hiragana"));
+        assert!(matches("コーヒー", 1, "katakana"));
+        assert!(matches("コーヒー", 3, "katakana"));
+        // Standalone or after kanji: falls back to punct (neither hiragana nor katakana).
+        assert!(matches("ー", 0, "punct"));
+        assert!(!matches("ー", 0, "hiragana"));
+        assert!(!matches("ー", 0, "katakana"));
+        assert!(matches("漢字ー", 2, "punct"));
+        assert!(!matches("漢字ー", 2, "hiragana"));
+        assert!(!matches("漢字ー", 2, "katakana"));
+
+        // Detection must not report katakana for pure hiragana + prolonged sound mark.
+        let det_hira = super::detect_text_classes("あーいーーー");
+        assert!(det_hira.contains("hiragana\t"), "{det_hira}");
+        assert!(!det_hira.contains("katakana\t"), "{det_hira}");
+        let det_kata = super::detect_text_classes("コーヒー");
+        assert!(det_kata.contains("katakana\t"), "{det_kata}");
+        assert!(!det_kata.contains("hiragana\t"), "{det_kata}");
     }
 }

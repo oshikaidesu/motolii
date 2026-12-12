@@ -217,13 +217,14 @@ class InspectorSync {
       _seenFlags.addAll(snapshot.flags);
     }
     for (final e in snapshot.words.entries) {
+      if (doc.inGesture && _liveWords.containsKey(e.key)) continue;
       if (doc.strings[e.key] != e.value) {
         rebuild = true;
         doc.strings[e.key] = e.value;
         doc.notifyWatched(e.key);
       }
+      _seenWords[e.key] = e.value;
     }
-    _seenWords.addAll(snapshot.words);
     // Also cover the case where what is shown differs from the document. A key mark that was just pressed shows lit at once,
     // and an undo that removes the key leaves the document's marks as they were before the press, so only the shown one differs.
     if (!mapEquals(previous.keyMarks, snapshot.keyMarks) ||

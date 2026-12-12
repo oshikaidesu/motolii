@@ -79,6 +79,17 @@ extension MotoliiMoment on Motolii {
     return _unasked('value', layer, name, at);
   }
 
+  /// A word property's evaluated value at [at] (from the time snapshot when animated/keyed, else static [word]).
+  String wordAt(int layer, String name, double at) {
+    if (_isNow(at)) {
+      if ((_momentOf(layer)?['word'] as Map<String, dynamic>?)?[name]
+          case final String s) {
+        return s;
+      }
+    }
+    return word(layer, name);
+  }
+
   /// Pre-signal Base(t) value for a property driven by active numeric `signals` pipes, or null.
   double? baseValue(int layer, String name, double at) {
     if (_isNow(at)) {

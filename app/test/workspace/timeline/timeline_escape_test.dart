@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -142,6 +143,45 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
       expect(escDuringDrag, isTrue);
       await dragGesture.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'TimelinePane layer label vertical drag reorders rows (HintRegion does not break GestureDetector hit-testing)',
+    (tester) async {
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      ws.project.layers.addAll([
+        Layer(1, 'First', LayerKind.shape, 0, 120, const []),
+        Layer(2, 'Second', LayerKind.shape, 0, 120, const []),
+        Layer(3, 'Third', LayerKind.shape, 0, 120, const []),
+      ]);
+
+      await tester.pumpWidget(wrap(ws));
+      await tester.pump();
+
+      final row1 = find.byKey(const ValueKey('ws-tl-label-1'));
+      final row3 = find.byKey(const ValueKey('ws-tl-label-3'));
+      expect(row1, findsOneWidget);
+      expect(row3, findsOneWidget);
+
+      final y1Before = tester.getTopLeft(row1).dy;
+      final gesture = await tester.startGesture(
+        tester.getCenter(row1),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(0, 8));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 64));
+      await tester.pump();
+
+      // While dragging down past row 2/3, row 1 visually follows the drag vertically.
+      final y1During = tester.getTopLeft(row1).dy;
+      expect(y1During, greaterThan(y1Before + 20));
+
+      await gesture.up();
+      await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

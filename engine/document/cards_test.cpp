@@ -31,6 +31,7 @@
 #include "document/edit/easings_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/edit/parent.h"
 #include "document/edit/presets.h"
 #include "document/evaluate/bodies.h"
 #include "document/evaluate/camera.h"
@@ -1730,6 +1731,55 @@ TEST(Cards, CameraParentRotationEachWorldCtxAndSignalSafeStageDrag) {
   EXPECT_TRUE(doc_set(*doc.d, tilted, "rotate_y", 90.0));
   EXPECT_TRUE(doc_pivot(*doc.d, tilted, 1.0, 0.0));
   EXPECT_GT(std::fabs(doc_literal(*doc.d, tilted, "z", 0.0, 0.0)), 0.1);
+
+  doc.d->stage = nullptr;
+}
+
+TEST(Cards, TextContentKeyframingLifecycle) {
+  Layer doc("text");
+  Stage dummy{1280, 720};
+  dummy.now = 0.0;
+  doc.d->stage = &dummy;
+  doc.d->act.depth = 1;
+  doc.d->act.together = true;
+  sqlite3_exec(doc.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+
+  const int txt = doc_add(*doc.d, "text", "Helvetica");
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(*doc.d, txt, "text", "First"));
+  EXPECT_NE((" " + doc_moving(*doc.d, txt) + " ").find(" text "),
+            std::string::npos);
+  EXPECT_EQ(doc_word_at(*doc.d, txt, "text", 0.0), "First");
+
+  // Keyframe at t = 0.0, then advance playhead to t = 1.0 and edit text via doc_say.
+  ASSERT_TRUE(doc_key_here(*doc.d, txt, "text", 0.0));
+  EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 1);
+
+  dummy.now = 1.0;
+  ASSERT_TRUE(doc_say(*doc.d, txt, "text", "Second"));
+  EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 2);
+  EXPECT_EQ(doc_word_at(*doc.d, txt, "text", 0.0), "First");
+  EXPECT_EQ(doc_word_at(*doc.d, txt, "text", 0.5), "First");
+  EXPECT_EQ(doc_word_at(*doc.d, txt, "text", 1.0), "Second");
+  EXPECT_EQ(doc_word_at(*doc.d, txt, "text", 2.0), "Second");
+
+  // Unkey at t = 1.0 leaves 1 key; unkey at t = 0.0 collapses cleanly to static word.
+  ASSERT_TRUE(doc_unkey(*doc.d, txt, "text", 1.0));
+  EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 1);
+  ASSERT_TRUE(doc_unkey(*doc.d, txt, "text", 0.0));
+  EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 0);
+  EXPECT_EQ(doc_word(*doc.d, txt, "text"), "First");
+
+  // Re-key and test doc_stay at t = 1.0 keeps "Second" as static value.
+  ASSERT_TRUE(doc_key_here(*doc.d, txt, "text", 0.0));
+  dummy.now = 1.0;
+  ASSERT_TRUE(doc_say(*doc.d, txt, "text", "Second"));
+  ASSERT_TRUE(doc_stay(*doc.d, txt, "text", 1.0));
+  EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 0);
+  EXPECT_EQ(doc_word(*doc.d, txt, "text"), "Second");
 
   doc.d->stage = nullptr;
 }

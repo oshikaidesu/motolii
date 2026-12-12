@@ -56,10 +56,14 @@ const DocValue* doc_script_value(Doc& d, int layer, const char* name) {
 }  // namespace
 
 bool doc_stay(Doc& d, int layer, const char* name, double at) {
-  return doc_knows(d, layer, name) &&
-         (!doc_keys(d, layer, name) ||
-          doc_set(d, layer, name,
-                  doc_number(d, layer, name, at, doc_usual(d, name))));
+  if (!doc_knows(d, layer, name)) return false;
+  if (!doc_keys(d, layer, name)) return true;
+  if (doc_is_word_prop(d, layer, name)) {
+    const std::string cur = doc_word_at(d, layer, name, at);
+    return doc_write_word(d, layer, name, cur.c_str());
+  }
+  return doc_set(d, layer, name,
+                 doc_number(d, layer, name, at, doc_usual(d, name)));
 }
 
 namespace {

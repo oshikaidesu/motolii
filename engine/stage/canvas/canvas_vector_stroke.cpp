@@ -608,6 +608,12 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
 
   // 2. Fill (openLine has no fill; media fill / text color ranges / ramp / solid).
   if (!v.openLine && !v.hollow) {
+    auto clipped_fill_path = [&]() -> SkPath {
+      if (!trimFx) return v.path;
+      SkPathBuilder tb;
+      SkStrokeRec rec(SkStrokeRec::kHairline_InitStyle);
+      return trimFx->filterPath(&tb, v.path, &rec) ? tb.detach() : v.path;
+    };
     if (v.mediaImage) {
       const float iw = (float)v.mediaImage->width();
       const float ih = (float)v.mediaImage->height();
@@ -619,7 +625,7 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
         SkPaint mp;
         mp.setAntiAlias(true);
         c.save();
-        c.clipPath(v.path, SkClipOp::kIntersect, true);
+        c.clipPath(clipped_fill_path(), SkClipOp::kIntersect, true);
         c.drawImageRect(v.mediaImage, dst,
                         SkSamplingOptions(SkFilterMode::kLinear,
                                           SkMipmapMode::kLinear),
@@ -628,7 +634,7 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       }
     } else if (!v.textColors.empty()) {
       c.save();
-      c.clipPath(v.path, SkClipOp::kIntersect, true);
+      c.clipPath(clipped_fill_path(), SkClipOp::kIntersect, true);
       SkPaint gp;
       gp.setAntiAlias(true);
       if (v.fx.ramp.size() >= 2) {

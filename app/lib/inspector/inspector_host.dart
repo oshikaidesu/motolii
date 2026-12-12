@@ -137,7 +137,8 @@ class _InspectorHostState extends State<InspectorHost> {
         !listEquals(was.cardsOff, now.cardsOff) ||
         oldWidget.actions.pickingTarget != widget.actions.pickingTarget ||
         oldWidget.actions.pickingProp != widget.actions.pickingProp ||
-        oldWidget.actions.propPickActive != widget.actions.propPickActive) {
+        oldWidget.actions.propPickActive != widget.actions.propPickActive ||
+        oldWidget.actions.pinSig != widget.actions.pinSig) {
       // Header, card, or interactive picker state changed, so rebuild InspectorScope.
       _tick++;
     }

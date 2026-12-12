@@ -1590,7 +1590,9 @@ void doc_layers_read(Doc& d,
       doc_reading(s, t->second, 0.f, 0.f, white_point(s));
     doc_sheet_reads(d, r->first, 0.f, white_point(s));
     stage_destroy_rt(s, r->second.into);
+    const bool hadSeen = r->second.seen != nullptr;
     stage_destroy_texture(s, r->second.seen);
+    if (hadSeen && r->second.seenWgpu) filament_sync_submit(s);
     if (s.dawn) s.dawn->release_texture(r->second.seenWgpu);
     if (r->second.deep) s.engine->destroy(r->second.deep);
     r = d.effects.reads.erase(r);
@@ -1680,7 +1682,9 @@ void doc_layers_read(Doc& d,
                      rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
       if (!r.seen || r.w != rw || r.h != rh) {
         stage_destroy_rt(s, r.into);
+        const bool hadSeen = r.seen != nullptr;
         stage_destroy_texture(s, r.seen);
+        if (hadSeen && r.seenWgpu) filament_sync_submit(s);
         if (s.dawn) s.dawn->release_texture(r.seenWgpu);
         if (r.deep) s.engine->destroy(r.deep), r.deep = nullptr;
         r.w = rw, r.h = rh;

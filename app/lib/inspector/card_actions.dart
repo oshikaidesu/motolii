@@ -113,6 +113,7 @@ class CardActions {
     this.onToggleCardPin,
     this.pinnedSource,
     this.foreignPinnedCards,
+    this.pinSig = 0,
     this.pickingProp = false,
     this.propPickActive = false,
     this.onTogglePickProp,
@@ -306,6 +307,9 @@ class CardActions {
 
   /// Pinned cards from other layers travelling into the top dock of the current Inspector.
   final List<Widget> Function()? foreignPinnedCards;
+
+  /// Signature of the active pinned-card list so [InspectorHost] rebuilds when pin state changes.
+  final int pinSig;
 
   /// True while this Group card is armed to pick a property by clicking any numeric field.
   final bool pickingProp;

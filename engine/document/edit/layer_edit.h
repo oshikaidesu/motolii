@@ -15,6 +15,8 @@ struct Doc;
 bool doc_knows(Doc& d, int layer, const char* name = nullptr,
                const double* number = nullptr, const char* word = nullptr,
                bool key = false);
+// True when `name` is a word property on `layer` (free-form or enumerated).
+bool doc_is_word_prop(Doc& d, int layer, const char* name);
 
 // Returns true when `layer` or any ancestor along its `parent` chain is locked.
 bool doc_effectively_locked(Doc& d, int layer);

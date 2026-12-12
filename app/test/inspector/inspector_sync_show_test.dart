@@ -174,6 +174,25 @@ void main() {
       expect(amount.value, 0);
     });
 
+    test('a stale word snapshot during an active gesture does not clobber live typing', () {
+      final (doc, sync, owner) = syncStarted(
+        snapshot: const InspectorSnapshot(words: {'v_text': 'Before'}),
+      );
+      doc.beginGesture();
+      doc.str('v_text', 'After');
+      sync.report(doc, owner.edits);
+      expect(
+        sync.show(
+          doc,
+          const InspectorSnapshot(words: {'v_text': 'Before'}),
+          owner.edits,
+          previous: const InspectorSnapshot(words: {'v_text': 'Before'}),
+        ),
+        isFalse,
+      );
+      expect(doc.strings['v_text'], 'After');
+    });
+
     test('a flag that differs rebuilds, and the same flag again does not', () {
       final (doc, sync, owner) = syncStarted();
       const a = InspectorSnapshot(flags: {'clip': true});

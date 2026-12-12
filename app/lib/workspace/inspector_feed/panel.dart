@@ -4,6 +4,7 @@ import 'dart:developer' show Timeline;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
@@ -213,9 +214,10 @@ void addNoiseModPropToGroup(
   final apply = layerWord(ws, groupLayerId, 'group_apply');
   if (existing.any((p) => p.prop == prop)) {
     if (apply != 'each') {
-      writeWords(ws, groupLayerId, {
-        InspectorKey.value('group_apply'): 'each',
-      }, live: false);
+      final ticket = ws.live.commitAtomicBatch((m) {
+        m.sayLater(groupLayerId, 'group_apply', 'each');
+      });
+      ws.after(ticket, (_, _) => ws.reread());
     }
     writeFlags(ws, {'fold.Group': false, 'noise.fold.$prop': false});
     return;
@@ -228,31 +230,34 @@ void addNoiseModPropToGroup(
     speed: 0.0,
     seed: seed,
   );
-  final minId = InspectorKey.value(modMinProp(prop));
-  final amtId = InspectorKey.value(modAmountProp(prop));
-  final phaseId = InspectorKey.value(modPhaseProp(prop));
+  final minProp = modMinProp(prop);
+  final amtProp = modAmountProp(prop);
+  final phaseProp = modPhaseProp(prop);
+  final minId = InspectorKey.value(minProp);
+  final amtId = InspectorKey.value(amtProp);
+  final phaseId = InspectorKey.value(phaseProp);
   final curNums = layerTransform(ws, groupLayerId);
   final curAmt = curNums[amtId] ?? 0.0;
   final defAmt = defaultModAmountFor(prop, min: min, max: max);
   final numsToWrite = <String, double>{
-    if (curAmt.abs() < 1e-6) amtId: defAmt,
+    if (curAmt.abs() < 1e-6) amtProp: defAmt,
     if (!curNums.containsKey(minId))
-      minId: -(curAmt.abs() < 1e-6 ? defAmt : curAmt.abs()),
-    if (!curNums.containsKey(phaseId)) phaseId: 0.0,
+      minProp: -(curAmt.abs() < 1e-6 ? defAmt : curAmt.abs()),
+    if (!curNums.containsKey(phaseId)) phaseProp: 0.0,
   };
-  groupBegin(ws);
-  try {
-    writeWords(ws, groupLayerId, {
-      InspectorKey.value('signals'): next,
-      if (apply != 'each') InspectorKey.value('group_apply'): 'each',
-    }, live: false);
-    if (numsToWrite.isNotEmpty) {
-      writeNumbers(ws, groupLayerId, numsToWrite, live: false);
+  final ticket = ws.live.commitAtomicBatch((m) {
+    m.sayLater(groupLayerId, 'signals', next);
+    if (apply != 'each') m.sayLater(groupLayerId, 'group_apply', 'each');
+    for (final e in numsToWrite.entries) {
+      m.setLater(
+        groupLayerId,
+        e.key,
+        documentNumber(ws, groupLayerId, e.key, e.value),
+      );
     }
-    writeFlags(ws, {'fold.Group': false, 'noise.fold.$prop': false});
-  } finally {
-    ws.after(groupEnd(ws));
-  }
+  });
+  writeFlags(ws, {'fold.Group': false, 'noise.fold.$prop': false});
+  ws.after(ticket, (_, _) => ws.reread());
 }
 
 /// Returns the active list of pinned cards for [ws], pruning deleted layers and applying
@@ -1023,6 +1028,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           pinnedSource: pinnedForeign && l != null
               ? (layerId: l.id, name: l.name, color: l.tone)
               : null,
+          pinSig: Object.hash(Object.hashAll(pinnedList), pinnedList.length),
           foreignPinnedCards: !own
               ? null
               : () => [

@@ -11,9 +11,11 @@
 
 #include "base/runtime_errors.h"
 #include "document/document.h"
+#include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/time_edit.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/moment_fx.h"
@@ -625,6 +627,111 @@ TEST(StageDesk, SeamlessBackdropAndImplicitDefaultBoxcam) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
   live_close(s, live->desk);
   live->desk = nullptr;
+  live_close(s, live);
+}
+
+TEST(StageDesk, MatteSourceTeardownReleasesCutWithoutUafOrErrors) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+  const uint64_t errBefore = runtime_error_count();
+
+  const std::string font = find_repo_file(
+      env.cwd.prev, "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "MASK"));
+  const int fillShape = doc_add(d, "shape", "rect");
+  ASSERT_GT(fillShape, 0);
+  ASSERT_TRUE(doc_say(d, fillShape, "fill", "ff3366"));
+  // Clip fillShape to the text layer directly below it (`clip = 1`, `clip_matte = alpha`).
+  ASSERT_TRUE(doc_set(d, fillShape, "clip", 1.0));
+  ASSERT_TRUE(doc_say(d, fillShape, "clip_matte", "alpha"));
+  env.Sync(0.0);
+  ASSERT_TRUE(d.on_stage.cuts.count(fillShape));
+  EXPECT_EQ(d.on_stage.cuts[fillShape].from, txt);
+
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+  live_draw(s, live);
+  s.dawn->wait_idle();
+
+  // Trigger rapid rebuilds of the matte source (typing text + vector resize)
+  // and full deletion of the matte source while fillShape still references it.
+  ASSERT_TRUE(doc_hold(d, txt));
+  for (const char* w : {"M", "MA", "MASKED", "MASKED TEXT"}) {
+    ASSERT_TRUE(doc_carry_word(d, "text", w));
+    live_draw(s, live);
+  }
+  ASSERT_TRUE(doc_let_go(d, true));
+  live_draw(s, live);
+  ASSERT_TRUE(doc_remove(d, txt));
+  env.Sync(0.0);
+  live_draw(s, live);
+  s.dawn->wait_idle();
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+  live_close(s, live);
+}
+
+TEST(StageDesk, LiveTextTypingPreservesPathEffects) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+  const uint64_t errBefore = runtime_error_count();
+
+  const std::string font = find_repo_file(
+      env.cwd.prev, "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "Hello"));
+  ASSERT_TRUE(doc_say(d, txt, "path_ops", "zigzag trim"));
+  ASSERT_TRUE(doc_set(d, txt, "zigzag", 0.08));
+  ASSERT_TRUE(doc_set(d, txt, "zigzag_ridges", 8.0));
+  ASSERT_TRUE(doc_set(d, txt, "trim", 0.4));
+  env.Sync(0.0);
+
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+  auto checkBent = [&](const char* phase) {
+    live_draw(s, live);
+    const auto it = d.on_stage.shown.find(txt);
+    ASSERT_NE(it, d.on_stage.shown.end()) << phase;
+    ASSERT_NE(it->second.drawn, nullptr) << phase;
+    EXPECT_FALSE(it->second.drawn->bentSteps.empty()) << phase;
+    EXPECT_EQ(it->second.drawn->bentSteps[0].kind, 2) << phase;
+    EXPECT_NEAR(it->second.drawn->bentSteps[0].a, 0.08f, 1e-4f) << phase;
+    EXPECT_NEAR(it->second.drawn->trimmed.x, 0.4f, 1e-4f) << phase;
+  };
+  checkBent("initial plain text");
+
+  // Live typing (carry_word) on plain cut-mesh text.
+  ASSERT_TRUE(doc_hold(d, txt));
+  ASSERT_TRUE(doc_carry_word(d, "text", "Hello!"));
+  checkBent("live carry_word plain text");
+  ASSERT_TRUE(doc_carry_word(d, "text", "Hello World"));
+  checkBent("second live carry_word plain text");
+  ASSERT_TRUE(doc_let_go(d, true));
+  checkBent("after let_go plain text");
+
+  // Also test styled vector text (non-cut vector_text path with textColors + trim).
+  ASSERT_TRUE(doc_say(d, txt, "text_styles", "0 3 color: #ff0000"));
+  env.Sync(0.0);
+  checkBent("initial styled vector text");
+
+  ASSERT_TRUE(doc_hold(d, txt));
+  ASSERT_TRUE(doc_carry_word(d, "text", "Hello Styled"));
+  checkBent("live carry_word styled vector text");
+  ASSERT_TRUE(doc_let_go(d, true));
+  checkBent("after let_go styled vector text");
+  s.dawn->wait_idle();
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
   live_close(s, live);
 }
 

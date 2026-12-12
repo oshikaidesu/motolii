@@ -159,8 +159,12 @@ void screen_cache_off(Stage& s) {
     if (cache->maskScene) s.engine->destroy(cache->maskScene);
     if (cache->maskMat) s.engine->destroy(cache->maskMat);
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
+    bool anyDepth = false;
     for (auto& [k, d] : cache->depths) {
-      stage_destroy_texture(s, d.first);
+      if (d.first) stage_destroy_texture(s, d.first), anyDepth = true;
+    }
+    if (anyDepth) filament_sync_submit(s);
+    for (auto& [k, d] : cache->depths) {
       release_wgpu_texture(dawn, d.second);
     }
   }
@@ -208,7 +212,10 @@ void screen_frame_begin(Stage& s) {
             return slot.withDepth && size_key(slot.w, slot.h) == k;
           });
       if (!referenced) {
-        stage_destroy_texture(s, it->second.first);
+        if (it->second.first) {
+          stage_destroy_texture(s, it->second.first);
+          filament_sync_submit(s);
+        }
         release_wgpu_texture(s.dawn.get(), it->second.second);
         it = cache.depths.erase(it);
       } else {

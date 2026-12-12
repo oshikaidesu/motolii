@@ -1195,7 +1195,19 @@ TEST(TimelineInvariants, DynamicKindsSchemaContractAndActiveEnvironment) {
       EXPECT_TRUE(doc_knows(*mc.d, id, dv.name))
           << "doc_knows rejected " << kind << "." << dv.name;
 
-      if (dv.moves) {
+      if (dv.moves && dv.words != nullptr) {
+        // Keyframeable word property (e.g. text) must accept word keyframes and
+        // step cleanly across t=0 -> t=1 -> t=2.
+        ASSERT_TRUE(doc_key_word(*mc.d, id, dv.name, 0.0, "Alpha", "step"))
+            << "doc_key_word failed for " << kind << "." << dv.name << ": "
+            << mc.d->error;
+        ASSERT_TRUE(doc_key_word(*mc.d, id, dv.name, 2.0, "Beta", "step"))
+            << "doc_key_word failed for " << kind << "." << dv.name << ": "
+            << mc.d->error;
+        EXPECT_EQ(doc_word_at(*mc.d, id, dv.name, 0.0), "Alpha");
+        EXPECT_EQ(doc_word_at(*mc.d, id, dv.name, 1.0), "Alpha");
+        EXPECT_EQ(doc_word_at(*mc.d, id, dv.name, 2.0), "Beta");
+      } else if (dv.moves) {
         // Keyframeable numeric property must accept _loop & _mod_amount and
         // interpolate cleanly across t=0 -> t=1 -> t=2.
         const std::string loopProp = std::string(dv.name) + "_loop";

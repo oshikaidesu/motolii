@@ -211,9 +211,10 @@ bool charMatchesClass(int u, String cls) {
     case 'hiragana':
       return u >= 0x3040 && u <= 0x309F;
     case 'katakana':
-      return (u >= 0x30A0 && u <= 0x30FF) ||
+      // Exclude U+30FB (middle dot) and U+30FC (prolonged sound mark, handled contextually by charMatchesClassAt).
+      return ((u >= 0x30A0 && u <= 0x30FF) && u != 0x30FB && u != 0x30FC) ||
           (u >= 0x31F0 && u <= 0x31FF) ||
-          (u >= 0xFF66 && u <= 0xFF9F);
+          (u >= 0xFF66 && u <= 0xFF9F && u != 0xFF70);
     case 'hangul':
       return (u >= 0xAC00 && u <= 0xD7AF) ||
           (u >= 0x1100 && u <= 0x11FF) ||
@@ -252,6 +253,37 @@ bool charMatchesClass(int u, String cls) {
   }
 }
 
+bool _isProlongedSoundMark(int u) => u == 0x30FC || u == 0xFF70;
+
+bool _isWhitespaceRune(int u) =>
+    u == 0x20 || u == 0x09 || u == 0x0A || u == 0x0D || u == 0x3000;
+
+/// Resolves the inherited kana script ('hiragana' or 'katakana') for a prolonged
+/// sound mark (ー / ｰ) at [index] inside [runes] per JIS X 4051, matching `text.rs`.
+String? _prolongedScriptAt(List<int> runes, int index) {
+  for (var i = index - 1; i >= 0; i--) {
+    final prev = runes[i];
+    if (_isProlongedSoundMark(prev) || _isWhitespaceRune(prev)) continue;
+    if (charMatchesClass(prev, 'hiragana')) return 'hiragana';
+    if (charMatchesClass(prev, 'katakana')) return 'katakana';
+    return null;
+  }
+  return null;
+}
+
+/// Context-aware character class matcher mirroring `CharClassifier::matches_at` in `text.rs`:
+/// ー (U+30FC) inherits hiragana after hiragana, katakana after katakana, else punct.
+bool charMatchesClassAt(List<int> runes, int index, String cls) {
+  if (index < 0 || index >= runes.length) return false;
+  final u = runes[index];
+  if (_isProlongedSoundMark(u)) {
+    final inherited = _prolongedScriptAt(runes, index);
+    if (inherited != null) return cls == inherited;
+    return cls == 'punct';
+  }
+  return charMatchesClass(u, cls);
+}
+
 /// Character classes actually present in [text] (plus any already styled in
 /// [styles]). Prefers the engine's ICU4X classifier when [detect] is provided
 /// so arbitrary Unicode scripts work without hardcoding in Dart.
@@ -278,9 +310,10 @@ List<TextCharClass> detectedCharClasses(
     return out;
   }
   final present = <String>{...custom};
-  for (final u in text.runes) {
+  final runes = text.runes.toList();
+  for (var i = 0; i < runes.length; i++) {
     for (final c in textCharClasses) {
-      if (!present.contains(c.id) && charMatchesClass(u, c.id)) {
+      if (!present.contains(c.id) && charMatchesClassAt(runes, i, c.id)) {
         present.add(c.id);
         break;
       }

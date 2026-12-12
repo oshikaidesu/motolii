@@ -54,8 +54,10 @@ std::map<int, int> mask_group_tops(Doc& d, const std::vector<int>& lie) {
 // made again is gone.
 void unmatte(Stage& s, MaterialInstance* look, bool there) {
   if (!look) return;
-  std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
-  if (there) look->setParameter("matteUse", float4{0.f});
+  if (there)
+    unmatte_look(s, look);
+  else
+    std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
 }
 
 // Clears the shapes doc_unshape made that live in the matte's own scene, so a
@@ -74,9 +76,11 @@ void drop_matte_shapes(Stage& s, int matte) {
 // the matte made for itself), and leaves the cut record pointing at no slot.
 // A later re-cut allocates a fresh slot, reusing the one just freed.
 void matte_released(Stage& s, DocOnStage::Cut& cut, MaterialInstance* own) {
-  std::erase_if(s.cuts,
-                [&](const Stage::Cut& c) { return c.look == cut.look; });
-  if (cut.look == own) cut.look->setParameter("matteUse", float4{0.f});
+  if (cut.look == own && own)
+    unmatte_look(s, own);
+  else
+    std::erase_if(s.cuts,
+                  [&](const Stage::Cut& c) { return c.look == cut.look; });
   drop_matte_shapes(s, cut.matte);
   release_matte(s, cut.matte);
   cut.look = nullptr, cut.from = 0, cut.by = nullptr, cut.matte = -1;

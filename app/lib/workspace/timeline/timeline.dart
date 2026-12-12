@@ -162,6 +162,7 @@ class _TimelinePaneState extends State<TimelinePane>
       _dropAnim.forward(from: 0).whenCompleteOrCancel(() {
         final cb = _onDropDone;
         _onDropDone = null;
+        if (!mounted) return;
         cb?.call();
       });
     };
@@ -207,6 +208,7 @@ class _TimelinePaneState extends State<TimelinePane>
     _flingTicker.dispose();
     _zoomAnim.dispose();
     _liftAnim.dispose();
+    _onDropDone = null;
     _shiftAnim.dispose();
     _dropAnim.dispose();
     viewport.dispose();

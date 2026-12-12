@@ -64,6 +64,9 @@ double? layerUsual(WorkspaceController ws, int t, String n) =>
     ws.inside?.usual(t, n);
 
 /// Inspector display number → document value.
+double documentNumber(WorkspaceController ws, int t, String n, double x) =>
+    _unshown(ws, t, n, x);
+
 double _unshown(WorkspaceController ws, int t, String n, double x) {
   final (k, f) = ws.inside!.reading(t, n);
   return (x - f) / k;
@@ -559,7 +562,9 @@ Map<String, String> _cardColors(
         if (m.words(t, n).isEmpty && m.range(t, n) == null)
           // Gradient stops shown by colour only (without position).
           InspectorKey.value(n): shownFactOf(ws, n)?.look == 'words'
-              ? m.word(t, n)
+              ? (m.keyTimes(t, n).isNotEmpty
+                    ? m.wordAt(t, n, at)
+                    : m.word(t, n))
               : m.word(t, n).isEmpty || m.word(t, n) == 'none'
               ? '—'
               : shownFactOf(ws, n)?.look == 'file'

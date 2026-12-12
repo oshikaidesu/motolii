@@ -1404,7 +1404,7 @@ class _PaneSummaryRegionState extends State<PaneSummaryRegion> {
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
     return MouseRegion(
-      opaque: false,
+      hitTestBehavior: HitTestBehavior.translucent,
       onEnter: (_) {
         _hovered = true;
         ActionHintsController.instance.enterPane(_token, widget.summary);
@@ -1460,7 +1460,7 @@ class _HintRegionState extends State<HintRegion> {
   Widget build(BuildContext context) {
     if (!widget.enabled || widget.hints.isEmpty) return widget.child;
     return MouseRegion(
-      opaque: false,
+      hitTestBehavior: HitTestBehavior.translucent,
       onEnter: (_) {
         _hovered = true;
         ActionHintsController.instance.enter(_token, widget.hints);

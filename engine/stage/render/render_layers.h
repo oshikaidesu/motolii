@@ -79,6 +79,10 @@ void release_matte(Stage& s, int slot);
 // Rebinds the texture sampled by all shapes in a matte slot.
 void matte_picture(Stage& s, int slot, filament::Texture* frameTexture);
 
+// Clears all matte bindings from `look`, rebinding matte0..3 to white_point(s)
+// so Filament never samples a destroyed matte texture on later frames.
+void unmatte_look(Stage& s, filament::MaterialInstance* look);
+
 // Cuts the layer with material instance `look` by matte number `matte`. The
 // layer is visible only inside the matte, or only outside it when `inside` is
 // false. soft: how far the edge is blurred, in screen pixels, or in pixels of

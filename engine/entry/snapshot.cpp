@@ -22,6 +22,7 @@
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/layer_edit.h"
 #include "document/edit/paths.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -589,6 +590,19 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
           doc_macro_over(d, t, name.c_str(), at, &v), w.Key(name.c_str()),
               w.Double(v);
       w.EndObject();
+      {
+        const bool hasSig = doc_has_signals(d, t);
+        bool wroteWord = false;
+        for (const std::string& name : moving) {
+          if (!doc_is_word_prop(d, t, name.c_str())) continue;
+          if (!hasSig && doc_keys(d, t, name.c_str()) <= 0) continue;
+          if (!wroteWord) w.Key("word"), w.StartObject(), wroteWord = true;
+          const std::string val = doc_word_at(d, t, name.c_str(), at);
+          w.Key(name.c_str()),
+              w.String(val.c_str(), (rapidjson::SizeType)val.size());
+        }
+        if (wroteWord) w.EndObject();
+      }
       if (doc_has_signals(d, t)) {
         w.Key("base"), w.StartObject();
         for (const std::string& name : moving) {

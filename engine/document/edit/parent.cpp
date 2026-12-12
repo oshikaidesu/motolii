@@ -159,11 +159,14 @@ bool doc_key_here(Doc& d, int layer, const char* name, double at) {
     if (!ok) d.act.ok = false;
     return doc_acted(d) && ok;
   }
-  return doc_keys(d, layer, name, at) && doc_keys(d, layer, name)
-             ? true
-             : doc_key(d, layer, name, at,
-                       doc_number(d, layer, name, at,
-                                  doc_usual_on(d, layer, name)));
+  if (doc_keys(d, layer, name, at) && doc_keys(d, layer, name)) return true;
+  if (doc_is_word_prop(d, layer, name)) {
+    const std::string cur = doc_word_at(d, layer, name, at);
+    return doc_key_word(d, layer, name, at, cur.c_str(), "step");
+  }
+  return doc_key(d, layer, name, at,
+                 doc_number(d, layer, name, at,
+                            doc_usual_on(d, layer, name)));
 }
 std::vector<int> doc_under(Doc& d, int group) {
   std::vector<int> all;

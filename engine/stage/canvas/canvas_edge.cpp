@@ -11,6 +11,7 @@
 #include "base/file_read.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -47,15 +48,22 @@ void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
 
 void edge_off(Stage& s, Canvas2D* d) {
   s.once.erase(d);
+  bool anyTex = false;
   for (int k = 0; k < 3; k++) {
-    if (d->edge[k]) stage_destroy_texture(s, d->edge[k]);
+    if (d->edge[k]) stage_destroy_texture(s, d->edge[k]), anyTex = true;
+  }
+  if (anyTex) filament_sync_submit(s);
+  for (int k = 0; k < 3; k++) {
     release_wgpu_texture(s.dawn.get(), d->edgeWgpu[k]);
   }
 }
 
 void edge_cache_off(Stage& s) {
   for (auto& sc : s.edge_screens) sc.reset();
-  if (s.edge_scratch.outTex) stage_destroy_texture(s, s.edge_scratch.outTex);
+  if (s.edge_scratch.outTex) {
+    stage_destroy_texture(s, s.edge_scratch.outTex);
+    filament_sync_submit(s);
+  }
   for (int k = 0; k < 3; ++k) {
     release_wgpu_texture(s.dawn.get(), s.edge_scratch.wgpu[k]);
   }
@@ -117,7 +125,10 @@ Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
   if (!built[0] || !built[1] || !built[2]) return nullptr;
   Stage::EdgeScratch& sc = s.edge_scratch;
   if (sc.w != w || sc.h != h || !sc.outTex) {
-    if (sc.outTex) stage_destroy_texture(s, sc.outTex);
+    if (sc.outTex) {
+      stage_destroy_texture(s, sc.outTex);
+      filament_sync_submit(s);
+    }
     for (int k = 0; k < 3; ++k) {
       s.dawn->release_texture(sc.wgpu[k]);
     }

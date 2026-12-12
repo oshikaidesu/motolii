@@ -641,6 +641,9 @@ void vector_unregister(Stage& s, Canvas2D* d) {
   if (!d) return;
   std::erase(s.continuousVectors, d);
   if (d->vector) {
+    // Wait for FEngine::loop to drain queued texture imports/destroys before
+    // releasing retired WGPUTextures, preventing NativeTextureAddRef UAF.
+    if (!d->vector->retired.empty()) filament_sync_submit(s);
     flush_retired(s, *d->vector, true);
     d->vector.reset();
   }

@@ -66,6 +66,13 @@ void take_layer_off(Doc& d, Stage& s,
   if (const auto cut = d.on_stage.cuts.find(it->first);
       cut != d.on_stage.cuts.end()) {
     if (cut->second.look) {
+      // Unbind matte0..3 on surviving layerFx.look before release_matte destroys
+      // the frameTexture, because layerFx survives take_layer_off rebuilds.
+      if (const auto fx = d.effects.layerFx.find(it->first);
+          fx != d.effects.layerFx.end() &&
+          fx->second.look == cut->second.look && fx->second.look) {
+        unmatte_look(s, fx->second.look);
+      }
       std::erase_if(s.cuts, [look = cut->second.look](const Stage::Cut& c) {
         return c.look == look;
       });
@@ -81,6 +88,46 @@ void take_layer_off(Doc& d, Stage& s,
       release_matte(s, cut->second.matte);
     }
     d.on_stage.cuts.erase(cut);
+  }
+  // If this layer acted as the matte source for other layers, detach and
+  // release those mattes before destroying this layer's texture/mesh so no
+  // surviving layer keeps a dangling cut.by / cut.tex or matte renderable.
+  for (auto cit = d.on_stage.cuts.begin(); cit != d.on_stage.cuts.end();) {
+    if (cit->second.from != it->first) {
+      ++cit;
+      continue;
+    }
+    if (cit->second.look) {
+      if (const auto owner = d.on_stage.shown.find(cit->first);
+          owner != d.on_stage.shown.end()) {
+        doc_material_instances(s, owner->second,
+                               [&](filament::MaterialInstance* mi) {
+                                 if (mi == cit->second.look ||
+                                     (owner->second.drawn &&
+                                      mi == owner->second.drawn->edgeLook))
+                                   unmatte_look(s, mi);
+                               });
+        if (const auto fx = d.effects.layerFx.find(cit->first);
+            fx != d.effects.layerFx.end() &&
+            fx->second.look == cit->second.look && fx->second.look) {
+          unmatte_look(s, fx->second.look);
+        }
+      }
+      std::erase_if(s.cuts, [look = cit->second.look](const Stage::Cut& c) {
+        return c.look == look;
+      });
+    }
+    if (cit->second.matte >= 0) {
+      if ((size_t)cit->second.matte < s.mattes.size()) {
+        if (filament::Scene* sc = s.mattes[(size_t)cit->second.matte].scene) {
+          doc_unshape(s, [sc](const Stage::Renderable& made) {
+            return sc->hasEntity(made.thing);
+          });
+        }
+      }
+      release_matte(s, cit->second.matte);
+    }
+    cit = d.on_stage.cuts.erase(cit);
   }
   // Remove it from the scene of its run first, because the removal code below
   // takes layers only out of the stage's own scene.
@@ -457,14 +504,18 @@ void doc_teardown(Doc& d) {
   d.effects.layerFx.clear();
   d.effects.beforeOf.clear();
   screen_stack_off(s, d.effects.screen);
+  bool anyReadTex = false;
   for (auto& [id, r] : d.effects.reads) {
     stage_destroy_rt(s, r.into);
-    stage_destroy_texture(s, r.seen);
+    if (r.seen) stage_destroy_texture(s, r.seen), anyReadTex = true;
+    if (r.deep) s.engine->destroy(r.deep);
+  }
+  if (anyReadTex) filament_sync_submit(s);
+  for (auto& [id, r] : d.effects.reads) {
     if (s.dawn)
       s.dawn->release_texture(r.seenWgpu);
     else if (r.seenWgpu)
       wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
-    if (r.deep) s.engine->destroy(r.deep);
   }
   d.effects.reads.clear();
   if (d.look.backdrop) {

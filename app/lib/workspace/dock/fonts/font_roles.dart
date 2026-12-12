@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/cards/text/text_ranges.dart'
     show
-        charMatchesClass,
+        charMatchesClassAt,
         cleanFontDisplayName,
         fontFileOf,
         isRegexRule,
@@ -70,8 +70,9 @@ Map<String, String> parseCompositeClassFonts(String raw) {
 
 /// True when [text] contains at least one character belonging to composite class [cls].
 bool textContainsCompositeClass(String text, String cls) {
-  for (final u in text.runes) {
-    if (charMatchesClass(u, cls)) return true;
+  final runes = text.runes.toList();
+  for (var i = 0; i < runes.length; i++) {
+    if (charMatchesClassAt(runes, i, cls)) return true;
   }
   return false;
 }
@@ -94,10 +95,11 @@ segmentCompositePreview(String layerText) {
       }
     }
 
-    for (final u in runes) {
+    for (var i = 0; i < runes.length; i++) {
+      final u = runes[i];
       String? cls;
       for (final id in _compositeSlotIds) {
-        if (charMatchesClass(u, id)) {
+        if (charMatchesClassAt(runes, i, id)) {
           cls = id;
           found.add(id);
           break;

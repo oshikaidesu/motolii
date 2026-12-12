@@ -151,7 +151,7 @@ inline const DocValue doc_values[] = {
      "lighter_color subtract divide"},
     {"file", "video image solid text", 0, 0, false, ""},
     {"shape", "solid", 0, 0, false, doc_shapes},
-    {"text", "text", 0, 0, false, ""},
+    {"text", "text", 0, 0, true, ""},
     // Format: "start count declarations" per line (community/css/text.h).
     {"text_styles", "text", 0, 0, false, ""},
     {"fill", "text solid shape light", 0, 0, false, ""},

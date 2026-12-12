@@ -1166,10 +1166,9 @@ InlineSpan _spans(
       : null;
   final runes = text.runes.toList(), runs = <TextSpan>[];
   (Map<String, String>, bool, bool) styleAt(int i) {
-    final u = runes[i];
     final sets = <String, String>{};
     for (final c in charRules) {
-      if (charMatchesClass(u, c.name)) sets.addAll(c.sets);
+      if (charMatchesClassAt(runes, i, c.name)) sets.addAll(c.sets);
     }
     for (final (r, hits) in regexRules) {
       if (hits.contains(i)) sets.addAll(r.sets);
@@ -1185,7 +1184,7 @@ InlineSpan _spans(
         ? false
         : (highlightRunes != null
               ? highlightRunes.contains(i)
-              : charMatchesClass(u, highlightClass));
+              : charMatchesClassAt(runes, i, highlightClass));
     return (sets, lit, hasPos);
   }
 
