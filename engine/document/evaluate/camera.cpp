@@ -383,13 +383,13 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
     e.look = math::double3{0.0};
     e.far = 1.0;
   }
+  const double rawPersp =
+      camera ? std::clamp(doc_number(d, camera, "perspective", now, 50.0), 0.0,
+                          100.0)
+             : 50.0;
   if (camera_uses_perspective(d, camera)) {
     const double size = e.far;
-    const double persp =
-        camera ? std::clamp(doc_number(d, camera, "perspective", now, 50.0),
-                            0.0, 100.0)
-               : 50.0;
-    const double scale = perspective_tan_scale(persp);
+    const double scale = perspective_tan_scale(rawPersp);
     if (scale <= 0.0) {
       e.fov = 2.0 * std::atan(kCameraBaseTanHalf);
       e.far = size;
@@ -1189,28 +1189,28 @@ void evaluate_camera(Evaluation& evaluation) {
                                                  d.working_camera.focus[1],
                                                  d.working_camera.focus[2]});
   }
-  // 2.5D billboards and the 2D screen rig (backdrop & 2D layers) always anchor
-  // to the production camera (`s.film`) so Edit View orbits smoothly around the
-  // true canvas plane instead of gluing a mismatched backdrop box to `s.god`.
-  const math::mat4 filmModel = s.film->getModelMatrix();
-  constexpr double baseTanHalf = 12.0 / 45.0;
-  const double rigScale =
-      (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
-  const double rigDepth = d.working_camera.on ? kStageBack * far : kStageBack;
-  const double effRigScale =
-      d.working_camera.on && !pureOrtho ? rigScale * far : rigScale;
-  const double rigHalfH = kStageBack * baseTanHalf * effRigScale;
-  const double rigHalfW = rigHalfH * aspect;
-  d.camera.facing = math::mat4(filmModel.upperLeft());
-  // Filament shifts clip space by 2*shift, and isotropic scaling prevents Z
-  // distortion on tilted 2D layers.
-  d.camera.rig =
-      filmModel *
-      math::mat4::translation(math::double3{-2.0 * frame.shift.x * rigHalfW,
-                                            -2.0 * frame.shift.y * rigHalfH,
-                                            -rigDepth}) *
-      math::mat4::scaling(
-          math::double3{effRigScale, effRigScale, effRigScale});
+  // In Boxcam overview (`working_camera.on`), keep the stage backdrop and 2D
+  // world plane flat at world Z=0 (identity) so tilting a camera only tilts its
+  // Boxcam frame and never warps the stage canvas itself. In Preview / export,
+  // anchor the 2D screen rig to `s.film` so the backdrop always fills the frame.
+  if (d.working_camera.on) {
+    d.camera.facing = math::mat4{};
+    d.camera.rig = math::mat4{};
+  } else {
+    const math::mat4 filmModel = s.film->getModelMatrix();
+    constexpr double baseTanHalf = 12.0 / 45.0;
+    const double rigScale =
+        (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
+    const double rigHalfH = kStageBack * baseTanHalf * rigScale;
+    const double rigHalfW = rigHalfH * aspect;
+    d.camera.facing = math::mat4(filmModel.upperLeft());
+    d.camera.rig =
+        filmModel *
+        math::mat4::translation(math::double3{-2.0 * frame.shift.x * rigHalfW,
+                                              -2.0 * frame.shift.y * rigHalfH,
+                                              -kStageBack}) *
+        math::mat4::scaling(math::double3{rigScale, rigScale, rigScale});
+  }
 }
 
 // The camera's lens is enabled on the stage's own view when solid layers are

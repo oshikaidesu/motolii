@@ -514,6 +514,20 @@ TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
       doc_camera_frame_world(d, camP, 0.0, (int)s.w, (int)s.h);
   EXPECT_GT(fBlur.aperture, 0.5);
   EXPECT_LT(fBlur.aperture, 2.0);
+
+  // 6. In Boxcam overview, tilting the camera layer must NOT tilt the stage
+  //    backdrop/2D world rig (`d.camera.rig` stays flat identity at world Z=0).
+  ASSERT_TRUE(doc_set(d, camP, "rotate_x", 35.0));
+  ASSERT_TRUE(doc_set(d, camP, "rotate_y", -25.0));
+  d.working_camera.asked = true;
+  env.Sync(0.0);
+  const filament::math::mat4 ident;
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      EXPECT_NEAR(d.camera.rig[col][row], ident[col][row], 1e-6);
+    }
+  }
+  d.working_camera.asked = false;
 }
 
 }  // namespace
