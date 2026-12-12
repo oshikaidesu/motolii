@@ -248,6 +248,29 @@ class ViewPainter extends CustomPainter {
       }
       return c.restore();
     }
+    if (cameraMode) {
+      for (final id in scene.gizmos.keys) {
+        _gizmo(c, id);
+      }
+      if (scene.gizmos.isEmpty) {
+        final frame = [
+          comp.topLeft,
+          comp.topRight,
+          comp.bottomRight,
+          comp.bottomLeft,
+        ];
+        _drawBoxcamFrame(c, frame, comp.center, picked: true);
+      }
+      if (ArtGeometry.boxOf(scene, cameraTarget) case final b?) {
+        _lockBrackets(c, b);
+      }
+      if (cameraHover != null &&
+          cameraHover != cameraTarget &&
+          ArtGeometry.boxOf(scene, cameraHover) != null) {
+        _hoverReticle(c, ArtGeometry.boxOf(scene, cameraHover)!);
+      }
+      return c.restore();
+    }
     if (pivots) {
       for (final MapEntry(:key, :value) in scene.boxes.entries) {
         if (key == sel) continue;
@@ -264,36 +287,12 @@ class ViewPainter extends CustomPainter {
     if (ArtGeometry.boxOf(scene, parent) case final b?) {
       c.drawPath(_boxPath(b), linePaint(Grey.g63, 1));
     }
-    for (final id in scene.gizmos.keys) {
-      _gizmo(c, id);
-    }
-    if (cameraMode && scene.gizmos.isEmpty) {
-      final frame = [
-        comp.topLeft,
-        comp.topRight,
-        comp.bottomRight,
-        comp.bottomLeft,
-      ];
-      _drawBoxcamFrame(c, frame, comp.center, picked: true);
-    }
-    if (ArtGeometry.boxOf(scene, cameraTarget) case final b?) {
-      _lockBrackets(c, b);
-    }
-    if (cameraMode &&
-        cameraHover != null &&
-        cameraHover != cameraTarget &&
-        ArtGeometry.boxOf(scene, cameraHover) != null) {
-      _hoverReticle(c, ArtGeometry.boxOf(scene, cameraHover)!);
-    }
     if (falloffRing case final ring? when ring.radius > 2) {
       c.drawCircle(
         ring.center,
         ring.radius,
         linePaint(WindowTokens.accent.withValues(alpha: .72), 1.1),
       );
-    }
-    if (cameraMode && scene.gizmos.isEmpty) {
-      return c.restore();
     }
     if (ArtGeometry.boxOf(scene, hover) case final b?) {
       c.drawPath(

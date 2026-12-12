@@ -463,6 +463,7 @@ struct Stage {
     bool picked = false;
     bool handles = true;
     bool blended = false;
+    bool ghost = false;         // passive reference outline only (non-camera mode)
     float tether[4] = {};       // [anchorX, anchorY, centerX, centerY]
     bool hasTether = false;
   };

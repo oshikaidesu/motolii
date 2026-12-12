@@ -560,11 +560,9 @@ class _StageViewState extends State<StageView>
             final lockedTarget = activeCam == null
                 ? null
                 : cameraTargetOf(wsNow, activeCam);
-            final camActive =
-                (widget.tool.make == 'camera' ||
-                    selectedIsCamera ||
-                    pickingTarget) &&
-                activeCam != null;
+            // Strictly separate Camera mode from Select/object mode so camera
+            // gizmos and object gizmos never fight or clutter the Stage.
+            final camActive = widget.tool.make == 'camera' || pickingTarget;
             final inCamView = camActive && !wsNow.freeEye;
             final editingThisPath =
                 _editingPath != null && _editingPath == widget.selected;

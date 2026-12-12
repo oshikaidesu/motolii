@@ -221,6 +221,16 @@ void desk_marks(Stage& s, Live* l, int i) {
 
     // Camera (Boxcam) gizmos in Edit View (also stay visible during playback).
     for (const auto& cam : k.cameras) {
+      if (cam.ghost) {
+        if (cam.hasFrame) {
+          float2 f[4];
+          for (int idx = 0; idx < 4; ++idx) {
+            f[idx] = toDesk(cam.frame[idx * 2], cam.frame[idx * 2 + 1]);
+          }
+          strokePoly(f, 4, true, SkColorSetARGB(96, 0xC1, 0xC1, 0xC1), 1.0f);
+        }
+        continue;
+      }
       const SkColor ink = cam.blended
                               ? SkColorSetARGB(230, 0x7A, 0xD7, 0xFF)
                               : (cam.picked

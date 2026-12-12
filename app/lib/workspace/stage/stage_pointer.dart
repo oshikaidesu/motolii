@@ -160,19 +160,12 @@ class StagePointer {
     }
     final w = ws(), connected = projectOpen(w);
     if (!_justSelected && drag.handleDragStart(v, local)) return;
-    if (connected && camera.gizmoDragStart(v, local, wholeFrame: false)) return;
     // Guides come after the handles, which lie over everything else.
     if (drag.guideDragStart(v, local)) return;
     final id = !connected ? null : hit(v, local);
-    // Layers are tested first, then the camera frames they lie in.
-    if (connected &&
-        id == null &&
-        camera.gizmoDragStart(v, local, wholeFrame: true)) {
-      return;
-    }
     if (connected && id == null) {
-      // Nothing under the pointer in Select mode: always start a marquee lasso without
-      // clearing selection until commit so Esc cancel preserves the prior selection.
+      // Nothing under the pointer in Select mode: always start a marquee lasso
+      // (camera frames are exclusively manipulated in Camera mode).
       draw.lassoDragStart(local);
       return;
     }

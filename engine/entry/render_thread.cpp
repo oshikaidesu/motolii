@@ -136,16 +136,16 @@ void sync_desk_marks(Motolii* m) {
       const uint32_t col = kLayerLabelPalette[(size_t)((hover * 5) & 15)];
       fill_desk_box(d, hover, now, dk.hover, col);
     }
-    if (ov.parent > 0) {
+    if (!ov.camMode && ov.parent > 0) {
       fill_desk_box(d, ov.parent, now, dk.parentBox, 0xFFA1A1A1);
     }
-    if (ov.lockTarget > 0) {
+    if (ov.camMode && ov.lockTarget > 0) {
       fill_desk_box(d, ov.lockTarget, now, dk.lockBox, 0xFF8BC5FF);
     }
-    if (ov.camHover > 0 && ov.camHover != ov.lockTarget) {
+    if (ov.camMode && ov.camHover > 0 && ov.camHover != ov.lockTarget) {
       fill_desk_box(d, ov.camHover, now, dk.camHoverBox, 0xFF8BC5FF);
     }
-    if (ov.many.size() > 1) {
+    if (!ov.camMode && ov.many.size() > 1) {
       for (int id : ov.many) {
         Stage::DeskBox mb{};
         if (fill_desk_box(d, id, now, mb, 0xFFB3C66B)) {
@@ -153,7 +153,7 @@ void sync_desk_marks(Motolii* m) {
         }
       }
     }
-    if (ov.pivots) {
+    if (!ov.camMode && ov.pivots) {
       for (int id : layers) {
         if (id == pick) continue;
         double f[8] = {};
@@ -193,11 +193,13 @@ void sync_desk_marks(Motolii* m) {
     const math::mat4 vp =
         s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
     auto pushFrame = [&](const DocCameraFrame& e, bool pickedCam,
-                         bool blendedCam, bool showHandles, int camId) {
+                         bool blendedCam, bool showHandles, bool ghostCam,
+                         int camId) {
       Stage::DeskCamera cam{};
       cam.picked = pickedCam;
       cam.blended = blendedCam;
       cam.handles = showHandles;
+      cam.ghost = ghostCam;
       cam.ortho = e.ortho;
       bool allFront = true;
       for (int i = 0; i < 4; ++i) {
@@ -211,7 +213,7 @@ void sync_desk_marks(Motolii* m) {
         cam.frame[i * 2 + 1] = (float)at.y;
       }
       cam.hasFrame = allFront;
-      if (allFront) {
+      if (allFront && !ghostCam) {
         if (e.ortho) {
           const math::double3 backOff =
               (e.round * math::double4{0, 0, kStageBack * e.far, 0}).xyz;
@@ -239,7 +241,7 @@ void sync_desk_marks(Motolii* m) {
         }
       }
       const math::double4 cl = vp * math::double4{e.frameCenter, 1.0};
-      if (cl.w > 0.0) {
+      if (!ghostCam && cl.w > 0.0) {
         const math::double2 at = doc_seen(d, e.frameCenter);
         cam.look[0] = (float)at.x;
         cam.look[1] = (float)at.y;
@@ -262,25 +264,34 @@ void sync_desk_marks(Motolii* m) {
       }
       if (cam.hasFrame || cam.hasLook) dk.cameras.push_back(cam);
     };
-    bool hadCam = false;
-    for (int layer : layers) {
-      if (doc_literal_word(d, layer, "kind") != "camera") continue;
-      if (!doc_layer_active_at(d, layer, now)) continue;
-      hadCam = true;
-      pushFrame(doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h),
-                layer == pick, false, true, layer);
-    }
-    if (hadCam) {
-      const DocCameraFrame blended =
+    if (!ov.camMode) {
+      // Object-editing mode in Edit View: show only one subtle passive output
+      // frame outline (no handles, thirds, frustum, or tether) so camera gizmos
+      // never clutter or intercept object editing.
+      const DocCameraFrame outFrame =
           doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
-      if (blended.blended) {
-        pushFrame(blended, false, true, false, 0);
-      }
+      pushFrame(outFrame, false, false, false, true, 0);
     } else {
-      // When Edit View is opened without an explicit Camera layer, show the
-      // default 1920x1080 output frame so the user always sees what gets exported.
-      pushFrame(doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h), false,
-                false, false, 0);
+      bool hadCam = false;
+      for (int layer : layers) {
+        if (doc_literal_word(d, layer, "kind") != "camera") continue;
+        if (!doc_layer_active_at(d, layer, now)) continue;
+        hadCam = true;
+        pushFrame(doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h),
+                  layer == pick, false, true, false, layer);
+      }
+      if (hadCam) {
+        const DocCameraFrame blended =
+            doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
+        if (blended.blended) {
+          pushFrame(blended, false, true, false, false, 0);
+        }
+      } else {
+        // When Edit View is opened without an explicit Camera layer, show the
+        // default 1920x1080 output frame so the user always sees what gets exported.
+        pushFrame(doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h), false,
+                  false, false, true, 0);
+      }
     }
   } else if (ov.camMode && s.w > 0 && s.h > 0) {
     // Camera View with Camera mode active: draw composition thirds guide only
