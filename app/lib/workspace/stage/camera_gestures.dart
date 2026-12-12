@@ -13,7 +13,7 @@ import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue;
+    show layerKeyTimes, layerKeyValues, layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart'
     show StageViewKey;
@@ -51,9 +51,27 @@ Offset? cameraFrameRollKnob(List<Offset> frame) {
 }
 
 /// The layer ID camera [cam] is currently locked onto, or null when free.
+/// When `target` is keyframed, steps to the latest keyframe at-or-before [at]
+/// rather than rounding an interpolated bogus intermediate ID.
 int? cameraTargetOf(WorkspaceController ws, int cam) {
   if (!projectOpen(ws)) return null;
   final at = ws.frame / ws.composition.frameRate;
+  final keys = layerKeyTimes(ws, cam, 'target');
+  if (keys.isNotEmpty) {
+    final vals = layerKeyValues(ws, cam, 'target');
+    if (vals.length == keys.length) {
+      var idx = 0;
+      for (var i = 0; i < keys.length; i++) {
+        if (keys[i] <= at + 1e-4) {
+          idx = i;
+        } else {
+          break;
+        }
+      }
+      final id = vals[idx].round();
+      return id > 0 ? id : null;
+    }
+  }
   final id = (layerValue(ws, cam, 'target', at) ?? 0).round();
   return id > 0 ? id : null;
 }
@@ -78,26 +96,23 @@ void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
   });
 }
 
-/// Releases Z-target on [cam] without jumping by baking the target's world
-/// position (accumulating parent chain offsets) into the camera frame.
+/// Releases Z-target on [cam] without jumping by converting the target's exact
+/// world-space anchor into [cam]'s parent space in the engine.
 void cameraReleaseTarget(WorkspaceController ws, int cam) {
   if (!projectOpen(ws)) return;
-  final targetId = cameraTargetOf(ws, cam);
-  if (targetId == null) return;
-  final at = ws.frame / ws.composition.frameRate;
-  (double, double, double) chainPos(int id) {
-    var x = 0.0, y = 0.0, z = 0.0;
-    var cur = id;
-    for (var hop = 0; cur > 0 && hop < 64; hop++) {
-      x += layerValue(ws, cur, 'x', at) ?? 0;
-      y += layerValue(ws, cur, 'y', at) ?? 0;
-      z += layerValue(ws, cur, 'z', at) ?? 0;
-      cur = (layerValue(ws, cur, 'parent', 0) ?? 0).round();
-    }
-    return (x, y, z);
+  if (cameraTargetOf(ws, cam) == null) return;
+  final ticket = stageCameraReleaseTarget(ws, cam);
+  if (ticket > 0) {
+    ws.after(ticket, (done, _) {
+      if (done) ws.reread();
+    });
+    return;
   }
-
-  final (tx, ty, tz) = chainPos(targetId);
+  final targetId = cameraTargetOf(ws, cam)!;
+  final at = ws.frame / ws.composition.frameRate;
+  final tx = layerValue(ws, targetId, 'x', at) ?? 0;
+  final ty = layerValue(ws, targetId, 'y', at) ?? 0;
+  final tz = layerValue(ws, targetId, 'z', at) ?? 0;
   final cx = layerValue(ws, cam, 'x', at) ?? 0;
   final cy = layerValue(ws, cam, 'y', at) ?? 0;
   final cz = layerValue(ws, cam, 'z', at) ?? 0;

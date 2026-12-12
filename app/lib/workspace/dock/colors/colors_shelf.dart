@@ -25,6 +25,8 @@ import 'package:motolii/workspace/dock/colors/hex_field.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -232,7 +234,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final strokeWidthZero =
         name == 'stroke' &&
         t != null &&
-        (layerValue(c.ws, t, 'stroke_width', 0) ?? 0) <= 0;
+        (layerValue(c.ws, t, 'stroke_width', drawnTime(c.ws)) ?? 0) <= 0;
     final propLabel = name == 'fill'
         ? 'fill'
         : isStroke

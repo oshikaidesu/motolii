@@ -714,7 +714,7 @@ class StageDrag extends ChangeNotifier {
   void dragEnd({bool keep = true}) {
     final h = held,
         ws = _stage.workspace,
-        free = h?.by == 'orbit' && ws.freeEye;
+        free = (h?.by == 'orbit' || h?.by == 'free_pan') && ws.freeEye;
     _clearDragUi();
     if (h == null || !projectOpen(ws) || free) return;
     if (keep && h.moved) {

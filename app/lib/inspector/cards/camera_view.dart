@@ -40,19 +40,18 @@ class CameraBody extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([for (final id in _watched) doc.watch(id)]),
       builder: (context, _) {
-        final targetId = (doc.get(_targetId) ?? 0.0).round();
+        final targetIdx = (doc.get(_targetId) ?? 0.0).round();
         final choices = doc.actions.layerChoices?.call() ?? const [];
-        final targetName = targetId > 0
-            ? choices.where((c) => c.id == targetId).firstOrNull?.name ??
-                  'Layer $targetId'
+        final targetChoice = targetIdx > 0 && targetIdx <= choices.length
+            ? choices[targetIdx - 1]
             : null;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _TargetBar(
-              targetId: targetId > 0 ? targetId : null,
-              targetName: targetName,
+              targetId: targetChoice?.id,
+              targetName: targetChoice?.name,
               picking: doc.actions.pickingTarget,
               onPick: doc.actions.onPickTarget,
               onRelease: doc.actions.onReleaseTarget,

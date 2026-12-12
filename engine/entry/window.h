@@ -26,7 +26,8 @@ struct WindowState {
   // Lightweight Stage UI overlay state sent from Flutter (`desk_overlay`) so
   // Skia Graphite draws every interactive gizmo in a single GPU pass.
   struct DeskOverlay {
-    bool grid = false, safe = false, pivots = false, editPath = false;
+    bool grid = false, safe = false, pivots = false, editPath = false,
+         camMode = false;
     int parent = 0, lockTarget = 0, camHover = 0;
     std::vector<int> many;
     bool hasCrop = false;

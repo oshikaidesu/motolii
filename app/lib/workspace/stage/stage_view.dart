@@ -882,6 +882,7 @@ class _StageViewState extends State<StageView>
     if (widget.grid) parts.add('grid=1');
     if (widget.safe) parts.add('safe=1');
     if (widget.tool.pivots) parts.add('pivots=1');
+    if (camActive) parts.add('cammode=1');
     if (!quiet && editingPath) parts.add('edit=1');
     if (!quiet) {
       if (_parentOf() case final p?) parts.add('parent=$p');

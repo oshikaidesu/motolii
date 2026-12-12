@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
+import 'package:motolii/workspace/state/stage/stage_service.dart'
+    show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
@@ -54,15 +56,21 @@ class DepthLens {
 
 final depthLenses = Expando<DepthLens>();
 
-/// Active camera layer for the Depth radar: selected camera if one is selected, else the first camera.
+/// Active camera layer for the Depth radar: selected camera if one is selected,
+/// else the active visible camera at the current playhead.
 Layer? activeDepthCamera(WorkspaceController ws) {
-  final picked = ws.selected;
-  if (picked != null) {
-    final l = ws.layers.where((e) => e.id == picked).firstOrNull;
-    if (l?.kind == LayerKind.camera) return l;
-  }
-  return ws.layers.where((l) => l.kind == LayerKind.camera).firstOrNull;
+  final id = stageCameraLayer(ws, ws.selected);
+  if (id == null) return null;
+  return ws.layers.where((e) => e.id == id).firstOrNull;
 }
+
+double _liveOrStored(
+  WorkspaceController ws,
+  int id,
+  String prop,
+  double at,
+  double fallback,
+) => layerValueOrShown(ws, id, prop, at) ?? fallback;
 
 /// Reads the active camera's world-space XZ pose and lens optics at the current playhead time into [lens].
 /// Returns null when the document has no camera.
@@ -76,26 +84,26 @@ Layer? activeDepthCamera(WorkspaceController ws) {
       at = ws.frame / ws.composition.frameRate,
       p = documentPoint(ws) ?? 1.0;
 
-  final lockId = (layerValue(ws, t, 'target', at) ?? 0).round();
+  final lockId = _liveOrStored(ws, t, 'target', at, 0).round();
   double tx = 0, tz = 0;
   if (lockId > 0 && lockId != t && layerWord(ws, lockId, 'kind').isNotEmpty) {
-    tx = layerValue(ws, lockId, 'x', at) ?? 0;
-    tz = layerValue(ws, lockId, 'z', at) ?? 0;
+    tx = _liveOrStored(ws, lockId, 'x', at, 0);
+    tz = _liveOrStored(ws, lockId, 'z', at, 0);
   }
-  final lx = tx + (layerValue(ws, t, 'x', at) ?? 0),
-      lz = tz + (layerValue(ws, t, 'z', at) ?? 0),
-      dist = (layerValue(ws, t, 'distance', at) ?? 1.0).clamp(0.05, 100.0),
-      yawRad = (layerValue(ws, t, 'rotate_y', at) ?? 0.0) * math.pi / 180.0,
-      pitchRad = (layerValue(ws, t, 'rotate_x', at) ?? 0.0) * math.pi / 180.0;
+  final lx = tx + _liveOrStored(ws, t, 'x', at, 0),
+      lz = tz + _liveOrStored(ws, t, 'z', at, 0),
+      dist = _liveOrStored(ws, t, 'distance', at, 1.0).clamp(0.05, 100.0),
+      yawRad = _liveOrStored(ws, t, 'rotate_y', at, 0.0) * math.pi / 180.0,
+      pitchRad = _liveOrStored(ws, t, 'rotate_x', at, 0.0) * math.pi / 180.0;
 
   // Matches doc_view_camera_of: eye = look + R_y(yaw) * R_x(pitch) * (0, 0, kStageBack * dist).
   final horiz = _stageBack * dist * math.cos(pitchRad);
   final ex = lx + horiz * math.sin(yawRad), ez = lz + horiz * math.cos(yawRad);
 
   final eyePx = _stageBack * dist * p;
-  final rawFocal = layerValue(ws, t, 'focal_length', at) ?? 45.0;
-  final stop = layerValue(ws, t, 'aperture', at) ?? 0;
-  final rawFocus = layerValue(ws, t, 'focus', at) ?? 0;
+  final rawFocal = _liveOrStored(ws, t, 'focal_length', at, 45.0);
+  final stop = _liveOrStored(ws, t, 'aperture', at, 0);
+  final rawFocus = _liveOrStored(ws, t, 'focus', at, 0);
 
   lens
     ..point = p
@@ -133,15 +141,26 @@ List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
   final (fx, fz) = lens.forward;
   final out = <DepthSlab>[];
   for (final l in ws.layers) {
-    if (l.kind == LayerKind.camera || l.kind == LayerKind.audio) continue;
+    if (l.kind == LayerKind.camera ||
+        l.kind == LayerKind.audio ||
+        l.kind == LayerKind.light ||
+        l.kind == LayerKind.environment ||
+        l.kind == LayerKind.group) {
+      continue;
+    }
     final kind = layerWord(ws, l.id, 'kind');
-    if (kind == 'camera' || kind == 'audio') continue;
+    if (kind == 'camera' ||
+        kind == 'audio' ||
+        kind == 'light' ||
+        kind == 'environment') {
+      continue;
+    }
     // 2D layers always stick to the viewing camera and have no fixed world position on the radar.
     if (layerWord(ws, l.id, 'space') == '2d') continue;
-    final x = layerValue(ws, l.id, 'x', at) ?? 0.0;
-    final z = layerValue(ws, l.id, 'z', at) ?? 0.0;
-    final yaw = (layerValue(ws, l.id, 'rotate_y', at) ?? 0.0) * math.pi / 180.0;
-    final scaleX = (layerValue(ws, l.id, 'scale_x', at) ?? 1.0).abs();
+    final x = _liveOrStored(ws, l.id, 'x', at, 0.0);
+    final z = _liveOrStored(ws, l.id, 'z', at, 0.0);
+    final yaw = _liveOrStored(ws, l.id, 'rotate_y', at, 0.0) * math.pi / 180.0;
+    final scaleX = _liveOrStored(ws, l.id, 'scale_x', at, 1.0).abs();
     final widthUnits = math.max(0.35, scaleX * 1.4);
     final depthUnits = (x - lens.eyeX) * fx + (z - lens.eyeZ) * fz;
     out.add((

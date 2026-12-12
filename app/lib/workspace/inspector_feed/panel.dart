@@ -923,16 +923,14 @@ class _InspectorPanelState extends State<InspectorPane> {
                             layerWord(ws, other.id, 'kind') == 'video',
                       ),
                 ],
-          cardCustomContent: l == null
-              ? null
-              : (context, card) {
-                  final ui = cardCustomUiOf(ws, l.id, card.name, [
-                    for (final p in card.params) p.id,
-                  ]);
-                  return ui == null
-                      ? null
-                      : buildCardCustomContent(context, card, ui);
-                },
+          cardCustomContent: (context, card) {
+            final ui = cardCustomUiOf(ws, l?.id ?? 0, card.name, [
+              for (final p in card.params) p.id,
+            ]);
+            return ui == null
+                ? null
+                : buildCardCustomContent(context, card, ui);
+          },
           pickingTarget:
               !isMulti &&
               l?.kind == LayerKind.camera &&
@@ -1071,12 +1069,14 @@ class _InspectorPanelState extends State<InspectorPane> {
                 RegExp(r'[^A-Za-z0-9_]'),
                 '_',
               );
-              final slotKey = 'pub_${l.id}_$safeProp';
               final cur = layerWord(ws, parentId, 'exposed').trim();
+              final existingSlot = _findExposedSlot(cur, l.id, propName);
+              final slotKey = existingSlot ?? 'pub_${l.id}_$safeProp';
               final lines = [
                 for (final line in cur.split('\n'))
                   if (line.trim().isNotEmpty &&
-                      !line.trim().startsWith('$slotKey '))
+                      !line.trim().startsWith('$slotKey ') &&
+                      !_exposedLineMatches(line, l.id, propName))
                     line.trim(),
                 '$slotKey ${l.id} $propName $label',
               ];
@@ -1093,6 +1093,11 @@ class _InspectorPanelState extends State<InspectorPane> {
               );
               if (curVal != null) {
                 setNumber(ws, parentId, slotKey, curVal);
+              } else {
+                final curWord = layerWord(ws, l.id, propName);
+                if (curWord.isNotEmpty) {
+                  sayWord(ws, parentId, slotKey, curWord);
+                }
               }
               ws.after(groupEnd(ws), (done, _) {
                 if (done) ws.notice = 'Exposed $label to ${parentLayer.name}';
@@ -1117,15 +1122,8 @@ class _InspectorPanelState extends State<InspectorPane> {
                       parentLayer.kind != LayerKind.group) {
                     return false;
                   }
-                  final safeProp = propName.replaceAll(
-                    RegExp(r'[^A-Za-z0-9_]'),
-                    '_',
-                  );
-                  final slotKey = 'pub_${l.id}_$safeProp';
                   final cur = layerWord(ws, parentLayer.id, 'exposed');
-                  return cur
-                      .split('\n')
-                      .any((line) => line.trim().startsWith('$slotKey '));
+                  return _findExposedSlot(cur, l.id, propName) != null;
                 },
           onUnexposeFromGroup: isMulti || !(own || pinnedForeign) || l == null
               ? null
@@ -1143,11 +1141,8 @@ class _InspectorPanelState extends State<InspectorPane> {
                     if (parentLayer != null &&
                         parentLayer.kind == LayerKind.group) {
                       groupId = parentLayer.id;
-                      final safeProp = propName.replaceAll(
-                        RegExp(r'[^A-Za-z0-9_]'),
-                        '_',
-                      );
-                      slotKey = 'pub_${l.id}_$safeProp';
+                      final cur = layerWord(ws, parentLayer.id, 'exposed');
+                      slotKey = _findExposedSlot(cur, l.id, propName);
                     }
                   }
                   if (groupId == null || slotKey == null) return;
@@ -1286,3 +1281,20 @@ CardMetaInfo? _cardMetaOf(ShelfMeta? m) => m == null
         source: m.source,
         origin: m.origin,
       );
+
+bool _exposedLineMatches(String line, int childId, String propName) {
+  final parts = line.trim().split(RegExp(r'\s+'));
+  if (parts.length < 3) return false;
+  return int.tryParse(parts[1]) == childId && parts[2] == propName;
+}
+
+String? _findExposedSlot(String raw, int childId, String propName) {
+  for (final line in raw.split('\n')) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length < 3) continue;
+    if (int.tryParse(parts[1]) == childId && parts[2] == propName) {
+      return parts[0];
+    }
+  }
+  return null;
+}

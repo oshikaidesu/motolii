@@ -47,17 +47,18 @@ class RowFlags {
     return _unmutedVolume;
   }
 
-  /// Whether an audio layer is muted (volume near 0).
+  /// Whether an audio layer is muted (volume near 0 at the playhead).
   bool isAudioMuted(int id) {
-    if (_byId[id]?.muted == true) return true;
-    if (!projectOpen(workspace)) return false;
-    final vol = layerValue(
-      workspace,
-      id,
-      'volume',
-      workspace.frame / workspace.composition.frameRate,
-    );
-    return vol != null && vol < 0.001;
+    if (projectOpen(workspace)) {
+      final vol = layerValue(
+        workspace,
+        id,
+        'volume',
+        workspace.frame / workspace.composition.frameRate,
+      );
+      if (vol != null) return vol < 0.001;
+    }
+    return _byId[id]?.muted == true;
   }
 
   /// Toggles mute on an audio layer by switching `volume` between 0 and its last audible level,

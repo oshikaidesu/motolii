@@ -247,7 +247,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       // `endImage` defaults to the live backdrop copy behind this layer (0),
       // with Transparent (-1) and explicit layers following.
       final others = otherLayers(ws, t);
-      final stored = (layerValue(ws, t, n, 0) ?? 0).round();
+      final stored = (layerValue(ws, t, n, at) ?? 0).round();
       if (isEndImageParam(n)) {
         final opts = ['Backdrop (Auto)', 'Transparent', ...others.keys];
         final defIdx = stored < 0
@@ -271,7 +271,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
           weight: weight,
         );
       }
-      final at = others.values.toList().indexOf(stored),
+      final idx = others.values.toList().indexOf(stored),
           opts = ['None', ...others.keys];
       return Parameter(
         id: n,
@@ -279,7 +279,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
         look: ParameterLook.choice,
         min: 0,
         max: opts.length - 1.0,
-        def: (at + 1).toDouble(),
+        def: (idx + 1).toDouble(),
         options: opts,
         advanced: advanced,
         fold: fold,

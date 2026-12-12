@@ -123,9 +123,11 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
   return (doc_place(d, target_id, now) * math::double4{0, 0, 0, 1}).xyz;
 }
 
+}  // namespace
+
 // Resolves a camera's Z-target look-at anchor at `now`, smoothly interpolating
 // world positions across target layer transitions using each segment's easing.
-math::double3 camera_target_anchor(Doc& d, int camera, double now) {
+math::double3 doc_camera_target_anchor(Doc& d, int camera, double now) {
   if (const auto* tr = d.held.tried_for(camera)) {
     if (const auto tried = tr->find("target"); tried != tr->end())
       return target_layer_center(d, camera, (int)std::llround(tried->second),
@@ -162,8 +164,6 @@ math::double3 camera_target_anchor(Doc& d, int camera, double now) {
   return pa + (pb - pa) * eased;
 }
 
-}  // namespace
-
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   // Frame-centered camera (Boxcam + Z-target + Google Maps tilt):
   // `look` is the frame center (target layer center + camera x/y/z offset).
@@ -191,7 +191,7 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   if (camera) {
     const math::double3 own =
         (doc_place(d, camera, now, 0, 0, true) * math::double4{0, 0, 0, 1}).xyz;
-    e.look = camera_target_anchor(d, camera, now) + own;
+    e.look = doc_camera_target_anchor(d, camera, now) + own;
     e.far = std::max(0.05, doc_number(d, camera, "distance", now, 1.0));
   } else {
     e.look = math::double3{0.0};

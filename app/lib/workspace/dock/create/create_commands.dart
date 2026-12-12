@@ -10,6 +10,9 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/effects.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -112,10 +115,24 @@ class CreateCommands {
       setNumber(c.ws, -1, e.key, e.value);
     }
     if (name == 'Floor') sayWord(c.ws, -1, 'name', name);
-    if (asked.$1 == 'light' &&
-        (layerValue(c.ws, 0, 'environment', 0) ?? 1) == 1) {
-      //, a light added to the project takes over from the default light. The room dims, and its old value is one field in Stage settings.
-      setNumber(c.ws, 0, 'environment', .3);
+    if (asked.$1 == 'light') {
+      final at = drawnTime(c.ws);
+      final f = c.ws.frame;
+      var envLayer = 0;
+      for (final l in c.ws.layers) {
+        if (l.kind == LayerKind.environment &&
+            !l.hidden &&
+            f >= l.inF &&
+            f < l.outF) {
+          envLayer = l.id;
+          break;
+        }
+      }
+      if (layerKeyTimes(c.ws, envLayer, 'environment').isEmpty &&
+          (layerValue(c.ws, envLayer, 'environment', at) ?? 1) == 1) {
+        // A light added to the project takes over from the default room light.
+        setNumber(c.ws, envLayer, 'environment', .3);
+      }
     }
     c.ws.after(groupEnd(c.ws), _troubled(name));
   }
@@ -203,7 +220,9 @@ class CreateCommands {
             .map((l) => RegExp(r'^// set copies (\d+)').firstMatch(l)?[1])
             .nonNulls
             .firstOrNull
-        case final n? when (layerValue(c.ws, t, 'copies', 0) ?? 1) <= 1) {
+        case final n?
+        when layerKeyTimes(c.ws, t, 'copies').isEmpty &&
+            (layerValue(c.ws, t, 'copies', drawnTime(c.ws)) ?? 1) <= 1) {
       setNumber(c.ws, t, 'copies', double.parse(n));
     }
     if (first) {

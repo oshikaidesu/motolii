@@ -183,20 +183,35 @@ const char* motolii_sample(Motolii* m, int layer, const char* name, double at) {
   });
   return r ? r : "";
 }
-// Fills `path` with n×(x, y, rotate_z, scale) samples from `from` to `to`.
+// Fills `path` with n×(x, y, rotate_z, scale) samples from `from` to `to`,
+// projected through the active camera so 3D and Edit View trails match the stage.
 int motolii_path(Motolii* m, int layer, int copy, double from, double to, int n,
                  double* path) {
   return by_look(m, [=] {
-    if (!doc_knows(doc(m), layer) || n < 1) return 0;
+    Doc& d = doc(m);
+    if (!doc_knows(d, layer) || n < 1) return 0;
     const int denom = n > 1 ? n - 1 : 1;
+    const bool is2d = doc_word(d, layer, "space") == "2d";
+    const double point = doc_point(d, 0, 0);
+    const bool canProject =
+        m->s && m->s->camera && m->s->w > 0 && m->s->h > 0 && point > 1e-6;
     for (int i = 0; i < n; ++i) {
       const double at = from + (to - from) * i / denom;
       const math::mat4 p =
-          doc_place(*m->d, layer, at, 0, copy,
-                    copy > 0 || doc_staggered(*m->d, layer, at));
-      path[4 * i] = p[3][0], path[4 * i + 1] = p[3][1];
+          doc_place(d, layer, at, 0, copy,
+                    copy > 0 || doc_staggered(d, layer, at));
+      if (canProject) {
+        const math::double3 world =
+            ((is2d ? d.camera.rig * p : p) * math::double4{0, 0, 0, 1}).xyz;
+        const math::double2 seen = doc_seen(d, world);
+        path[4 * i] = (seen.x - 0.5 * (double)m->s->w) / point;
+        path[4 * i + 1] = -(seen.y - 0.5 * (double)m->s->h) / point;
+      } else {
+        path[4 * i] = p[3][0];
+        path[4 * i + 1] = p[3][1];
+      }
       path[4 * i + 2] = std::atan2(p[0][1], p[0][0]) * 360.0 / (double)TAU,
-                   path[4 * i + 3] = length(p[0].xyz);
+      path[4 * i + 3] = length(p[0].xyz);
     }
     return n;
   });

@@ -6,7 +6,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/panel_header.dart' show PanelHeader;
-import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -48,11 +47,14 @@ class _CameraViewState extends State<CameraView> {
     final ws = WorkspaceScope.of(context, {
       WorkspaceAspect.structure,
       WorkspaceAspect.stage,
+      WorkspaceAspect.layers,
     });
+    WorkspaceScope.frameOf(context);
     final id = ws.stageTexture;
-    final activeCam = ws.layers
-        .where((l) => l.kind == LayerKind.camera)
-        .firstOrNull;
+    final activeCamId = stageCameraLayer(ws, null);
+    final activeCam = activeCamId == null
+        ? null
+        : ws.layers.where((l) => l.id == activeCamId).firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

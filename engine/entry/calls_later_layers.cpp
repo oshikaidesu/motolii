@@ -14,12 +14,16 @@
 #include "document/edit/arrange.h"
 #include "document/edit/elements.h"
 #include "document/edit/hold.h"
+#include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
 #include "document/edit/paths.h"
 #include "document/edit/presets.h"
 #include "document/edit/time_edit.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/place.h"
+#include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
 #include "document/scripts/recipes.h"
@@ -306,6 +310,8 @@ int handle_desk_overlay(LaterContext& ctx) {
       next.pivots = (v == "1");
     } else if (k == "edit") {
       next.editPath = (v == "1");
+    } else if (k == "cammode") {
+      next.camMode = (v == "1");
     } else if (k == "parent") {
       next.parent = std::atoi(v.c_str());
     } else if (k == "lock") {
@@ -343,6 +349,7 @@ int handle_desk_overlay(LaterContext& ctx) {
   const bool same =
       ov.grid == next.grid && ov.safe == next.safe &&
       ov.pivots == next.pivots && ov.editPath == next.editPath &&
+      ov.camMode == next.camMode &&
       ov.parent == next.parent && ov.lockTarget == next.lockTarget &&
       ov.camHover == next.camHover && ov.many == next.many &&
       ov.hasCrop == next.hasCrop &&
@@ -383,6 +390,30 @@ int handle_stage_alpha(LaterContext& ctx) {
   }
   ctx.m->render_thread.changed = true;
   return 1;
+}
+
+// Releases a camera's Z-target without jumping by converting the target's exact
+// world-space anchor into the camera's parent space and baking it into x/y/z.
+int handle_camera_release_target(LaterContext& ctx) {
+  Doc& d = doc(ctx.m);
+  const int cam = ctx.layer;
+  if (cam <= 0 || doc_word(d, cam, "kind") != "camera") return 0;
+  const double now = ctx.m->playback.now;
+  const filament::math::double3 anchor = doc_camera_target_anchor(d, cam, now);
+  const filament::math::mat4 invAbove = inverse(doc_above(d, cam, now));
+  const filament::math::double3 delta =
+      (invAbove * filament::math::double4{anchor, 0.0}).xyz;
+  const double cx = doc_number(d, cam, "x", now, 0.0);
+  const double cy = doc_number(d, cam, "y", now, 0.0);
+  const double cz = doc_number(d, cam, "z", now, 0.0);
+  doc_act(d);
+  bool ok = doc_put(d, cam, "x", now, cx + delta.x) &&
+            doc_put(d, cam, "y", now, cy + delta.y) &&
+            doc_put(d, cam, "z", now, cz + delta.z) &&
+            doc_put(d, cam, "target", now, 0.0);
+  if (!ok) d.act.ok = false;
+  ok = doc_acted(d) && ok;
+  return changes(ctx.m, (int)ok);
 }
 
 constexpr LaterEntry kLayerHandlers[] = {
@@ -428,6 +459,7 @@ constexpr LaterEntry kLayerHandlers[] = {
     {"desk_overlay", handle_desk_overlay, false},
     {"camera_view", handle_camera_view},
     {"view_camera", handle_view_camera},
+    {"camera_release_target", handle_camera_release_target},
     {"stage_alpha", handle_stage_alpha},
 };
 

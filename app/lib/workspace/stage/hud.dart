@@ -37,11 +37,15 @@ class Hud extends StatelessWidget {
                 ),
                 for (final (l, n) in [('X ', p.dx), ('Y ', p.dy)]) ...[
                   Text(l, style: TextStyles.micro(Grey.g56)),
-                  SizedBox(
-                    width: Shape.z(34),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: Shape.z(36)),
                     child: Text(
                       '${n.round()}',
-                      style: TextStyles.value(Grey.g91),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyles.value(Grey.g91).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],

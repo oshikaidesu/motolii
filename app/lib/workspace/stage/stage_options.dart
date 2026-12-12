@@ -453,7 +453,8 @@ class _ReadoutState extends State<_Readout> {
               )
             else if (l.kind != LayerKind.camera) ...[
               // The same numbers as the inspector shows, which come from the document.
-              if (layerPlacement(ws, l.id) case final at) ...[
+              if (layerPlacement(ws, l.id) case final at
+                  when at.isNotEmpty) ...[
                 pair('P', '${at['x']?.round()}, ${at['y']?.round()}'),
                 pair(
                   'S',

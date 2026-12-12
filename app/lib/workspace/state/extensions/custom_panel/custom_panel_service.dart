@@ -108,7 +108,16 @@ Map<String, Object?> _panelLayerMap(
         for (final lane in l.lanes) lane.name,
     ],
     'start': m?.valueOrShown(id, 'start', 0) ?? 0.0,
-    'duration': m?.valueOrShown(id, 'duration', 0) ?? -1.0,
+    'duration': m?.valueOrShown(id, 'duration', 0) ?? 5.0,
+    'group_apply': m?.word(id, 'group_apply') ?? '',
+    'group_links': m?.word(id, 'group_links') ?? '',
+    if ((engineKind.isNotEmpty ? engineKind : (l?.kind.name ?? '')) ==
+        'environment') ...{
+      'background': m?.word(id, 'background') ?? '',
+      'environment': m?.valueOrShown(id, 'environment', at) ?? 1.0,
+      'room': m?.word(id, 'room') ?? '',
+      'sky_mode': m?.word(id, 'sky_mode') ?? '',
+    },
     'x': liveNum('x', 0.0),
     'y': liveNum('y', 0.0),
     'z': liveNum('z', 0.0),
@@ -174,7 +183,7 @@ String customPanelCtxJson(
     'frame': ws.frame,
     'fps': ws.composition.frameRate,
     'duration': ws.composition.duration,
-    'bpm': m?.value(0, 'bpm', 0) ?? 0.0,
+    'bpm': m?.valueOrShown(0, 'bpm', at) ?? 0.0,
     'marks': [
       for (final (markAt, name) in m?.marks ?? const <(double, String)>[])
         {'time': markAt, 'name': name},
@@ -310,7 +319,7 @@ CardCustomUi? cardCustomUiOf(
   if (code == null) return null;
   final uiFile = m.cardUiFile(codeSource(code.word));
   if (uiFile.isEmpty) return null;
-  final presetBucket = 'card_$title';
+  final presetBucket = title;
   Map<String, Object?> layerMap(Motolii cur, int id) {
     final fps = ws.composition.frameRate.toDouble();
     final at = cur.now;
@@ -367,7 +376,7 @@ CardCustomUi? cardCustomUiOf(
         'layer': layerMap(cur, thing),
         'layers': [for (final l in ws.layers) layerMap(cur, l.id)],
         'duration': ws.composition.duration,
-        'bpm': cur.value(0, 'bpm', 0) ?? 0.0,
+        'bpm': cur.valueOrShown(0, 'bpm', cur.now) ?? 0.0,
         'marks': [
           for (final (at, name) in cur.marks) {'time': at, 'name': name},
         ],

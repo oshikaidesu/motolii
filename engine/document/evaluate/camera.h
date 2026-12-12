@@ -110,6 +110,10 @@ struct DocViewCamera {
 // down) and rotate (roll). The eye is `distance` times the default distance of
 // 6 units away, and the field of view of 30 degrees narrows with `zoom`.
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now);
+// Resolves a camera's Z-target world-space anchor at `now` (including parent
+// chains and eased target-layer transitions). Returns (0,0,0) when unlocked.
+filament::math::double3 doc_camera_target_anchor(Doc& d, int camera,
+                                                 double now);
 // Returns the active camera layer at `now`, or 0 when none is active.
 int doc_active_camera(Doc& d, double now);
 // Scale applied to the 2D screen-space rig at -kStageBack so 2D layers keep a

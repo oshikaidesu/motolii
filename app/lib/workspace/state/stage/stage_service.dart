@@ -139,6 +139,11 @@ int stageBrushStroke(
 bool stageTakeStill(WorkspaceController ws, String png) =>
     ws.inside?.still(png) ?? false;
 
+/// Releases Z-target on [camera] without jumping, baking the target's exact
+/// world-space anchor into [camera]'s parent-space position in one undo step.
+int stageCameraReleaseTarget(WorkspaceController ws, int camera) =>
+    ws.inside?.later('camera_release_target', layer: camera) ?? 0;
+
 // ---- the pane the engine draws ------------------------------------------------------------------------------------------
 
 /// Link to the engine's desk rendering. [adopt] pins the engine so a project switch re-announces.
@@ -171,21 +176,51 @@ class StageDeskLink {
 
 // ---- what was last told to the engine, so each change is told once ------------------------------------------------------
 
-/// Tracks the camera-view tab's on/off state so each change is told to the engine once.
+/// Tracks a caller's need for the secondary clean camera-view texture (`stageTexture`).
+/// Ref-counted per engine so `CameraView` and `StageNavigator` can independently keep
+/// the secondary preview live without turning it off while another holder still needs it.
 class CameraViewLink {
+  static final _holders = Expando<Set<CameraViewLink>>('cameraViewHolders');
+
   Motolii? _engine;
   bool _seen = false;
+
+  void _release(Motolii? m) {
+    if (m == null) return;
+    final set = _holders[m];
+    if (set == null || !set.remove(this)) return;
+    if (set.isEmpty && !m.isClosed) {
+      m.later('camera_view', word: '');
+    }
+  }
 
   void tell(WorkspaceController ws, bool seen) {
     final m = ws.inside;
     if (m == _engine && seen == _seen) return;
-    // A new document resets the state.
-    _engine = m;
+    if (_engine != m) {
+      if (_seen) _release(_engine);
+      _engine = m;
+      _seen = false;
+    }
+    if (m == null) return;
     _seen = seen;
-    m?.later('camera_view', word: seen ? 'on' : '');
+    final set = _holders[m] ??= <CameraViewLink>{};
+    if (seen) {
+      final wasEmpty = set.isEmpty;
+      set.add(this);
+      if (wasEmpty && !m.isClosed) {
+        m.later('camera_view', word: 'on');
+      }
+    } else {
+      _release(m);
+    }
   }
 
-  void forget() => _engine?.later('camera_view');
+  void forget() {
+    if (_seen) _release(_engine);
+    _engine = null;
+    _seen = false;
+  }
 }
 
 /// Tracks the view camera so each change is told once.

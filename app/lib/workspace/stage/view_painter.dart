@@ -667,7 +667,7 @@ class ViewPainter extends CustomPainter {
     if (o.part != part || o.v != v) return true;
     // The backdrop under the engine texture depends only on viewport, desk state, and alpha checkerboard.
     if (part == ViewPart.under) {
-      return o.alpha != alpha || o.hasDesk != hasDesk;
+      return o.alpha != alpha || o.hasDesk != hasDesk || o.editView != editView;
     }
     // During normal playback (gizmos hidden, no Flutter camera gizmo pass), only grid/safe/guides/snap draw.
     if (part == ViewPart.over &&

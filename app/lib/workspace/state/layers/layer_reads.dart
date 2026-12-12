@@ -31,9 +31,21 @@ List<String> layerWords(WorkspaceController ws, int layer, String name) =>
 double? layerValue(WorkspaceController ws, int layer, String name, double at) =>
     ws.inside?.value(layer, name, at);
 
+/// A property's live shown value at [at] (signals/exposed/drags), falling back to stored value.
+double? layerValueOrShown(
+  WorkspaceController ws,
+  int layer,
+  String name,
+  double at,
+) => ws.inside?.valueOrShown(layer, name, at);
+
 /// The names of a layer's properties that can have keyframes.
 List<String> layerMoving(WorkspaceController ws, int layer) =>
     ws.inside?.moving(layer) ?? const [];
+
+/// The names of all properties of [layer]. Empty if not connected.
+List<String> layerValues(WorkspaceController ws, int layer) =>
+    ws.inside?.values(layer) ?? const [];
 
 /// The times of a property's keyframes, in seconds. Empty if it has none.
 List<double> layerKeyTimes(WorkspaceController ws, int layer, String name) =>

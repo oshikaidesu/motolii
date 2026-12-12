@@ -127,11 +127,11 @@ void sync_desk_marks(Motolii* m) {
   const int hover = m->window.hover;
   const auto layers = doc_layers(d);
   if (!dk.hideMarks) {
-    if (pick > 0 && !ov.editPath &&
+    if (!ov.camMode && pick > 0 && !ov.editPath &&
         doc_literal_word(d, pick, "kind") != "camera") {
       fill_desk_box(d, pick, now, dk.picked, 0xFFB3C66B);
     }
-    if (hover > 0 && hover != pick &&
+    if (!ov.camMode && hover > 0 && hover != pick &&
         doc_literal_word(d, hover, "kind") != "camera") {
       const uint32_t col = kLayerLabelPalette[(size_t)((hover * 5) & 15)];
       fill_desk_box(d, hover, now, dk.hover, col);
@@ -232,6 +232,21 @@ void sync_desk_marks(Motolii* m) {
     // When Edit View is opened without an explicit Camera layer, show the
     // default 1920x1080 output frame so the user always sees what gets exported.
     if (!hadCam) pushCam(0, false);
+  } else if (ov.camMode && s.w > 0 && s.h > 0) {
+    // Camera View with Camera mode active: draw the Boxcam frame and corner/roll
+    // handles around the composition edges in the GPU desk pass.
+    Stage::DeskCamera cam{};
+    cam.picked = true;
+    cam.hasFrame = true;
+    cam.frame[0] = 0.f;
+    cam.frame[1] = 0.f;
+    cam.frame[2] = (float)s.w;
+    cam.frame[3] = 0.f;
+    cam.frame[4] = (float)s.w;
+    cam.frame[5] = (float)s.h;
+    cam.frame[6] = 0.f;
+    cam.frame[7] = (float)s.h;
+    dk.cameras.push_back(cam);
   }
 }
 

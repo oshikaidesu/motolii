@@ -107,15 +107,15 @@ Map<String, double> layerPlacement(WorkspaceController ws, int id) {
   final at = drawnTime(ws);
   double r1(double x) => (x * 10).roundToDouble() / 10 + 0;
   return {
-    for (final n in const ['x', 'y', 'scale_y', 'rotate'])
+    for (final n in const ['x', 'y', 'scale_x', 'scale_y', 'rotate'])
       n: r1(
         shownNumber(
           ws,
           t,
           n,
-          (n == 'x' || n == 'y' ? m.shows(t, n, at)?.$1 : null) ??
+          m.shows(t, n, at)?.$1 ??
               m.value(t, n, at) ??
-              (n == 'scale_y' ? 1 : 0),
+              (n == 'scale_x' || n == 'scale_y' ? 1 : 0),
         ),
       ),
   };

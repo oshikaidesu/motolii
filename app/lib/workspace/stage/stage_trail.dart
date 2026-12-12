@@ -63,7 +63,16 @@ class StageTrail {
       return null;
     }
     final session = projectSession(ws);
-    final key = (session, ws.rev, t);
+    final camId = ws.hasCamera ? stageCameraLayer(ws, null) : null;
+    final key = (
+      session,
+      ws.rev,
+      t,
+      ws.freeEye,
+      ws.freeEye ? Object.hashAll(ws.layout.eye) : 0,
+      camId,
+      camId != null ? ws.frame : 0,
+    );
     if (_trail.$1 != key) {
       _trail = (key, null);
       final start = layerValue(ws, t, 'start', 0) ?? 0,

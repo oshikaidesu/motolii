@@ -10,6 +10,8 @@ import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 
@@ -127,12 +129,14 @@ class ColorCommands {
         : prop == 'stroke'
         ? 'stroke_width'
         : '${prop.substring(0, prop.length - 6)}stroke_width';
+    final at = drawnTime(c.ws);
     final addWidth =
         isStroke &&
         t != null &&
         word.isNotEmpty &&
         word != 'none' &&
-        (layerValue(c.ws, t, widthProp, 0) ?? 0) <= 0;
+        layerKeyTimes(c.ws, t, widthProp).isEmpty &&
+        (layerValue(c.ws, t, widthProp, at) ?? 0) <= 0;
     final isGrad = stopsIn(word).length > 1;
     final peers = t != null && c.ws.many.length > 1 && c.ws.many.contains(t)
         ? [
@@ -162,7 +166,8 @@ class ColorCommands {
       if (isStroke &&
           word.isNotEmpty &&
           word != 'none' &&
-          (layerValue(c.ws, o, widthProp, 0) ?? 0) <= 0) {
+          layerKeyTimes(c.ws, o, widthProp).isEmpty &&
+          (layerValue(c.ws, o, widthProp, at) ?? 0) <= 0) {
         setNumber(c.ws, o, widthProp, 6);
       }
     }
@@ -219,6 +224,10 @@ class ColorCommands {
   bool _peerAccepts(int layer, String prop, {required bool isGrad}) {
     final kind = layerWord(c.ws, layer, 'kind');
     if (!acceptsColorProp(kind, prop)) return false;
+    final known = layerValues(c.ws, layer);
+    if (known.isNotEmpty && !prop.contains(':') && !known.contains(prop)) {
+      return false;
+    }
     if (isGrad && _usesGradientBlend(prop) && !acceptsGradientBlend(kind)) {
       return false;
     }

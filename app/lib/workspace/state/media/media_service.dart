@@ -12,6 +12,8 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, runToolAsync;
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
 import 'package:motolii/workspace/state/media/media_preview_cache.dart'
     show resolveFfmpegBin;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -441,11 +443,22 @@ Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
     return;
   }
   // Re-read fresh clip timing & audio properties after the async ffmpeg run.
+  final at = drawnTime(ws);
   final curStart = m.value(layerId, 'start', 0) ?? 0.0;
   final curBegin = m.value(layerId, 'begin', 0) ?? 0.0;
   final curDuration = m.value(layerId, 'duration', 0) ?? -1.0;
-  final curSpeed = m.value(layerId, 'speed', 0) ?? 1.0;
-  final curVolume = m.value(layerId, 'volume', 0) ?? 1.0;
+  final speedTimes = m.keyTimes(layerId, 'speed');
+  final speedVals = m.keyValues(layerId, 'speed');
+  final speedEasings = [
+    for (final kt in speedTimes) m.easingOf(layerId, 'speed', kt),
+  ];
+  final curSpeed = m.value(layerId, 'speed', at) ?? 1.0;
+  final volTimes = m.keyTimes(layerId, 'volume');
+  final volVals = m.keyValues(layerId, 'volume');
+  final volEasings = [
+    for (final kt in volTimes) m.easingOf(layerId, 'volume', kt),
+  ];
+  final curVolume = m.value(layerId, 'volume', at) ?? 1.0;
   final curAudioFx = m.word(layerId, 'audio_fx');
   final outPath = extracted;
   m.beginUndoGroup();
@@ -456,10 +469,38 @@ Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
   if (curDuration > 0) {
     m.setLater(-1, 'duration', curDuration);
   }
-  if ((curSpeed - 1.0).abs() > 1e-4) {
+  if (speedTimes.isNotEmpty && speedVals.length == speedTimes.length) {
+    for (var i = 0; i < speedTimes.length; i++) {
+      m.keyLater(-1, 'speed', word: '${speedTimes[i]}', number: speedVals[i]);
+      if (speedEasings[i].isNotEmpty) {
+        m.later(
+          'easing',
+          layer: -1,
+          name: 'speed',
+          number: speedTimes[i],
+          word: speedEasings[i],
+        );
+      }
+    }
+  } else if ((curSpeed - 1.0).abs() > 1e-4) {
     m.setLater(-1, 'speed', curSpeed);
   }
-  m.setLater(-1, 'volume', curVolume > 0.01 ? curVolume : 1.0);
+  if (volTimes.isNotEmpty && volVals.length == volTimes.length) {
+    for (var i = 0; i < volTimes.length; i++) {
+      m.keyLater(-1, 'volume', word: '${volTimes[i]}', number: volVals[i]);
+      if (volEasings[i].isNotEmpty) {
+        m.later(
+          'easing',
+          layer: -1,
+          name: 'volume',
+          number: volTimes[i],
+          word: volEasings[i],
+        );
+      }
+    }
+  } else {
+    m.setLater(-1, 'volume', curVolume > 0.01 ? curVolume : 1.0);
+  }
   if (curAudioFx.isNotEmpty) {
     m.sayLater(-1, 'audio_fx', curAudioFx);
   }
