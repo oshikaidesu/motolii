@@ -31,24 +31,47 @@
 
 namespace motolii {
 
-const DocShown* doc_shown_of(Doc& d, const char* name) {
-  if (name && !strncmp(name, "pub_", 4)) {
-    static thread_local std::string slotName;
-    static thread_local std::string slotLabel;
-    static thread_local DocShown slotShown;
-    for (const int layer : doc_laid(d)) {
-      for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+namespace {
+
+const DocShown* doc_shown_impl(Doc& d, int layer, const char* name, int depth) {
+  if (!name || !*name || depth >= 8) return nullptr;
+  if (!strncmp(name, "pub_", 4)) {
+    const auto resolve_on = [&](int lid) -> const DocShown* {
+      for (const DocExposedSlot& slot : doc_exposed_slots(d, lid)) {
         if (slot.slot_key != name) continue;
-        const DocShown* base = doc_shown_of(d, slot.child_prop.c_str());
+        // Resolve base first and copy all pointed-to strings into locals before
+        // populating our thread_local slot, avoiding nested pub_* clobbering.
+        const DocShown* base =
+            doc_shown_impl(d, slot.child_layer, slot.child_prop.c_str(), depth + 1);
+        const std::string lookCopy = (base && base->look) ? base->look : "";
+        const std::string unitCopy = (base && base->unit) ? base->unit : "";
+        const double lowCopy = base ? base->low : 0.0;
+        const double highCopy = base ? base->high : 1.0;
+        const bool openCopy = base ? base->open : false;
+        static thread_local std::string slotName;
+        static thread_local std::string slotLabel;
+        static thread_local std::string slotLook;
+        static thread_local std::string slotUnit;
+        static thread_local DocShown slotShown;
         slotName = slot.slot_key;
         slotLabel = slot.label;
-        slotShown = base ? *base : DocShown{slotName.c_str(), "", "", "", 0, 1, nullptr, false};
-        slotShown.name = slotName.c_str();
-        slotShown.label = slotLabel.c_str();
-        slotShown.fold = nullptr;
+        slotLook = lookCopy;
+        slotUnit = unitCopy;
+        slotShown = DocShown{slotName.c_str(), slotLook.c_str(), slotUnit.c_str(),
+                             slotLabel.c_str(), lowCopy, highCopy, nullptr,
+                             openCopy};
         return &slotShown;
       }
+      return nullptr;
+    };
+    if (layer > 0) {
+      if (const DocShown* s = resolve_on(layer)) return s;
+    } else {
+      for (const int lid : doc_laid(d)) {
+        if (const DocShown* s = resolve_on(lid)) return s;
+      }
     }
+    return nullptr;
   }
   for (const DocShown& one : doc_shown)
     if (!strcmp(one.name, name)) return &one;
@@ -60,8 +83,18 @@ const DocShown* doc_shown_of(Doc& d, const char* name) {
   // the same for every instance of a property, so fall back to the base name.
   if (const std::string base = fx_entry_path(name);
       base != name && !base.empty())
-    return doc_shown_of(d, base.c_str());
+    return doc_shown_impl(d, layer, base.c_str(), depth + 1);
   return nullptr;
+}
+
+}  // namespace
+
+const DocShown* doc_shown_of(Doc& d, int layer, const char* name) {
+  return doc_shown_impl(d, layer, name, 0);
+}
+
+const DocShown* doc_shown_of(Doc& d, const char* name) {
+  return doc_shown_impl(d, -1, name, 0);
 }
 
 std::string doc_screen_parameter(const std::string& file,

@@ -72,7 +72,8 @@ void doc_preset_detach(Doc& d) {
   sqlite3_exec(d.file, "detach database preset", nullptr, nullptr, nullptr);
 }
 
-// Remaps child layer IDs inside an `exposed` word property using `idMap`.
+}  // namespace
+
 std::string remap_exposed_word(const std::string& raw,
                                const std::map<int, int>& idMap) {
   std::istringstream lines(raw);
@@ -94,7 +95,23 @@ std::string remap_exposed_word(const std::string& raw,
   return out.str();
 }
 
-}  // namespace
+std::string remap_group_links(const std::string& raw, int origLayer,
+                              const std::map<int, int>& idMap,
+                              bool* changed) {
+  if (changed) *changed = false;
+  if (raw.empty()) return "";
+  std::vector<int> remapped;
+  for (int linked : core::parse_group_links(raw, origLayer)) {
+    const auto it = idMap.find(linked);
+    if (it != idMap.end()) {
+      remapped.push_back(it->second);
+      if (changed && it->second != linked) *changed = true;
+    } else {
+      remapped.push_back(linked);
+    }
+  }
+  return core::format_group_links(remapped);
+}
 
 // Returns the library's folder and the user's own folder, each with a trailing
 // slash, as the words {motolii}/ and {own}/ stand for them, in the order of
@@ -188,20 +205,32 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
     ok = sqlite3_exec(d.file, told, nullptr, nullptr, nullptr) == SQLITE_OK;
     sqlite3_free(told);
   }
-  // Also remap `exposed` child IDs on carried groups so saved Elements retain
-  // their published parameter bindings across pastes.
+  // Also remap `exposed` and `group_links` IDs on carried groups so saved
+  // Elements retain their published parameter and member bindings across pastes.
   if (ok && here.size() > 1) {
     for (const auto& [wasLayer, presetLayer] : here) {
       const std::string exp = doc_word(d, wasLayer, "exposed");
-      if (exp.empty()) continue;
-      const std::string mapped = remap_exposed_word(exp, here);
-      char* upd = sqlite3_mprintf(
-          "update preset.keyframe set value = %Q where layer = %d and name = "
-          "'exposed';",
-          mapped.c_str(), presetLayer);
-      ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
-                     SQLITE_OK;
-      sqlite3_free(upd);
+      if (!exp.empty()) {
+        const std::string mapped = remap_exposed_word(exp, here);
+        char* upd = sqlite3_mprintf(
+            "update preset.keyframe set value = %Q where layer = %d and name = "
+            "'exposed';",
+            mapped.c_str(), presetLayer);
+        ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
+                       SQLITE_OK;
+        sqlite3_free(upd);
+      }
+      const std::string links = doc_word(d, wasLayer, "group_links");
+      if (!links.empty()) {
+        const std::string mapped = remap_group_links(links, wasLayer, here);
+        char* upd = sqlite3_mprintf(
+            "update preset.keyframe set value = %Q where layer = %d and name = "
+            "'group_links';",
+            mapped.c_str(), presetLayer);
+        ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
+                       SQLITE_OK;
+        sqlite3_free(upd);
+      }
     }
   }
   doc_preset_detach(d);
@@ -398,9 +427,10 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
 }
 
 int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
-                     int into, const char* before) {
+                     int into, const char* before, DocPresetPasteInfo* info) {
   PresetData data;
   if (!read_preset_file(d, path, data)) return 0;
+  if (info) *info = DocPresetPasteInfo{};
   const auto roots = doc_preset_roots();
   double was = 0.0;
   bool hasKind = false;
@@ -410,9 +440,23 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
   std::set<int> hasPosDurProp;
   for (const PresetRow& r : data.rows) {
     presetLayers.insert(r.layer);
+    if (r.at == 0.0 && r.name == "text" && r.isText && info) {
+      info->texts[r.layer] = r.textVal;
+    }
     if (r.layer == 1 && r.at == 0.0) {
       if (r.name == "start" && !r.isText && !r.isNull) was = r.numVal;
       if (r.name == "kind") hasKind = true;
+      if (info) {
+        if (r.name == "duration" && !r.isText && !r.isNull && r.numVal > 0.0)
+          info->root_duration = r.numVal;
+        if (r.name == "retime" || r.name == "retime_in" ||
+            r.name == "retime_out") {
+          if (r.isText)
+            info->root_retime_words[r.name] = r.textVal;
+          else if (!r.isNull)
+            info->root_retime_nums[r.name] = r.numVal;
+        }
+      }
     }
     if (r.at != 0.0 || r.hasEasing)
       animatedProps.insert({r.layer, r.name});
@@ -460,14 +504,18 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
     const int targetId = pastedAs[r.layer];
     if (targetId == into) {
       // When refreshing an existing Element root (`into`), update its `exposed`
-      // child IDs to the newly pasted children while keeping user `pub_*` edits.
-      if (r.name == "exposed" && r.isText) {
-        const std::string mapped = remap_exposed_word(r.textVal, pastedAs);
+      // and `group_links` child IDs to the newly pasted children while keeping
+      // user `pub_*` edits.
+      if ((r.name == "exposed" || r.name == "group_links") && r.isText) {
+        const std::string mapped =
+            r.name == "exposed"
+                ? remap_exposed_word(r.textVal, pastedAs)
+                : remap_group_links(r.textVal, r.layer, pastedAs);
         char* upd = sqlite3_mprintf(
-            "delete from keyframe where layer = %d and name = 'exposed';"
-            "insert into keyframe(layer, name, at, value) values(%d, 'exposed', "
+            "delete from keyframe where layer = %d and name = %Q;"
+            "insert into keyframe(layer, name, at, value) values(%d, %Q, "
             "0, %Q);",
-            into, into, mapped.c_str());
+            into, r.name.c_str(), into, r.name.c_str(), mapped.c_str());
         ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
                        SQLITE_OK;
         sqlite3_free(upd);
@@ -483,6 +531,8 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
     PresetRow rowCopy = r;
     if (rowCopy.name == "exposed" && rowCopy.isText) {
       rowCopy.textVal = remap_exposed_word(rowCopy.textVal, pastedAs);
+    } else if (rowCopy.name == "group_links" && rowCopy.isText) {
+      rowCopy.textVal = remap_group_links(rowCopy.textVal, r.layer, pastedAs);
     }
     if (r.name == "start" && !r.isText && !r.isNull) {
       forceNum = true;
@@ -536,6 +586,7 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
     if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
     d.act.ok = false;
   } else {
+    if (info) info->pasted_as = pastedAs;
     doc_core_invalidate(d);
   }
   return doc_acted(d) && ok ? rootNewId : 0;
@@ -634,28 +685,6 @@ std::string doc_preset_names() {
                                                       : "");
     }
   return all;
-}
-
-// Remaps child layer IDs inside an `exposed` word property using `idMap`.
-std::string remap_exposed_word(const std::string& raw,
-                               const std::map<int, int>& idMap) {
-  std::istringstream lines(raw);
-  std::ostringstream out;
-  std::string line;
-  bool first = true;
-  while (std::getline(lines, line)) {
-    std::istringstream in(line);
-    std::string key, prop, rest;
-    int child = 0;
-    if (!(in >> key >> child >> prop)) continue;
-    const auto it = idMap.find(child);
-    if (it == idMap.end()) continue;
-    std::getline(in, rest);
-    if (!first) out << '\n';
-    first = false;
-    out << key << ' ' << it->second << ' ' << prop << rest;
-  }
-  return out.str();
 }
 
 }  // namespace motolii

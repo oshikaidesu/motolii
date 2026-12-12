@@ -221,11 +221,17 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
       w.Key(n.c_str()), w.String(motolii_reading(m, layer, n.c_str()));
     w.EndObject();
     // How each property is displayed to the user: the built-in table plus any a
-    // script defines.
+    // script defines (layer-scoped so `pub_*` resolves on this layer).
     w.Key("shown"), w.StartObject();
-    for (const std::string& n : names)
-      if (const std::string s = motolii_shown(m, n.c_str()); !s.empty())
-        w.Key(n.c_str()), w.String(s.c_str());
+    for (const std::string& n : names) {
+      if (const DocShown* s = doc_shown_of(d, layer, n.c_str())) {
+        char line[512] = "";
+        std::snprintf(line, sizeof line, "%s\t%s\t%s\t%g\t%g\t%s\t%d", s->look,
+                      s->unit, s->label, s->low, s->high,
+                      s->fold ? s->fold : "", (int)s->open);
+        if (line[0]) w.Key(n.c_str()), w.String(line);
+      }
+    }
     w.EndObject();
   }
   // For each property that has keyframes, read directly from CoreDocument.

@@ -62,11 +62,15 @@ bool doc_stay(Doc& d, int layer, const char* name, double at) {
                   doc_number(d, layer, name, at, doc_usual(d, name))));
 }
 
-std::string doc_words(Doc& d, int layer, const char* name) {
+namespace {
+
+std::string doc_words_impl(Doc& d, int layer, const char* name, int depth) {
+  if (!name || !*name || depth >= 8) return "";
   if (!strncmp(name, "pub_", 4)) {
     for (const DocExposedSlot& slot : doc_exposed_slots(d, layer))
       if (slot.slot_key == name)
-        return doc_words(d, slot.child_layer, slot.child_prop.c_str());
+        return doc_words_impl(d, slot.child_layer, slot.child_prop.c_str(),
+                              depth + 1);
   }
   if (const DocValue* v = doc_script_value(d, layer, name))
     return v->words ? v->words : "";
@@ -95,8 +99,14 @@ std::string doc_words(Doc& d, int layer, const char* name) {
   // Per-instance names carry an "id:" prefix; fall back to the base name.
   if (const std::string base = fx_entry_path(name);
       base != name && !base.empty())
-    return doc_words(d, layer, base.c_str());
+    return doc_words_impl(d, layer, base.c_str(), depth + 1);
   return "";
+}
+
+}  // namespace
+
+std::string doc_words(Doc& d, int layer, const char* name) {
+  return doc_words_impl(d, layer, name, 0);
 }
 
 std::string doc_name(Doc& d, int layer) {
@@ -152,7 +162,10 @@ static void append_mod_props(Doc& d, int layer, std::string& names) {
   }
 }
 
-std::string doc_moving(Doc& d, int layer) {
+namespace {
+
+std::string doc_moving_impl(Doc& d, int layer, int depth) {
+  if (depth >= 8) return "";
   const std::string kind = doc_word(d, layer, "kind");
   const core::LayerKind lk = core::parse_layer_kind(kind);
   std::string names;
@@ -167,11 +180,17 @@ std::string doc_moving(Doc& d, int layer) {
           names += std::string(names.empty() ? "" : " ") + one.name;
   append_mod_props(d, layer, names);
   for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
-    const std::string cm = " " + doc_moving(d, slot.child_layer) + " ";
+    const std::string cm = " " + doc_moving_impl(d, slot.child_layer, depth + 1) + " ";
     if (cm.find(" " + slot.child_prop + " ") != std::string::npos)
       names += std::string(names.empty() ? "" : " ") + slot.slot_key;
   }
   return names;
+}
+
+}  // namespace
+
+std::string doc_moving(Doc& d, int layer) {
+  return doc_moving_impl(d, layer, 0);
 }
 
 std::string doc_has(Doc& d, int layer) {
@@ -548,12 +567,16 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   return all;
 }
 
-bool doc_range(Doc& d, int layer, const char* name, double* low, double* high) {
+namespace {
+
+bool doc_range_impl(Doc& d, int layer, const char* name, double* low,
+                    double* high, int depth) {
+  if (!name || !*name || depth >= 8) return false;
   if (!strncmp(name, "pub_", 4)) {
     for (const DocExposedSlot& slot : doc_exposed_slots(d, layer))
       if (slot.slot_key == name)
-        return doc_range(d, slot.child_layer, slot.child_prop.c_str(), low,
-                         high);
+        return doc_range_impl(d, slot.child_layer, slot.child_prop.c_str(), low,
+                              high, depth + 1);
   }
   const std::string kind = doc_word(d, layer, "kind");
   for (const DocValue& one : doc_values)
@@ -565,8 +588,14 @@ bool doc_range(Doc& d, int layer, const char* name, double* low, double* high) {
   // range. See doc_shown_of for the same fall-through.
   if (const std::string base = fx_entry_path(name);
       base != name && !base.empty())
-    return doc_range(d, layer, base.c_str(), low, high);
+    return doc_range_impl(d, layer, base.c_str(), low, high, depth + 1);
   return false;
+}
+
+}  // namespace
+
+bool doc_range(Doc& d, int layer, const char* name, double* low, double* high) {
+  return doc_range_impl(d, layer, name, low, high, 0);
 }
 
 bool doc_on(Doc& d, int layer, const char* name) {

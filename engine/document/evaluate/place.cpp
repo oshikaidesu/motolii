@@ -10,6 +10,7 @@
 #include <sstream>
 
 #include "community/script_runner/script_runner.h"
+#include "core/layer_traits.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/bodies.h"
 #include "document/evaluate/evaluate.h"
@@ -138,20 +139,20 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
   if (const std::string& notes = doc_literal_word(d, layer, "script");
       notes.size() >= 4 && notes.compare(notes.size() - 4, 4, ".mid") == 0) {
     DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
-    // Recompute only when the time or the number of copies changed. The speed
-    // scales the file's beats like the playback speed of a video.
-    if (kept.at != said || (int)kept.copies.size() != n) {
+    const double speed = doc_number(d, layer, "speed", said, 1);
+    // Recompute only when the time, speed, or number of copies changed. The
+    // speed scales the file's beats like the playback speed of a video.
+    if (kept.at != said || kept.speed != speed || (int)kept.copies.size() != n) {
       // midi_roll_box returns the size of the piano roll of the same file at
       // the same speed (midi_roll.cpp). The copies' highest row is placed where
       // the roll has its top row, which is the file's highest note.
-      const double speed = doc_literal(d, layer, "speed", 0, 1);
       std::string why;
       double w = 0, h = 0;
       midi_roll_box(
           midi_roll_file(
               notes, speed == 1.0 ? 0.0 : midi_bpm(notes.c_str()) * speed, why),
           w, h);
-      kept.at = said,
+      kept.at = said, kept.speed = speed,
       kept.copies = midi_copies(
           midi_of(notes), n,
           (said - doc_literal(d, layer, "start", 0, 0)) * speed,
@@ -330,7 +331,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   // ALMaMPlayer's track.gd.
   if (const std::string& file = doc_literal_word(d, layer, "file");
       file.size() >= 4 && file.compare(file.size() - 4, 4, ".mid") == 0) {
-    const double speed = doc_literal(d, layer, "speed", 0, 1),
+    const double speed = doc_number(d, layer, "speed", said, 1),
                  point = doc_point(d, layer, said);
     std::string why;
     double w = 0, h = 0;
@@ -626,21 +627,14 @@ std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,
   const auto mixAll = [&]() {
     std::vector<float> all;
     for (const int t : doc_laid(d)) {
-      const std::string kind = doc_word(d, t, "kind");
-      if (kind != "video" ||
-          doc_number(d, t, "volume", now, 1) <= 0)
-        continue;
-      const double start = doc_number(d, t, "start", 0, 0),
-                   lasts = doc_lasts(d, t);
-      if (!core::range_contains_sec(core::make_finite_range(start, lasts), now))
+      if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
+      double sampleAt = 0.0, vol = 0.0;
+      if (!doc_audio_sample_time(d, t, now, &sampleAt, &vol) || vol <= 0.0)
         continue;
       const std::string heard = doc_word(d, t, "file");
       const SoundRead* read = heard.empty() ? nullptr : sound_of(heard);
       if (!read) continue;
-      const std::vector<float> one =
-          sound_at(read, fft, wide,
-                   doc_number(d, t, "begin", 0, 0) +
-                       (now - start) * doc_number(d, t, "speed", 0, 1));
+      const std::vector<float> one = sound_at(read, fft, wide, sampleAt);
       if (all.empty())
         all = one;
       else
@@ -662,11 +656,10 @@ std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,
   if (heard.empty()) return {};
   const SoundRead* read = sound_of(heard);
   if (!read) return {};
-  const double start = doc_number(d, t, "start", 0, 0),
-               begin = doc_number(d, t, "begin", 0, 0),
-               speed = doc_number(d, t, "speed", 0, 1);
-  return sound_at(read, fft, wide,
-                  now < start ? -1.0 : begin + (now - start) * speed);
+  double sampleAt = 0.0, vol = 0.0;
+  if (!doc_audio_sample_time(d, t, now, &sampleAt, &vol) || vol <= 0.0)
+    return sound_at(read, fft, wide, -1.0);
+  return sound_at(read, fft, wide, sampleAt);
 }
 
 // -- place_joins: the lines that join copies of a layer to each other or to

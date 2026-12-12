@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -75,21 +76,25 @@ std::vector<std::vector<std::string>> find_english(const std::string& query) {
     std::unordered_map<std::string, std::string> words;
     size_t longest = 0;
   };
-  // Thread-safe C++11 magic-static initialization.
-  static const Dict dict = [] {
-    Dict d;
+  // Reload dictionary whenever shelves/words folders change (`files_changed`).
+  static std::mutex dictMutex;
+  static int dictSeen = -1;
+  static Dict dict;
+  std::lock_guard<std::mutex> dictLock(dictMutex);
+  if (doc_folder_moved(dictSeen)) {
+    Dict fresh;
     for (const auto& dir : doc_folders("words")) {
       std::ifstream in(dir / "ja_en.tsv");
       for (std::string line; std::getline(in, line);)
         if (const size_t tab = line.find('\t'); tab != std::string::npos) {
           const std::string ja = line.substr(0, tab);
-          std::string& en = d.words[ja];
+          std::string& en = fresh.words[ja];
           en += (en.empty() ? "" : ",") + line.substr(tab + 1);
-          d.longest = std::max(d.longest, find_letters(ja).size());
+          fresh.longest = std::max(fresh.longest, find_letters(ja).size());
         }
     }
-    return d;
-  }();
+    dict = std::move(fresh);
+  }
   const auto& words = dict.words;
   const size_t longest = dict.longest;
   std::u32string q = find_letters(query);
@@ -98,8 +103,21 @@ std::vector<std::vector<std::string>> find_english(const std::string& query) {
   std::vector<std::vector<std::string>> said;
   // Kana, kanji and their marks.
   const auto japanese = [](char32_t c) { return c >= 0x3000 && c <= 0x9FFF; };
+  const auto latin = [](char32_t c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+           c == '-';
+  };
+  bool anyJapanese = false;
+  std::vector<std::string> asciiTokens;
   for (size_t i = 0; i < q.size();) {
     size_t took = 0;
+    if (latin(q[i])) {
+      size_t j = i;
+      while (j < q.size() && latin(q[j])) ++j;
+      asciiTokens.push_back(find_utf8(q.substr(i, j - i)));
+      i = j;
+      continue;
+    }
     for (size_t n = std::min(longest, q.size() - i);
          n >= 1 && !took && japanese(q[i]); --n) {
       // A kana alone is a particle, not a word.
@@ -113,11 +131,19 @@ std::vector<std::vector<std::string>> find_english(const std::string& query) {
         std::istringstream each(w->second);
         for (std::string e; std::getline(each, e, ',');)
           if (!e.empty()) one.push_back(e);
-        said.push_back(one);
+        if (!one.empty()) {
+          said.push_back(std::move(one));
+          anyJapanese = true;
+        }
         took = n;
       }
     }
     i += took ? took : 1;
+  }
+  // In mixed Japanese + ASCII queries (e.g. "光 glow"), carry ASCII words into
+  // the FTS5 clauses so they narrow the Japanese synonyms instead of being lost.
+  if (anyJapanese) {
+    for (const std::string& tok : asciiTokens) said.push_back({tok});
   }
   return said;
 }

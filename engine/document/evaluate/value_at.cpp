@@ -22,7 +22,10 @@
 #include "base/color.h"
 #include "base/text_util.h"
 #include "community/quickjs/script.h"
+#include "core/layer_traits.h"
+#include "document/card_table.h"
 #include "document/document.h"
+#include "document/evaluate/shown.h"
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "media/live_input.h"
@@ -885,18 +888,9 @@ double eval_audio_layer_metric(Doc& d, int src_layer, const std::string& band,
   if (file.empty()) return 0.0;
   const SoundRead* read = sound_of(file);
   if (!read) return 0.0;
-  const double start = doc_number(d, src_layer, "start", 0, 0),
-               lasts = doc_number(d, src_layer, "duration", 0,
-                                  core::kDefaultLayerDuration);
-  if (!core::range_contains_sec(core::make_finite_range(start, lasts), at))
+  double sampleAt = 0.0, vol = 0.0;
+  if (!doc_audio_sample_time(d, src_layer, at, &sampleAt, &vol) || vol <= 0.0)
     return 0.0;
-  const double begin = doc_number(d, src_layer, "begin", 0, 0),
-               speed = doc_number(d, src_layer, "speed", 0, 1),
-               vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
-  if (vol <= 0.0) return 0.0;
-  const double sampleAt =
-      speed < 0.0 ? begin + (start + lasts - at) * (-speed)
-                  : begin + (at - start) * speed;
   if (!band.empty() && band != "rms") {
     const SoundAudioBands nowB = sound_audio_bands(read, sampleAt);
     double v = 0.0;
@@ -931,8 +925,7 @@ double eval_audio_signal(Doc& d, int ref_layer, const std::string& band,
     level = eval_audio_layer_metric(d, ref_layer, band, at, smooth);
   } else {
     for (const int t : doc_laid(d)) {
-      const std::string kind = doc_word(d, t, "kind");
-      if (kind != "video" && kind != "sound") continue;
+      if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
       level =
           std::max(level, eval_audio_layer_metric(d, t, band, at, smooth));
     }
@@ -946,18 +939,9 @@ double eval_lipsync_layer(Doc& d, int src_layer, const std::string& vowel,
   if (file.empty()) return 0.0;
   const SoundRead* read = sound_of(file);
   if (!read) return 0.0;
-  const double start = doc_number(d, src_layer, "start", 0, 0),
-               lasts = doc_number(d, src_layer, "duration", 0,
-                                  core::kDefaultLayerDuration);
-  if (!core::range_contains_sec(core::make_finite_range(start, lasts), at))
+  double sampleAt = 0.0, vol = 0.0;
+  if (!doc_audio_sample_time(d, src_layer, at, &sampleAt, &vol) || vol <= 0.0)
     return 0.0;
-  const double begin = doc_number(d, src_layer, "begin", 0, 0),
-               speed = doc_number(d, src_layer, "speed", 0, 1),
-               vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
-  if (vol <= 0.0) return 0.0;
-  const double sampleAt =
-      speed < 0.0 ? begin + (start + lasts - at) * (-speed)
-                  : begin + (at - start) * speed;
   const LipSyncState st = sound_lipsync(read, sampleAt);
   if (vowel == "index") {
     if (st.open < 0.08) return 0.0;
@@ -984,7 +968,7 @@ double eval_lipsync_signal(Doc& d, int ref_layer, const std::string& vowel,
     val = eval_lipsync_layer(d, ref_layer, vowel, at);
   } else {
     for (const int t : doc_laid(d)) {
-      if (doc_word(d, t, "kind") != "video") continue;
+      if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
       val = std::max(val, eval_lipsync_layer(d, t, vowel, at));
     }
   }
@@ -1085,8 +1069,22 @@ double eval_post_solver_metric(Doc& d, int target, const std::string& metric,
   } guard(activeDepth, target);
 
   const DocEvalHost& host = doc_eval_host();
-  const int copyIdx = ctx.count > 1 ? ctx.index : 0;
-  const bool isMember = ctx.count > 1;
+  bool isMember = false;
+  int copyIdx = 0;
+  if (ctx.count > 1 && ctx.index >= 0) {
+    const int nCopies = std::max(
+        1, (int)std::lround(doc_number(d, target, "copies", ctx.time, 1.0)));
+    if (nCopies > 1) {
+      isMember = true;
+      copyIdx = std::clamp(ctx.index, 0, nCopies - 1);
+    } else if (doc_word_ref(d, target, "kind") == "text") {
+      const std::string& sp = doc_word_ref(d, target, "split");
+      if (!sp.empty() && sp != "none") {
+        isMember = true;
+        copyIdx = ctx.index;
+      }
+    }
+  }
   const auto sample_pos = [&](double t, filament::math::double3& pos,
                               filament::math::double2& scale) {
     if (host.place) {
@@ -1267,9 +1265,41 @@ double eval_sig_field(Doc& d, int, const DocValueCache::SignalPipe& p,
                       const EvalCtx& ctx, const SignalEvalStack&) {
   double ox = 0.0, oy = 0.0, oz = 0.0;
   if (p.ref > 0) {
-    ox = eval_post_solver_metric(d, p.ref, "world_x", ctx);
-    oy = eval_post_solver_metric(d, p.ref, "world_y", ctx);
-    oz = eval_post_solver_metric(d, p.ref, "world_z", ctx);
+    // Evaluate effector world position once (clamping copyIdx to target's copies).
+    static thread_local std::array<int, 8> fieldLayers{};
+    static thread_local int fieldDepth = 0;
+    bool recursing = fieldDepth >= 8;
+    for (int i = 0; i < fieldDepth && !recursing; ++i)
+      if (fieldLayers[(size_t)i] == p.ref) recursing = true;
+    if (!recursing) {
+      fieldLayers[(size_t)fieldDepth++] = p.ref;
+      const DocEvalHost& host = doc_eval_host();
+      bool isMember = false;
+      int copyIdx = 0;
+      if (ctx.count > 1 && ctx.index >= 0) {
+        const int nCopies = std::max(
+            1, (int)std::lround(doc_number(d, p.ref, "copies", ctx.time, 1.0)));
+        if (nCopies > 1) {
+          isMember = true;
+          copyIdx = std::clamp(ctx.index, 0, nCopies - 1);
+        }
+      }
+      DocEvalBodyTelemetry tb{};
+      if (host.body_telemetry)
+        tb = host.body_telemetry(d, p.ref, copyIdx, ctx.time);
+      if (tb.valid) {
+        ox = tb.x, oy = tb.y, oz = tb.z;
+      } else if (host.place) {
+        const filament::math::mat4 m =
+            host.place(d, p.ref, ctx.time, 0, copyIdx, isMember);
+        ox = m[3].x, oy = m[3].y, oz = m[3].z;
+      } else {
+        ox = doc_number(d, p.ref, "x", ctx.time, 0.0);
+        oy = doc_number(d, p.ref, "y", ctx.time, 0.0);
+        oz = doc_number(d, p.ref, "z", ctx.time, 0.0);
+      }
+      --fieldDepth;
+    }
   }
   if (p.sub == "linear_x" || p.sub == "linear_y" || p.sub == "linear_z") {
     const double span = p.b - p.a;
@@ -1459,12 +1489,49 @@ DocSample doc_prop_sample(Doc& d, const core::Property& p, double at,
 double doc_eval_held_prop(Doc& d, int layer, const char* name,
                           const core::Property* p, double at, double otherwise);
 
+bool is_schema_word_prop(Doc& d, int layer, const char* name, int depth = 0) {
+  if (!name || !*name || depth >= 8) return false;
+  if (!std::strncmp(name, "pub_", 4) && layer > 0) {
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+      if (slot.slot_key == name)
+        return is_schema_word_prop(d, slot.child_layer,
+                                   slot.child_prop.c_str(), depth + 1);
+    }
+    return false;
+  }
+  const std::string base = fx_entry_path(name);
+  const char* check = base.empty() ? name : base.c_str();
+  const std::string kind =
+      layer == 0 ? std::string("stage")
+                 : (!std::strcmp(check, "kind") ? std::string()
+                                                : doc_word_ref(d, layer, "kind"));
+  for (const DocValue& one : doc_values) {
+    if (!std::strcmp(one.name, check) &&
+        (kind.empty() || doc_among(one.kinds, kind))) {
+      return one.words != nullptr;
+    }
+  }
+  if (!std::strncmp(check, "js_", 3)) {
+    for (const DocScript* sc : doc_scripts_on(d, layer)) {
+      for (const DocValue& one : sc->values) {
+        if (!std::strcmp(one.name, check)) return one.words != nullptr;
+      }
+    }
+  }
+  return false;
+}
+
 DocSample doc_eval_held_sample(Doc& d, int layer, const char* name,
                                const core::Property* p, double at,
                                double otherwise) {
   if (!p) {
     DocSample s;
-    s.a_num = s.b_num = otherwise;
+    if (is_schema_word_prop(d, layer, name)) {
+      s.is_word = true;
+      s.a_word = s.b_word = doc_script_default_word(d, layer, name);
+    } else {
+      s.a_num = s.b_num = otherwise;
+    }
     return s;
   }
   if (!p->hasWord || p->hasNumeric) {
@@ -1610,6 +1677,11 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
           cur = mapped;
           break;
         case DocValueCache::SignalPipe::Op::Morph:
+          if (!pipe.to_word.empty()) {
+            s.is_word = true;
+            s.a_word = s.word();
+            s.b_word = pipe.to_word;
+          }
           s.how = pipe.how;
           s.u = std::clamp(mapped, 0.0, 1.0);
           continue;
@@ -2166,6 +2238,30 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
     val = s.number();
   }
+  // If an ancestor group publishes this numeric property (`exposed`) and holds a
+  // value, keyframe, drag overlay, or signal for the published slot, let the
+  // group's control drive this child's base value before Each-group modulation.
+  static thread_local bool in_exposed_num = false;
+  if (!in_exposed_num && layer > 0 && name && *name &&
+      std::strncmp(name, "pub_", 4) != 0 && std::strcmp(name, "parent") != 0 &&
+      std::strcmp(name, "start") != 0 && std::strcmp(name, "duration") != 0 &&
+      std::strcmp(name, "order") != 0) {
+    int expGroup = 0;
+    std::string expSlot;
+    if (doc_exposed_source(d, layer, name, &expGroup, &expSlot)) {
+      const auto* gtr = d.held.tried_for(expGroup);
+      const bool groupTried = gtr && gtr->find(expSlot) != gtr->end();
+      const core::Property* gp = doc_prop_of(d, expGroup, expSlot.c_str());
+      const bool groupHasNum =
+          groupTried || (gp && gp->hasNumeric) ||
+          doc_pipes_ref(d, expGroup, expSlot.c_str()) != nullptr;
+      if (groupHasNum) {
+        in_exposed_num = true;
+        val = doc_number(d, expGroup, expSlot.c_str(), ctx, val);
+        in_exposed_num = false;
+      }
+    }
+  }
   // Universal Each-group signal passthrough for member-owned properties (e.g. shape `round`,
   // text `letter_spacing`, member effects) dropped onto a Group card.
   // Transform & opacity are already applied per-member in `place.cpp` and `doc_group_opacity`.
@@ -2212,31 +2308,29 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
       }
     }
   }
-  // If an ancestor group publishes this numeric property (`exposed`) and holds a
-  // value, keyframe, drag overlay, or signal for the published slot, let the
-  // group's control drive this child transparently.
-  static thread_local bool in_exposed_num = false;
-  if (!in_exposed_num && layer > 0 && name && *name &&
-      std::strncmp(name, "pub_", 4) != 0 && std::strcmp(name, "parent") != 0 &&
-      std::strcmp(name, "start") != 0 && std::strcmp(name, "duration") != 0 &&
-      std::strcmp(name, "order") != 0) {
-    int expGroup = 0;
-    std::string expSlot;
-    if (doc_exposed_source(d, layer, name, &expGroup, &expSlot)) {
-      const auto* gtr = d.held.tried_for(expGroup);
-      const bool groupTried = gtr && gtr->find(expSlot) != gtr->end();
-      const core::Property* gp = doc_prop_of(d, expGroup, expSlot.c_str());
-      const bool groupHasNum =
-          groupTried || (gp && gp->hasNumeric) ||
-          doc_pipes_ref(d, expGroup, expSlot.c_str()) != nullptr;
-      if (groupHasNum) {
-        in_exposed_num = true;
-        val = doc_number(d, expGroup, expSlot.c_str(), ctx, val);
-        in_exposed_num = false;
-      }
-    }
-  }
   return record(val);
+}
+
+bool doc_audio_sample_time(Doc& d, int layer, double at, double* out_sec,
+                           double* out_vol) {
+  if (layer <= 0 || !out_sec) return false;
+  if (!doc_layer_active_at(d, layer, at)) return false;
+  const double vol = std::max(0.0, doc_number(d, layer, "volume", at, 1.0));
+  if (out_vol) *out_vol = vol;
+  const double localAt = doc_element_now(d, layer, at);
+  const double start = doc_number(d, layer, "start", 0, 0.0);
+  const double lasts = doc_lasts(d, layer);
+  const double begin = doc_number(d, layer, "begin", 0, 0.0);
+  const double speed = doc_number(d, layer, "speed", 0, 1.0);
+  double own = speed < 0.0 ? begin + (start + lasts - localAt) * (-speed)
+                           : begin + (localAt - start) * speed;
+  if (doc_prop_of(d, layer, "time_remap") != nullptr ||
+      doc_pipes_ref(d, layer, "time_remap") != nullptr) {
+    own = std::max(0.0, doc_number(d, layer, "time_remap", localAt, own));
+  }
+  if (!std::isfinite(own) || own < 0.0) return false;
+  *out_sec = own;
+  return true;
 }
 
 double doc_number(Doc& d, int layer, const char* name, double at,

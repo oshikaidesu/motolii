@@ -24,9 +24,11 @@
 #include "community/script_runner/script_runner.h"
 #include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"
+#include "core/layer_traits.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/data_bind.h"
@@ -95,31 +97,11 @@ std::string norm_key(const std::string& s) {
   return out;
 }
 
-// Gives the second of its file that a video layer plays at `t`.
+// Gives the second of its file that a video/audio layer plays at `t`.
 bool audio_second(Doc& d, int layer, double t, double* second) {
-  const std::string kind = doc_word(d, layer, "kind");
-  if (kind != "video") return false;
-  const double start = doc_number(d, layer, "start", 0, 0),
-               lasts = doc_number(d, layer, "duration", 0,
-                                  core::kDefaultLayerDuration);
-  if (!core::range_contains_sec(core::make_finite_range(start, lasts), t))
-    return false;
-  if (kind == "video") {
-    const auto shown = d.on_stage.shown.find(layer);
-    const Video* v =
-        shown == d.on_stage.shown.end() ? nullptr : shown->second.video;
-    if (v && v->seconds > 0.f) {
-      const double since = doc_element_now(d, layer, t) - start,
-                   in = std::fmod(std::max(0.0, since), (double)v->seconds) *
-                        std::fabs((double)v->speed);
-      *second = v->speed > 0.f ? (double)v->from + in : (double)v->to - in;
-      return true;
-    }
-  }
-  const double begin = doc_number(d, layer, "begin", 0, 0),
-               speed = doc_number(d, layer, "speed", 0, 1);
-  *second = begin + (doc_element_now(d, layer, t) - start) * speed;
-  return *second >= 0.0;
+  if (!core::is_audio_kind(doc_word(d, layer, "kind"))) return false;
+  double vol = 0.0;
+  return doc_audio_sample_time(d, layer, t, second, &vol) && vol > 0.0;
 }
 
 // Returns the video file second when the video is live on stage (for frames).
@@ -632,37 +614,31 @@ void doc_script_reads(Doc& d, Script& run) {
             v.look.y, v.look.z,          v.up.x,  v.up.y,
             v.up.z,   v.fov * kRadToDeg, v.far,   (double)cam};
   };
-  // AudioLink-compatible 4-band split (Bass, Low-Mid, High-Mid, Treble) + RMS.
+  // AudioLink-compatible 4-band split (Bass, Low-Mid, High-Mid, Treble) + Energy,
+  // delegated to the single shared `sound_audio_bands` DSP SSOT.
   host.audio_bands = [&d](int layer, double t) -> std::array<double, 5> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    const std::vector<float> db = read_sound_raw(d, layer, true, t);
-    if (db.empty()) return {0, 0, 0, 0, 0};
-    constexpr size_t kBins = 128;
-    const size_t src_bins = std::min<size_t>(db.size(), (size_t)sound_bands);
-    std::array<double, kBins> norm{};
-    const size_t per = std::max<size_t>(1, src_bins / kBins);
-    for (size_t i = 0; i < kBins; ++i) {
-      double acc = 0.0;
-      size_t cnt = 0;
-      for (size_t j = 0; j < per && i * per + j < src_bins; ++j) {
-        const double v =
-            std::clamp(((double)db[i * per + j] + 100.0) / 70.0, 0.0, 1.0);
-        acc += v, ++cnt;
-      }
-      norm[i] = cnt ? acc / (double)cnt : 0.0;
-    }
-    const auto band = [&](size_t a, size_t b) {
-      double sum = 0.0, peak = 0.0;
-      for (size_t i = a; i < b && i < kBins; ++i)
-        sum += norm[i], peak = std::max(peak, norm[i]);
-      const double avg = b > a ? sum / (double)(b - a) : 0.0;
-      return std::clamp(0.6 * avg + 0.4 * peak, 0.0, 1.0);
+    std::array<double, 5> out{0.0, 0.0, 0.0, 0.0, 0.0};
+    const auto accum = [&](int id) {
+      if (!core::is_audio_kind(doc_word(d, id, "kind"))) return;
+      double sec = 0.0, vol = 0.0;
+      if (!doc_audio_sample_time(d, id, t, &sec, &vol) || vol <= 0.0) return;
+      const std::string file = doc_word(d, id, "file");
+      const SoundRead* read = file.empty() ? nullptr : sound_of(file);
+      if (!read) return;
+      const SoundAudioBands b = sound_audio_bands(read, sec);
+      out[0] = std::max(out[0], std::clamp((double)b.bass * vol, 0.0, 1.0));
+      out[1] = std::max(out[1], std::clamp((double)b.low_mid * vol, 0.0, 1.0));
+      out[2] = std::max(out[2], std::clamp((double)b.high_mid * vol, 0.0, 1.0));
+      out[3] = std::max(out[3], std::clamp((double)b.treble * vol, 0.0, 1.0));
+      out[4] = std::max(out[4], std::clamp((double)b.energy * vol, 0.0, 1.0));
     };
-    const double b0 = band(0, 8), b1 = band(8, 24), b2 = band(24, 64),
-                 b3 = band(64, 128);
-    const double rms =
-        std::clamp(0.4 * b0 + 0.2 * b1 + 0.2 * b2 + 0.2 * b3, 0.0, 1.0);
-    return {b0, b1, b2, b3, rms};
+    if (layer > 0) {
+      accum(layer);
+    } else {
+      for (int id : host_layers(d)) accum(id);
+    }
+    return out;
   };
   host.audio_channel = [&d](int layer, int channel,
                             double t) -> std::vector<float> {
@@ -1015,7 +991,7 @@ void doc_script_reads(Doc& d, Script& run) {
       [&d](int layer, const std::string& locale)
       -> std::vector<Script::HostReads::SpeechWord> {
     std::string file;
-    double start = 0.0, begin = 0.0, speed = 1.0;
+    double start = 0.0, begin = 0.0, speed = 1.0, lasts = 0.0;
     {
       std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
       if (layer > 0) {
@@ -1023,18 +999,25 @@ void doc_script_reads(Doc& d, Script& run) {
         start = doc_number(d, layer, "start", 0, 0);
         begin = doc_number(d, layer, "begin", 0, 0);
         speed = doc_number(d, layer, "speed", 0, 1);
+        lasts = doc_lasts(d, layer);
       }
     }
     if (file.empty()) return {};
     std::vector<SpeechWord> raw;
     std::string why;
     if (!speech_transcribe_file(file, locale, raw, why)) return {};
-    const double invSpeed = std::fabs(speed) > 1e-6 ? 1.0 / speed : 1.0;
+    const double absSpeed = std::fabs(speed) > 1e-6 ? std::fabs(speed) : 1.0;
     std::vector<Script::HostReads::SpeechWord> out;
     out.reserve(raw.size());
     for (const auto& w : raw) {
-      out.push_back({w.text, start + (w.start - begin) * invSpeed,
-                     start + (w.end - begin) * invSpeed, w.confidence});
+      if (speed < 0.0) {
+        out.push_back({w.text, start + lasts - (w.end - begin) / absSpeed,
+                       start + lasts - (w.start - begin) / absSpeed,
+                       w.confidence});
+      } else {
+        out.push_back({w.text, start + (w.start - begin) / absSpeed,
+                       start + (w.end - begin) / absSpeed, w.confidence});
+      }
     }
     return out;
   };

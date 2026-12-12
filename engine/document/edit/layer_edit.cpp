@@ -96,12 +96,17 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     }
   }
   // Exposed precomp controls (`pub_*` on a group) delegate schema validation to
-  // their target child property.
-  if (!v && !strncmp(name, "pub_", 4) && kind == "shape") {
+  // their target child property (depth-bounded against cyclic exposed chains).
+  static thread_local int pub_depth = 0;
+  if (!v && !strncmp(name, "pub_", 4) && kind == "shape" && pub_depth < 8) {
     for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
-      if (slot.slot_key == name)
-        return doc_knows(d, slot.child_layer, slot.child_prop.c_str(), number,
-                         word, key);
+      if (slot.slot_key == name) {
+        ++pub_depth;
+        const bool ok = doc_knows(d, slot.child_layer, slot.child_prop.c_str(),
+                                  number, word, key);
+        --pub_depth;
+        return ok;
+      }
     }
   }
   // A parameter of the layer's script, or of a camera's motion.

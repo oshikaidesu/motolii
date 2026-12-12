@@ -47,7 +47,7 @@ struct DocPlaceCache {
   // Copies laid out by a layer's script, per layer. from: the files that laid
   // them out, see doc_expressions_said.
   struct Scripted {
-    double at = -1, own = -1;
+    double at = -1, own = -1, speed = 1.0;
     int made = -1;
     std::string from;
     std::vector<ScriptCopy> copies;

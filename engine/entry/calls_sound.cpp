@@ -66,7 +66,7 @@ static std::string video_file(Motolii* m, int layer) {
 }
 
 // When a video layer comes on, where in the video it starts playing, how fast
-// it plays, and how long it lasts (-1 for to the end): the numbers that map
+// it plays, and its finite positive duration: the numbers that map
 // the video's own time to project time.
 struct VideoClock {
   double start, begin, speed, lasts;
@@ -120,17 +120,13 @@ int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
   if (all->empty()) return 0;
   return by_look(m, [&] {
     Doc& d = *m->d;
-    const auto clk = video_clock(d, target);
     for (int i = 0; i < n; ++i) {
       const double s = from + (to - from) * i / n;
-      if (s < clk.start || (clk.lasts >= 0.0 && s >= clk.start + clk.lasts)) {
+      double own = 0.0;
+      if (!doc_audio_sample_time(d, target, s, &own)) {
         db[i] = -100.f;
         continue;
       }
-      const double own =
-          clk.speed < 0.0
-              ? clk.begin + (clk.start + clk.lasts - s) * (-clk.speed)
-              : clk.begin + (s - clk.start) * clk.speed;
       const long k = std::lround(own * 100.0);
       db[i] = k < 0 || k >= (long)all->size() ? -100.f : (*all)[(size_t)k];
     }
@@ -139,39 +135,42 @@ int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
 }
 
 // Writes `n` log-spaced 20Hz..12kHz FFT bands (0..1) at project time `at` into `out`.
-// When `layer <= 0`, picks the first video/audio layer in the composition.
+// When `layer <= 0`, prefers an active audio layer at `at`, falling back to the first.
 int motolii_sound_spectrum(Motolii* m, int layer, double at, float* out,
                            int n) {
   if (!m || !out || n <= 0) return 0;
   std::string file;
-  VideoClock clk{0, 0, 1, -1};
+  double own = -1.0;
   const bool found = by_look(m, [&] {
     Doc& d = *m->d;
     int target = layer;
     if (target <= 0) {
+      int fallback = 0;
       for (const int id : doc_layers(d)) {
-        if (core::is_audio_kind(doc_word(d, id, "kind")) &&
-            !doc_word(d, id, "file").empty()) {
+        if (!core::is_audio_kind(doc_word(d, id, "kind")) ||
+            doc_word(d, id, "file").empty())
+          continue;
+        if (!fallback) fallback = id;
+        double sec = 0.0, vol = 0.0;
+        if (doc_audio_sample_time(d, id, at, &sec, &vol) && vol > 0.0) {
           target = id;
+          own = sec;
           break;
         }
       }
+      if (target <= 0) target = fallback;
     }
     if (target <= 0 || !doc_knows(d, target)) return false;
     file = doc_word(d, target, "file");
     if (file.empty()) return false;
-    clk = video_clock(d, target);
-    return true;
+    if (own < 0.0) {
+      double vol = 0.0;
+      if (!doc_audio_sample_time(d, target, at, &own, &vol) || vol <= 0.0)
+        return false;
+    }
+    return own >= 0.0;
   });
-  if (!found || file.empty()) return 0;
-  if (at < clk.start || (clk.lasts >= 0.0 && at >= clk.start + clk.lasts)) {
-    return 0;
-  }
-  const double own =
-      clk.speed < 0.0
-          ? clk.begin + (clk.start + clk.lasts - at) * (-clk.speed)
-          : clk.begin + (at - clk.start) * clk.speed;
-  if (own < 0.0) return 0;
+  if (!found || file.empty() || own < 0.0) return 0;
   const SoundRead* r = sound_of(file, false);
   if (!r) return 0;
   const std::vector<float> fft = sound_at(r, true, sound_bands, own);
@@ -213,13 +212,11 @@ bool duck(Motolii* m, int layer) {
     if (file.empty()) continue;
     const std::vector<float>* all = loudness_of(file, false);
     if (!all) return d.error = "the other sounds are not read yet", false;
-    const auto [start, begin, speed, its] = video_clock(d, t);
-    // Map project time to the video's own time as in motolii_loudness_over.
+    // Map project time through the shared audio clock (skips hidden/muted layers).
     for (size_t i = 0; i < loud.size(); ++i) {
       const double s = from + (double)i / rate;
-      if (s < start || s >= start + its) continue;
-      const double own = speed < 0.0 ? begin + (start + its - s) * (-speed)
-                                     : begin + (s - start) * speed;
+      double own = 0.0, vol = 0.0;
+      if (!doc_audio_sample_time(d, t, s, &own, &vol) || vol <= 0.0) continue;
       const long k = std::lround(own * 100.0);
       if (k >= 0 && k < (long)all->size() && (*all)[(size_t)k] > -30.f)
         loud[i] = any = true;
@@ -245,7 +242,7 @@ bool duck(Motolii* m, int layer) {
       runs.push_back({a, b});
     i = j;
   }
-  const double was = doc_number(d, layer, "volume", 0, 1),
+  const double was = doc_literal(d, layer, "volume", 0, 1),
                low = was * std::pow(10.0, -12.0 / 20.0);
   doc_act(d);
   for (const auto& [a, b] : runs)
@@ -289,7 +286,7 @@ int motolii_strikes(Motolii* m, int layer, double rise, int own, double* at,
                           : speed < 0.0
                               ? start + lasts - (t - begin) / (-speed)
                               : start + (t - begin) / speed;
-      if (when < start || (lasts >= 0.0 && when >= start + lasts)) continue;
+      if (when < start || when >= start + lasts) continue;
       if (n < room) at[n] = when;
       ++n;
     }

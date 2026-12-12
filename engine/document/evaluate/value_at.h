@@ -215,6 +215,13 @@ double doc_number(Doc& d, int layer, const char* name, double at,
 inline double doc_own_time(Doc& d, int layer, double at, double by) {
   return std::max(0.0, doc_number(d, layer, "time_remap", at, by));
 }
+// Maps stage time `at` to the audio/video layer's source file second,
+// respecting group visibility/trim (`doc_layer_active_at`), nested Element
+// clocks (`doc_element_now`), `time_remap`, negative `speed`, and `volume`.
+// Returns false if the layer is inactive/hidden at `at` or has no valid second.
+bool doc_audio_sample_time(Doc& d, int layer, double at, double* out_sec,
+                           double* out_vol = nullptr);
+
 // Returns the drawing number of a level at time `at`: the value of the last
 // keyframe at or before `at`, held until the next one regardless of easing.
 // Like the cells of a timesheet, a drawing is never between two numbers (see

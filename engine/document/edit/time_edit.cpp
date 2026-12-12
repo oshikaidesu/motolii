@@ -12,6 +12,7 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/presets.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -94,21 +95,22 @@ int doc_duplicate_subtree(Doc& d, int root, std::map<int, int>* idMapOut = nullp
     }
     const std::string rawLinks = doc_literal_word(d, copyId, "group_links");
     if (!rawLinks.empty()) {
-      std::vector<int> remapped;
       bool changed = false;
-      for (int linked : core::parse_group_links(rawLinks, origId)) {
-        const auto it = idMap.find(linked);
-        if (it != idMap.end()) {
-          remapped.push_back(it->second);
-          changed = true;
-        } else {
-          remapped.push_back(linked);
-        }
-      }
+      const std::string formatted =
+          remap_group_links(rawLinks, origId, idMap, &changed);
       if (changed) {
-        const std::string formatted = core::format_group_links(remapped);
         if (!doc_write_word(d, copyId, "group_links", formatted.c_str())) {
           if (d.error.empty()) d.error = "subtree group_links remap failed";
+          return 0;
+        }
+      }
+    }
+    const std::string rawExposed = doc_literal_word(d, copyId, "exposed");
+    if (!rawExposed.empty()) {
+      const std::string mapped = remap_exposed_word(rawExposed, idMap);
+      if (mapped != rawExposed) {
+        if (!doc_write_word(d, copyId, "exposed", mapped.c_str())) {
+          if (d.error.empty()) d.error = "subtree exposed remap failed";
           return 0;
         }
       }

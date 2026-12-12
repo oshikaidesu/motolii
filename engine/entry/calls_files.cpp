@@ -5,6 +5,7 @@
 #include <gst/pbutils/pbutils.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -40,14 +41,19 @@ int thumbnail_at(const char* video, const char* png, int wide, double fraction,
   gst_element_set_state(pipeline, GST_STATE_PAUSED);
   GstSample* first =
       gst_app_sink_try_pull_preroll(GST_APP_SINK(out), 4 * GST_SECOND);
-  if (first && seconds > 0.0) {
+  if (first && std::isfinite(seconds) && seconds > 0.0) {
+    gint64 length = 0;
+    gint64 targetNs = (gint64)(seconds * (double)GST_SECOND);
+    if (gst_element_query_duration(pipeline, GST_FORMAT_TIME, &length) &&
+        length > 0) {
+      targetNs = std::min(targetNs, (gint64)(0.98 * (double)length));
+    }
     gst_sample_unref(first);
     gst_element_seek_simple(
         pipeline, GST_FORMAT_TIME,
-        (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-        (gint64)(seconds * (double)GST_SECOND));
+        (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE), targetNs);
     first = gst_app_sink_try_pull_preroll(GST_APP_SINK(out), 4 * GST_SECOND);
-  } else if (first && fraction > 0.0) {
+  } else if (first && std::isfinite(fraction) && fraction > 0.0) {
     gint64 length = 0;
     if (gst_element_query_duration(pipeline, GST_FORMAT_TIME, &length) &&
         length > 0) {
@@ -146,12 +152,14 @@ const char* motolii_media_info(const char* file) {
     g_object_unref(info), info = nullptr;
   if (info) {
     unsigned wide = 0, high = 0, num = 0, den = 1;
+    bool isImage = false;
     GList* streams = gst_discoverer_info_get_video_streams(info);
     if (streams) {
       GstDiscovererVideoInfo* v = (GstDiscovererVideoInfo*)streams->data;
       wide = gst_discoverer_video_info_get_width(v),
       high = gst_discoverer_video_info_get_height(v);
-      if (!gst_discoverer_video_info_is_image(v))
+      isImage = gst_discoverer_video_info_is_image(v) != 0;
+      if (!isImage)
         num = gst_discoverer_video_info_get_framerate_num(v),
         den = std::max(1u, gst_discoverer_video_info_get_framerate_denom(v));
     }
@@ -165,11 +173,14 @@ const char* motolii_media_info(const char* file) {
       }
       gst_discoverer_stream_info_unref(top);
     }
+    const GstClockTime dur = gst_discoverer_info_get_duration(info);
+    const double secs =
+        (!isImage && GST_CLOCK_TIME_IS_VALID(dur))
+            ? (double)dur / (double)GST_SECOND
+            : 0.0;
     char line[512];
     std::snprintf(line, sizeof line, "%u %u %g %g %s", wide, high,
-                  (double)num / den,
-                  (double)gst_discoverer_info_get_duration(info) / GST_SECOND,
-                  kind.c_str());
+                  (double)num / den, secs, kind.c_str());
     out = line;
     gst_discoverer_stream_info_list_free(streams), g_object_unref(info);
   }

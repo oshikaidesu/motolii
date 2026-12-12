@@ -372,9 +372,23 @@ double motolii_point(Motolii* m) {
 const char* motolii_reading(Motolii* m, int layer, const char* name) {
   if (!name) return "1 0";
   return by_look(m, [=] {
+    int effLayer = layer;
+    std::string n = name;
+    for (int depth = 0; depth < 8 && n.rfind("pub_", 0) == 0 && effLayer > 0;
+         ++depth) {
+      bool found = false;
+      for (const DocExposedSlot& slot : doc_exposed_slots(*m->d, effLayer)) {
+        if (slot.slot_key == n) {
+          effLayer = slot.child_layer;
+          n = slot.child_prop;
+          found = true;
+          break;
+        }
+      }
+      if (!found) break;
+    }
     const double p = point_of(m), w = m->s->w, h = m->s->h;
-    const bool camera = doc_word(*m->d, layer, "kind") == "camera";
-    const std::string n = name;
+    const bool camera = doc_word(*m->d, effLayer, "kind") == "camera";
     double times = 1, from = 0;
     const bool isModAmt =
         n.size() > 11 && n.compare(n.size() - 11, 11, "_mod_amount") == 0;
@@ -388,7 +402,8 @@ const char* motolii_reading(Motolii* m, int layer, const char* name) {
       else if (base == "scale" || base == "scale_x" || base == "scale_y" ||
                base == "scale_z" || base == "opacity")
         times = 100;
-      else if (const DocShown* s = doc_shown_of(*m->d, base.c_str())) {
+      else if (const DocShown* s =
+                   doc_shown_of(*m->d, effLayer, base.c_str())) {
         const std::string look = s->look;
         times = (look == "stage" || look == "down") ? p
                 : look == "share"                   ? 100
@@ -415,7 +430,7 @@ const char* motolii_reading(Motolii* m, int layer, const char* name) {
       times = -50;
     else if (n == "size")
       times = p;
-    else if (const DocShown* s = doc_shown_of(*m->d, name)) {
+    else if (const DocShown* s = doc_shown_of(*m->d, effLayer, n.c_str())) {
       const std::string look = s->look;
       times = look == "stage"   ? p
               : look == "down"  ? -p

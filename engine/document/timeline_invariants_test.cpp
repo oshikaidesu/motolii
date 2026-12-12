@@ -14,9 +14,11 @@
 #include <utility>
 #include <vector>
 
+#include "document/cards.h"
 #include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/elements.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -27,6 +29,7 @@
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
+#include "document/scripts/scripts.h"
 #include "document/undo.h"
 
 namespace motolii {
@@ -1031,6 +1034,134 @@ TEST(TimelineInvariants,
   // At stage time 2.0: outer stretches [0,4]->[0,2] giving 1.0; inner stretches
   // [0,2]->[0,1] giving 0.5.
   EXPECT_NEAR(doc_element_now(*mc.d, leaf, 2.0), 0.5, 1e-6);
+}
+
+TEST(TimelineInvariants, BatchA_ElementsExposedEachAndAudioClock) {
+  MessyCompDoc mc;
+  ASSERT_NE(mc.d, nullptr);
+
+  // 1. Element save -> doc_element_add -> doc_elements_follow round-trip.
+  const int srcGrp = doc_add(*mc.d, "shape", "null");
+  const int srcTxt = doc_add(*mc.d, "text", "Hello");
+  const int srcRect = doc_add(*mc.d, "shape", "rect");
+  ASSERT_GT(srcGrp, 0);
+  ASSERT_GT(srcTxt, 0);
+  ASSERT_GT(srcRect, 0);
+  ASSERT_TRUE(doc_set(*mc.d, srcGrp, "x", 0.5));
+  ASSERT_TRUE(doc_set(*mc.d, srcGrp, "y", 0.25));
+  ASSERT_TRUE(doc_set(*mc.d, srcGrp, "z", 0.75));
+  ASSERT_TRUE(doc_set(*mc.d, srcGrp, "duration", 3.5));
+  ASSERT_TRUE(doc_parent(*mc.d, srcTxt, srcGrp));
+  ASSERT_TRUE(doc_parent(*mc.d, srcRect, srcGrp));
+  ASSERT_TRUE(doc_say(*mc.d, srcGrp, "group_links",
+                      std::to_string(srcRect).c_str()));
+  const std::string expSpec =
+      "pub_1_text " + std::to_string(srcTxt) + " text Title";
+  ASSERT_TRUE(doc_say(*mc.d, srcGrp, "exposed", expSpec.c_str()));
+
+  const std::filesystem::path elemPath =
+      std::filesystem::temp_directory_path() / "motolii_batch_a_elem.motolii";
+  std::error_code ec;
+  std::filesystem::remove(elemPath, ec);
+  ASSERT_TRUE(doc_preset_save(*mc.d, srcGrp, elemPath.c_str(), true))
+      << mc.d->error;
+
+  const int inst = doc_element_add(*mc.d, elemPath.c_str(), 1.0);
+  ASSERT_GT(inst, 0) << mc.d->error;
+  EXPECT_NEAR(doc_number(*mc.d, inst, "x", 0.0, 9.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, inst, "y", 0.0, 9.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, inst, "z", 0.0, 9.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, inst, "element_length", 0.0, 0.0), 3.5, 1e-6);
+  // Check `exposed` and `group_links` were remapped to the pasted children.
+  const auto instSlots = doc_exposed_slots(*mc.d, inst);
+  ASSERT_EQ(instSlots.size(), 1u);
+  EXPECT_NE(instSlots[0].child_layer, srcTxt);
+  EXPECT_EQ(doc_word(*mc.d, instSlots[0].child_layer, "kind"), "text");
+  const std::string instLinks = doc_word(*mc.d, inst, "group_links");
+  EXPECT_FALSE(instLinks.empty());
+  EXPECT_NE(std::atoi(instLinks.c_str()), srcRect);
+
+  // Override text on the instance child, bump element file mtime, and follow.
+  ASSERT_TRUE(doc_say(*mc.d, instSlots[0].child_layer, "text", "Custom"));
+  const auto oldTime = std::filesystem::last_write_time(elemPath, ec);
+  std::filesystem::last_write_time(elemPath, oldTime + std::chrono::seconds(5),
+                                   ec);
+  const int beforeCount = (int)doc_layers(*mc.d).size();
+  EXPECT_EQ(doc_elements_follow(*mc.d), 1) << mc.d->error;
+  EXPECT_EQ((int)doc_layers(*mc.d).size(), beforeCount);
+  const auto afterSlots = doc_exposed_slots(*mc.d, inst);
+  ASSERT_EQ(afterSlots.size(), 1u);
+  EXPECT_EQ(doc_word(*mc.d, afterSlots[0].child_layer, "text"), "Custom");
+  std::filesystem::remove(elemPath, ec);
+
+  // 2. Unwritten word prop driven by Exposed control + Each-group word morph.
+  const int g = doc_add(*mc.d, "shape", "null");
+  const int c = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_parent(*mc.d, c, g));
+  // Child `c` has never written `stroke`; expose `stroke` on `g` and override it.
+  const std::string gExp = "pub_2_stroke " + std::to_string(c) + " stroke Stroke";
+  ASSERT_TRUE(doc_say(*mc.d, g, "exposed", gExp.c_str()));
+  ASSERT_TRUE(doc_say(*mc.d, g, "pub_2_stroke", "#ff0000"));
+  EXPECT_EQ(doc_word_at(*mc.d, c, "stroke", 0.5), "#ff0000");
+
+  // Unwritten `blend` driven by Each-group morph (~).
+  ASSERT_TRUE(doc_say(*mc.d, g, "group_apply", "each"));
+  ASSERT_TRUE(doc_say(*mc.d, g, "signals",
+                      "blend ~ step multiply 1 1 wave sine 1 0"));
+  EXPECT_EQ(doc_word_at(*mc.d, c, "blend", 0.5), "multiply");
+
+  // 3. Exposed numeric + Each-group signal precedence: Exposed feeds base,
+  //    Each signal modulates on top instead of being clobbered.
+  const std::string gExp2 =
+      gExp + "\npub_2_round " + std::to_string(c) + " round Round";
+  ASSERT_TRUE(doc_say(*mc.d, g, "exposed", gExp2.c_str()));
+  ASSERT_TRUE(doc_set(*mc.d, g, "pub_2_round", 0.2));
+  ASSERT_TRUE(doc_say(*mc.d, g, "signals",
+                      "round + 0.1 0.1 wave sine 1 0"));
+  EXPECT_NEAR(doc_number(*mc.d, c, "round", 0.5, 0.0), 0.3, 1e-5);
+
+  // 4. Per-layer doc_shown_of isolates colliding pub_2_* slots + cycle guard.
+  const int g2 = doc_add(*mc.d, "shape", "null");
+  const int c2 = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_parent(*mc.d, c2, g2));
+  const std::string g2Exp =
+      "pub_2_round " + std::to_string(c2) + " x CustomX";
+  ASSERT_TRUE(doc_say(*mc.d, g2, "exposed", g2Exp.c_str()));
+  const DocShown* s1 = doc_shown_of(*mc.d, g, "pub_2_round");
+  ASSERT_NE(s1, nullptr);
+  const std::string s1Label = s1->label;
+  const DocShown* s2 = doc_shown_of(*mc.d, g2, "pub_2_round");
+  ASSERT_NE(s2, nullptr);
+  EXPECT_EQ(s1Label, "Round");
+  EXPECT_STREQ(s2->label, "CustomX");
+  // Self-referential exposed cycle must not overflow the stack.
+  const std::string cyc = "pub_loop " + std::to_string(g2) + " pub_loop Loop";
+  ASSERT_TRUE(doc_say(*mc.d, g2, "exposed", cyc.c_str()));
+  EXPECT_EQ(doc_shown_of(*mc.d, g2, "pub_loop"), nullptr);
+  EXPECT_FALSE(doc_knows(*mc.d, g2, "pub_loop"));
+
+  // 5. Unified doc_audio_sample_time: group trim, negative speed, time_remap.
+  const int audGrp = doc_add(*mc.d, "shape", "null");
+  const int vid = doc_add(*mc.d, "video", "dummy.mp4");
+  ASSERT_TRUE(doc_set(*mc.d, audGrp, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, audGrp, "duration", 3.0));
+  ASSERT_TRUE(doc_set(*mc.d, vid, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, vid, "duration", 6.0));
+  ASSERT_TRUE(doc_set(*mc.d, vid, "begin", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, vid, "speed", -0.5));
+  ASSERT_TRUE(doc_parent(*mc.d, vid, audGrp));
+  double sec = -1.0, vol = -1.0;
+  // Outside group trim [1, 4) -> inactive.
+  EXPECT_FALSE(doc_audio_sample_time(*mc.d, vid, 0.5, &sec, &vol));
+  // Inside [1, 4) at t=2.0 with speed=-0.5, begin=2.0, start=0, lasts=6:
+  // own = 2.0 + (6.0 - 2.0) * 0.5 = 4.0.
+  EXPECT_TRUE(doc_audio_sample_time(*mc.d, vid, 2.0, &sec, &vol));
+  EXPECT_NEAR(sec, 4.0, 1e-6);
+  // With time_remap, time_remap overrides speed/begin directly.
+  ASSERT_TRUE(doc_key(*mc.d, vid, "time_remap", 1.0, 10.0));
+  ASSERT_TRUE(doc_key(*mc.d, vid, "time_remap", 3.0, 14.0));
+  EXPECT_TRUE(doc_audio_sample_time(*mc.d, vid, 2.0, &sec, &vol));
+  EXPECT_NEAR(sec, 12.0, 1e-6);
 }
 
 }  // namespace

@@ -18,6 +18,7 @@
 // Compare After Effects animation presets (.ffx: effects and their keyframes)
 // and Alight Motion's Save as Preset and Paste Style.
 
+#include <map>
 #include <string>
 #include <utility>
 
@@ -52,9 +53,29 @@ bool doc_preset_put(Doc& d, int layer, const char* path);
 // run first. `into` is the number of a layer that is already here: it replaces
 // the copy's first layer and is kept as it is, and what the copy holds is
 // created anew in it.
+// Metadata returned from `doc_preset_paste` so Element add/follow can stamp
+// provenance (`element_part`, `element_text`, `element_at`, `retime*`,
+// `element_length`) without querying a detached SQLite `preset` schema.
+struct DocPresetPasteInfo {
+  std::map<int, int> pasted_as;
+  std::map<int, std::string> texts;
+  std::map<std::string, std::string> root_retime_words;
+  std::map<std::string, double> root_retime_nums;
+  double root_duration = 0.0;
+};
+
+// Remaps child layer IDs inside an `exposed` word property using `idMap`.
+std::string remap_exposed_word(const std::string& raw,
+                               const std::map<int, int>& idMap);
+// Remaps layer IDs inside a `group_links` word property using `idMap`.
+std::string remap_group_links(const std::string& raw, int origLayer,
+                              const std::map<int, int>& idMap,
+                              bool* changed = nullptr);
+
 int doc_preset_paste(Doc& d, const char* path, double now,
                      const char* also = "", int into = 0,
-                     const char* before = "");
+                     const char* before = "",
+                     DocPresetPasteInfo* info = nullptr);
 // Saves the layer's preset on the shelf under `name`, in the user's own presets
 // folder (see doc_folders), replacing a file of that name. Compare Alight
 // Motion's Save as Preset and After Effects' Save Animation Preset. `only`

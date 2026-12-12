@@ -9,6 +9,7 @@
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
@@ -28,7 +29,7 @@ namespace {
 // Returns true if `layer` is audible under current Solo and Group Focus state,
 // matching `evaluate_layer_states`'s visual isolation rules.
 bool sound_allowed_by_solo_and_focus(Doc& d, int layer) {
-  if (d.isolated_group > 0) {
+  if (d.isolated_group > 0 && !d.video_export.writing) {
     bool inFocus = (layer == d.isolated_group);
     for (int up = (int)doc_number(d, layer, "parent", 0, 0), n = 0;
          !inFocus && up > 0 && n < 64;
@@ -79,9 +80,12 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
                  doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};
   a.audio_fx = doc_word(d, layer, "audio_fx");
   if (!liveOnly) {
-    // With keyframes on volume, sample Alight Motion's Volume with its
-    // keyframes and easing every 1/30 s, as the document reads it.
-    if (doc_keys_of(d, layer, "volume").at.size() > 1)
+    // With keyframes, signals, exposed controls, or Each-group modulation on
+    // volume, sample every 1/30 s as the document evaluates it.
+    if (doc_keys_of(d, layer, "volume").at.size() > 1 ||
+        doc_has_signals(d, layer) ||
+        doc_exposed_source(d, layer, "volume", nullptr, nullptr) ||
+        !doc_each_groups_for(d, layer).empty())
       for (double t = 0.0, end = a.lasts;
            t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
         a.loud.push_back((float)doc_number(

@@ -3,14 +3,21 @@
 // stored like presets (presets.cpp); this file is the keeping, the adding and
 // the following.
 #include "document/edit/elements.h"
-#include <algorithm>
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/presets.h"
 #include "document/evaluate/shown.h"
+#include "document/undo.h"
 #include "shelf/shelf_folders.h"
+
 namespace motolii {
 
 namespace {
@@ -25,40 +32,75 @@ double doc_element_written(const std::string& path) {
                : std::chrono::duration<double>(at.time_since_epoch()).count();
 }
 
-// Returns SQL that records where each layer put in by an element came from. It
-// is run with the paste, like the extra SQL that uses pasted_as. It stores
-// which of the element's layers it is (element_part). For a text layer it
-// stores the text as the element had it (element_text), so that words changed
-// since are the user's own and are kept when the element changes, like an
-// override on a Figma instance. On the first layer it stores when the file was
-// written (element_at), its retime settings, and the length of the element
-// (element_length).
-std::string doc_element_marks(double written) {
-  char* marks = sqlite3_mprintf(
-      "insert or replace into keyframe(layer, name, at, value) select id, "
-      "'element_part', 0, was from pasted_as where was != 1;"
-      "insert or replace into keyframe(layer, name, at, value) select p.id, "
-      "'element_text', 0, f.value from pasted_as as p join preset.keyframe as "
-      "f on f.layer = p.was and f.name = 'text' and f.at = 0;"
-      "insert or replace into keyframe(layer, name, at, value) select id, "
-      "'element_at', 0, %!.17g from pasted_as where was = 1;"
-      // Replace the first layer's retime settings and element_length
-      // with those of the element.
-      "delete from keyframe where layer = (select id from pasted_as where was "
-      "= 1) and name in ('retime', 'retime_in', 'retime_out', "
-      "'element_length');"
-      "insert into keyframe(layer, name, at, value) select p.id, f.name, 0, "
-      "f.value from pasted_as as p join preset.keyframe as f on f.layer = 1 "
-      "and f.at = 0 and f.name in ('retime', 'retime_in', 'retime_out') where "
-      "p.was = 1;"
-      "insert into keyframe(layer, name, at, value) select p.id, "
-      "'element_length', 0, f.value from pasted_as as p join preset.keyframe "
-      "as f on f.layer = 1 and f.at = 0 and f.name = 'duration' where p.was = "
-      "1;",
-      written);
-  std::string said = marks;
-  sqlite3_free(marks);
-  return said;
+bool set_key_num(sqlite3* db, int layer, const char* name, double val) {
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(
+          db,
+          "insert or replace into keyframe(layer, name, at, value) "
+          "values(?, ?, 0, ?)",
+          -1, &st, nullptr) != SQLITE_OK)
+    return false;
+  sqlite3_bind_int(st, 1, layer);
+  sqlite3_bind_text(st, 2, name, -1, SQLITE_TRANSIENT);
+  sqlite3_bind_double(st, 3, val);
+  const bool ok = sqlite3_step(st) == SQLITE_DONE;
+  sqlite3_finalize(st);
+  return ok;
+}
+
+bool set_key_word(sqlite3* db, int layer, const char* name,
+                  const std::string& val) {
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(
+          db,
+          "insert or replace into keyframe(layer, name, at, value) "
+          "values(?, ?, 0, ?)",
+          -1, &st, nullptr) != SQLITE_OK)
+    return false;
+  sqlite3_bind_int(st, 1, layer);
+  sqlite3_bind_text(st, 2, name, -1, SQLITE_TRANSIENT);
+  sqlite3_bind_text(st, 3, val.c_str(), -1, SQLITE_TRANSIENT);
+  const bool ok = sqlite3_step(st) == SQLITE_DONE;
+  sqlite3_finalize(st);
+  return ok;
+}
+
+// Records provenance (`element_part`, `element_text`, `element_at`, `retime*`,
+// `element_length`) for layers pasted from an element file using in-memory
+// `PresetPasteInfo`. Must run inside an active `doc_act`.
+bool write_element_marks(Doc& d, const DocPresetPasteInfo& info,
+                         double written) {
+  bool ok = true;
+  int rootId = 0;
+  for (const auto& [was, id] : info.pasted_as) {
+    if (was == 1) {
+      rootId = id;
+    } else {
+      ok = ok && set_key_num(d.file, id, "element_part", (double)was);
+    }
+    if (const auto tit = info.texts.find(was); tit != info.texts.end()) {
+      ok = ok && set_key_word(d.file, id, "element_text", tit->second);
+    }
+  }
+  if (rootId > 0) {
+    ok = ok && set_key_num(d.file, rootId, "element_at", written);
+    char* clr = sqlite3_mprintf(
+        "delete from keyframe where layer = %d and name in ('retime', "
+        "'retime_in', 'retime_out', 'element_length');",
+        rootId);
+    ok = ok && sqlite3_exec(d.file, clr, nullptr, nullptr, nullptr) ==
+                   SQLITE_OK;
+    sqlite3_free(clr);
+    for (const auto& [k, v] : info.root_retime_words)
+      ok = ok && set_key_word(d.file, rootId, k.c_str(), v);
+    for (const auto& [k, v] : info.root_retime_nums)
+      ok = ok && set_key_num(d.file, rootId, k.c_str(), v);
+    const double elemLen = info.root_duration > 0.0
+                               ? info.root_duration
+                               : core::kDefaultLayerDuration;
+    ok = ok && set_key_num(d.file, rootId, "element_length", elemLen);
+  }
+  return ok;
 }
 
 }  // namespace
@@ -83,17 +125,31 @@ int doc_element_add(Doc& d, const char* path, double now) {
   for (const auto& [root, said] : {std::pair{roots.first, "{motolii}/"},
                                    std::pair{roots.second, "{own}/"}})
     if (word.rfind(root, 0) == 0) word = said + word.substr(root.size());
-  char* also = sqlite3_mprintf(
-      "delete from keyframe where layer = (select id from pasted_as where was "
-      "= 1) and name in ('x', 'y', 'element');"
-      "insert into keyframe(layer, name, at, value) select id, 'x', 0, 0 from "
-      "pasted_as where was = 1 union all select id, 'y', 0, 0 from pasted_as "
-      "where was = 1"
-      " union all select id, 'element', 0, %Q from pasted_as where was = 1;%s",
-      word.c_str(), doc_element_marks(doc_element_written(path)).c_str());
-  const int made = doc_preset_paste(d, path, now, also);
-  sqlite3_free(also);
-  return made;
+  const double written = doc_element_written(path);
+  doc_act(d);
+  DocPresetPasteInfo info;
+  const int made = doc_preset_paste(d, path, now, "", 0, "", &info);
+  bool ok = made > 0 && d.act.ok;
+  if (ok) {
+    char* clr = sqlite3_mprintf(
+        "delete from keyframe where layer = %d and name in ('x', 'y', 'z', "
+        "'element');",
+        made);
+    ok = sqlite3_exec(d.file, clr, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_free(clr);
+    ok = ok && set_key_num(d.file, made, "x", 0.0);
+    ok = ok && set_key_num(d.file, made, "y", 0.0);
+    ok = ok && set_key_num(d.file, made, "z", 0.0);
+    ok = ok && set_key_word(d.file, made, "element", word);
+    ok = ok && write_element_marks(d, info, written);
+  }
+  if (!ok) {
+    if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+    d.act.ok = false;
+  } else {
+    doc_core_invalidate(d);
+  }
+  return doc_acted(d) && ok ? made : 0;
 }
 
 int doc_elements_follow(Doc& d) {
@@ -112,31 +168,48 @@ int doc_elements_follow(Doc& d) {
     // The element layer, the layers whose parent it is, and their children in
     // turn.
     std::vector<int> held{one};
-    std::string gone, kept;
+    std::string gone;
+    std::map<int, std::string> keptTexts;
     for (size_t i = 0; i < held.size(); ++i)
       for (const int t : doc_layers(d))
         if (t != held[i] && (int)doc_number(d, t, "parent", 0, 0) == held[i] &&
             std::find(held.begin(), held.end(), t) == held.end()) {
           held.push_back(t);
-          char* g =
-              sqlite3_mprintf("delete from keyframe where layer = %d;", t);
+          char* g = sqlite3_mprintf(
+              "delete from keyframe where layer = %d;"
+              "delete from layer where id = %d;",
+              t, t);
           gone += g;
           sqlite3_free(g);
           const std::string words = doc_word(d, t, "text");
           const int part = (int)doc_number(d, t, "element_part", 0, 0);
           if (part && doc_word(d, t, "kind") == "text" &&
               words != doc_word(d, t, "element_text")) {
-            char* k = sqlite3_mprintf(
-                "update keyframe set value = %Q where layer = (select id from "
-                "pasted_as where was = %d) and name = 'text' and at = 0;",
-                words.c_str(), part);
-            kept += k;
-            sqlite3_free(k);
+            keptTexts[part] = words;
           }
         }
-    const std::string also = doc_element_marks(written) + kept;
-    n += doc_preset_paste(d, path.c_str(), doc_number(d, one, "start", 0, 0),
-                          also.c_str(), one, gone.c_str()) == one;
+    doc_act(d);
+    DocPresetPasteInfo info;
+    const int pasted = doc_preset_paste(
+        d, path.c_str(), doc_number(d, one, "start", 0, 0), "", one,
+        gone.c_str(), &info);
+    bool ok = pasted == one && d.act.ok;
+    if (ok) {
+      ok = write_element_marks(d, info, written);
+      for (const auto& [part, words] : keptTexts) {
+        if (const auto it = info.pasted_as.find(part);
+            it != info.pasted_as.end()) {
+          ok = ok && set_key_word(d.file, it->second, "text", words);
+        }
+      }
+    }
+    if (!ok) {
+      if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+      d.act.ok = false;
+    } else {
+      doc_core_invalidate(d);
+    }
+    if (doc_acted(d) && ok) ++n;
   }
   return n;
 }

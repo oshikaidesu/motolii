@@ -109,6 +109,9 @@ inline int& doc_scripts_made(Doc& d) { return doc_scripts_kept(d).made; }
 // properties first and then at the parameters declared by scripts. Returns null
 // for an unknown name.
 const DocShown* doc_shown_of(Doc& d, const char* name);
+// Layer-scoped overload so `pub_*` slots resolve against their owning group
+// rather than colliding across multiple Elements.
+const DocShown* doc_shown_of(Doc& d, int layer, const char* name);
 // Returns the property name for a parameter of a full-screen effect. The name
 // of the file comes before the name of the parameter, because several such
 // effects can lie on one stage and two can have a parameter of the same name.
