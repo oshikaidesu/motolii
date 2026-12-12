@@ -518,21 +518,25 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     if (std::isfinite(t.friction))
       bodies.SetFriction(id, std::max(0.f, (float)t.friction));
     if (!std::isfinite(t.mass) || t.mass <= 0) {
+      if (i < own->is3d.size()) own->is3d[i] = t.allow_3d ? 1 : 0;
       if (i < own->centroids.size()) own->centroids[i] = {cx, cy};
       bodies.MoveKinematic(id, body_target_pos(t, cx, cy), turned(t), kStep);
       continue;
     }
+    if (i < own->is3d.size()) own->is3d[i] = t.allow_3d ? 1 : 0;
     const float safeMass = (float)std::clamp(t.mass, 1e-6, 1e20);
     bool massChanged = false;
     {
       JPH::BodyLockWrite lock(own->system->GetBodyLockInterface(), id);
       if (lock.Succeeded()) {
         JPH::MotionProperties* moves = lock.GetBody().GetMotionProperties();
+        const JPH::EAllowedDOFs wantDofs =
+            t.allow_3d ? JPH::EAllowedDOFs::All : JPH::EAllowedDOFs::Plane2D;
         const float inverse = moves->GetInverseMassUnchecked();
-        if (inverse <= 0.f) {
+        if (inverse <= 0.f || moves->GetAllowedDOFs() != wantDofs) {
           JPH::MassProperties mp = lock.GetBody().GetShape()->GetMassProperties();
           mp.ScaleToMass(safeMass);
-          moves->SetMassProperties(moves->GetAllowedDOFs(), mp);
+          moves->SetMassProperties(wantDofs, mp);
           massChanged = true;
         } else if (std::fabs(1.f / inverse - safeMass) > 1e-6f * safeMass) {
           moves->ScaleToMass(safeMass);
@@ -628,6 +632,7 @@ std::vector<RigidBodyPlace> RigidBodies::places() const {
 namespace {
 struct SavedBodyMeta {
   uint8_t present = 0;
+  uint8_t is3d = 0;
   uint8_t motionType = 0;
   uint8_t objectLayer = 0;
   uint8_t hasContact = 0;
@@ -644,7 +649,7 @@ struct SavedBodyMeta {
   float contactY = 0.f;
   uint64_t shapeHash = 0;
 };
-constexpr char kStateMagic[4] = {'M', 'J', 'S', '4'};
+constexpr char kStateMagic[4] = {'M', 'J', 'S', '5'};
 }  // namespace
 
 std::string RigidBodies::state() const {
@@ -663,6 +668,7 @@ std::string RigidBodies::state() const {
   for (size_t i = 0; i < n; ++i) {
     SavedBodyMeta& m = meta[i];
     m.present = i < own->present.size() ? (uint8_t)own->present[i] : 0;
+    m.is3d = i < own->is3d.size() ? own->is3d[i] : 0;
     if (i < own->centroids.size()) {
       m.centroidX = own->centroids[i].first;
       m.centroidY = own->centroids[i].second;
@@ -708,6 +714,7 @@ void RigidBodies::restore(const std::string& state) {
       std::memcmp(state.data(), kStateMagic, sizeof(kStateMagic)) == 0) {
     JPH::BodyInterface& bodies = own->system->GetBodyInterface();
     own->present.resize(n);
+    own->is3d.resize(n, 0);
     own->centroids.resize(n, {0.f, 0.f});
     own->shapeHashes.resize(n, 0);
     own->shapeValid.resize(n, 0);
@@ -724,6 +731,7 @@ void RigidBodies::restore(const std::string& state) {
     }
     for (size_t i = 0; i < n; ++i) {
       own->present[i] = (char)meta[i].present;
+      own->is3d[i] = meta[i].is3d;
       own->centroids[i] = {meta[i].centroidX, meta[i].centroidY};
       // Invalidate cached shape whenever the live body deformed since the snapshot.
       if (own->shapeHashes[i] != meta[i].shapeHash) own->shapeValid[i] = 0;
@@ -740,13 +748,15 @@ void RigidBodies::restore(const std::string& state) {
       JPH::BodyLockWrite lock(own->system->GetBodyLockInterface(), id);
       if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()) {
         JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked();
+        const JPH::EAllowedDOFs wantDofs =
+            meta[i].is3d ? JPH::EAllowedDOFs::All : JPH::EAllowedDOFs::Plane2D;
         if (meta[i].mass > 0.f) {
           const float inv = mp->GetInverseMassUnchecked();
-          if (inv <= 0.f) {
+          if (inv <= 0.f || mp->GetAllowedDOFs() != wantDofs) {
             JPH::MassProperties props =
                 lock.GetBody().GetShape()->GetMassProperties();
             props.ScaleToMass(meta[i].mass);
-            mp->SetMassProperties(mp->GetAllowedDOFs(), props);
+            mp->SetMassProperties(wantDofs, props);
           } else {
             mp->ScaleToMass(meta[i].mass);
           }

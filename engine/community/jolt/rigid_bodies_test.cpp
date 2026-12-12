@@ -562,5 +562,36 @@ TEST(RigidBodies, KinematicToDynamicInheritsVelocityAndKick) {
   EXPECT_NEAR(stopped.vy, 3.0, 0.25);
 }
 
+TEST(RigidBodies, Dynamic2DTo3DDofUpgradeAndStateRestore) {
+  RigidBodyTold b = Box(0, 1.0, 1.0);
+  b.gravity_factor = 0.0;
+  b.allow_3d = false;
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {b};
+  sim.begin(told);
+  for (int f = 0; f < 5; ++f) sim.step(told);
+  const std::string snap2d = sim.state();
+
+  // Enable 3D mid-simulation and apply a Z impulse + X torque.
+  told[0].allow_3d = true;
+  told[0].impulse_z = 3.0;
+  told[0].torque_x = 5.0;
+  sim.step(told);
+  told[0].impulse_z = 0.0;
+  told[0].torque_x = 0.0;
+  for (int f = 0; f < 10; ++f) sim.step(told);
+  const RigidBodyPlace p3d = Places(sim, 1)[0];
+  EXPECT_GT(p3d.z, 0.2);
+  EXPECT_GT(std::fabs(p3d.rot_x), 0.02);
+
+  // Restoring the 2D snapshot restores Plane2D DOFs so Z stays locked at 0.
+  sim.restore(snap2d);
+  told[0].allow_3d = false;
+  told[0].impulse_z = 3.0;
+  sim.step(told);
+  const RigidBodyPlace p2d = Places(sim, 1)[0];
+  EXPECT_NEAR(p2d.z, 0.0, 1e-5);
+}
+
 }  // namespace
 }  // namespace motolii

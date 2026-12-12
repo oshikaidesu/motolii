@@ -33,6 +33,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
+#include "document/scripts/scripts.h"
 #include "media/video_cv.h"
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/canvas/image_pixels.h"
@@ -56,8 +57,9 @@ constexpr size_t kKept = 13;
 struct BodyPlane {
   math::mat4 to_world, to_plane;
   // The layer's size across and up, and the world's length of one unit of
-  // the plane each way.
-  double size_x = 1, size_y = 1, tall = 1, wide = 1, high = 1, turn = 0;
+  // the plane each way, plus base Euler angles in radians.
+  double size_x = 1, size_y = 1, tall = 1, wide = 1, high = 1, turn = 0,
+         rot_x = 0, rot_y = 0;
 };
 BodyPlane doc_body_plane(Doc& d, int layer, double at) {
   math::float2 half{0.5f};
@@ -81,6 +83,8 @@ BodyPlane doc_body_plane(Doc& d, int layer, double at) {
   p.wide = never_zero(length(p.to_world[0].xyz));
   p.high = never_zero(length(p.to_world[1].xyz));
   p.turn = std::atan2(p.to_world[0].y, p.to_world[0].x);
+  p.rot_x = doc_literal(d, layer, "rotate_x", at, 0.0) * kTau / 360.0;
+  p.rot_y = doc_literal(d, layer, "rotate_y", at, 0.0) * kTau / 360.0;
   return p;
 }
 
@@ -168,8 +172,10 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
   }
   if (b.layers.empty()) return nullptr;
   if (!b.jolt) b.jolt = std::make_shared<RigidBodies>(), b.at = -1;
-  // A metre in stage units, where the first layer with bodies stands.
-  b.metre = kPixelsAMetre * doc_stage_pixel(d, b.layers.front().first, 0);
+  // Camera-independent world metre scale derived directly from comp height
+  // (2.0 stage units == comp height pixels) so zoom/camera/layer order never
+  // alters physics scale.
+  b.metre = kPixelsAMetre * (2.0 / std::max(1.0, doc_comp_high(d)));
   // Cache vector silhouette decompositions per (layer, copy, deformation hash)
   // so static shapes decompose once while keyframed path deformations (bloat,
   // zigzag, rough, offset, round) update Jolt colliders live at every frame.
@@ -232,7 +238,8 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
             plane.to_world * math::double4{c.x + plane.size_x * box.about_x,
                                            c.y + plane.size_y * box.about_y,
                                            c.z, 1.0};
-        const bool is3d = c.physics_3d || c.z != 0.0 || c.rotate_x != 0.0 ||
+        const bool is3d = c.physics_3d || c.z != 0.0 || plane.rot_x != 0.0 ||
+                          plane.rot_y != 0.0 || c.rotate_x != 0.0 ||
                           c.rotate_y != 0.0 || c.force_z != 0.0 ||
                           c.impulse_z != 0.0 || c.torque_x != 0.0 ||
                           c.torque_y != 0.0 || !std::isnan(c.vel_z);
@@ -254,8 +261,8 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         body.x = point.x / b.metre, body.y = point.y / b.metre,
         body.z = point.z / b.metre;
         body.turn = plane.turn + c.rotate * kTau / 360.0;
-        body.rot_x = c.rotate_x * kTau / 360.0;
-        body.rot_y = c.rotate_y * kTau / 360.0;
+        body.rot_x = plane.rot_x + c.rotate_x * kTau / 360.0;
+        body.rot_y = plane.rot_y + c.rotate_y * kTau / 360.0;
         body.mass = std::max(0.0, c.mass);
         body.gravity_factor = c.gravity_factor;
         body.restitution = c.restitution, body.friction = c.friction;
@@ -444,8 +451,8 @@ void doc_body_over(Doc& d, int layer, int copy, double said, ScriptCopy& c) {
   c.y = point.y - plane.size_y * box.about_y;
   c.z = point.z;
   c.rotate = (is[3] - plane.turn) * 360.0 / kTau;
-  c.rotate_x = is[4] * 360.0 / kTau;
-  c.rotate_y = is[5] * 360.0 / kTau;
+  c.rotate_x = (is[4] - plane.rot_x) * 360.0 / kTau;
+  c.rotate_y = (is[5] - plane.rot_y) * 360.0 / kTau;
 }
 
 DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said) {
@@ -478,6 +485,9 @@ DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said) {
 
 bool doc_bake_bodies(Doc& d, int layer) {
   if (layer <= 0) return false;
+  // Force full deterministic simulation across the whole span regardless of the
+  // live preview frame-time budget.
+  const DocExact exact(d);
   std::vector<int> targets;
   if (doc_group_is_each(d, layer)) {
     for (const int t : doc_laid(d)) {
@@ -506,32 +516,45 @@ bool doc_bake_bodies(Doc& d, int layer) {
   std::vector<BakedLayer> baked;
   for (const int t : targets) {
     if (doc_members(d, t) != 1) continue;
-    const double start = std::max(0.0, doc_literal(d, t, "start", 0, 0));
-    const double lasts = doc_lasts(d, t);
+    double start = std::max(0.0, doc_literal(d, t, "start", 0, 0));
+    double lasts = doc_lasts(d, t);
+    if (!doc_group_active_span(d, t, start, lasts)) continue;
     const double end = start + lasts;
-    const int steps = std::clamp((int)std::ceil(lasts * fps) + 1, 1, 3600);
-    const int parent = (int)doc_literal(d, t, "parent", 0, 0);
+    const int steps = std::clamp((int)std::ceil(lasts * fps) + 1, 1, 36000);
+    const std::vector<int> eachGroups = doc_each_groups_for(d, t);
     BakedLayer bl;
     bl.id = t;
     for (int i = 0; i < steps; ++i) {
       const double at = std::min(end, start + (double)i * dt);
       const DocBodyTelemetry tel = doc_body_telemetry(d, t, 0, at);
       if (!tel.valid) continue;
+      // Map simulated world pose back into local space using `doc_above`
+      // (covers full parent chain + 2D/3D space) and compensate any remaining
+      // Each-group positional/rotational offsets.
+      const math::mat4 above = doc_above(d, t, at, 1);
+      const math::double4 loc =
+          inverse(above) * math::double4{tel.x, tel.y, tel.z, 1.0};
+      const double aboveTurn =
+          std::atan2(above[0].y, above[0].x) * 360.0 / kTau;
+      double eachX = 0.0, eachY = 0.0, eachZ = 0.0;
+      double eachRz = 0.0, eachRx = 0.0, eachRy = 0.0;
+      for (int g : eachGroups) {
+        const EvalCtx gctx = doc_each_eval_ctx(d, g, t, at);
+        eachX += doc_number(d, g, "x", gctx, 0.0);
+        eachY += doc_number(d, g, "y", gctx, 0.0);
+        eachZ += doc_number(d, g, "z", gctx, 0.0);
+        eachRz += doc_number(d, g, "rotate", gctx, 0.0);
+        eachRx += doc_number(d, g, "rotate_x", gctx, 0.0);
+        eachRy += doc_number(d, g, "rotate_y", gctx, 0.0);
+      }
       Sample s;
       s.at = at;
-      if (parent > 0 && parent != t) {
-        const math::mat4 above = doc_place(d, parent, at, 1);
-        const math::double4 loc =
-            inverse(above) * math::double4{tel.x, tel.y, tel.z, 1.0};
-        const double parentTurn =
-            std::atan2(above[0].y, above[0].x) * 360.0 / kTau;
-        s.x = loc.x, s.y = loc.y, s.z = loc.z;
-        s.rz = tel.rotate - parentTurn;
-      } else {
-        s.x = tel.x, s.y = tel.y, s.z = tel.z;
-        s.rz = tel.rotate;
-      }
-      s.rx = tel.rotate_x, s.ry = tel.rotate_y;
+      s.x = loc.x - eachX;
+      s.y = loc.y - eachY;
+      s.z = loc.z - eachZ;
+      s.rz = tel.rotate - aboveTurn - eachRz;
+      s.rx = tel.rotate_x - eachRx;
+      s.ry = tel.rotate_y - eachRy;
       if (std::fabs(s.z) > 1e-6 || std::fabs(s.rx) > 1e-6 ||
           std::fabs(s.ry) > 1e-6)
         bl.has3d = true;
@@ -544,6 +567,16 @@ bool doc_bake_bodies(Doc& d, int layer) {
 
   doc_act(d);
   for (const BakedLayer& bl : baked) {
+    // Clear pre-existing keyframes on baked axes so old keys outside the baked
+    // span do not fight the baked trajectory.
+    const char* clearProps[] = {"x", "y", "rotate", "z", "rotate_x",
+                                "rotate_y"};
+    const int nClear = bl.has3d ? 6 : 3;
+    for (int k = 0; k < nClear; ++k) {
+      doc_rows(d, sqlite3_mprintf(
+                      "delete from keyframe where layer = %d and name = %Q",
+                      bl.id, clearProps[k]));
+    }
     for (const Sample& s : bl.samples) {
       doc_key(d, bl.id, "x", s.at, s.x);
       doc_key(d, bl.id, "y", s.at, s.y);
@@ -555,14 +588,26 @@ bool doc_bake_bodies(Doc& d, int layer) {
       }
     }
   }
-  // Mute rigid_body.js on the source layer so baked keyframes take over without
-  // re-simulating; undo or re-enabling the eye restores live physics.
-  const std::string offStr = ";" + doc_word(d, layer, "fx_off") + ";";
-  for (const std::string& entry : doc_fx_list(d, layer, true)) {
-    if (entry.find("rigid_body") == std::string::npos) continue;
-    const std::string title = doc_fx_title(entry);
-    if (!title.empty() && offStr.find(";" + title + ";") == std::string::npos)
-      doc_fx_eye(d, layer, title.c_str());
+  // Mute rigid_body on `layer`, every baked target, and every owning Each group
+  // (checking both `fx` list and `script` property) so baked keyframes take
+  // over without re-simulating; undo restores live physics.
+  std::set<int> muteHosts{layer};
+  for (const BakedLayer& bl : baked) {
+    muteHosts.insert(bl.id);
+    for (int g : doc_each_groups_for(d, bl.id)) muteHosts.insert(g);
+  }
+  for (int host : muteHosts) {
+    const std::string offStr = ";" + doc_word(d, host, "fx_off") + ";";
+    for (const std::string& entry : doc_fx_list(d, host, true)) {
+      if (entry.find("rigid_body") == std::string::npos) continue;
+      const std::string title = doc_fx_title(entry);
+      if (!title.empty() &&
+          offStr.find(";" + title + ";") == std::string::npos)
+        doc_fx_eye(d, host, title.c_str());
+    }
+    if (doc_word(d, host, "script").find("rigid_body") != std::string::npos) {
+      doc_say(d, host, "script", "");
+    }
   }
   return doc_acted(d);
 }

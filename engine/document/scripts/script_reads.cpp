@@ -104,19 +104,22 @@ bool audio_second(Doc& d, int layer, double t, double* second) {
   return doc_audio_sample_time(d, layer, t, second, &vol) && vol > 0.0;
 }
 
-// Returns the video file second when the video is live on stage (for frames).
+// Returns the video file second (prefers live stage playback state, falls back
+// to unified audio/clip clock when off-stage or not yet matched).
 bool file_second(Doc& d, int layer, double t, double* second) {
   if (doc_word(d, layer, "kind") != "video") return false;
   const auto shown = d.on_stage.shown.find(layer);
   const Video* v =
       shown == d.on_stage.shown.end() ? nullptr : shown->second.video;
-  if (!v || v->seconds <= 0.f) return false;
-  const double since = doc_element_now(d, layer, t) -
-                       doc_number(d, layer, "start", 0, 0),
-               in = std::fmod(std::max(0.0, since), (double)v->seconds) *
-                    std::fabs((double)v->speed);
-  *second = v->speed > 0.f ? (double)v->from + in : (double)v->to - in;
-  return true;
+  if (v && v->seconds > 0.f) {
+    const double since = doc_element_now(d, layer, t) -
+                         doc_number(d, layer, "start", 0, 0),
+                 in = std::fmod(std::max(0.0, since), (double)v->seconds) *
+                      std::fabs((double)v->speed);
+    *second = v->speed > 0.f ? (double)v->from + in : (double)v->to - in;
+    return true;
+  }
+  return doc_audio_sample_time(d, layer, t, second);
 }
 
 // Extracts a shape or text layer's vector path at time `t` (with optional
@@ -818,10 +821,12 @@ void doc_script_reads(Doc& d, Script& run) {
     const ImagePixels* pic = layer_pixels(d, layer, t, keeps);
     if (!pic || pic->w <= 0 || pic->h <= 0 || pic->rgba.empty()) return out;
     out.width = pic->w, out.height = pic->h;
-    using CacheKey = std::tuple<int, long long, std::string, int, int>;
+    using CacheKey =
+        std::tuple<uintptr_t, uint64_t, int, long long, std::string, int, int>;
     static std::mutex cacheLock;
     static std::map<CacheKey, Script::HostReads::DetectResult> cache;
-    const CacheKey key{layer, std::llround(t * 60.0), task, pic->w, pic->h};
+    const CacheKey key{reinterpret_cast<uintptr_t>(&d), d.core.revision(),
+                       layer, std::llround(t * 60.0), task, pic->w, pic->h};
     {
       std::lock_guard<std::mutex> guard(cacheLock);
       if (const auto it = cache.find(key); it != cache.end()) return it->second;
@@ -927,10 +932,12 @@ void doc_script_reads(Doc& d, Script& run) {
     if (!pic || pic->rgba.empty()) return out;
     const int pw = pic->bufW > 0 ? pic->bufW : pic->w;
     const int ph = pic->bufH > 0 ? pic->bufH : pic->h;
-    using Key = std::tuple<uintptr_t, int, long long, int, int, int, int>;
+    using Key =
+        std::tuple<uintptr_t, uint64_t, int, long long, int, int, int, int>;
     static std::mutex lock;
     static std::map<Key, Script::HostReads::TraceResult> cache;
     const Key key{reinterpret_cast<uintptr_t>(&d),
+                  d.core.revision(),
                   layer,
                   std::llround(t * 60.0),
                   (int)std::lround(threshold * 1000.0),
@@ -957,10 +964,10 @@ void doc_script_reads(Doc& d, Script& run) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const double fps = doc_number(d, 0, "frame_rate", 0, 60.0);
     const double dt = 1.0 / std::max(1.0, fps);
-    using Key = std::tuple<uintptr_t, int, long long, int, int>;
+    using Key = std::tuple<uintptr_t, uint64_t, int, long long, int, int>;
     static std::mutex lock;
     static std::map<Key, std::vector<std::pair<double, double>>> cache;
-    const Key key{reinterpret_cast<uintptr_t>(&d), layer,
+    const Key key{reinterpret_cast<uintptr_t>(&d), d.core.revision(), layer,
                   std::llround(t * std::max(1.0, fps)), cols, rows};
     {
       std::lock_guard<std::mutex> guard(lock);
@@ -1073,58 +1080,81 @@ double doc_vision_metric(Doc& d, int target, const std::string& metric,
   if (target <= 0 || metric.empty()) return 0.0;
   const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
   const long long frame = std::llround(at * fps);
-  using Key = std::tuple<uintptr_t, int, std::string, long long>;
+  const uint64_t rev = d.core.revision();
+  if (metric.rfind("track_", 0) == 0) {
+    // Cache full CvTrackResult once per frame so reading track_dx/dy/scale/rot
+    // runs optical flow once instead of 4x.
+    using TrackKey = std::tuple<uintptr_t, uint64_t, int, long long>;
+    static std::mutex trackLock;
+    static std::map<TrackKey, CvTrackResult> trackCache;
+    const TrackKey tkey{reinterpret_cast<uintptr_t>(&d), rev, target, frame};
+    CvTrackResult tr{};
+    bool hit = false;
+    {
+      std::lock_guard<std::mutex> guard(trackLock);
+      if (const auto it = trackCache.find(tkey); it != trackCache.end()) {
+        tr = it->second;
+        hit = true;
+      }
+    }
+    if (!hit) {
+      std::shared_ptr<const ImagePixels> curKeep, refKeep;
+      const ImagePixels* cur = layer_pixels(d, target, at, curKeep);
+      if (!cur || cur->rgba.empty()) return 0.0;
+      const double start = doc_number(d, target, "start", 0, 0.0);
+      const ImagePixels* ref = layer_pixels(d, target, start, refKeep);
+      if (!ref || ref->rgba.empty()) return 0.0;
+      const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+      const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+      const int rw = ref->bufW > 0 ? ref->bufW : ref->w;
+      const int rh = ref->bufH > 0 ? ref->bufH : ref->h;
+      if (rw != cw || rh != ch) return 0.0;
+      tr = cv_track_frames(ref->rgba.data(), cur->rgba.data(), cw, ch);
+      std::lock_guard<std::mutex> guard(trackLock);
+      if (trackCache.size() > 128) trackCache.clear();
+      trackCache[tkey] = tr;
+    }
+    if (metric == "track_dx") return tr.dx;
+    if (metric == "track_dy") return tr.dy;
+    if (metric == "track_scale") return tr.scale;
+    if (metric == "track_rot") return tr.rotation;
+    return 0.0;
+  }
+
+  using Key = std::tuple<uintptr_t, uint64_t, int, std::string, long long>;
   static std::mutex lock;
   static std::map<Key, double> cache;
-  const Key key{reinterpret_cast<uintptr_t>(&d), target, metric, frame};
+  const Key key{reinterpret_cast<uintptr_t>(&d), rev, target, metric, frame};
   {
     std::lock_guard<std::mutex> guard(lock);
     if (const auto it = cache.find(key); it != cache.end()) return it->second;
   }
-  double val = 0.0;
   std::shared_ptr<const ImagePixels> curKeep;
   const ImagePixels* cur = layer_pixels(d, target, at, curKeep);
-  if (cur && !cur->rgba.empty()) {
-    const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
-    const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
-    if (metric.rfind("track_", 0) == 0) {
-      const double start = doc_number(d, target, "start", 0, 0.0);
-      std::shared_ptr<const ImagePixels> refKeep;
-      const ImagePixels* ref = layer_pixels(d, target, start, refKeep);
-      if (ref && !ref->rgba.empty()) {
-        const int rw = ref->bufW > 0 ? ref->bufW : ref->w;
-        const int rh = ref->bufH > 0 ? ref->bufH : ref->h;
-        if (rw == cw && rh == ch) {
-          const CvTrackResult tr =
-              cv_track_frames(ref->rgba.data(), cur->rgba.data(), cw, ch);
-          if (metric == "track_dx") val = tr.dx;
-          else if (metric == "track_dy") val = tr.dy;
-          else if (metric == "track_scale") val = tr.scale;
-          else if (metric == "track_rot") val = tr.rotation;
-        }
-      }
-    } else {
-      const std::string task =
-          metric.rfind("hand_", 0) == 0       ? "hand"
-          : metric.rfind("saliency_", 0) == 0 ? "saliency"
-                                              : "face";
-      VisionDetections det;
-      std::string why;
-      if (vision_detect(task, cur->rgba.data(), cw, ch, det, why)) {
-        if (!det.boxes.empty()) {
-          const auto& b = det.boxes.front();
-          if (metric == "face_x" || metric == "saliency_x")
-            val = b.x + b.w * 0.5;
-          else if (metric == "face_y" || metric == "saliency_y")
-            val = b.y + b.h * 0.5;
-          else if (metric == "face_w")
-            val = b.w;
-        } else if (!det.points.empty()) {
-          const auto& pt = det.points.front();
-          if (metric == "hand_x" || metric == "face_x") val = pt.x;
-          else if (metric == "hand_y" || metric == "face_y") val = pt.y;
-        }
-      }
+  // Never cache frame-read misses (e.g. footage not yet decoded/matched).
+  if (!cur || cur->rgba.empty()) return 0.0;
+  const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+  const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+  const std::string task =
+      metric.rfind("hand_", 0) == 0       ? "hand"
+      : metric.rfind("saliency_", 0) == 0 ? "saliency"
+                                          : "face";
+  double val = 0.0;
+  VisionDetections det;
+  std::string why;
+  if (vision_detect(task, cur->rgba.data(), cw, ch, det, why)) {
+    if (!det.boxes.empty()) {
+      const auto& b = det.boxes.front();
+      if (metric == "face_x" || metric == "saliency_x")
+        val = b.x + b.w * 0.5;
+      else if (metric == "face_y" || metric == "saliency_y")
+        val = b.y + b.h * 0.5;
+      else if (metric == "face_w")
+        val = b.w;
+    } else if (!det.points.empty()) {
+      const auto& pt = det.points.front();
+      if (metric == "hand_x" || metric == "face_x") val = pt.x;
+      else if (metric == "hand_y" || metric == "face_y") val = pt.y;
     }
   }
   {
@@ -1140,22 +1170,25 @@ int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
   if (source_layer <= 0 || doc_word(d, source_layer, "kind").empty())
     return d.error = "select a footage layer to track", 0;
   const std::string m = mode.empty() ? "planar" : mode;
-  const double start = doc_number(d, source_layer, "start", 0, 0.0);
-  const double dur =
-      doc_number(d, source_layer, "duration", 0, core::kDefaultLayerDuration);
+  double start = doc_number(d, source_layer, "start", 0, 0.0);
+  double dur = doc_lasts(d, source_layer);
+  if (to_sec <= from_sec) {
+    if (!doc_group_active_span(d, source_layer, start, dur))
+      return d.error = "footage layer is hidden or trimmed out", 0;
+  }
   const double lo = (to_sec > from_sec) ? std::max(0.0, from_sec) : start;
   const double hi = (to_sec > from_sec) ? to_sec : (start + dur);
   if (hi <= lo) return d.error = "empty tracking range", 0;
   const double fps =
       std::clamp(doc_number(d, 0, "frame_rate", 0, 60.0), 1.0, 120.0);
   const double dt = 1.0 / fps;
-  const int maxSteps = 1800;
-  const int steps = std::clamp((int)std::ceil((hi - lo) / dt) + 1, 2, maxSteps);
+  const int maxSteps = 18000;
+  const int rawSteps = (int)std::ceil((hi - lo) / dt) + 1;
+  const int steps = std::clamp(rawSteps, 2, maxSteps);
   const double compW = std::max(1.0, doc_comp_wide(d));
   const double compH = std::max(1.0, doc_comp_high(d));
-  const double px = 2.0 / compH;
 
-  std::vector<double> ts, xs, ys, rots, sxs, sys;
+  std::vector<double> ts, xs, ys, zs, rots, sxs, sys;
   ts.reserve((size_t)steps);
   std::shared_ptr<const ImagePixels> refKeep;
   std::vector<uint8_t> refRgba;
@@ -1168,21 +1201,38 @@ int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
       refRgba = ref->rgba;
     }
   }
+  const auto layer_half = [&](int cw, int ch) -> float2 {
+    float2 half{0.f, 0.f};
+    if (doc_eval_half(d, source_layer, &half) && half.x > 0.f && half.y > 0.f)
+      return half;
+    const double aspect = ch > 0 ? (double)cw / (double)ch : (compW / compH);
+    return float2{(float)aspect, 1.0f};
+  };
   for (int i = 0; i < steps; ++i) {
-    const double t = std::min(hi, lo + (double)i * dt);
+    const double t =
+        steps > 1 ? lo + (hi - lo) * ((double)i / (double)(steps - 1)) : lo;
     std::shared_ptr<const ImagePixels> curKeep;
     const ImagePixels* cur = layer_pixels(d, source_layer, t, curKeep);
     if (!cur || cur->rgba.empty()) continue;
     const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
     const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+    const float2 half = layer_half(cw, ch);
+    const math::mat4 place = host_place(d, source_layer, t, 1);
     if (m == "planar") {
       if (refRgba.empty() || cw != refW || ch != refH) continue;
       const CvTrackResult tr =
           cv_track_frames(refRgba.data(), cur->rgba.data(), cw, ch);
+      const math::double4 w =
+          place * math::double4{(tr.dx / std::max(1, cw)) * 2.0 * half.x,
+                                (-tr.dy / std::max(1, ch)) * 2.0 * half.y, 0.0,
+                                1.0};
+      const double layerTurn =
+          std::atan2(place[0].y, place[0].x) * 180.0 / 3.14159265358979323846;
       ts.push_back(t);
-      xs.push_back(tr.dx * px);
-      ys.push_back(-tr.dy * px);
-      rots.push_back(-tr.rotation);
+      xs.push_back(w.x);
+      ys.push_back(w.y);
+      zs.push_back(w.z);
+      rots.push_back(layerTurn - tr.rotation);
       const double sc = std::clamp(tr.scale, 0.05, 20.0);
       sxs.push_back(sc);
       sys.push_back(sc);
@@ -1202,9 +1252,13 @@ int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
         found = true;
       }
       if (!found) continue;
+      const math::double4 w =
+          place * math::double4{(nx - 0.5) * 2.0 * half.x,
+                                (0.5 - ny) * 2.0 * half.y, 0.0, 1.0};
       ts.push_back(t);
-      xs.push_back((nx - 0.5) * compW * px);
-      ys.push_back((0.5 - ny) * compH * px);
+      xs.push_back(w.x);
+      ys.push_back(w.y);
+      zs.push_back(w.z);
       rots.push_back(0.0);
       sxs.push_back(1.0);
       sys.push_back(1.0);
@@ -1218,9 +1272,13 @@ int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
   doc_say(d, nullLayer, "name", ("Track: " + m).c_str());
   doc_set(d, nullLayer, "start", lo);
   doc_set(d, nullLayer, "duration", std::max(dt, hi - lo));
+  bool anyZ = false;
+  for (double z : zs)
+    if (std::fabs(z) > 1e-6) anyZ = true;
   for (size_t i = 0; i < ts.size(); ++i) {
     doc_key(d, nullLayer, "x", ts[i], xs[i]);
     doc_key(d, nullLayer, "y", ts[i], ys[i]);
+    if (anyZ) doc_key(d, nullLayer, "z", ts[i], zs[i]);
     if (m == "planar") {
       doc_key(d, nullLayer, "rotate", ts[i], rots[i]);
       doc_key(d, nullLayer, "scale_x", ts[i], sxs[i]);
