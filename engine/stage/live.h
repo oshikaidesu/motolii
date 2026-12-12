@@ -66,6 +66,10 @@ struct Live {
   // The Live that covers the editing window's whole stage pane (see desk_lay in
   // render.h). While it is set, the stage is drawn there instead of into this
   Live* desk = nullptr;
+  // Standby previous desk Live kept visible to Flutter's raster thread while a
+  // newly resized `desk` renders its first frame (`front >= 0`), eliminating
+  // blank/flicker frames during pane divider drags.
+  Live* deskPrev = nullptr;
 };
 
 // Tags the most recently submitted in-flight GPU frame with a snapshot sync

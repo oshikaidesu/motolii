@@ -2,6 +2,8 @@
 // A tab can be dragged onto another strip or split off to a side, and every divider can be resized.
 // A tab cannot be detached into its own window, because that needs the native shell.
 // Colors come from WindowTokens, so both the light and dark shades apply.
+import 'dart:async' show Timer;
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -9,6 +11,7 @@ import 'package:docking/docking.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
@@ -19,24 +22,35 @@ import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/window/pane_layout_engine.dart';
 import 'package:motolii/workspace/window/pane_overflow_menu.dart';
 
 class Panes extends StatefulWidget {
-  const Panes({super.key, required this.panes, required this.workspaces});
+  const Panes({
+    super.key,
+    required this.panes,
+    required this.workspaces,
+    this.persist = false,
+  });
   final List<Pane> panes;
 
   /// The arrangements the window switches between by name (the view state `workspace`), the first one at the start,
   /// each with the panes it brings to the front. An arrangement is written in code, or (null) it is the file
   /// `shelves/workspaces/NAME.layout` (NAME in lower case), a layout as docking writes it: the same text as one kept below.
   final Map<String, (Arrangement?, List<String>)> workspaces;
+
+  /// When true, user tab/divider layout edits persist across restarts and project
+  /// switches in [WindowFile] and reset cleanly via `Reset Layout`.
+  final bool persist;
+
   @override
   State<Panes> createState() => _PanesState();
 }
 
 class _PanesState extends State<Panes> {
   late String _shown = widget.workspaces.keys.first;
-  late final _layout = DockingLayout(
-    root: widget.workspaces[_shown]!.$1!(_strip),
+  late final _layout = PreservingDockingLayout(
+    onStructureMutated: _onStructureMutated,
   );
   WorkspaceController? _ws;
 
@@ -45,34 +59,155 @@ class _PanesState extends State<Panes> {
   final _kept = <String, String>{};
   static const _ids = _Ids();
 
+  final _splitControllers = <MultiSplitViewController>{};
+  Timer? _persistTimer;
+
+  // Cached docking themes keyed by visual state so unrelated rebuilds keep
+  // InheritedWidget identity and avoid rebuilding every TabbedView/MultiSplitView.
+  (bool, bool, double)? _themeKey;
+  TabbedViewThemeData? _cachedTabsTheme;
+  MultiSplitViewThemeData? _cachedSplitTheme;
+
   /// The layout a workspace ships as, if it ships as a file.
   String? _shipped(String name) => shippedLayoutOf(name);
 
-  void _switch() {
+  static String? _persistKeyFor(String name) {
+    final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return safe.isEmpty ? null : 'WorkspaceLayout_$safe';
+  }
+
+  String? _persistedOf(String name) {
+    if (!widget.persist) return null;
+    final key = _persistKeyFor(name);
+    if (key == null) return null;
+    final raw = WindowFile.get(key);
+    return (raw != null && raw.isNotEmpty) ? raw : null;
+  }
+
+  bool _tryLoadLayout(String text) {
+    try {
+      _layout.load(layout: text, parser: _ids, builder: _Areas(this));
+      final needsStage = widget.panes.any((p) => p.name == 'Stage');
+      if (needsStage && _layout.findDockingItem('Stage') == null) {
+        return false;
+      }
+      return _layout.root != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _loadWorkspace(String name, {bool allowSaved = true}) {
+    final to = widget.workspaces[name];
+    if (to == null) return;
+    final kept = allowSaved ? (_kept[name] ?? _persistedOf(name)) : null;
+    if (kept != null && _tryLoadLayout(kept)) {
+      _kept[name] = kept;
+      return;
+    }
+    final shipped = to.$1 == null ? _shipped(name) : null;
+    if (shipped != null && _tryLoadLayout(shipped)) {
+      to.$2.forEach(_toFront);
+      return;
+    }
+    if (to.$1 != null) {
+      _layout.root = to.$1!(_strip);
+      to.$2.forEach(_toFront);
+    }
+  }
+
+  void _switch({bool syncTabs = true}) {
     final name = _ws!.viewOf('workspace', widget.workspaces.keys.first);
     final to = widget.workspaces[name];
     if (name == _shown || to == null) return;
     _overflowMenu.close();
-    final kept = _kept[name],
-        text = kept ?? (to.$1 == null ? _shipped(name) : null);
-    if (text == null && to.$1 == null) return; // a file that is not there
-    _kept[_shown] = _layout.stringify(parser: _ids);
+    final hasTarget =
+        _kept.containsKey(name) ||
+        _persistedOf(name) != null ||
+        to.$1 != null ||
+        _shipped(name) != null;
+    if (!hasTarget) return;
+    _captureCurrentLayout(persistNow: false);
     _shown = name;
-    if (text != null) {
-      _layout.load(layout: text, parser: _ids, builder: _Areas(this));
-    } else {
-      _layout.root = to.$1!(_strip);
+    _loadWorkspace(name);
+    _rebindSplitListeners();
+    if (syncTabs) _syncOpenTabs();
+  }
+
+  void _captureCurrentLayout({bool persistNow = true}) {
+    if (_layout.root == null || _dynamicPanes.isNotEmpty) return;
+    final text = _layout.stringify(parser: _ids);
+    if (text.isEmpty) return;
+    _kept[_shown] = text;
+    if (persistNow && widget.persist) {
+      final key = _persistKeyFor(_shown);
+      if (key != null && WindowFile.get(key) != text) {
+        WindowFile.set(key, text);
+      }
     }
-    // Only a workspace's first opening brings its panes to the front (a written layout does not say which tab is in
-    // front); after that it is as it was left.
-    if (kept == null) to.$2.forEach(_toFront);
+  }
+
+  void _schedulePersist() {
+    if (_dynamicPanes.isNotEmpty) return;
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _captureCurrentLayout(persistNow: true);
+    });
+  }
+
+  void _onStructureMutated() {
+    _overflowMenu.close();
+    _rebindSplitListeners();
+    _scheduleLabelSync();
+    _schedulePersist();
+    _syncOpenTabs();
+  }
+
+  void _onSplitResized() => _schedulePersist();
+
+  void _rebindSplitListeners() {
+    final current = <MultiSplitViewController>{};
+    void walk(DockingArea? area) {
+      if (area == null) return;
+      if (area is DockingRow) {
+        current.add(area.controller);
+      } else if (area is DockingColumn) {
+        current.add(area.controller);
+      }
+      if (area is DockingParentArea) {
+        for (var i = 0; i < area.childrenCount; i++) {
+          walk(area.childAt(i));
+        }
+      }
+    }
+
+    walk(_layout.root);
+    for (final old in _splitControllers.difference(current)) {
+      old.removeListener(_onSplitResized);
+    }
+    for (final added in current.difference(_splitControllers)) {
+      added.addListener(_onSplitResized);
+    }
+    _splitControllers
+      ..clear()
+      ..addAll(current);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWorkspace(_shown);
+    _rebindSplitListeners();
+    _layout.addListener(_onLayoutChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Subscribe to `view` so WorkspaceScope swaps always trigger didChangeDependencies.
-    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
+    // Subscribe only to `fronted` (not `view`) so high-frequency view updates
+    // like Stage zoom/pan or Inspector card folds never rebuild the Docking tree;
+    // WorkspaceScope swaps still fire didChangeDependencies because `ws != old.ws`.
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.fronted});
     if (ws == _ws) return;
     final hadPrev = _ws != null;
     _ws?.on[WorkspaceAspect.fronted]!.removeListener(_follow);
@@ -86,15 +221,16 @@ class _PanesState extends State<Panes> {
       _layoutResetCount = ws.layoutResetCount;
       final hadDynamic = _dynamicPanes.isNotEmpty;
       _dynamicPanes.clear();
-      _kept.clear();
+      if (!widget.persist) _kept.clear();
       final prevShown = _shown;
-      _switch();
+      _switch(syncTabs: false);
       if (hadDynamic && _shown == prevShown) {
-        _resetCurrentLayout();
+        _loadWorkspace(_shown, allowSaved: widget.persist);
+        _rebindSplitListeners();
       }
     } else {
       _layoutResetCount = ws.layoutResetCount;
-      _switch();
+      _switch(syncTabs: false);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncOpenTabs();
@@ -102,14 +238,13 @@ class _PanesState extends State<Panes> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _layout.addListener(_onLayoutChanged);
-  }
-
-  @override
   void dispose() {
+    _persistTimer?.cancel();
     _overflowMenu.close();
+    for (final ctrl in _splitControllers) {
+      ctrl.removeListener(_onSplitResized);
+    }
+    _splitControllers.clear();
     _layout.removeListener(_onLayoutChanged);
     _layout.dispose();
     _ws?.on[WorkspaceAspect.fronted]!.removeListener(_follow);
@@ -128,7 +263,10 @@ class _PanesState extends State<Panes> {
   final _overflowingStrips = <Object>{};
   bool _syncScheduled = false;
 
-  void _onLayoutChanged() => _scheduleLabelSync();
+  void _onLayoutChanged() {
+    _rebindSplitListeners();
+    _scheduleLabelSync();
+  }
 
   void _recordWidth(String paneName, double width) {
     final prev = _stripWidths[paneName];
@@ -146,7 +284,13 @@ class _PanesState extends State<Panes> {
     });
   }
 
+  /// Reads the active tab's width first because inactive tabs may still carry
+  /// stale widths from a strip they were previously dragged out of.
   double? _stripWidthOf(DockingTabs area) {
+    final sel = area.selectedIndex;
+    if (sel >= 0 && sel < area.childrenCount) {
+      if (_stripWidths['${area.childAt(sel).id}'] case final w?) return w;
+    }
     for (var i = 0; i < area.childrenCount; i++) {
       if (_stripWidths['${area.childAt(i).id}'] case final w?) return w;
     }
@@ -158,15 +302,18 @@ class _PanesState extends State<Panes> {
 
   static double _iconTabWidth(bool closable) => Shape.z(closable ? 42 : 28);
 
-  bool _isStripOverflowing(DockingTabs area) {
+  bool _isStripOverflowing(DockingTabs area, {bool wasOverflowing = false}) {
     final count = area.childrenCount;
     if (count <= 1) return false;
     final width = _stripWidthOf(area);
     if (width == null) return false;
-    final totalIcons = [
-      for (var i = 0; i < count; i++) _iconTabWidth(area.childAt(i).closable),
-    ].fold<double>(0, (a, b) => a + b);
-    return width < totalIcons + Shape.z(16);
+    var totalIcons = 0.0;
+    for (var i = 0; i < count; i++) {
+      totalIcons += _iconTabWidth(area.childAt(i).closable);
+    }
+    // 12px hysteresis prevents the overflow trigger from flickering near boundary.
+    final threshold = totalIcons + Shape.z(wasOverflowing ? 28 : 16);
+    return width < threshold;
   }
 
   Pane _paneById(String id) =>
@@ -179,7 +326,13 @@ class _PanesState extends State<Panes> {
     DockingTabs? tabs,
     DockingItem? item,
   ) {
-    if (tabs == null || !_isStripOverflowing(tabs)) return const [];
+    if (tabs == null ||
+        !_isStripOverflowing(
+          tabs,
+          wasOverflowing: _overflowingStrips.contains(tabs),
+        )) {
+      return const [];
+    }
     final btnRest = BoxDecoration(
       color: DarkGrey.transparent,
       borderRadius: Shape.round(WindowTokens.chipRadius),
@@ -241,12 +394,22 @@ class _PanesState extends State<Panes> {
       if (area is DockingTabs) {
         final count = area.childrenCount;
         final width = _stripWidthOf(area);
-        final totalFull = [
-          for (var i = 0; i < count; i++)
-            _fullTabWidth('${area.childAt(i).id}', area.childAt(i).closable),
-        ].fold<double>(0, (a, b) => a + b);
-        if (_isStripOverflowing(area)) nextOverflowing.add(area);
-        final showAll = count <= 1 || (width != null && width >= totalFull + 8);
+        var totalFull = 0.0;
+        var currentlyNamed = true;
+        for (var i = 0; i < count; i++) {
+          final child = area.childAt(i);
+          totalFull += _fullTabWidth('${child.id}', child.closable);
+          if (child.name == null) currentlyNamed = false;
+        }
+        final wasOverflowing = _overflowingStrips.contains(area);
+        if (_isStripOverflowing(area, wasOverflowing: wasOverflowing)) {
+          nextOverflowing.add(area);
+        }
+        // Hysteresis avoids label/icon oscillation during divider drags.
+        final showAll =
+            count <= 1 ||
+            (width != null &&
+                width >= totalFull + (currentlyNamed ? 0 : Shape.z(12)));
         for (var i = 0; i < count; i++) {
           final item = area.childAt(i);
           final want = showAll ? '${item.id}' : null;
@@ -276,17 +439,17 @@ class _PanesState extends State<Panes> {
   }
 
   void _resetCurrentLayout() {
+    _persistTimer?.cancel();
     _overflowMenu.close();
     final to = widget.workspaces[_shown];
     if (to == null) return;
     _kept.remove(_shown);
-    final text = to.$1 == null ? _shipped(_shown) : null;
-    if (text != null) {
-      _layout.load(layout: text, parser: _ids, builder: _Areas(this));
-    } else if (to.$1 != null) {
-      _layout.root = to.$1!(_strip);
+    if (widget.persist) {
+      final key = _persistKeyFor(_shown);
+      if (key != null) WindowFile.set(key, null);
     }
-    to.$2.forEach(_toFront);
+    _loadWorkspace(_shown, allowSaved: false);
+    _rebindSplitListeners();
     _syncOpenTabs();
   }
 
@@ -340,13 +503,11 @@ class _PanesState extends State<Panes> {
             _layout.findDockingTabsWithItem(onPane) ??
             _layout.findDockingItem(onPane);
         if (target != null && target != existing) {
-          _preservingWeights(() {
-            _layout.moveItem(
-              draggedItem: existing,
-              targetArea: target,
-              dropIndex: target is DockingTabs ? target.childrenCount : 1,
-            );
-          }, ignoreId: pane.name);
+          _layout.moveItem(
+            draggedItem: existing,
+            targetArea: target,
+            dropIndex: target is DockingTabs ? target.childrenCount : 1,
+          );
         }
       }
       _toFront(pane.name);
@@ -375,13 +536,11 @@ class _PanesState extends State<Panes> {
           _layout.findDockingTabsWithItem('Stage') ??
           _layout.findDockingItem('Stage');
       if (stageTarget != null) {
-        _preservingWeights(() {
-          _layout.addItemOn(
-            newItem: _item(pane, closable: true),
-            targetArea: stageTarget,
-            dropPosition: DropPosition.bottom,
-          );
-        }, ignoreId: pane.name);
+        _layout.addItemOn(
+          newItem: _item(pane, closable: true),
+          targetArea: stageTarget,
+          dropPosition: DropPosition.bottom,
+        );
         _toFront(pane.name);
         _syncOpenTabs();
         return;
@@ -395,129 +554,20 @@ class _PanesState extends State<Panes> {
         _layout.findDockingTabsWithItem('Inspector') ??
         _layout.findDockingItem('Stage');
     if (target == null) return;
-    _preservingWeights(() {
-      _layout.addItemOn(
-        newItem: _item(pane, closable: true),
-        targetArea: target,
-        dropIndex: target is DockingTabs ? target.childrenCount : 1,
-      );
-    }, ignoreId: pane.name);
+    _layout.addItemOn(
+      newItem: _item(pane, closable: true),
+      targetArea: target,
+      dropIndex: target is DockingTabs ? target.childrenCount : 1,
+    );
     _toFront(pane.name);
     _syncOpenTabs();
   }
 
-  // docking 1.16.2's AddItem/RemoveItem drops weight on rebuilt splits; snapshot
-  // weights by canonical descendant-pane signatures and restore only matching splits.
   bool _interceptClose(DockingItem item) {
+    _overflowMenu.close();
     _dynamicPanes.remove(item.id);
-    _preservingWeights(
-      () => _layout.removeItem(item: item),
-      ignoreId: item.id?.toString(),
-    );
-    _syncOpenTabs();
+    _layout.removeItem(item: item);
     return false;
-  }
-
-  void _preservingWeights(void Function() mutate, {String? ignoreId}) {
-    final before = _layout.root;
-    final weights = <(bool, String), List<(String, double?)>>{};
-    if (before != null) {
-      _recordWeights(before, weights, ignoreId: ignoreId);
-    }
-    mutate();
-    final after = _layout.root;
-    if (after != null && weights.isNotEmpty) {
-      if (_restoreWeights(after, weights, ignoreId: ignoreId)) {
-        _layout.rebuild();
-      }
-    }
-  }
-
-  static String _signature(DockingArea area, {String? ignoreId}) {
-    final ids = <String>[];
-    void walk(DockingArea node) {
-      if (node is DockingItem) {
-        final id = '${node.id}';
-        if (id != ignoreId) ids.add(id);
-      } else if (node is DockingParentArea) {
-        for (var i = 0; i < node.childrenCount; i++) {
-          walk(node.childAt(i));
-        }
-      }
-    }
-
-    walk(area);
-    ids.sort();
-    return ids.join('\x00');
-  }
-
-  static void _recordWeights(
-    DockingArea area,
-    Map<(bool, String), List<(String, double?)>> out, {
-    String? ignoreId,
-  }) {
-    if (area is DockingRow || area is DockingColumn) {
-      final parent = area as DockingParentArea;
-      final parentSig = _signature(area, ignoreId: ignoreId);
-      if (parentSig.isNotEmpty) {
-        out[(area is DockingRow, parentSig)] = [
-          for (var i = 0; i < parent.childrenCount; i++)
-            (
-              _signature(parent.childAt(i), ignoreId: ignoreId),
-              parent.childAt(i).weight,
-            ),
-        ];
-      }
-      for (var i = 0; i < parent.childrenCount; i++) {
-        _recordWeights(parent.childAt(i), out, ignoreId: ignoreId);
-      }
-    }
-  }
-
-  static bool _restoreWeights(
-    DockingArea area,
-    Map<(bool, String), List<(String, double?)>> weights, {
-    String? ignoreId,
-  }) {
-    var restored = false;
-    if (area is DockingRow || area is DockingColumn) {
-      final parent = area as DockingParentArea;
-      final parentSig = _signature(area, ignoreId: ignoreId);
-      final saved = weights[(area is DockingRow, parentSig)];
-      if (saved != null && saved.length == parent.childrenCount) {
-        var allMatch = true;
-        var sum = 0.0;
-        var weightedCount = 0;
-        for (var i = 0; i < parent.childrenCount; i++) {
-          final child = parent.childAt(i);
-          if (_signature(child, ignoreId: ignoreId) != saved[i].$1) {
-            allMatch = false;
-            break;
-          }
-          final w = saved[i].$2;
-          if (w != null && w.isFinite && w > 0 && child.size == null) {
-            sum += w;
-            weightedCount++;
-          }
-        }
-        if (allMatch && weightedCount > 0 && sum > 0) {
-          for (var i = 0; i < parent.childrenCount; i++) {
-            final child = parent.childAt(i);
-            final w = saved[i].$2;
-            if (w != null && w.isFinite && w > 0 && child.size == null) {
-              _setAreaWeight(child, w / sum);
-              restored = true;
-            }
-          }
-        }
-      }
-      for (var i = 0; i < parent.childrenCount; i++) {
-        if (_restoreWeights(parent.childAt(i), weights, ignoreId: ignoreId)) {
-          restored = true;
-        }
-      }
-    }
-    return restored;
   }
 
   void _toFront(String s) {
@@ -554,6 +604,11 @@ class _PanesState extends State<Panes> {
             !p.iconOnly &&
             name != 'Stage' &&
             name != 'Tool Panel');
+    // Build the pane's widget subtree once and isolate repaints so divider
+    // drags and tab hover previews never rebuild or repaint heavy panel content.
+    final paneBody = RepaintBoundary(
+      child: Panel(child: p.build()).withPaneSummary(p.paneSummary),
+    );
     late final DockingItem item;
     item = DockingItem(
       id: name,
@@ -584,49 +639,11 @@ class _PanesState extends State<Panes> {
           ActionHint.drag('dock'),
         ]);
       },
-      widget: LayoutBuilder(
-        builder: (context, box) {
-          _recordWidth(name, box.maxWidth);
-          return DragTarget<Pane>(
-            onWillAcceptWithDetails: (d) =>
-                d.data.name != name && name != 'Tool Panel',
-            onAcceptWithDetails: (d) => _ws?.openDockTab(d.data, onPane: name),
-            builder: (context, incoming, _) => Stack(
-              fit: StackFit.expand,
-              children: [
-                Panel(child: p.build()).withPaneSummary(p.paneSummary),
-                if (incoming.isNotEmpty)
-                  IgnorePointer(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: WindowTokens.accent.withValues(alpha: 0.10),
-                        border: Border.all(
-                          color: WindowTokens.accent,
-                          width: 2,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: Shape.s(10),
-                          vertical: Shape.s(5),
-                        ),
-                        decoration: BoxDecoration(
-                          color: WindowTokens.card,
-                          borderRadius: Shape.round(6),
-                          border: Border.all(color: WindowTokens.accent),
-                        ),
-                        child: Text(
-                          'Drop to dock "${incoming.first!.name}" here',
-                          style: TextStyles.name(Grey.g95),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
+      widget: _PaneSlot(
+        name: name,
+        onWidth: (w) => _recordWidth(name, w),
+        onAccept: (incoming) => _ws?.openDockTab(incoming, onPane: name),
+        child: paneBody,
       ),
       size: size,
       weight: weight,
@@ -638,24 +655,96 @@ class _PanesState extends State<Panes> {
     return item;
   }
 
+  void _ensureThemes() {
+    final key = (Grey.light, Forms.worn.plainTabs, Shape.z(1.0));
+    if (_themeKey == key &&
+        _cachedTabsTheme != null &&
+        _cachedSplitTheme != null) {
+      return;
+    }
+    _themeKey = key;
+    _cachedTabsTheme = paneTabsTheme();
+    _cachedSplitTheme = MultiSplitViewThemeData(
+      dividerThickness: WindowTokens.gutter * 2,
+      dividerPainter: DividerPainters.background(
+        color: WindowTokens.ground,
+        highlightedColor: WindowTokens.accentInk,
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => TabbedViewTheme(
-    data: paneTabsTheme(),
-    child: MultiSplitViewTheme(
-      data: MultiSplitViewThemeData(
-        dividerThickness: WindowTokens.gutter * 2,
-        dividerPainter: DividerPainters.background(
-          color: WindowTokens.ground,
-          highlightedColor: WindowTokens.accentInk,
+  Widget build(BuildContext context) {
+    _ensureThemes();
+    return TabbedViewTheme(
+      data: _cachedTabsTheme!,
+      child: MultiSplitViewTheme(
+        data: _cachedSplitTheme!,
+        child: Docking(
+          layout: _layout,
+          onItemSelection: (_) => _overflowMenu.close(),
+          itemCloseInterceptor: _interceptClose,
+          dockingButtonsBuilder: _tabStripButtons,
+          maximizableItem: false,
+          maximizableTab: false,
+          maximizableTabsArea: false,
         ),
       ),
-      child: Docking(
-        layout: _layout,
-        itemCloseInterceptor: _interceptClose,
-        dockingButtonsBuilder: _tabStripButtons,
-        maximizableItem: false,
-        maximizableTab: false,
-        maximizableTabsArea: false,
+    );
+  }
+}
+
+/// Hosts a cached pane body inside a zero-rebuild width observer + drop target.
+class _PaneSlot extends StatelessWidget {
+  const _PaneSlot({
+    required this.name,
+    required this.onWidth,
+    required this.onAccept,
+    required this.child,
+  });
+
+  final String name;
+  final ValueChanged<double> onWidth;
+  final ValueChanged<Pane> onAccept;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PaneWidthObserver(
+    onWidth: onWidth,
+    child: DragTarget<Pane>(
+      onWillAcceptWithDetails: (d) =>
+          d.data.name != name && name != 'Tool Panel',
+      onAcceptWithDetails: (d) => onAccept(d.data),
+      builder: (context, incoming, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          if (incoming.isNotEmpty)
+            IgnorePointer(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: WindowTokens.accent.withValues(alpha: 0.10),
+                  border: Border.all(color: WindowTokens.accent, width: 2),
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(10),
+                    vertical: Shape.s(5),
+                  ),
+                  decoration: BoxDecoration(
+                    color: WindowTokens.card,
+                    borderRadius: Shape.round(6),
+                    border: Border.all(color: WindowTokens.accent),
+                  ),
+                  child: Text(
+                    'Drop to dock "${incoming.first!.name}" here',
+                    style: TextStyles.name(Grey.g95),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     ),
   );
@@ -784,12 +873,6 @@ TabbedViewThemeData paneTabsTheme() {
 /// A pane's name is its id in a written layout.
 class _Ids with LayoutParserMixin {
   const _Ids();
-}
-
-// multi_split_view 2.4 / docking 1.16 expose no public in-place weight setter without rebuilding and discarding keepAlive panes.
-void _setAreaWeight(DockingArea area, double weight) {
-  // ignore: invalid_use_of_internal_member
-  area.updateWeight(weight);
 }
 
 /// Builds a written layout's panes back from their names.

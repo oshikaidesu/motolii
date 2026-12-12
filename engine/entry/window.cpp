@@ -205,19 +205,32 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
   Stage& s = *m->s;
   if (w < 16 || h < 16 || scale <= 0.0)
     return s.desk.w = 0, m->render_thread.changed = true, 0;
-  // Make the output again at its new size.
+  // Make the output again at its new size without blanking the live texture:
+  // allocate the replacement first and keep the last completed buffer in
+  // `deskPrev` until the new `desk` finishes its first frame (`front >= 0`).
   if (!m->live->desk || s.desk.w != (uint32_t)w || s.desk.h != (uint32_t)h) {
-    Live* was = nullptr;
+    Live* opened = live_open(s, (uint32_t)w, (uint32_t)h);
+    if (!opened) return 0;
+    Live* dropNow = nullptr;
     {
       std::lock_guard<std::mutex> hold(m->live_lock);
-      was = m->live->desk;
-      m->live->desk = nullptr;
+      Live* prev = m->live->desk;
+      const uint64_t prevFrames =
+          prev ? prev->frames.load()
+               : (m->live->deskPrev ? m->live->deskPrev->frames.load() : 0ull);
+      // Keep `frames` monotonic across resizes so Flutter's LiveTexture.check()
+      // never fires a spurious frame notification while `opened->front == -1`.
+      opened->frames.store(prevFrames);
       for (auto& f : m->live->flight) f.deskSlot = -1;
+      if (prev && prev->front.load() >= 0) {
+        dropNow = m->live->deskPrev;
+        m->live->deskPrev = prev;
+      } else {
+        dropNow = prev;
+      }
+      m->live->desk = opened;
     }
-    live_close(s, was);
-    Live* opened = live_open(s, (uint32_t)w, (uint32_t)h);
-    std::lock_guard<std::mutex> hold(m->live_lock);
-    m->live->desk = opened;
+    if (dropNow) live_close(s, dropNow);
   }
   if (!m->live->desk) {
     s.desk.w = 0, s.desk.h = 0;
@@ -257,13 +270,23 @@ int view_camera_is(Motolii* m, const char* word) {
 void* motolii_desk_front(Motolii* m) {
   if (!m) return nullptr;
   std::lock_guard<std::mutex> hold(m->live_lock);
-  return m->live && m->live->desk ? front_of(m->live->desk) : nullptr;
+  if (!m->live) return nullptr;
+  if (m->live->desk) {
+    if (void* p = front_of(m->live->desk)) return p;
+  }
+  if (m->live->deskPrev) {
+    if (void* p = front_of(m->live->deskPrev)) return p;
+  }
+  return nullptr;
 }
 // Returns how many frames of the preview have been finished.
 unsigned long long motolii_desk_frames(Motolii* m) {
   if (!m) return 0;
   std::lock_guard<std::mutex> hold(m->live_lock);
-  return m->live && m->live->desk ? m->live->desk->frames.load() : 0;
+  if (!m->live) return 0;
+  if (m->live->desk) return m->live->desk->frames.load();
+  if (m->live->deskPrev) return m->live->deskPrev->frames.load();
+  return 0;
 }
 // Sets whether playback loops and returns the new state. A negative on only
 // asks. The answer is given at once and not queued behind the render thread's

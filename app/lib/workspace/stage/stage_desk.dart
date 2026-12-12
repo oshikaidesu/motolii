@@ -23,6 +23,18 @@ class StageDesk {
   int _epoch = 0;
   StageViewport? _toldDesk;
   double? _toldDpr;
+  int? _sentWidth;
+  int? _sentHeight;
+
+  // Single-flight coalescing + resize throttle so sliding a pane divider never
+  // piles up GPU desk reallocations, while same-size pan/zoom runs at full VSync.
+  bool _inFlight = false;
+  (StageViewport, double)? _pending;
+  Timer? _resizeTimer;
+  DateTime? _lastResizeSent;
+
+  static const _resizeThrottle = Duration(milliseconds: 48);
+
   void follow(
     WorkspaceController ws,
     StageViewport v, {
@@ -34,8 +46,16 @@ class StageDesk {
       _epoch++;
       id = null;
       _toldDesk = null;
+      _toldDpr = null;
+      _sentWidth = null;
+      _sentHeight = null;
       _toldPick = null;
       _toldOverlay = null;
+      _inFlight = false;
+      _pending = null;
+      _resizeTimer?.cancel();
+      _resizeTimer = null;
+      _lastResizeSent = null;
       _link.adopt(ws);
     }
     if (!textured || (v == _toldDesk && dpr == _toldDpr)) {
@@ -45,29 +65,83 @@ class StageDesk {
     _toldDpr = dpr;
     _link.adopt(ws);
     if (!_link.attached) return;
-    final epoch = _epoch;
-    void sendDesk() {
-      if (!alive() ||
-          epoch != _epoch ||
-          !_link.attached ||
-          _toldDesk != v ||
-          _toldDpr != dpr) {
+
+    final nextW = (v.area.width * dpr).round();
+    final nextH = (v.area.height * dpr).round();
+    final isResize =
+        _sentWidth != null &&
+        _sentHeight != null &&
+        (nextW != _sentWidth || nextH != _sentHeight);
+
+    _pending = (v, dpr);
+    if (id == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _pump());
+      return;
+    }
+    if (isResize) {
+      final now = DateTime.now();
+      final elapsed = _lastResizeSent == null
+          ? _resizeThrottle
+          : now.difference(_lastResizeSent!);
+      if (elapsed < _resizeThrottle) {
+        _resizeTimer ??= Timer(_resizeThrottle - elapsed, () {
+          _resizeTimer = null;
+          _pump();
+        });
         return;
       }
-      final ticket = _link.draw(
-        (v.area.width * dpr).round(),
-        (v.area.height * dpr).round(),
-        (v.origin.dx - v.area.left) * dpr,
-        (v.origin.dy - v.area.top) * dpr,
-        v.scale * dpr,
-        dpr,
-      );
-      // Event-driven ticket completion instead of per-frame scheduleFrameCallback polling.
-      unawaited(
-        _link
-            .answered(ticket)
-            .then((ans) {
-              if (!alive() || epoch != _epoch || ans.$1 == 0) return;
+    }
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    _pump();
+  }
+
+  void _pump() {
+    if (_inFlight || !alive() || !_link.attached) return;
+    final next = _pending;
+    if (next == null) return;
+    final (v, dpr) = next;
+    final w = (v.area.width * dpr).round();
+    final h = (v.area.height * dpr).round();
+    final isResize =
+        _sentWidth != null &&
+        _sentHeight != null &&
+        (w != _sentWidth || h != _sentHeight);
+    if (isResize && _lastResizeSent != null) {
+      final elapsed = DateTime.now().difference(_lastResizeSent!);
+      if (elapsed < _resizeThrottle) {
+        _resizeTimer ??= Timer(_resizeThrottle - elapsed, () {
+          _resizeTimer = null;
+          _pump();
+        });
+        return;
+      }
+    }
+
+    _pending = null;
+    _inFlight = true;
+    if (isResize) _lastResizeSent = DateTime.now();
+    _sentWidth = w;
+    _sentHeight = h;
+
+    final epoch = _epoch;
+    final ticket = _link.draw(
+      w,
+      h,
+      (v.origin.dx - v.area.left) * dpr,
+      (v.origin.dy - v.area.top) * dpr,
+      v.scale * dpr,
+      dpr,
+    );
+    // Event-driven ticket completion instead of per-frame scheduleFrameCallback polling.
+    unawaited(
+      _link
+          .answered(ticket)
+          .then((ans) {
+            if (epoch != _epoch) return;
+            _inFlight = false;
+            if (!alive()) return;
+            if (ans.$1 != 0) {
               _toldPick = null;
               _toldOverlay = null;
               if (id == null) {
@@ -82,18 +156,13 @@ class StageDesk {
                       .catchError((Object _) {}),
                 );
               }
-            })
-            .catchError((Object _) {}),
-      );
-    }
-
-    // Once the desk texture exists, push pan/zoom updates immediately so
-    // the GPU frame never lags a frame behind pointer input.
-    if (id != null) {
-      sendDesk();
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) => sendDesk());
-    }
+            }
+            if (_pending != null) _pump();
+          })
+          .catchError((Object _) {
+            if (epoch == _epoch) _inFlight = false;
+          }),
+    );
   }
 
   // With the engine drawing the pane: tells it which layer is selected and which is hovered whenever they change.
@@ -117,7 +186,15 @@ class StageDesk {
   /// Back to the engine's own stage view.
   void release() {
     _epoch++;
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    _inFlight = false;
+    _pending = null;
+    _lastResizeSent = null;
     _toldDesk = null;
+    _toldDpr = null;
+    _sentWidth = null;
+    _sentHeight = null;
     _toldPick = null;
     _toldOverlay = null;
     id = null;

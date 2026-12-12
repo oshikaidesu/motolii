@@ -822,6 +822,7 @@ class _Window extends StatelessWidget {
         child: Panes(
           panes: WorkspaceScope.read(context).panes,
           workspaces: workspaces,
+          persist: true,
         ),
       ),
       const ActionHintBar(),

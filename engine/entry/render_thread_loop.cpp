@@ -256,6 +256,20 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       };
       const auto had = finished();
       const bool ready = !m->live || live_ready(*m->s, m->live);
+      // Once a newly resized desk has presented its first completed frame,
+      // release the standby previous desk buffer cleanly outside live_lock.
+      if (m->live && m->live->desk && m->live->desk->front.load() >= 0 &&
+          m->live->deskPrev) {
+        Live* retiredDesk = nullptr;
+        {
+          std::lock_guard<std::mutex> hold(m->live_lock);
+          if (m->live->desk && m->live->desk->front.load() >= 0) {
+            retiredDesk = m->live->deskPrev;
+            m->live->deskPrev = nullptr;
+          }
+        }
+        if (retiredDesk) live_close(*m->s, retiredDesk);
+      }
       // Publish deferred Stage overlay bounds in lockstep with GPU frame
       // completion so pixels and Flutter chrome never diverge by a frame.
       if (m->live) snapshot_commit_through(m, m->live->completedSyncSeq);
@@ -572,12 +586,19 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     }
     Live* live = nullptr;
     Live* desk = nullptr;
+    Live* deskPrev = nullptr;
     {
       std::lock_guard<std::mutex> hold(m->live_lock);
       live = m->live;
       m->live = nullptr;
-      if (live) desk = live->desk, live->desk = nullptr;
+      if (live) {
+        desk = live->desk;
+        deskPrev = live->deskPrev;
+        live->desk = nullptr;
+        live->deskPrev = nullptr;
+      }
     }
+    if (deskPrev) live_close(*m->s, deskPrev);
     if (desk) live_close(*m->s, desk);
     if (live) live_close(*m->s, live);
     if (m->playback.cache.target)
