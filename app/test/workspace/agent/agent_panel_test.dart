@@ -19,6 +19,7 @@ import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';
+import 'package:motolii/workspace/agent/agent_sign_in.dart' show SignInWay;
 
 const _validSvg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
@@ -622,6 +623,70 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('agent-new-thread')));
         await tester.pump();
         expect(find.text('New Thread'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'header account button opens and closes existing ACP sign-in card on demand',
+      (tester) async {
+        final session =
+            AcpChatSession(
+                'Claude Code',
+                const AcpAgentConfig(command: 'echo'),
+                tmp.path,
+                line: const ['claude'],
+              )
+              ..starting = false
+              ..ways = [
+                SignInWay({
+                  'id': 'claude-login',
+                  'name': 'Log in with Claude',
+                  'description': 'Authenticate via browser',
+                  'type': 'terminal',
+                }),
+              ];
+        addTearDown(session.dispose);
+
+        await tester.pumpWidget(
+          _wrap(
+            AgentPane(
+              previewSession: session,
+              previewOwnFolder: tmp.path,
+              previewSituation: 'Scene · 0.00s',
+            ),
+            width: 240,
+            height: 520,
+          ),
+        );
+        await tester.pump();
+
+        final signInBtn = find.byKey(const ValueKey('agent-sign-in'));
+        expect(signInBtn, findsOneWidget);
+        expect(find.text('Sign in to Claude Code'), findsNothing);
+
+        // Open sign-in card on demand from header (even when not blocked by auth_required).
+        await tester.tap(signInBtn);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Sign in to Claude Code'), findsOneWidget);
+        expect(find.text('Log in with Claude'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
+
+        // Close via Close action button.
+        await tester.tap(find.text('Close'));
+        await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsNothing);
+
+        // Toggle open & closed via the header button itself.
+        await tester.tap(signInBtn);
+        await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsOneWidget);
+        await tester.tap(signInBtn);
+        await tester.pump();
+        expect(find.text('Sign in to Claude Code'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();

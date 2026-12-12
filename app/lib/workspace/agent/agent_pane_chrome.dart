@@ -19,6 +19,7 @@ extension _AgentPaneChrome on _AgentPaneState {
             if (i > 0) SizedBox(width: Shape.s(4)),
             Pressable(
               onTap: () {
+                _refresh(() => _showSignIn = false);
                 _activeIndex.value = i;
                 _syncMcpFor(s);
               },
@@ -425,11 +426,26 @@ extension _AgentPaneChrome on _AgentPaneState {
       talk!.agentName,
       leading: _sessionIcon(talk, size: Shape.z(14), color: Grey.g91),
       trailing: [
+        if (talk.line.isNotEmpty ||
+            talk.ways.isNotEmpty ||
+            talk.needsSignIn) ...[
+          IconPress(
+            _headerGlyph(AppGlyphs.person),
+            key: const ValueKey('agent-sign-in'),
+            tip: 'Sign in / Account',
+            on: talk.needsSignIn || _showSignIn,
+            onTap: talk.needsSignIn
+                ? null
+                : () => _refresh(() => _showSignIn = !_showSignIn),
+          ),
+          SizedBox(width: Shape.s(2)),
+        ],
         IconPress(
           _headerGlyph(AppGlyphs.plus),
           key: const ValueKey('agent-new-thread'),
           tip: 'New thread',
           onTap: () => _refresh(() {
+            _showSignIn = false;
             _addingThread = true;
             _choosing = true;
           }),
@@ -437,6 +453,7 @@ extension _AgentPaneChrome on _AgentPaneState {
         SizedBox(width: Shape.s(2)),
         _switchTrigger(
           onTap: () => _refresh(() {
+            _showSignIn = false;
             _addingThread = false;
             _choosing = true;
           }),

@@ -77,12 +77,15 @@ Widget signInCard(
   BuildContext context,
   AcpChatSession talk, {
   VoidCallback? onSwitchAgent,
-}) => _SignInCard(talk: talk, onSwitchAgent: onSwitchAgent);
+  VoidCallback? onDismiss,
+}) =>
+    _SignInCard(talk: talk, onSwitchAgent: onSwitchAgent, onDismiss: onDismiss);
 
 class _SignInCard extends StatefulWidget {
-  const _SignInCard({required this.talk, this.onSwitchAgent});
+  const _SignInCard({required this.talk, this.onSwitchAgent, this.onDismiss});
   final AcpChatSession talk;
   final VoidCallback? onSwitchAgent;
+  final VoidCallback? onDismiss;
   @override
   State<_SignInCard> createState() => _SignInCardState();
 }
@@ -134,8 +137,10 @@ class _SignInCardState extends State<_SignInCard> {
             talk.signingIn
                 ? 'Finish signing in in the window that opened. Motolii will reconnect automatically.'
                 : talk.ways.isEmpty
-                ? '${talk.agentName} needs authentication before starting a session. '
-                      'Sign in with its CLI in Terminal, then click Retry.'
+                ? (talk.needsSignIn
+                      ? '${talk.agentName} needs authentication before starting a session. '
+                            'Sign in with its CLI in Terminal, then click Retry.'
+                      : 'Sign in or switch accounts for ${talk.agentName} in Terminal, then click Retry.')
                 : 'Choose how to authenticate with ${talk.agentName}:',
             style: TextStyles.name(Grey.g76, 11, null, 1.4),
           ),
@@ -181,7 +186,9 @@ class _SignInCardState extends State<_SignInCard> {
                   ],
                 ),
               ),
-            Row(
+            Wrap(
+              spacing: Shape.s(6),
+              runSpacing: Shape.s(4),
               children: [
                 Forms.worn.action(
                   context,
@@ -190,13 +197,16 @@ class _SignInCardState extends State<_SignInCard> {
                     talk.starting ? null : () => talk.retry(),
                   ),
                 ),
-                if (widget.onSwitchAgent != null) ...[
-                  SizedBox(width: Shape.s(6)),
+                if (widget.onSwitchAgent != null)
                   Forms.worn.action(
                     context,
                     ActionSpec('Switch Agent', widget.onSwitchAgent!),
                   ),
-                ],
+                if (widget.onDismiss != null)
+                  Forms.worn.action(
+                    context,
+                    ActionSpec('Close', widget.onDismiss!),
+                  ),
               ],
             ),
           ],
