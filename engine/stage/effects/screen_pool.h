@@ -132,6 +132,7 @@ struct StageFxCache {
   // Stage-shared copy (adaptive box filter) and linear<->sRGB tone passes
   // (`placeTone[0]` = sRGB->linear, `placeTone[1]` = linear->sRGB).
   std::unique_ptr<DawnPass> placeCopy;
+  std::unique_ptr<DawnPass> placeRect;
   std::unique_ptr<DawnPass> placeTone[2];
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   WGPUTexture probeClearTex = nullptr;
@@ -171,6 +172,14 @@ bool screen_copy_shared(
     Stage& s, SharedImage& src, SharedImage& dst,
     SharedImageOrigin out_origin = SharedImageOrigin::TopLeft,
     const int viewport[4] = nullptr, bool clearDst = true);
+// Places `src` into arbitrary sub-rect `(x, y, w, h)` of `dst` (top-left px),
+// cropping UV cleanly when the rect extends outside `dst` instead of squashing.
+bool screen_place_texture(Stage& s, WGPUTexture src, WGPUTexture dst, float x,
+                          float y, float w, float h, bool clearDst, bool flipY);
+bool screen_place_shared(
+    Stage& s, SharedImage& src, SharedImage& dst,
+    SharedImageOrigin out_origin, float x, float y, float w, float h,
+    bool clearDst = true);
 
 // Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with
 // `screen_pool_release_target`.

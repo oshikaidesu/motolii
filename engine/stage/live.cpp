@@ -640,23 +640,29 @@ void live_draw(Stage& s, Live* l) {
   Texture* const wasInto = s.drawTarget;
   if (!hasOver)
     s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
-  auto prevOver = s.over;
   if (placed) {
     const int j = desk->next;
-    const int atTopLeft[4] = {(int)std::lround(s.desk.x),
-                              (int)std::lround(s.desk.y),
-                              (int)std::lround(s.w * s.desk.scale),
-                              (int)std::lround(s.h * s.desk.scale)};
+    const float rx = (float)s.desk.x;
+    const float ry = (float)s.desk.y;
+    const float rw = (float)(s.w * s.desk.scale);
+    const float rh = (float)(s.h * s.desk.scale);
     // Render the full off-stage pasteboard workspace into `desk->target[j]`
-    // first so scroll/emaki artworks outside the composition stay visible even
-    // when stage post-processing (`vizOver`) is active, then composite `vizOut`
-    // over the composition rect without clearing the surrounding pasteboard.
-    s.over = [&s, desk, j, prevOver] {
-      if (prevOver) prevOver();
+    // via a standalone Filament pass (outside the main beginFrame/endFrame so
+    // `s.view` never collides with itself), then place `vizOut` into the exact
+    // composition sub-rect with UV cropping so zoom/pan never distorts it.
+    s.vizLastly = [&s, desk, j, rx, ry, rw, rh] {
       RenderTarget* savedRt = s.view->getRenderTarget();
+      const auto savedBlend = s.view->getBlendMode();
       desk_lay(s, true);
+      if (s.continuousRasterize && s.scene && s.camera) {
+        // Re-rasterize screen-space vector shapes/text against the widened desk
+        // camera & viewport so artwork extending onto the pasteboard is not
+        // cropped to the composition rect.
+        s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
+      }
+      s.view->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
       s.view->setRenderTarget(desk->target[j]);
-      s.renderer->render(s.view);
+      s.renderer->renderStandaloneView(s.view);
       if (s.hasOverlay && s.view_overlay) {
         const auto clearWas = s.renderer->getClearOptions();
         auto overlayClear = clearWas;
@@ -666,27 +672,30 @@ void live_draw(Stage& s, Live* l) {
         s.view_overlay->setRenderTarget(desk->target[j]);
         s.view_overlay->setViewport(s.view->getViewport());
         s.view_overlay->setCamera(&s.view->getCamera());
-        s.renderer->render(s.view_overlay);
+        s.renderer->renderStandaloneView(s.view_overlay);
         s.renderer->setClearOptions(clearWas);
       }
+      filament_sync_submit(s);
       s.view->setRenderTarget(savedRt);
+      s.view->setBlendMode(savedBlend);
       desk_lay(s, false);
-    };
-    s.vizLastly = [&s, desk, j, atTopLeft] {
       if (s.vizOut && desk->sharedImg[j]) {
-        screen_copy_shared(s, *s.vizOut, *desk->sharedImg[j],
-                           SharedImageOrigin::TopLeft, atTopLeft,
-                           /*clearDst=*/false);
+        screen_place_shared(s, *s.vizOut, *desk->sharedImg[j],
+                            SharedImageOrigin::TopLeft, rx, ry, rw, rh,
+                            /*clearDst=*/false);
       }
     };
   }
   if (!hasOver) {
     s.view->setRenderTarget(s.out);
   }
-  s.view->setBlendMode(s.transparentStage ? filament::View::BlendMode::TRANSLUCENT
-                                          : filament::View::BlendMode::OPAQUE);
+  // When drawing directly into the desk pasteboard (`desk && !placed`), keep
+  // the surround transparent so Flutter's StageTokens.surround / checkerboard
+  // shows cleanly outside the composition instead of solid black.
+  s.view->setBlendMode((s.transparentStage || (desk && !placed))
+                           ? filament::View::BlendMode::TRANSLUCENT
+                           : filament::View::BlendMode::OPAQUE);
   const bool drew = draw(s, nullptr, false);
-  s.over = std::move(prevOver);
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
   if (!drew) {
@@ -755,15 +764,15 @@ void live_draw(Stage& s, Live* l) {
 void live_show(Stage& s, Live* l, WGPUTexture frameTexture) {
   if (!s.dawn || !frameTexture) return;
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  DawnPass* copy = screen_shared_copy(s);
-  if (!copy) return;
   if (desk) {
-    const int vp[4] = {(int)std::lround(s.desk.x), (int)std::lround(s.desk.y),
-                       (int)std::lround(s.w * s.desk.scale),
-                       (int)std::lround(s.h * s.desk.scale)};
-    copy->draw(*s.dawn, &frameTexture, 1, desk->shared[desk->next], nullptr, 0,
-               true, false, vp);
+    screen_place_texture(s, frameTexture, desk->shared[desk->next],
+                         (float)s.desk.x, (float)s.desk.y,
+                         (float)(s.w * s.desk.scale),
+                         (float)(s.h * s.desk.scale), /*clearDst=*/true,
+                         /*flipY=*/false);
   } else {
+    DawnPass* copy = screen_shared_copy(s);
+    if (!copy) return;
     copy->draw(*s.dawn, &frameTexture, 1, l->shared[l->next]);
   }
   int deskSlot = -1;

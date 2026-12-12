@@ -121,8 +121,10 @@ bool doc_anchor_half(Doc& d, int layer, float2* half, float* deep) {
 
 math::double2 doc_seen(Doc& d, math::double3 p) {
   Stage& s = *d.stage;
-  const math::double4 c = s.camera->getProjectionMatrix() *
-                          s.camera->getViewMatrix() * math::double4{p, 1.0};
+  const math::mat4 P =
+      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
+  const math::double4 c =
+      P * s.camera->getViewMatrix() * math::double4{p, 1.0};
   // A point at or behind the camera, such as the far corners of a floor, lands
   // far away on that side and not at an undefined number.
   const double w = std::max(c.w, 1e-6);
@@ -139,10 +141,12 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
   const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz,
                       y = (e.round * math::double4{0, high, 0, 0}).xyz;
   std::string said;
+  const math::mat4 P =
+      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
   for (const math::double3 p : {e.look - x + y, e.look + x + y, e.look + x - y,
                                 e.look - x - y, e.look, e.eye}) {
-    const math::double4 c = s.camera->getProjectionMatrix() *
-                            s.camera->getViewMatrix() * math::double4{p, 1.0};
+    const math::double4 c =
+        P * s.camera->getViewMatrix() * math::double4{p, 1.0};
     const math::double2 at = doc_seen(d, p);
     said += c.w <= 0.0
                 ? "x x "
@@ -341,7 +345,8 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
   Stage& s = *d.stage;
   if (s.w <= 0 || s.h <= 0) return 0;
   const math::mat4 V = s.camera->getViewMatrix();
-  const math::mat4 P = s.camera->getProjectionMatrix();
+  const math::mat4 P =
+      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
   const double sw = (double)s.w, sh = (double)s.h;
 
   auto projectVerts = [&](const float3* verts, size_t n, const math::mat4& MV,

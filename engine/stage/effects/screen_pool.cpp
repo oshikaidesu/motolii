@@ -278,6 +278,44 @@ DawnPass* screen_shared_copy(Stage& s) {
   return cache.placeCopy.get();
 }
 
+static DawnPass* screen_shared_place_rect(Stage& s) {
+  if (!s.dawn) return nullptr;
+  StageFxCache& cache = screen_cache(s);
+  if (!cache.placeRect) {
+    static const char* const kPlaceRectWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+struct PlaceRect { uvRect: vec4f };
+@group(0) @binding(2) var<uniform> u: PlaceRect;
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let suv = u.uvRect.xy + uv * u.uvRect.zw;
+  let dx = dpdx(suv);
+  let dy = dpdy(suv);
+  let texSize = vec2f(textureDimensions(source, 0));
+  let foot = max(abs(dx) + abs(dy), vec2f(0.0)) * texSize;
+  let scale = max(foot.x, foot.y);
+  if (scale <= 1.25) {
+    return textureSampleLevel(source, near, suv, 0.0);
+  }
+  let taps = clamp(i32(ceil(scale * 0.5)), 2, 4);
+  let inv = 1.0 / f32(taps);
+  var sum = vec4f(0.0);
+  for (var j = 0; j < taps; j = j + 1) {
+    let oy = (f32(j) + 0.5) * inv - 0.5;
+    for (var i = 0; i < taps; i = i + 1) {
+      let ox = (f32(i) + 0.5) * inv - 0.5;
+      sum += textureSampleLevel(source, near, suv + dx * ox + dy * oy, 0.0);
+    }
+  }
+  return sum * (inv * inv);
+}
+)";
+    cache.placeRect = DawnPass::create(*s.dawn, "place_rect", kPlaceRectWgsl, 1,
+                                       16);
+  }
+  return cache.placeRect.get();
+}
+
 DawnPass* screen_shared_tone(Stage& s, bool toSrgb) {
   if (!s.dawn) return nullptr;
   StageFxCache& cache = screen_cache(s);
@@ -407,6 +445,85 @@ bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst,
   SharedImage* in[1] = {&src};
   return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, clearDst,
                            out_origin, viewport);
+}
+
+bool screen_place_texture(Stage& s, WGPUTexture src, WGPUTexture dst, float x,
+                          float y, float w, float h, bool clearDst,
+                          bool flipY) {
+  if (!s.dawn || !src || !dst || w <= 0.f || h <= 0.f) return false;
+  const float tw = (float)wgpuTextureGetWidth(dst);
+  const float th = (float)wgpuTextureGetHeight(dst);
+  if (tw <= 0.f || th <= 0.f) return false;
+  if (clearDst) {
+    // Clear the full destination first so pixels outside the visible sub-rect
+    // never keep stale content from a previous frame.
+    WGPUTextureViewDescriptor vd{};
+    vd.format = wgpuTextureGetFormat(dst);
+    vd.dimension = WGPUTextureViewDimension_2D;
+    vd.baseMipLevel = 0;
+    vd.mipLevelCount = 1;
+    vd.baseArrayLayer = 0;
+    vd.arrayLayerCount = 1;
+    vd.aspect = WGPUTextureAspect_All;
+    if (WGPUTextureView tv = wgpuTextureCreateView(dst, &vd)) {
+      WGPURenderPassColorAttachment ca{};
+      ca.view = tv;
+      ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+      ca.loadOp = WGPULoadOp_Clear;
+      ca.storeOp = WGPUStoreOp_Store;
+      ca.clearValue = {0.0, 0.0, 0.0, 0.0};
+      WGPURenderPassDescriptor rpd{};
+      rpd.colorAttachmentCount = 1;
+      rpd.colorAttachments = &ca;
+      WGPUCommandEncoder enc =
+          wgpuDeviceCreateCommandEncoder(s.dawn->device(), nullptr);
+      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+      wgpuRenderPassEncoderEnd(rp);
+      wgpuRenderPassEncoderRelease(rp);
+      WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+      wgpuQueueSubmit(s.dawn->queue(), 1, &cmd);
+      wgpuCommandBufferRelease(cmd);
+      wgpuCommandEncoderRelease(enc);
+      wgpuTextureViewRelease(tv);
+    }
+  }
+  const int cx0 = std::max(0, std::min((int)tw, (int)std::floor(x)));
+  const int cy0 = std::max(0, std::min((int)th, (int)std::floor(y)));
+  const int cx1 = std::max(0, std::min((int)tw, (int)std::ceil(x + w)));
+  const int cy1 = std::max(0, std::min((int)th, (int)std::ceil(y + h)));
+  if (cx1 <= cx0 || cy1 <= cy0) return true;
+  DawnPass* pass = screen_shared_place_rect(s);
+  if (!pass) return false;
+  const float u0 = ((float)cx0 - x) / w;
+  const float u1 = ((float)cx1 - x) / w;
+  const float v0 = ((float)cy0 - y) / h;
+  const float v1 = ((float)cy1 - y) / h;
+  const float uvRect[4] = {
+      u0,
+      flipY ? (1.f - v0) : v0,
+      u1 - u0,
+      flipY ? (v0 - v1) : (v1 - v0),
+  };
+  const int vp[4] = {cx0, cy0, cx1 - cx0, cy1 - cy0};
+  return pass->draw(*s.dawn, &src, 1, dst, uvRect, sizeof uvRect,
+                    /*clear_target=*/false, /*flip_y=*/false, vp);
+}
+
+bool screen_place_shared(Stage& s, SharedImage& src, SharedImage& dst,
+                         SharedImageOrigin out_origin, float x, float y,
+                         float w, float h, bool clearDst) {
+  if (!s.dawn) return false;
+  WGPUTexture srcTex = src.begin_dawn(false);
+  WGPUTexture dstTex = dst.begin_dawn(clearDst);
+  if (!srcTex || !dstTex) return false;
+  const bool flipY = src.origin() != out_origin;
+  const bool ok =
+      screen_place_texture(s, srcTex, dstTex, x, y, w, h, clearDst, flipY);
+  if (ok) {
+    dst.set_origin(out_origin);
+    dst.set_cleared(true);
+  }
+  return ok;
 }
 
 PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,

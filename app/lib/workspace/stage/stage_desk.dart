@@ -46,7 +46,7 @@ class StageDesk {
     _link.adopt(ws);
     if (!_link.attached) return;
     final epoch = _epoch;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void sendDesk() {
       if (!alive() ||
           epoch != _epoch ||
           !_link.attached ||
@@ -85,7 +85,15 @@ class StageDesk {
             })
             .catchError((Object _) {}),
       );
-    });
+    }
+
+    // Once the desk texture exists, push pan/zoom updates immediately so
+    // the GPU frame never lags a frame behind pointer input.
+    if (id != null) {
+      sendDesk();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => sendDesk());
+    }
   }
 
   // With the engine drawing the pane: tells it which layer is selected and which is hovered whenever they change.
