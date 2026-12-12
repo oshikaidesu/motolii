@@ -124,6 +124,8 @@ class CameraGestures extends ChangeNotifier {
 
   ({double x, double y})?
   _orbitFrom; // The camera's rotation when the drag started.
+  ({double fx, double fy, double fz})?
+  _focusFrom; // The Edit View focus point when a free-pan drag started.
   double? _dollyAt; // Its distance while the wheel turns.
   WorkspaceController? _dollyWs;
   int? _dollyToken;
@@ -171,6 +173,25 @@ class CameraGestures extends ChangeNotifier {
     dolly(-math.log(ratio) / .002);
   }
 
+  static List<double> _withEye(
+    List<double> cur, {
+    double? yaw,
+    double? pitch,
+    double? dist,
+    double? fx,
+    double? fy,
+    double? fz,
+  }) {
+    final y = yaw ?? (cur.isNotEmpty ? cur[0] : 0.0);
+    final p = pitch ?? (cur.length > 1 ? cur[1] : 0.0);
+    final d = dist ?? (cur.length > 2 ? cur[2] : 2.0);
+    final x = fx ?? (cur.length > 3 ? cur[3] : 0.0);
+    final gy = fy ?? (cur.length > 4 ? cur[4] : 0.0);
+    final z = fz ?? (cur.length > 5 ? cur[5] : 0.0);
+    if (x == 0.0 && gy == 0.0 && z == 0.0) return [y, p, d];
+    return [y, p, d, x, gy, z];
+  }
+
   /// Moves the camera nearer to or further from its frame centre (Boxcam zoom / dolly).
   /// All wheel turns until the wheel rests for 300 ms form one undo step.
   void dolly(double by) {
@@ -180,11 +201,10 @@ class CameraGestures extends ChangeNotifier {
       // In overview mode, the wheel dollies the overview eye, not the camera layer.
       final next = ws.eye[2] * math.exp(by * .002);
       if (!next.isFinite) return;
-      return ws.setView('stage.eye', [
-        ws.eye[0],
-        ws.eye[1],
-        next.clamp(.05, 100.0),
-      ]);
+      return ws.setView(
+        'stage.eye',
+        _withEye(ws.eye, dist: next.clamp(.05, 100.0)),
+      );
     }
     final cam = _cameraOf(ws);
     if (cam == null) return;
@@ -240,6 +260,16 @@ class CameraGestures extends ChangeNotifier {
     flushDolly();
     final ws = _stage.workspace;
     if (ws.freeEye) {
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        final e = ws.eye;
+        _focusFrom = (
+          fx: e.length > 3 ? e[3] : 0.0,
+          fy: e.length > 4 ? e[4] : 0.0,
+          fz: e.length > 5 ? e[5] : 0.0,
+        );
+        _drag.held = (from: local, moved: false, by: 'free_pan');
+        return;
+      }
       _orbitFrom = (x: ws.eye[1], y: ws.eye[0]);
       _drag.held = (from: local, moved: false, by: 'orbit');
       return;
@@ -382,14 +412,39 @@ class CameraGestures extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+    if (h.by == 'free_pan' && _focusFrom != null && ws.freeEye) {
+      final d = local - h.from, f = _focusFrom!, e = ws.eye;
+      final yawRad = e[0] * math.pi / 180.0;
+      final pitchRad = e[1] * math.pi / 180.0;
+      final cy = math.cos(yawRad), sy = math.sin(yawRad);
+      final cp = math.cos(pitchRad), sp = math.sin(pitchRad);
+      // Match camera.cpp `working_view_shown` basis: right = R_y*R_x*(1,0,0), up = R_y*R_x*(0,1,0).
+      final rx = cy, rz = -sy;
+      final ux = sy * sp, uy = cp, uz = cy * sp;
+      final scale = e[2] * 0.0035;
+      ws.setView(
+        'stage.eye',
+        _withEye(
+          e,
+          fx: f.fx + (-rx * d.dx + ux * d.dy) * scale,
+          fy: f.fy + (uy * d.dy) * scale,
+          fz: f.fz + (-rz * d.dx + uz * d.dy) * scale,
+        ),
+      );
+      _drag.held = (from: h.from, moved: true, by: h.by);
+      return true;
+    }
     if (h.by == 'orbit' && _orbitFrom != null) {
       final d = local - h.from, o = _orbitFrom!;
       if (ws.freeEye) {
-        ws.setView('stage.eye', [
-          o.y - d.dx * .25,
-          (o.x - d.dy * .25).clamp(-89.0, 89.0),
-          ws.eye[2],
-        ]);
+        ws.setView(
+          'stage.eye',
+          _withEye(
+            ws.eye,
+            yaw: o.y - d.dx * .25,
+            pitch: (o.x - d.dy * .25).clamp(-89.0, 89.0),
+          ),
+        );
         return true;
       }
       ws.live.update('rotate_y', o.y - d.dx * .25);
@@ -404,16 +459,30 @@ class CameraGestures extends ChangeNotifier {
   /// Forgets where the camera stood when the drag began, once the drag is over.
   void dragEnd() {
     _orbitFrom = null;
+    _focusFrom = null;
     _frameFrom = null;
     _rollFrom = null;
   }
 
-  /// Cancels an active camera drag, restoring 3D Edit View's starting eye angle.
+  /// Cancels an active camera drag, restoring 3D Edit View's starting eye angle or focus.
   void dragCancel() {
     flushDolly(keep: false);
     final ws = _stage.workspace;
     if (ws.freeEye && _orbitFrom != null) {
-      ws.setView('stage.eye', [_orbitFrom!.y, _orbitFrom!.x, ws.eye[2]]);
+      ws.setView(
+        'stage.eye',
+        _withEye(ws.eye, yaw: _orbitFrom!.y, pitch: _orbitFrom!.x),
+      );
+    } else if (ws.freeEye && _focusFrom != null) {
+      ws.setView(
+        'stage.eye',
+        _withEye(
+          ws.eye,
+          fx: _focusFrom!.fx,
+          fy: _focusFrom!.fy,
+          fz: _focusFrom!.fz,
+        ),
+      );
     }
     dragEnd();
   }

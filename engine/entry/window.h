@@ -7,6 +7,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "entry/motolii.h"
 
@@ -22,6 +23,20 @@ struct WindowState {
   // Layers whose changing values the window displays. Their values are included
   // in the snapshot of the current time.
   std::set<int> watched;
+  // Lightweight Stage UI overlay state sent from Flutter (`desk_overlay`) so
+  // Skia Graphite draws every interactive gizmo in a single GPU pass.
+  struct DeskOverlay {
+    bool grid = false, safe = false, pivots = false, editPath = false;
+    int parent = 0, lockTarget = 0, camHover = 0;
+    std::vector<int> many;
+    bool hasCrop = false;
+    float crop[4] = {0, 0, 0, 0};
+    bool hasLasso = false;
+    float lasso[4] = {0, 0, 0, 0};
+    bool hasSnapX = false, hasSnapY = false;
+    float snapX = 0, snapY = 0;
+    std::string grip;
+  } overlay;
   // True while the Camera View tab is open. See live_camera.
   bool second = false;
   // A copy of the document's own flag, so it can be read on every frame without

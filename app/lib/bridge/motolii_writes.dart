@@ -16,6 +16,9 @@ extension MotoliiWrites on Motolii {
   void pick(int layer, int hover) =>
       later('pick', layer: layer, number: hover.toDouble());
 
+  /// Sends Stage UI overlay flags/transient drag geometry so Skia draws them in one GPU pass.
+  void deskOverlay(String spec) => later('desk_overlay', word: spec);
+
   /// Subscribes to the animated values of [layers]. Only re-sent when the set changes.
   void subscribe(Set<int> layers) {
     if (setEquals(layers, watched)) return;

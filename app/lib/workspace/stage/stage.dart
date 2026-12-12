@@ -170,7 +170,7 @@ class _StageState extends State<_Stage> {
                       label: 'Edit View',
                       icon: StageIcon.overview,
                       on: true,
-                      onTap: () => ws.setView('stage.free', false),
+                      onTap: () => ws.setOverview(false),
                     ),
                     SizedBox(width: Shape.s(6)),
                   ],
@@ -211,9 +211,22 @@ class _StageState extends State<_Stage> {
                   _HeaderMenu(
                     buttonKey: const ValueKey('ws-stage-view'),
                     label: 'View',
-                    active: _safe || _grid || _alpha || _rulers || _navigator,
+                    active:
+                        _safe ||
+                        _grid ||
+                        _alpha ||
+                        _rulers ||
+                        _navigator ||
+                        ws.freeEye,
                     width: Shape.z(164),
                     items: [
+                      ContextMenuItem(
+                        'Edit View',
+                        () => ws.setOverview(!ws.freeEye),
+                        id: 'ws-stage-overview',
+                        keys: ws.freeEye ? '✓' : '',
+                      ),
+                      const ContextMenuItem.rule(),
                       ContextMenuItem(
                         'Safe Area',
                         () => setState(() => _safe = !_safe),

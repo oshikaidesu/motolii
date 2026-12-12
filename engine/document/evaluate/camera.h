@@ -85,11 +85,12 @@ struct DocCamera {
 struct DocWorkingCamera {
   // True when the window was asked to look through its working camera.
   bool asked = false;
-  // The working camera's position around the middle of the world, as three
-  // numbers: about, over and how far, the last being a camera's distance.
+  // The working camera's orbit around [focus], as yaw, pitch, and distance.
   double position[3] = {0.0, 0.0, 1.0};
-  // True when the stage is seen through the working camera at this time: a
-  // camera is on and no video is being exported.
+  // World-space look-at target for Edit View panning (defaults to world origin).
+  double focus[3] = {0.0, 0.0, 0.0};
+  // True when the stage is seen through the working camera at this time (no
+  // video export in progress; works with or without a camera layer).
   bool on = false;
 };
 

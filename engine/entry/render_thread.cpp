@@ -18,8 +18,10 @@
 #include <utility>
 
 #include "document/document.h"
+#include "document/edit/paths.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/shown.h"
+#include "document/marks.h"
 #include "entry/motolii_handle.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
@@ -77,30 +79,119 @@ void sync_desk_marks(Motolii* m) {
   if (!m || !m->s || !m->d) return;
   Stage& s = *m->s;
   Doc& d = *m->d;
-  s.desk.picked = {};
-  s.desk.hover = {};
-  s.desk.cameras.clear();
-  if (s.desk.w == 0) return;
+  auto& dk = s.desk;
+  dk.picked = {};
+  dk.hover = {};
+  dk.parentBox = {};
+  dk.lockBox = {};
+  dk.camHoverBox = {};
+  dk.multiBoxes.clear();
+  dk.cameras.clear();
+  dk.guidesX.clear();
+  dk.guidesY.clear();
+  dk.pivotPts.clear();
+  dk.pathPts.clear();
+  dk.pathHandles.clear();
+  if (dk.w == 0) return;
   std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
   const double now = m->playback.now;
-  s.desk.hideMarks = m->playback.playing;
+  const auto& ov = m->window.overlay;
+  dk.hideMarks = m->playback.playing;
+  dk.grid = ov.grid;
+  dk.safe = ov.safe;
+  dk.pivots = ov.pivots;
+  dk.hasCrop = ov.hasCrop;
+  for (int i = 0; i < 4; ++i) dk.crop[i] = ov.crop[i];
+  dk.hasLasso = ov.hasLasso;
+  for (int i = 0; i < 4; ++i) dk.lasso[i] = ov.lasso[i];
+  dk.hasSnapX = ov.hasSnapX;
+  dk.hasSnapY = ov.hasSnapY;
+  dk.snapX = ov.snapX;
+  dk.snapY = ov.snapY;
+  dk.grip = ov.grip;
+
+  // Document guides (x / y in composition px).
+  {
+    std::istringstream gs(doc_guides(d));
+    std::string axis;
+    double at = 0.0;
+    while (gs >> axis >> at) {
+      if (axis == "x")
+        dk.guidesX.push_back((float)at);
+      else if (axis == "y")
+        dk.guidesY.push_back((float)at);
+    }
+  }
+
   const int pick = m->window.pick;
   const int hover = m->window.hover;
-  if (!s.desk.hideMarks) {
-    if (pick > 0 && doc_literal_word(d, pick, "kind") != "camera") {
-      fill_desk_box(d, pick, now, s.desk.picked, 0xFFB3C66B);
+  const auto layers = doc_layers(d);
+  if (!dk.hideMarks) {
+    if (pick > 0 && !ov.editPath &&
+        doc_literal_word(d, pick, "kind") != "camera") {
+      fill_desk_box(d, pick, now, dk.picked, 0xFFB3C66B);
     }
     if (hover > 0 && hover != pick &&
         doc_literal_word(d, hover, "kind") != "camera") {
-      const uint32_t col =
-          kLayerLabelPalette[(size_t)((hover * 5) & 15)];
-      fill_desk_box(d, hover, now, s.desk.hover, col);
+      const uint32_t col = kLayerLabelPalette[(size_t)((hover * 5) & 15)];
+      fill_desk_box(d, hover, now, dk.hover, col);
+    }
+    if (ov.parent > 0) {
+      fill_desk_box(d, ov.parent, now, dk.parentBox, 0xFFA1A1A1);
+    }
+    if (ov.lockTarget > 0) {
+      fill_desk_box(d, ov.lockTarget, now, dk.lockBox, 0xFF8BC5FF);
+    }
+    if (ov.camHover > 0 && ov.camHover != ov.lockTarget) {
+      fill_desk_box(d, ov.camHover, now, dk.camHoverBox, 0xFF8BC5FF);
+    }
+    if (ov.many.size() > 1) {
+      for (int id : ov.many) {
+        Stage::DeskBox mb{};
+        if (fill_desk_box(d, id, now, mb, 0xFFB3C66B)) {
+          dk.multiBoxes.push_back(mb);
+        }
+      }
+    }
+    if (ov.pivots) {
+      for (int id : layers) {
+        if (id == pick) continue;
+        double f[8] = {};
+        if (doc_frame(d, id, now, f)) {
+          dk.pivotPts.push_back((float)f[5]);
+          dk.pivotPts.push_back((float)f[6]);
+        }
+      }
+    }
+    if (ov.editPath && pick > 0) {
+      std::vector<double> xy(512), of(512);
+      int p = doc_points(d, pick, now, xy.data(), (int)(xy.size() / 2));
+      if (p > (int)(xy.size() / 2)) {
+        xy.resize((size_t)p * 2);
+        p = doc_points(d, pick, now, xy.data(), p);
+      }
+      dk.pathPts.reserve((size_t)p * 2);
+      for (int k = 0; k < p * 2; ++k) dk.pathPts.push_back((float)xy[(size_t)k]);
+      int h = doc_points(d, pick, now, xy.data(),
+                         (int)(std::min(xy.size(), of.size()) / 2), true,
+                         of.data());
+      if (h > (int)(xy.size() / 2) || h > (int)(of.size() / 2)) {
+        xy.resize((size_t)h * 2);
+        of.resize((size_t)h * 2);
+        h = doc_points(d, pick, now, xy.data(), h, true, of.data());
+      }
+      dk.pathHandles.reserve((size_t)h * 4);
+      for (int k = 0; k < h; ++k) {
+        dk.pathHandles.push_back((float)xy[(size_t)k * 2]);
+        dk.pathHandles.push_back((float)xy[(size_t)k * 2 + 1]);
+        dk.pathHandles.push_back((float)of[(size_t)k * 2]);
+        dk.pathHandles.push_back((float)of[(size_t)k * 2 + 1]);
+      }
     }
   }
   if (d.working_camera.on) {
-    for (int layer : doc_layers(d)) {
-      if (doc_literal_word(d, layer, "kind") != "camera") continue;
-      const DocViewCamera e = doc_view_camera_of(d, layer, now);
+    auto pushCam = [&](int camId, bool pickedCam) {
+      const DocViewCamera e = doc_view_camera_of(d, camId, now);
       const double high = 6.0 * e.far * std::tan(0.5 * e.fov);
       const double wide = high * double(s.w) / std::max(1.0, double(s.h));
       const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz;
@@ -110,7 +201,7 @@ void sync_desk_marks(Motolii* m) {
       const math::mat4 vp =
           s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
       Stage::DeskCamera cam{};
-      cam.picked = (layer == pick);
+      cam.picked = pickedCam;
       bool allFront = true;
       for (int i = 0; i < 4; ++i) {
         const math::double4 c = vp * math::double4{corners[i], 1.0};
@@ -130,8 +221,17 @@ void sync_desk_marks(Motolii* m) {
         cam.look[1] = (float)at.y;
         cam.hasLook = true;
       }
-      if (cam.hasFrame || cam.hasLook) s.desk.cameras.push_back(cam);
+      if (cam.hasFrame || cam.hasLook) dk.cameras.push_back(cam);
+    };
+    bool hadCam = false;
+    for (int layer : layers) {
+      if (doc_literal_word(d, layer, "kind") != "camera") continue;
+      hadCam = true;
+      pushCam(layer, layer == pick);
     }
+    // When Edit View is opened without an explicit Camera layer, show the
+    // default 1920x1080 output frame so the user always sees what gets exported.
+    if (!hadCam) pushCam(0, false);
   }
 }
 

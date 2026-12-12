@@ -771,11 +771,10 @@ void evaluate_camera(Evaluation& evaluation) {
   const double now = evaluation.now;
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
   const int camera = isolating ? 0 : camera_layer_now(d, evaluation.lie, now);
-  // The working view shows the user's view camera instead of the document
-  // camera. It needs a camera layer in the document and no export in
-  // progress.
-  d.working_camera.on =
-      d.working_camera.asked && camera && !d.video_export.writing;
+  // The working view shows the user's overview camera instead of the document
+  // camera whenever requested outside video export (works with or without a
+  // camera layer so scroll/emaki layouts can always be inspected freely).
+  d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
   DocUsedSet* cam_used = nullptr;
   if (camera > 0) {
     if (const auto it = d.on_stage.shown.find(camera);
@@ -806,7 +805,11 @@ void evaluate_camera(Evaluation& evaluation) {
   lens_at(d, camera, now, eye, look);
   // Switch Stage views between the overview camera (`s.god`) and `s.film`.
   god_view(s, d.working_camera.on);
-  if (d.working_camera.on) working_view_shown(evaluation, math::double3{0.0});
+  if (d.working_camera.on) {
+    working_view_shown(evaluation, math::double3{d.working_camera.focus[0],
+                                                 d.working_camera.focus[1],
+                                                 d.working_camera.focus[2]});
+  }
   // The stage view faces s.camera when the working camera is on; the camera
   // view always faces s.film. Scale the 2D rig by FOV so 2D backgrounds and
   // overlays stay screen-locked at any focal length.

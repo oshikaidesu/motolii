@@ -35,6 +35,7 @@ class StageDesk {
       id = null;
       _toldDesk = null;
       _toldPick = null;
+      _toldOverlay = null;
       _link.adopt(ws);
     }
     if (!textured || (v == _toldDesk && dpr == _toldDpr)) {
@@ -68,6 +69,7 @@ class StageDesk {
             .then((ans) {
               if (!alive() || epoch != _epoch || ans.$1 == 0) return;
               _toldPick = null;
+              _toldOverlay = null;
               if (id == null) {
                 unawaited(
                   _link
@@ -96,11 +98,20 @@ class StageDesk {
     _link.pick(now.$1, now.$2);
   }
 
+  String? _toldOverlay;
+  void overlay(String spec) {
+    if (id == null || !_link.attached) return;
+    if (spec == _toldOverlay) return;
+    _toldOverlay = spec;
+    _link.overlay(spec);
+  }
+
   /// Back to the engine's own stage view.
   void release() {
     _epoch++;
     _toldDesk = null;
     _toldPick = null;
+    _toldOverlay = null;
     id = null;
     _link.release();
   }

@@ -82,6 +82,93 @@ void desk_marks(Stage& s, Live* l, int i) {
                       border);
     }
 
+    // Composition grid & title/action safe area (clipped to composition rect).
+    if (k.grid || (k.safe && k.cameras.empty())) {
+      canvas.save();
+      canvas.clipRect(SkRect::MakeXYWH(x, y, cw, ch));
+      if (k.grid) {
+        SkPaint gp;
+        gp.setAntiAlias(false);
+        gp.setStyle(SkPaint::kStroke_Style);
+        gp.setStrokeWidth(pt);
+        gp.setColor(SkColorSetARGB(46, 0xFF, 0xFF, 0xFF));
+        for (int gx = 1; gx < 12; ++gx) {
+          const float px = x + cw * gx / 12.f;
+          canvas.drawLine(px, y, px, y + ch, gp);
+        }
+        for (int gy = 1; gy < 7; ++gy) {
+          const float py = y + ch * gy / 7.f;
+          canvas.drawLine(x, py, x + cw, py, gp);
+        }
+      }
+      if (k.safe && k.cameras.empty()) {
+        SkPaint actionP;
+        actionP.setAntiAlias(false);
+        actionP.setStyle(SkPaint::kStroke_Style);
+        actionP.setStrokeWidth(pt);
+        actionP.setColor(SkColorSetARGB(46, 0xFF, 0xFF, 0xFF));
+        canvas.drawRect(SkRect::MakeXYWH(x + cw * 0.05f, y + ch * 0.05f,
+                                         cw * 0.9f, ch * 0.9f),
+                        actionP);
+        SkPaint safeP;
+        safeP.setAntiAlias(false);
+        safeP.setStyle(SkPaint::kStroke_Style);
+        safeP.setStrokeWidth(pt);
+        safeP.setColor(SkColorSetARGB(96, 0xFF, 0xFF, 0xFF));
+        const float tx = x + cw * 0.1f, ty = y + ch * 0.1f, tw = cw * 0.8f,
+                    th = ch * 0.8f, cl = cw * 0.03f;
+        const float cx0[4] = {tx, tx + tw, tx + tw, tx};
+        const float cy0[4] = {ty, ty, ty + th, ty + th};
+        const float dx[4] = {1, -1, -1, 1};
+        const float dy[4] = {1, 1, -1, -1};
+        for (int ci = 0; ci < 4; ++ci) {
+          SkPathBuilder pb;
+          pb.moveTo(cx0[ci] + dx[ci] * cl, cy0[ci]);
+          pb.lineTo(cx0[ci], cy0[ci]);
+          pb.lineTo(cx0[ci], cy0[ci] + dy[ci] * cl);
+          canvas.drawPath(pb.detach(), safeP);
+        }
+        const float mx = x + cw * 0.5f, my = y + ch * 0.5f;
+        canvas.drawLine(mx - 8.f * pt, my, mx + 8.f * pt, my, safeP);
+        canvas.drawLine(mx, my - 8.f * pt, mx, my + 8.f * pt, safeP);
+      }
+      canvas.restore();
+    }
+
+    // Document guides (cyan tone matching StageTokens.guide).
+    if (!k.guidesX.empty() || !k.guidesY.empty()) {
+      SkPaint gp;
+      gp.setAntiAlias(false);
+      gp.setStyle(SkPaint::kStroke_Style);
+      gp.setStrokeWidth(pt);
+      gp.setColor(SkColorSetARGB(190, 0x5C, 0xCF, 0xE6));
+      for (float gx : k.guidesX) {
+        const float px = std::floor(toDesk(gx, 0.f).x) + 0.5f * pt;
+        canvas.drawLine(px, 0.f, px, (float)k.h, gp);
+      }
+      for (float gy : k.guidesY) {
+        const float py = std::floor(toDesk(0.f, gy).y) + 0.5f * pt;
+        canvas.drawLine(0.f, py, (float)k.w, py, gp);
+      }
+    }
+
+    // Active magnetic snap lines.
+    if (k.hasSnapX || k.hasSnapY) {
+      SkPaint sp;
+      sp.setAntiAlias(false);
+      sp.setStyle(SkPaint::kStroke_Style);
+      sp.setStrokeWidth(pt);
+      sp.setColor(SkColorSetARGB(235, 0xB3, 0xC6, 0x6B));
+      if (k.hasSnapX) {
+        const float px = std::floor(toDesk(k.snapX, 0.f).x) + 0.5f * pt;
+        canvas.drawLine(px, 0.f, px, (float)k.h, sp);
+      }
+      if (k.hasSnapY) {
+        const float py = std::floor(toDesk(0.f, k.snapY).y) + 0.5f * pt;
+        canvas.drawLine(0.f, py, (float)k.w, py, sp);
+      }
+    }
+
     auto strokePoly = [&](const float2* pts, int count, bool closed,
                           SkColor col, float widthPt) {
       SkPathBuilder pb;
@@ -179,6 +266,127 @@ void desk_marks(Stage& s, Live* l, int i) {
 
     if (k.hideMarks) return;
 
+    // All-layer pivot dots when Pivots overlay is active.
+    if (k.pivots && k.pivotPts.size() >= 2) {
+      SkPaint fill;
+      fill.setAntiAlias(true);
+      fill.setStyle(SkPaint::kFill_Style);
+      fill.setColor(SkColorSetARGB(200, 0xFF, 0xFF, 0xFF));
+      SkPaint rim;
+      rim.setAntiAlias(true);
+      rim.setStyle(SkPaint::kStroke_Style);
+      rim.setStrokeWidth(1.1f * pt);
+      rim.setColor(SkColorSetARGB(220, 0xC1, 0xC1, 0xC1));
+      for (size_t pi = 0; pi + 1 < k.pivotPts.size(); pi += 2) {
+        const float2 a = toDesk(k.pivotPts[pi], k.pivotPts[pi + 1]);
+        canvas.drawCircle(a.x, a.y, 3.0f * pt, fill);
+        canvas.drawCircle(a.x, a.y, 3.0f * pt, rim);
+      }
+    }
+
+    // Selected layer's parent outline in quiet grey.
+    if (k.parentBox.active) {
+      float2 c[4];
+      for (int idx = 0; idx < 4; ++idx) {
+        c[idx] = toDesk(k.parentBox.corners[idx * 2],
+                        k.parentBox.corners[idx * 2 + 1]);
+      }
+      strokePoly(c, 4, true, SkColorSetARGB(190, 0xA1, 0xA1, 0xA1), 1.0f);
+    }
+
+    // Z-target lock brackets and Camera Mode hover reticle.
+    auto drawCornerBrackets = [&](const Stage::DeskBox& b, SkColor col,
+                                  float widthPt, float maxLenPt,
+                                  float frac) {
+      float2 pts[4];
+      for (int idx = 0; idx < 4; ++idx) {
+        pts[idx] = toDesk(b.corners[idx * 2], b.corners[idx * 2 + 1]);
+      }
+      SkPathBuilder pb;
+      for (int ci = 0; ci < 4; ++ci) {
+        const float2 p = pts[ci];
+        const float2 prev = pts[(ci + 3) % 4] - p;
+        const float2 next = pts[(ci + 1) % 4] - p;
+        const float pl = std::hypot(prev.x, prev.y);
+        const float nl = std::hypot(next.x, next.y);
+        if (pl < 1.f || nl < 1.f) continue;
+        const float lp = std::min(maxLenPt * pt, pl * frac);
+        const float ln = std::min(maxLenPt * pt, nl * frac);
+        const float2 a = p + prev * (lp / pl);
+        const float2 d = p + next * (ln / nl);
+        pb.moveTo(a.x, a.y);
+        pb.lineTo(p.x, p.y);
+        pb.lineTo(d.x, d.y);
+      }
+      SkPaint bp;
+      bp.setAntiAlias(true);
+      bp.setStyle(SkPaint::kStroke_Style);
+      bp.setStrokeWidth(widthPt * pt);
+      bp.setStrokeJoin(SkPaint::kRound_Join);
+      bp.setColor(col);
+      canvas.drawPath(pb.detach(), bp);
+    };
+    if (k.lockBox.active) {
+      drawCornerBrackets(k.lockBox, SkColorSetARGB(255, 0x8B, 0xC5, 0xFF), 1.6f,
+                         12.f, 0.25f);
+    }
+    if (k.camHoverBox.active) {
+      const SkColor camCol = SkColorSetARGB(184, 0x8B, 0xC5, 0xFF);
+      drawCornerBrackets(k.camHoverBox, camCol, 1.15f, 8.f, 0.18f);
+      const float2 ctr =
+          toDesk(k.camHoverBox.center[0], k.camHoverBox.center[1]);
+      SkPaint cp;
+      cp.setAntiAlias(true);
+      cp.setStyle(SkPaint::kStroke_Style);
+      cp.setStrokeWidth(1.15f * pt);
+      cp.setColor(camCol);
+      canvas.drawCircle(ctr.x, ctr.y, 3.0f * pt, cp);
+    }
+
+    // Multi-selection outlines + union bounding box.
+    if (k.multiBoxes.size() > 1) {
+      float loX = 1e30f, loY = 1e30f, hiX = -1e30f, hiY = -1e30f;
+      for (const auto& mb : k.multiBoxes) {
+        float2 c[4];
+        for (int idx = 0; idx < 4; ++idx) {
+          c[idx] = toDesk(mb.corners[idx * 2], mb.corners[idx * 2 + 1]);
+          loX = std::min(loX, c[idx].x);
+          loY = std::min(loY, c[idx].y);
+          hiX = std::max(hiX, c[idx].x);
+          hiY = std::max(hiY, c[idx].y);
+        }
+        strokePoly(c, 4, true, SkColorSetARGB(165, 0xB3, 0xC6, 0x6B), 1.0f);
+      }
+      if (hiX > loX && hiY > loY) {
+        SkPaint up;
+        up.setAntiAlias(true);
+        up.setStyle(SkPaint::kStroke_Style);
+        up.setStrokeWidth(1.25f * pt);
+        up.setColor(SkColorSetARGB(255, 0xB3, 0xC6, 0x6B));
+        canvas.drawRect(SkRect::MakeLTRB(loX, loY, hiX, hiY), up);
+      }
+    }
+
+    // Active marquee lasso selection rectangle.
+    if (k.hasLasso) {
+      const float2 p0 = toDesk(k.lasso[0], k.lasso[1]);
+      const float2 p1 = toDesk(k.lasso[2], k.lasso[3]);
+      const SkRect lr = SkRect::MakeLTRB(
+          std::min(p0.x, p1.x), std::min(p0.y, p1.y), std::max(p0.x, p1.x),
+          std::max(p0.y, p1.y));
+      SkPaint lf;
+      lf.setAntiAlias(false);
+      lf.setStyle(SkPaint::kFill_Style);
+      lf.setColor(SkColorSetARGB(36, 0xB3, 0xC6, 0x6B));
+      canvas.drawRect(lr, lf);
+      SkPaint ls;
+      ls.setAntiAlias(false);
+      ls.setStyle(SkPaint::kStroke_Style);
+      ls.setStrokeWidth(pt);
+      ls.setColor(SkColorSetARGB(255, 0xB3, 0xC6, 0x6B));
+      canvas.drawRect(lr, ls);
+    }
+
     // Hover outline: clean 1pt single stroke without black border.
     if (k.hover.active) {
       float2 c[4];
@@ -191,6 +399,9 @@ void desk_marks(Stage& s, Live* l, int i) {
     // Selected layer: Google Slides-style clean 1.25pt frame + crisp white-filled handles.
     if (k.picked.active) {
       const SkColor accent = (SkColor)k.picked.color;
+      auto seenGrip = [&](const char* name) {
+        return k.grip.empty() || k.grip == name;
+      };
       float2 c[4];
       for (int idx = 0; idx < 4; ++idx) {
         c[idx] =
@@ -199,18 +410,25 @@ void desk_marks(Stage& s, Live* l, int i) {
       strokePoly(c, 4, true, accent, 1.25f);
       const float2 top = toDesk(k.picked.top[0], k.picked.top[1]);
       const float2 mid = toDesk(k.picked.center[0], k.picked.center[1]);
-      if (k.picked.rotateHandle) {
+      if (k.picked.rotateHandle && seenGrip("turn")) {
         float2 n = top - mid;
         const float nLen = std::hypot(n.x, n.y);
         n = nLen < 1.f ? float2{0.f, -1.f} : n / nLen;
         const float2 knob = top + n * (18.f * pt);
         const float2 stem[2] = {top, knob};
         strokePoly(stem, 2, false, accent, 1.0f);
-        slideHandleCircle(knob, 3.6f, accent);
+        slideHandleCircle(knob, k.grip == "turn" ? 4.8f : 3.6f, accent);
       }
-      for (int idx = 0; idx < 4; ++idx) slideHandleSquare(c[idx], 7.0f, accent);
-      if (k.picked.rotateHandle) {
+      for (int idx = 0; idx < 4; ++idx) {
+        const std::string key = "corner " + std::to_string(idx);
+        if (!seenGrip(key.c_str())) continue;
+        slideHandleSquare(c[idx], k.grip == key ? 9.0f : 7.0f, accent);
+      }
+      if (k.picked.rotateHandle && !k.hasCrop) {
         for (int idx = 0; idx < 4; ++idx) {
+          const int sideIdx = (idx + 1) % 4;
+          const std::string key = "side " + std::to_string(sideIdx);
+          if (!seenGrip(key.c_str())) continue;
           const float2 a = c[idx];
           const float2 b = c[(idx + 1) % 4];
           const float2 edge = b - a;
@@ -222,13 +440,15 @@ void desk_marks(Stage& s, Live* l, int i) {
           canvas.save();
           canvas.translate(m.x, m.y);
           canvas.rotate(angleDeg);
-          const float hw = 4.25f * pt, hh = 1.75f * pt;
+          const bool lit = (k.grip == key);
+          const float hw = (lit ? 5.25f : 4.25f) * pt;
+          const float hh = (lit ? 2.0f : 1.75f) * pt;
           const SkRRect rr = SkRRect::MakeRectXY(
               SkRect::MakeLTRB(-hw, -hh, hw, hh), 1.6f * pt, 1.6f * pt);
           SkPaint fill;
           fill.setAntiAlias(true);
           fill.setStyle(SkPaint::kFill_Style);
-          fill.setColor(SkColorSetARGB(255, 0xFF, 0xFF, 0xFF));
+          fill.setColor(lit ? accent : SkColorSetARGB(255, 0xFF, 0xFF, 0xFF));
           canvas.drawRRect(rr, fill);
           SkPaint rim;
           rim.setAntiAlias(true);
@@ -239,19 +459,94 @@ void desk_marks(Stage& s, Live* l, int i) {
           canvas.restore();
         }
       }
-      // Quiet minimal pivot ring without heavy black outline.
-      const float2 piv = toDesk(k.picked.pivot[0], k.picked.pivot[1]);
-      SkPaint pivFill;
-      pivFill.setAntiAlias(true);
-      pivFill.setStyle(SkPaint::kFill_Style);
-      pivFill.setColor(SkColorSetARGB(210, 0xFF, 0xFF, 0xFF));
-      canvas.drawCircle(piv.x, piv.y, 3.2f * pt, pivFill);
-      SkPaint pivRim;
-      pivRim.setAntiAlias(true);
-      pivRim.setStyle(SkPaint::kStroke_Style);
-      pivRim.setStrokeWidth(1.15f * pt);
-      pivRim.setColor(accent);
-      canvas.drawCircle(piv.x, piv.y, 3.2f * pt, pivRim);
+      // Crop dim mask & clean Google Slides crop bars/corners.
+      if (k.hasCrop) {
+        const float2 ex = c[1] - c[0];
+        const float2 ey = c[3] - c[0];
+        const float2 cr[4] = {
+            c[0] + ex * k.crop[0] + ey * k.crop[1],
+            c[0] + ex * (1.f - k.crop[2]) + ey * k.crop[1],
+            c[0] + ex * (1.f - k.crop[2]) + ey * (1.f - k.crop[3]),
+            c[0] + ex * k.crop[0] + ey * (1.f - k.crop[3]),
+        };
+        SkPathBuilder mask;
+        mask.setFillType(SkPathFillType::kEvenOdd);
+        mask.moveTo(c[0].x, c[0].y);
+        for (int ci = 1; ci < 4; ++ci) mask.lineTo(c[ci].x, c[ci].y);
+        mask.close();
+        mask.moveTo(cr[0].x, cr[0].y);
+        for (int ci = 1; ci < 4; ++ci) mask.lineTo(cr[ci].x, cr[ci].y);
+        mask.close();
+        SkPaint mp;
+        mp.setAntiAlias(true);
+        mp.setStyle(SkPaint::kFill_Style);
+        mp.setColor(SkColorSetARGB(90, 0x0A, 0x0A, 0x0A));
+        canvas.drawPath(mask.detach(), mp);
+        strokePoly(cr, 4, true, accent, 1.25f);
+        for (int ci = 0; ci < 4; ++ci) {
+          const std::string key = "crop c" + std::to_string(ci);
+          if (seenGrip(key.c_str())) {
+            slideHandleCircle(cr[ci], k.grip == key ? 5.0f : 3.6f, accent);
+          }
+        }
+        const float2 mids[4] = {(cr[0] + cr[3]) * 0.5f, (cr[0] + cr[1]) * 0.5f,
+                                (cr[1] + cr[2]) * 0.5f, (cr[3] + cr[2]) * 0.5f};
+        for (int ci = 0; ci < 4; ++ci) {
+          const std::string key = "crop " + std::to_string(ci);
+          if (!seenGrip(key.c_str())) continue;
+          const float big = (k.grip == key) ? 1.4f : 1.0f;
+          const float2 along = (ci % 2 == 0) ? float2{0.f, 7.f * big * pt}
+                                             : float2{7.f * big * pt, 0.f};
+          const float2 seg[2] = {mids[ci] - along, mids[ci] + along};
+          strokePoly(seg, 2, false, accent, 2.5f);
+        }
+      }
+      // Quiet minimal pivot ring (expands to clean crosshair while dragging anchor).
+      if (seenGrip("anchor")) {
+        const float2 piv = toDesk(k.picked.pivot[0], k.picked.pivot[1]);
+        if (k.grip == "anchor") {
+          SkPaint ring;
+          ring.setAntiAlias(true);
+          ring.setStyle(SkPaint::kStroke_Style);
+          ring.setStrokeWidth(1.25f * pt);
+          ring.setColor(accent);
+          canvas.drawCircle(piv.x, piv.y, 7.0f * pt, ring);
+          for (float2 d :
+               {float2{1, 0}, float2{-1, 0}, float2{0, 1}, float2{0, -1}}) {
+            const float2 seg[2] = {piv + d * (3.f * pt), piv + d * (11.f * pt)};
+            strokePoly(seg, 2, false, accent, 1.15f);
+          }
+        } else {
+          SkPaint pivFill;
+          pivFill.setAntiAlias(true);
+          pivFill.setStyle(SkPaint::kFill_Style);
+          pivFill.setColor(SkColorSetARGB(210, 0xFF, 0xFF, 0xFF));
+          canvas.drawCircle(piv.x, piv.y, 3.2f * pt, pivFill);
+          SkPaint pivRim;
+          pivRim.setAntiAlias(true);
+          pivRim.setStyle(SkPaint::kStroke_Style);
+          pivRim.setStrokeWidth(1.15f * pt);
+          pivRim.setColor(accent);
+          canvas.drawCircle(piv.x, piv.y, 3.2f * pt, pivRim);
+        }
+      }
+    }
+
+    // Path edit mode: Bezier tangent stems + handles + anchor vertices (clean Google Slides style).
+    if (!k.pathHandles.empty() || !k.pathPts.empty()) {
+      const SkColor accent = SkColorSetARGB(255, 0xB3, 0xC6, 0x6B);
+      const SkColor stemCol = SkColorSetARGB(190, 0xB3, 0xC6, 0x6B);
+      for (size_t hi = 0; hi + 3 < k.pathHandles.size(); hi += 4) {
+        const float2 hp = toDesk(k.pathHandles[hi], k.pathHandles[hi + 1]);
+        const float2 op = toDesk(k.pathHandles[hi + 2], k.pathHandles[hi + 3]);
+        const float2 seg[2] = {op, hp};
+        strokePoly(seg, 2, false, stemCol, 1.0f);
+        slideHandleCircle(hp, 2.8f, accent);
+      }
+      for (size_t pi = 0; pi + 1 < k.pathPts.size(); pi += 2) {
+        const float2 pp = toDesk(k.pathPts[pi], k.pathPts[pi + 1]);
+        slideHandleSquare(pp, 6.2f, accent);
+      }
     }
   });
 }
@@ -345,16 +640,43 @@ void live_draw(Stage& s, Live* l) {
   Texture* const wasInto = s.drawTarget;
   if (!hasOver)
     s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
+  auto prevOver = s.over;
   if (placed) {
     const int j = desk->next;
     const int atTopLeft[4] = {(int)std::lround(s.desk.x),
                               (int)std::lround(s.desk.y),
                               (int)std::lround(s.w * s.desk.scale),
                               (int)std::lround(s.h * s.desk.scale)};
+    // Render the full off-stage pasteboard workspace into `desk->target[j]`
+    // first so scroll/emaki artworks outside the composition stay visible even
+    // when stage post-processing (`vizOver`) is active, then composite `vizOut`
+    // over the composition rect without clearing the surrounding pasteboard.
+    s.over = [&s, desk, j, prevOver] {
+      if (prevOver) prevOver();
+      RenderTarget* savedRt = s.view->getRenderTarget();
+      desk_lay(s, true);
+      s.view->setRenderTarget(desk->target[j]);
+      s.renderer->render(s.view);
+      if (s.hasOverlay && s.view_overlay) {
+        const auto clearWas = s.renderer->getClearOptions();
+        auto overlayClear = clearWas;
+        overlayClear.clear = false;
+        overlayClear.discard = false;
+        s.renderer->setClearOptions(overlayClear);
+        s.view_overlay->setRenderTarget(desk->target[j]);
+        s.view_overlay->setViewport(s.view->getViewport());
+        s.view_overlay->setCamera(&s.view->getCamera());
+        s.renderer->render(s.view_overlay);
+        s.renderer->setClearOptions(clearWas);
+      }
+      s.view->setRenderTarget(savedRt);
+      desk_lay(s, false);
+    };
     s.vizLastly = [&s, desk, j, atTopLeft] {
       if (s.vizOut && desk->sharedImg[j]) {
         screen_copy_shared(s, *s.vizOut, *desk->sharedImg[j],
-                           SharedImageOrigin::TopLeft, atTopLeft);
+                           SharedImageOrigin::TopLeft, atTopLeft,
+                           /*clearDst=*/false);
       }
     };
   }
@@ -364,6 +686,7 @@ void live_draw(Stage& s, Live* l) {
   s.view->setBlendMode(s.transparentStage ? filament::View::BlendMode::TRANSLUCENT
                                           : filament::View::BlendMode::OPAQUE);
   const bool drew = draw(s, nullptr, false);
+  s.over = std::move(prevOver);
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
   if (!drew) {

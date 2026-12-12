@@ -149,6 +149,8 @@ class StageDeskLink {
 
   void pick(int layer, int hover) => _engine!.pick(layer, hover);
 
+  void overlay(String spec) => _engine!.deskOverlay(spec);
+
   void release() {
     _engine?.desk(0, 0, 0, 0, 0, 0);
     _engine = null;

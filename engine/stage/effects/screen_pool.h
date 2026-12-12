@@ -170,7 +170,7 @@ bool screen_tone_shared(
 bool screen_copy_shared(
     Stage& s, SharedImage& src, SharedImage& dst,
     SharedImageOrigin out_origin = SharedImageOrigin::TopLeft,
-    const int viewport[4] = nullptr);
+    const int viewport[4] = nullptr, bool clearDst = true);
 
 // Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with
 // `screen_pool_release_target`.

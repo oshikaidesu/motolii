@@ -463,8 +463,22 @@ struct Stage {
     filament::math::mat4 was, wasCulled;
     bool active = false;
     bool hideMarks = false;
+    bool grid = false, safe = false, pivots = false;
+    bool hasCrop = false, hasLasso = false, hasSnapX = false, hasSnapY = false;
+    float crop[4] = {0, 0, 0, 0};
+    float lasso[4] = {0, 0, 0, 0};
+    float snapX = 0, snapY = 0;
+    std::string grip;
+    std::vector<float> guidesX, guidesY;
+    std::vector<float> pivotPts;     // pairs (x, y) in comp px
+    std::vector<float> pathPts;      // pairs (x, y) in comp px
+    std::vector<float> pathHandles;  // quads (hx, hy, ox, oy) in comp px
     DeskBox picked;
     DeskBox hover;
+    DeskBox parentBox;
+    DeskBox lockBox;
+    DeskBox camHoverBox;
+    std::vector<DeskBox> multiBoxes;
     std::vector<DeskCamera> cameras;
   } desk;
   // Optional Filament depth pre-pass inside beginFrame/endFrame, set only when

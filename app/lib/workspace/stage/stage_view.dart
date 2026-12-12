@@ -565,7 +565,7 @@ class _StageViewState extends State<StageView>
             final inCamView = camActive && !wsNow.freeEye;
             final editingThisPath =
                 _editingPath != null && _editingPath == widget.selected;
-            // All interactive chrome is drawn uniformly in Flutter (ViewPainter) in lockstep with GPU frames.
+            // Flutter fallback painter (live GPU pass draws all gizmos in engine/stage/live.cpp when hasDesk is true).
             ViewPainter painter(ViewPart part, {bool hasDesk = false}) =>
                 ViewPainter(
                   scene,
@@ -603,15 +603,21 @@ class _StageViewState extends State<StageView>
               textured: widget.texture != null,
             );
             final liveHover = quiet ? null : _hover;
-            // Send live selection & hover to Skia Graphite (`desk_marks`) so GPU
-            // draws Google Slides-style gizmos directly on the frame texture with zero lag.
-            final skiaPick =
-                quiet ||
-                    editingThisPath ||
-                    (_cropping != null && _cropping == widget.selected)
-                ? null
-                : widget.selected;
-            desk.pick(skiaPick, quiet ? null : liveHover);
+            // Send live selection, hover, and transient overlay state to Skia Graphite
+            // (`desk_marks`) so GPU draws every Stage gizmo directly in one pass with zero lag.
+            desk.pick(quiet ? null : widget.selected, quiet ? null : liveHover);
+            desk.overlay(
+              _buildDeskOverlaySpec(
+                ws: wsNow,
+                v: v,
+                quiet: quiet,
+                editingPath: editingPath,
+                camActive: camActive,
+                inCamView: inCamView,
+                pickingTarget: pickingTarget,
+                lockedTarget: lockedTarget,
+              ),
+            );
             final stageCursor = resolveStageCursor(
               midPanning: _midPanning,
               spacePanning: _spacePanning,
@@ -858,6 +864,57 @@ class _StageViewState extends State<StageView>
     );
   }
 
+  String _buildDeskOverlaySpec({
+    required WorkspaceController ws,
+    required StageViewport v,
+    required bool quiet,
+    required bool editingPath,
+    required bool camActive,
+    required bool inCamView,
+    required bool pickingTarget,
+    required int? lockedTarget,
+  }) {
+    final parts = <String>[];
+    if (widget.grid) parts.add('grid=1');
+    if (widget.safe) parts.add('safe=1');
+    if (widget.tool.pivots) parts.add('pivots=1');
+    if (!quiet && editingPath) parts.add('edit=1');
+    if (!quiet) {
+      if (_parentOf() case final p?) parts.add('parent=$p');
+      if (lockedTarget != null) parts.add('lock=$lockedTarget');
+      final showCamHover =
+          camActive &&
+          ((widget.tool.make == 'camera' && inCamView) || pickingTarget);
+      if (showCamHover && _hover != null && _hover != lockedTarget) {
+        parts.add('camhover=$_hover');
+      }
+      if (ws.many.length > 1) {
+        parts.add('many=${ws.many.join(',')}');
+      }
+      final cr = _cropOf();
+      if (cr.length == 4) {
+        parts.add('crop=${cr.map((x) => x.toStringAsFixed(4)).join(',')}');
+      }
+      if (_draw.lasso case final l? when l.length > 1) {
+        final a = v.toComposition(l.first);
+        final b = v.toComposition(l.last);
+        parts.add(
+          'lasso=${a.dx.toStringAsFixed(2)},${a.dy.toStringAsFixed(2)},${b.dx.toStringAsFixed(2)},${b.dy.toStringAsFixed(2)}',
+        );
+      }
+      if (_drag.heldGrip case final g?) {
+        parts.add('grip=${g.replaceAll(' ', '_')}');
+      }
+    }
+    if (_drag.met.$1 case final sx?) {
+      parts.add('snapx=${sx.toStringAsFixed(2)}');
+    }
+    if (_drag.met.$2 case final sy?) {
+      parts.add('snapy=${sy.toStringAsFixed(2)}');
+    }
+    return parts.join(' ');
+  }
+
   List<ActionHint> _stageHints({
     required WorkspaceController ws,
     required bool editingPath,
@@ -892,15 +949,16 @@ class _StageViewState extends State<StageView>
       ];
     }
     if (widget.tool.make == 'camera') {
-      if (!ws.hasCamera) {
-        return const [ActionHint.lmb('create'), ActionHint.esc('selecttool')];
-      }
       if (ws.freeEye) {
         return const [
           ActionHint.drag('orbit'),
+          ActionHint.shift('pan'),
           ActionHint.scroll('dolly'),
           ActionHint.esc('selecttool'),
         ];
+      }
+      if (!ws.hasCamera) {
+        return const [ActionHint.lmb('create'), ActionHint.esc('selecttool')];
       }
       final orbitFirst = widget.tool.cameraDrag == 1;
       return [

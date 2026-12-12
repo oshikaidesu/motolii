@@ -137,6 +137,21 @@ class OptionsStrip extends StatelessWidget {
 
   List<Widget> _cameraStrip(BuildContext c, WorkspaceController ws) {
     final cam = stageCameraLayer(ws, ws.selected);
+    final editPresets = Forms.worn.segment(
+      c,
+      ChoiceSpec(
+        labels: const ['Front', '3D', 'Top'],
+        selected: _editViewPreset(ws.eye),
+        onSelect: (i) => ws.setView(
+          'stage.eye',
+          const [
+            [0.0, 0.0, 2.0],
+            [28.0, -18.0, 2.2],
+            [0.0, -85.0, 2.5],
+          ][i],
+        ),
+      ),
+    );
     if (cam == null) {
       return [
         Chip(
@@ -147,6 +162,15 @@ class OptionsStrip extends StatelessWidget {
               ? null
               : () => ensureCameraLayer(ws, keepTool: true),
         ),
+        Forms.worn.segment(
+          c,
+          ChoiceSpec(
+            labels: const ['Stage', 'Edit'],
+            selected: ws.freeEye ? 1 : 0,
+            onSelect: (i) => ws.setOverview(i == 1),
+          ),
+        ),
+        if (ws.freeEye) editPresets,
       ];
     }
     final targetId = cameraTargetOf(ws, cam);
@@ -164,21 +188,7 @@ class OptionsStrip extends StatelessWidget {
       ),
       if (!ws.freeEye) _seg(c, 'cam.drag', const ['Pan', 'Orbit']),
       if (ws.freeEye) ...[
-        Forms.worn.segment(
-          c,
-          ChoiceSpec(
-            labels: const ['Front', '3D', 'Top'],
-            selected: _editViewPreset(ws.eye),
-            onSelect: (i) => ws.setView(
-              'stage.eye',
-              const [
-                [0.0, 0.0, 2.0],
-                [28.0, -18.0, 2.2],
-                [0.0, -85.0, 2.5],
-              ][i],
-            ),
-          ),
-        ),
+        editPresets,
         Chip(
           key: const ValueKey('ws-camera-align-chip'),
           label: 'Match View',

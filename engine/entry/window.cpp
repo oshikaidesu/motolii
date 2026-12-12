@@ -230,10 +230,21 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
 }
 int view_camera_is(Motolii* m, const char* word) {
   Doc& d = doc(m);
-  d.working_camera.asked =
-      std::sscanf(word, "%lf %lf %lf", &d.working_camera.position[0],
-                  &d.working_camera.position[1],
-                  &d.working_camera.position[2]) == 3;
+  double fx = 0.0, fy = 0.0, fz = 0.0;
+  const int n = std::sscanf(word, "%lf %lf %lf %lf %lf %lf",
+                            &d.working_camera.position[0],
+                            &d.working_camera.position[1],
+                            &d.working_camera.position[2], &fx, &fy, &fz);
+  d.working_camera.asked = (n >= 3);
+  if (n >= 6) {
+    d.working_camera.focus[0] = fx;
+    d.working_camera.focus[1] = fy;
+    d.working_camera.focus[2] = fz;
+  } else {
+    d.working_camera.focus[0] = 0.0;
+    d.working_camera.focus[1] = 0.0;
+    d.working_camera.focus[2] = 0.0;
+  }
   time_is(*m->s, m->playback.now);
   snapshot_time(m);
   m->render_thread.changed = true;

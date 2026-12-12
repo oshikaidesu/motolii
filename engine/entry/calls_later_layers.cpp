@@ -287,6 +287,80 @@ int handle_desk(LaterContext& ctx) {
   return desk_is(ctx.m, dw, dh, x, y, sc, pt);
 }
 
+// word: space-separated `key=value` tokens for Skia Stage overlay state.
+int handle_desk_overlay(LaterContext& ctx) {
+  auto& ov = ctx.m->window.overlay;
+  WindowState::DeskOverlay next{};
+  std::istringstream in(ctx.word);
+  std::string tok;
+  while (in >> tok) {
+    const size_t eq = tok.find('=');
+    if (eq == std::string::npos) continue;
+    const std::string k = tok.substr(0, eq);
+    const std::string v = tok.substr(eq + 1);
+    if (k == "grid") {
+      next.grid = (v == "1");
+    } else if (k == "safe") {
+      next.safe = (v == "1");
+    } else if (k == "pivots") {
+      next.pivots = (v == "1");
+    } else if (k == "edit") {
+      next.editPath = (v == "1");
+    } else if (k == "parent") {
+      next.parent = std::atoi(v.c_str());
+    } else if (k == "lock") {
+      next.lockTarget = std::atoi(v.c_str());
+    } else if (k == "camhover") {
+      next.camHover = std::atoi(v.c_str());
+    } else if (k == "many") {
+      std::istringstream ms(v);
+      std::string item;
+      while (std::getline(ms, item, ',')) {
+        if (!item.empty()) next.many.push_back(std::atoi(item.c_str()));
+      }
+    } else if (k == "crop") {
+      if (std::sscanf(v.c_str(), "%f,%f,%f,%f", &next.crop[0], &next.crop[1],
+                      &next.crop[2], &next.crop[3]) == 4) {
+        next.hasCrop = true;
+      }
+    } else if (k == "lasso") {
+      if (std::sscanf(v.c_str(), "%f,%f,%f,%f", &next.lasso[0], &next.lasso[1],
+                      &next.lasso[2], &next.lasso[3]) == 4) {
+        next.hasLasso = true;
+      }
+    } else if (k == "snapx") {
+      next.hasSnapX = true;
+      next.snapX = (float)std::atof(v.c_str());
+    } else if (k == "snapy") {
+      next.hasSnapY = true;
+      next.snapY = (float)std::atof(v.c_str());
+    } else if (k == "grip") {
+      next.grip = v;
+      for (char& ch : next.grip)
+        if (ch == '_') ch = ' ';
+    }
+  }
+  const bool same =
+      ov.grid == next.grid && ov.safe == next.safe &&
+      ov.pivots == next.pivots && ov.editPath == next.editPath &&
+      ov.parent == next.parent && ov.lockTarget == next.lockTarget &&
+      ov.camHover == next.camHover && ov.many == next.many &&
+      ov.hasCrop == next.hasCrop &&
+      (!ov.hasCrop || std::memcmp(ov.crop, next.crop, sizeof(ov.crop)) == 0) &&
+      ov.hasLasso == next.hasLasso &&
+      (!ov.hasLasso ||
+       std::memcmp(ov.lasso, next.lasso, sizeof(ov.lasso)) == 0) &&
+      ov.hasSnapX == next.hasSnapX &&
+      (!ov.hasSnapX || ov.snapX == next.snapX) &&
+      ov.hasSnapY == next.hasSnapY &&
+      (!ov.hasSnapY || ov.snapY == next.snapY) && ov.grip == next.grip;
+  if (!same) {
+    ov = std::move(next);
+    if (ctx.m->s && ctx.m->s->desk.w > 0) ctx.m->render_thread.changed = true;
+  }
+  return 1;
+}
+
 // word: non-empty when Camera View is open.
 int handle_camera_view(LaterContext& ctx) {
   ctx.m->window.second = !ctx.word.empty();
@@ -351,6 +425,7 @@ constexpr LaterEntry kLayerHandlers[] = {
     {"pick", handle_pick, false},
     {"watch", handle_watch, false},
     {"desk", handle_desk},
+    {"desk_overlay", handle_desk_overlay, false},
     {"camera_view", handle_camera_view},
     {"view_camera", handle_view_camera},
     {"stage_alpha", handle_stage_alpha},

@@ -228,9 +228,7 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'frame.layerOut': () {
       if (ws.layer case final l?) step(l.outF - ws.frame);
     },
-    'view.overview': () {
-      if (ws.hasCamera) ws.setOverview(!ws.freeEye);
-    },
+    'view.overview': () => ws.setOverview(!ws.freeEye),
     'camera.alignToView': () {
       if (!ws.freeEye) return;
       final cam = stageCameraLayer(ws, ws.selected);

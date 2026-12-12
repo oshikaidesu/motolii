@@ -140,12 +140,14 @@ class ViewPainter extends CustomPainter {
       c.restore();
       return;
     }
-    c.save();
-    c.clipRect(comp);
-    if (grid) _grid(c, comp);
-    if (safe && scene.gizmos.isEmpty) _safe(c, comp);
-    c.restore();
-    _guides(c);
+    if (!hasDesk) {
+      c.save();
+      c.clipRect(comp);
+      if (grid) _grid(c, comp);
+      if (safe && scene.gizmos.isEmpty) _safe(c, comp);
+      c.restore();
+      _guides(c);
+    }
     if (!hideGizmos && trail != null && trail!.points.length > 1) {
       final t = trail!;
       // Hairline path + time-sampled velocity dots (dense = slow, spaced = fast).
@@ -199,19 +201,21 @@ class ViewPainter extends CustomPainter {
         );
       }
     }
-    if (met.$1 case final x?) {
-      c.drawLine(
-        Offset(v.toScreen(Offset(x, 0)).dx, v.area.top),
-        Offset(v.toScreen(Offset(x, 0)).dx, v.area.bottom),
-        linePaint(WindowTokens.accent),
-      );
-    }
-    if (met.$2 case final y?) {
-      c.drawLine(
-        Offset(v.area.left, v.toScreen(Offset(0, y)).dy),
-        Offset(v.area.right, v.toScreen(Offset(0, y)).dy),
-        linePaint(WindowTokens.accent),
-      );
+    if (!hasDesk) {
+      if (met.$1 case final x?) {
+        c.drawLine(
+          Offset(v.toScreen(Offset(x, 0)).dx, v.area.top),
+          Offset(v.toScreen(Offset(x, 0)).dx, v.area.bottom),
+          linePaint(WindowTokens.accent),
+        );
+      }
+      if (met.$2 case final y?) {
+        c.drawLine(
+          Offset(v.area.left, v.toScreen(Offset(0, y)).dy),
+          Offset(v.area.right, v.toScreen(Offset(0, y)).dy),
+          linePaint(WindowTokens.accent),
+        );
+      }
     }
     if (gaps.isNotEmpty) _drawGaps(c);
     if (hideGizmos) {
@@ -219,6 +223,20 @@ class ViewPainter extends CustomPainter {
         for (final id in scene.gizmos.keys) {
           if (scene.layer(id)?.kind == LayerKind.camera) _gizmo(c, id);
         }
+      }
+      return c.restore();
+    }
+    // When the GPU desk texture is active, Skia Graphite draws every Stage gizmo
+    // (grid, safe, guides, snap lines, pivots, parent, Boxcam, Z-target lock,
+    // multi-select, lasso, path points, crop, hover, selection) in one GPU pass.
+    // Flutter only paints falloff ring (and full fallback when `hasDesk == false`).
+    if (hasDesk) {
+      if (falloffRing case final ring? when ring.radius > 2) {
+        c.drawCircle(
+          ring.center,
+          ring.radius,
+          linePaint(WindowTokens.accent.withValues(alpha: .72), 1.1),
+        );
       }
       return c.restore();
     }
@@ -238,13 +256,8 @@ class ViewPainter extends CustomPainter {
     if (ArtGeometry.boxOf(scene, parent) case final b?) {
       c.drawPath(_boxPath(b), linePaint(Grey.g63, 1));
     }
-    // When the GPU desk texture is active, Skia Graphite draws Boxcam, hover, and
-    // standard selection gizmos directly in lockstep with GPU frames; Flutter only
-    // draws fallback gizmos (tests/no-desk) and interactive overlays (crop/lock/guides).
-    if (!hasDesk) {
-      for (final id in scene.gizmos.keys) {
-        _gizmo(c, id);
-      }
+    for (final id in scene.gizmos.keys) {
+      _gizmo(c, id);
     }
     if (cameraMode && scene.gizmos.isEmpty) {
       final frame = [
@@ -274,30 +287,15 @@ class ViewPainter extends CustomPainter {
     if (cameraMode && scene.gizmos.isEmpty) {
       return c.restore();
     }
-    // Hover & selection gizmos are drawn by Skia Graphite when `hasDesk` is true;
-    // Flutter draws them in fallback/test mode, and always draws active crop chrome.
-    if (!hasDesk) {
-      if (ArtGeometry.boxOf(scene, hover) case final b?) {
-        c.drawPath(
-          _boxPath(b),
-          linePaint(layerLabelColor(hover!).withValues(alpha: .85), 1.0),
-        );
-      }
-      if (ArtGeometry.boxOf(scene, sel) case final b?) {
-        final l = scene.layer(sel)!;
-        _selection(c, b, l);
-      }
-    } else if (crop.length == 4) {
-      if (ArtGeometry.boxOf(scene, sel) case final b?) {
-        final l = scene.layer(sel)!;
-        final h = selectionHandles(
-          v.toScreen,
-          b,
-          knob: l.kind != LayerKind.camera,
-          crop: crop,
-        );
-        _own(c, h);
-      }
+    if (ArtGeometry.boxOf(scene, hover) case final b?) {
+      c.drawPath(
+        _boxPath(b),
+        linePaint(layerLabelColor(hover!).withValues(alpha: .85), 1.0),
+      );
+    }
+    if (ArtGeometry.boxOf(scene, sel) case final b?) {
+      final l = scene.layer(sel)!;
+      _selection(c, b, l);
     }
     c.restore();
   }

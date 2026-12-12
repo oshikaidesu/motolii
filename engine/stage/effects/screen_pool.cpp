@@ -400,13 +400,13 @@ bool screen_tone_shared(Stage& s, SharedImage& src, SharedImage& dst,
 
 bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst,
                         SharedImageOrigin out_origin,
-                        const int viewport[4]) {
+                        const int viewport[4], bool clearDst) {
   if (!s.dawn) return false;
   DawnPass* pass = screen_shared_copy(s);
   if (!pass) return false;
   SharedImage* in[1] = {&src};
-  return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, true, out_origin,
-                           viewport);
+  return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, clearDst,
+                           out_origin, viewport);
 }
 
 PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,

@@ -244,121 +244,128 @@ class StageCanvasStack extends StatelessWidget {
   final VoidCallback onExitCrop;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      RepaintBoundary(
-        child: CustomPaint(
-          painter: painterOf(
-            texture == null ? ViewPart.all : ViewPart.under,
-            hasDesk: deskTextureId != null && texture != null,
-          ),
-        ),
-      ),
-      if (deskTextureId case final deskId? when texture != null) ...[
-        Positioned.fromRect(
-          rect: view.area,
-          child: IgnorePointer(
-            child: Texture(
-              textureId: deskId,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
-        ),
-        Positioned.fromRect(
-          rect: view.compositionRect,
-          child: const IgnorePointer(
-            child: SizedBox(key: ValueKey('ws-stage-comp')),
-          ),
-        ),
-      ] else
-        Positioned.fromRect(
-          rect: view.compositionRect,
-          child: IgnorePointer(
-            child: texture == null
-                ? const SizedBox(key: ValueKey('ws-stage-comp'))
-                : ClipRect(
-                    key: const ValueKey('ws-stage-comp'),
-                    child: Texture(
-                      textureId: texture!,
-                      filterQuality: FilterQuality.medium,
-                    ),
-                  ),
-          ),
-        ),
-      if (snapshot case final shot?)
-        Positioned.fromRect(
-          rect: view.compositionRect,
-          child: IgnorePointer(
-            child: Image(
-              image: imageFile(shot),
-              key: const ValueKey('ws-stage-snapshot'),
-              fit: BoxFit.fill,
-              gaplessPlayback: true,
-            ),
-          ),
-        ),
-      if (!quiet && editingPath && selected != null && projectOpen(ws))
-        IgnorePointer(
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: PointsPainter(
-              [
-                for (final p in stagePathPoints(ws, selected!))
-                  view.toScreen(p),
-              ],
-              [
-                for (final (h, o) in stagePathHandles(ws, selected!))
-                  (view.toScreen(h), view.toScreen(o)),
-              ],
-            ),
-          ),
-        ),
-      ?stageDrawPreview(
-        draw: draw,
-        view: view,
-        last: pointerLast,
-        hover: hoverLocal,
-        make: make,
-        fromCentre: fromCentre,
-      ),
-      ?stageHeldSays(drag: drag, last: pointerLast),
-      if (texture != null)
-        IgnorePointer(
+  Widget build(BuildContext context) {
+    final hasDesk = deskTextureId != null && texture != null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
           child: CustomPaint(
             painter: painterOf(
-              ViewPart.over,
-              hasDesk: deskTextureId != null && texture != null,
+              texture == null ? ViewPart.all : ViewPart.under,
+              hasDesk: hasDesk,
             ),
           ),
         ),
-      if (rulers)
-        IgnorePointer(
-          child: CustomPaint(painter: RulerPainter(view, cursor, scene)),
+        if (deskTextureId case final deskId? when texture != null) ...[
+          Positioned.fromRect(
+            rect: view.area,
+            child: IgnorePointer(
+              child: Texture(
+                textureId: deskId,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+          ),
+          Positioned.fromRect(
+            rect: view.compositionRect,
+            child: const IgnorePointer(
+              child: SizedBox(key: ValueKey('ws-stage-comp')),
+            ),
+          ),
+        ] else
+          Positioned.fromRect(
+            rect: view.compositionRect,
+            child: IgnorePointer(
+              child: texture == null
+                  ? const SizedBox(key: ValueKey('ws-stage-comp'))
+                  : ClipRect(
+                      key: const ValueKey('ws-stage-comp'),
+                      child: Texture(
+                        textureId: texture!,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                    ),
+            ),
+          ),
+        if (snapshot case final shot?)
+          Positioned.fromRect(
+            rect: view.compositionRect,
+            child: IgnorePointer(
+              child: Image(
+                image: imageFile(shot),
+                key: const ValueKey('ws-stage-snapshot'),
+                fit: BoxFit.fill,
+                gaplessPlayback: true,
+              ),
+            ),
+          ),
+        // Path points & handles are drawn by Skia Graphite when `hasDesk` is true;
+        // Flutter PointsPainter is kept only as the no-engine fallback.
+        if (!hasDesk &&
+            !quiet &&
+            editingPath &&
+            selected != null &&
+            projectOpen(ws))
+          IgnorePointer(
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: PointsPainter(
+                [
+                  for (final p in stagePathPoints(ws, selected!))
+                    view.toScreen(p),
+                ],
+                [
+                  for (final (h, o) in stagePathHandles(ws, selected!))
+                    (view.toScreen(h), view.toScreen(o)),
+                ],
+              ),
+            ),
+          ),
+        ?stageDrawPreview(
+          draw: draw,
+          view: view,
+          last: pointerLast,
+          hover: hoverLocal,
+          make: make,
+          fromCentre: fromCentre,
         ),
-      if (!quiet)
-        PickMarks(
-          scene: scene,
-          v: view,
-          lasso: draw.lasso,
-          skipPrimary: !editingThisPath,
-        ),
-      if (!quiet && editingThisPath)
-        StageModePill(
-          rulerHeight: rulerHeight,
-          label: 'Editing Path',
-          onDone: onExitPathEdit,
-        )
-      else if (!quiet && croppingSelected)
-        StageModePill(
-          rulerHeight: rulerHeight,
-          label: 'Cropping',
-          onDone: onExitCrop,
-        ),
-      if (draw.brush case final way?)
-        IgnorePointer(child: CustomPaint(painter: BrushWay(way))),
-    ],
-  );
+        ?stageHeldSays(drag: drag, last: pointerLast),
+        if (texture != null)
+          IgnorePointer(
+            child: CustomPaint(
+              painter: painterOf(ViewPart.over, hasDesk: hasDesk),
+            ),
+          ),
+        if (rulers)
+          IgnorePointer(
+            child: CustomPaint(painter: RulerPainter(view, cursor, scene)),
+          ),
+        // Multi-selection outlines & marquee lasso are drawn by Skia Graphite when `hasDesk` is true.
+        if (!hasDesk && !quiet)
+          PickMarks(
+            scene: scene,
+            v: view,
+            lasso: draw.lasso,
+            skipPrimary: !editingThisPath,
+          ),
+        if (!quiet && editingThisPath)
+          StageModePill(
+            rulerHeight: rulerHeight,
+            label: 'Editing Path',
+            onDone: onExitPathEdit,
+          )
+        else if (!quiet && croppingSelected)
+          StageModePill(
+            rulerHeight: rulerHeight,
+            label: 'Cropping',
+            onDone: onExitCrop,
+          ),
+        if (draw.brush case final way?)
+          IgnorePointer(child: CustomPaint(painter: BrushWay(way))),
+      ],
+    );
+  }
 }
 
 /// Positioned bottom-left zoom/cursor HUD and optional bottom-right navigator minimap.
