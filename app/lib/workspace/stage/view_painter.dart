@@ -433,21 +433,8 @@ class ViewPainter extends CustomPainter {
     if (frame.length == 4) {
       c.drawPath(
         Path()..addPolygon(frame, true),
-        linePaint(ink, picked ? 1.5 : 1.0),
+        linePaint(ink, picked ? 2.0 : 1.15),
       );
-      final guide = linePaint(ink.withValues(alpha: .22), 1);
-      for (final t in const [1 / 3, 2 / 3]) {
-        c.drawLine(
-          Offset.lerp(frame[0], frame[1], t)!,
-          Offset.lerp(frame[3], frame[2], t)!,
-          guide,
-        );
-        c.drawLine(
-          Offset.lerp(frame[0], frame[3], t)!,
-          Offset.lerp(frame[1], frame[2], t)!,
-          guide,
-        );
-      }
       if (picked) {
         for (final p in frame) {
           final r = RRect.fromRectAndRadius(

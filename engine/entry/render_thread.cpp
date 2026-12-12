@@ -294,20 +294,8 @@ void sync_desk_marks(Motolii* m) {
       }
     }
   } else if (ov.camMode && s.w > 0 && s.h > 0) {
-    // Camera View with Camera mode active: draw composition thirds guide only
-    // (no edge corner/roll handles in Camera View).
-    Stage::DeskCamera cam{};
-    cam.picked = true;
-    cam.handles = false;
-    cam.hasFrame = true;
-    cam.frame[0] = 0.f;
-    cam.frame[1] = 0.f;
-    cam.frame[2] = (float)s.w;
-    cam.frame[3] = 0.f;
-    cam.frame[4] = (float)s.w;
-    cam.frame[5] = (float)s.h;
-    cam.frame[6] = 0.f;
-    cam.frame[7] = (float)s.h;
+    // Camera View: keep the preview clean (no always-on thirds lines); draw
+    // only a subtle Z-target tether when the tracked camera has an offset.
     const int activeCam = doc_active_camera(d, now);
     if (activeCam > 0 &&
         (int)std::llround(doc_number(d, activeCam, "target", now, 0.0)) > 0) {
@@ -319,16 +307,19 @@ void sync_desk_marks(Motolii* m) {
             s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
         const math::double4 ca = vp * math::double4{anchor, 1.0};
         if (ca.w > 0.0) {
+          Stage::DeskCamera cam{};
+          cam.picked = true;
+          cam.handles = false;
           const math::double2 aa = doc_seen(d, anchor);
           cam.tether[0] = (float)aa.x;
           cam.tether[1] = (float)aa.y;
           cam.tether[2] = (float)s.w * 0.5f;
           cam.tether[3] = (float)s.h * 0.5f;
           cam.hasTether = true;
+          dk.cameras.push_back(cam);
         }
       }
     }
-    dk.cameras.push_back(cam);
   }
 }
 

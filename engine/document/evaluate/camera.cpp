@@ -241,6 +241,34 @@ math::double3 camera_own_world_pos(Doc& d, int camera, double now) {
   return p;
 }
 
+constexpr double kCameraBaseTanHalf = 12.0 / 45.0;
+
+bool camera_has_numeric(Doc& d, int camera, const char* name) {
+  if (d.held.layer == camera && d.held.tried.count(name)) return true;
+  for (const auto& peer : d.held.peers) {
+    if (peer.layer == camera && peer.tried.count(name)) return true;
+  }
+  const core::Property* p = doc_core_prop(d, camera, std::string_view(name));
+  return p && p->hasNumeric;
+}
+
+// New composite camera layers use orthogonal `size` (distance) + `perspective`
+// (0% ortho -> 50% standard -> 100% ultra-wide dolly-zoom). Legacy projects
+// that explicitly authored `focal_length` or `projection` without `perspective`
+// keep their exact legacy math.
+bool camera_uses_perspective(Doc& d, int camera) {
+  if (camera <= 0) return true;
+  if (camera_has_numeric(d, camera, "perspective")) return true;
+  return !camera_has_numeric(d, camera, "focal_length") &&
+         doc_literal_word(d, camera, "projection").empty();
+}
+
+double perspective_tan_scale(double perspectivePct) {
+  const double p = std::clamp(perspectivePct, 0.0, 100.0) / 100.0;
+  if (p <= 0.005) return 0.0;
+  return p <= 0.5 ? (p / 0.5) : std::pow(p / 0.5, 2.0);
+}
+
 void fill_frame_corners(DocCameraFrame& f, int w, int h) {
   const double aspect = double(std::max(1, w)) / double(std::max(1, h));
   const double high = kStageBack * f.far * std::tan(0.5 * f.fov);
@@ -355,14 +383,30 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
     e.look = math::double3{0.0};
     e.far = 1.0;
   }
+  if (camera_uses_perspective(d, camera)) {
+    const double size = e.far;
+    const double persp =
+        camera ? std::clamp(doc_number(d, camera, "perspective", now, 50.0),
+                            0.0, 100.0)
+               : 50.0;
+    const double scale = perspective_tan_scale(persp);
+    if (scale <= 0.0) {
+      e.fov = 2.0 * std::atan(kCameraBaseTanHalf);
+      e.far = size;
+      e.ortho = true;
+    } else {
+      e.fov = 2.0 * std::atan(std::max(1e-4, kCameraBaseTanHalf * scale));
+      // Hold Boxcam frame height constant across 0..100% perspective (dolly-zoom).
+      e.far = size / scale;
+      e.ortho = false;
+    }
+  } else {
+    const double focal = doc_number(d, camera, "focal_length", now, 45.0);
+    e.fov = 2.0 * std::atan(12.0 / std::max(focal, 1.0));
+    e.ortho = doc_word(d, camera, "projection") == "orthographic";
+  }
   e.eye = e.look + (e.round * math::double4{0, 0, kStageBack * e.far, 0}).xyz;
   e.up = (e.round * math::double4{0, 1, 0, 0}).xyz;
-  // Vertical field of view from focal length. The stage uses a 24 mm sensor
-  // height (half = 12 mm), matching a 35 mm full-frame crop at 2:3 aspect.
-  // Default: 45 mm → ~30° vertical FOV, matching kStageBack at distance = 1.
-  const double focal =
-      camera ? doc_number(d, camera, "focal_length", now, 45.0) : 45.0;
-  e.fov = 2.0 * std::atan(12.0 / std::max(focal, 1.0));
   return e;
 }
 
@@ -378,13 +422,35 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
   f.fov = v.fov;
   f.activeCamera = camera;
   if (camera > 0) {
-    f.ortho = doc_word(d, camera, "projection") == "orthographic";
+    f.size = std::max(0.05, doc_number(d, camera, "distance", now, 1.0));
+    if (camera_uses_perspective(d, camera)) {
+      f.perspective = std::clamp(
+          doc_number(d, camera, "perspective", now, 50.0), 0.0, 100.0);
+      f.ortho = f.perspective <= 0.5;
+    } else {
+      f.ortho = doc_word(d, camera, "projection") == "orthographic";
+      const double ratio = std::tan(0.5 * f.fov) / kCameraBaseTanHalf;
+      f.perspective = f.ortho ? 0.0
+                              : std::clamp(ratio <= 1.0
+                                               ? ratio * 50.0
+                                               : std::sqrt(ratio) * 50.0,
+                                           0.0, 100.0);
+    }
     f.orthoMix = f.ortho ? 1.0 : 0.0;
     f.shift = math::double2{doc_number(d, camera, "shift_x", now, 0.0),
                             doc_number(d, camera, "shift_y", now, 0.0)};
     f.focus = doc_number(d, camera, "focus", now, 0.0);
-    f.aperture = doc_number(d, camera, "aperture", now, 0.0);
-    f.blurLevel = doc_number(d, camera, "blur_level", now, 1.0);
+    f.depthBlur = std::clamp(doc_number(d, camera, "depth_blur", now, 0.0), 0.0,
+                             100.0);
+    if (f.depthBlur > 1e-4) {
+      // Linear CoC strength (0..100%) mapped cleanly to Filament's aperture stop.
+      const double invF = (f.depthBlur / 100.0) * 1.4;
+      f.aperture = 1.0 / std::max(invF, 1e-4);
+      f.blurLevel = 1.0;
+    } else {
+      f.aperture = doc_number(d, camera, "aperture", now, 0.0);
+      f.blurLevel = doc_number(d, camera, "blur_level", now, 1.0);
+    }
   }
   fill_frame_corners(f, w, h);
   return f;
@@ -426,6 +492,13 @@ DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
 
     cur.round = math::mat4(math::mat3(qm));
     cur.look = cur.look + (next.look - cur.look) * weight;
+    cur.size = std::max(0.05, cur.size + (next.size - cur.size) * weight);
+    cur.perspective =
+        std::clamp(cur.perspective + (next.perspective - cur.perspective) * weight,
+                   0.0, 100.0);
+    cur.depthBlur =
+        std::clamp(cur.depthBlur + (next.depthBlur - cur.depthBlur) * weight,
+                   0.0, 100.0);
     cur.far = std::max(0.05, cur.far + (next.far - cur.far) * weight);
     cur.fov = std::clamp(cur.fov + (next.fov - cur.fov) * weight, 0.01, 3.0);
     cur.shift = cur.shift + (next.shift - cur.shift) * weight;
@@ -1033,8 +1106,7 @@ double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
   // Default 45 mm lens on 24 mm sensor height: tan(fov0/2) = 12 / 45.
   constexpr double baseTanHalf = 12.0 / 45.0;
   if (working_view) return 1.0;
-  const bool ortho =
-      camera && doc_word(d, camera, "projection") == "orthographic";
+  const bool ortho = camera > 0 && seen.ortho;
   return (ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) / baseTanHalf;
 }
 

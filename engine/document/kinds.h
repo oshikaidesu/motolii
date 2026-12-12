@@ -60,12 +60,15 @@ inline const DocValue doc_values[] = {
     {"anchor_y", doc_visible_kinds, -100, 100, true, nullptr},
     {"anchor_z", doc_visible_kinds, -100, 100, true, nullptr},
     // target: layer ID the camera's frame locks onto (0 = free).
-    // distance: camera pullback from its frame as a multiple of kStageBack.
+    // distance: Boxcam frame size multiplier (1 = 100% comp size).
+    // perspective: 0% orthographic -> 50% standard -> 100% ultra-wide dolly-zoom (keeps frame size fixed).
+    // depth_blur: 0% off -> 100% max depth blur (linear CoC).
     {"target", "camera", 0, 1e9, true, nullptr},
     {"distance", "camera", 0.05, 100, true, nullptr},
+    {"perspective", "camera", 0, 100, true, nullptr},
+    {"depth_blur", "camera", 0, 100, true, nullptr},
     {"focal_length", "camera", 1, 400, true, nullptr},
-    // focus: distance to sharp plane (0 = where it looks). aperture: f-number
-    // (0 = everything sharp). blur_level: multiplier on the lens blur.
+    // focus: distance to sharp plane (0 = where it looks). aperture: legacy f-number.
     {"focus", "camera", 0, 1e4, true, nullptr},
     {"aperture", "camera", 0, 64, true, nullptr},
     {"blur_level", "camera", 0, 100, true, nullptr},

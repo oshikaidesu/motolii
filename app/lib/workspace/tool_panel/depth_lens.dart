@@ -118,10 +118,19 @@ double _liveOrStored(
       ez = lz + horiz * math.cos(yawRad);
 
   final eyePx = _stageBack * dist * p;
-  final rawFocal = _liveOrStored(ws, t, 'focal_length', at, 45.0);
-  final stop = _liveOrStored(ws, t, 'aperture', at, 0);
+  final persp = _liveOrStored(ws, t, 'perspective', at, 50.0).clamp(0.0, 100.0);
+  final pNorm = persp / 100.0;
+  final perspScale = pNorm <= 0.005
+      ? 0.0
+      : (pNorm <= 0.5 ? pNorm / 0.5 : math.pow(pNorm / 0.5, 2.0).toDouble());
+  final derivedFocal = perspScale <= 0.0 ? 45.0 : (45.0 / perspScale);
+  final dblur = _liveOrStored(ws, t, 'depth_blur', at, 0.0).clamp(0.0, 100.0);
+  final stop = dblur > 1e-4
+      ? (1.0 / math.max((dblur / 100.0) * 1.4, 1e-4))
+      : _liveOrStored(ws, t, 'aperture', at, 0);
   final rawFocus = _liveOrStored(ws, t, 'focus', at, 0);
-  final isOrtho = layerWord(ws, t, 'projection') == 'orthographic';
+  final isOrtho =
+      persp <= 0.5 || layerWord(ws, t, 'projection') == 'orthographic';
 
   lens
     ..point = p
@@ -136,7 +145,7 @@ double _liveOrStored(
     ..distance = dist
     ..lockTarget = lockId
     ..ortho = isOrtho
-    ..focal = rawFocal > 0 ? rawFocal : 45.0
+    ..focal = derivedFocal > 0 ? derivedFocal : 45.0
     ..dofEnabled = stop > 0
     ..fstop = stop > 0 ? stop : 22
     ..autoFocus = rawFocus <= 0

@@ -103,6 +103,7 @@ struct DocViewCamera {
   filament::math::mat4 round;
   filament::math::double3 look, eye, up;
   double far, fov;
+  bool ortho = false;
 };
 // Full camera frame geometry in world space, including lens shift (Filament's
 // 2x clip-space shift), projection, and depth-of-field parameters. Shared by
@@ -115,6 +116,7 @@ struct DocCameraFrame {
   filament::math::double3 corners[4] = {};
   filament::math::double2 shift{0.0, 0.0};
   double far = 1.0, fov = 2.0 * 0.260602391747341;
+  double size = 1.0, perspective = 50.0, depthBlur = 0.0;
   double focus = 0.0, aperture = 0.0, blurLevel = 1.0;
   double orthoMix = 0.0;
   bool ortho = false;

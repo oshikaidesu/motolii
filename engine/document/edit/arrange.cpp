@@ -320,6 +320,7 @@ double doc_usual(Doc& d, const char* name) {
              ? 1.0
          : (!strcmp(name, "duration") || !strcmp(name, "layer_length"))
              ? core::kDefaultLayerDuration
+         : !strcmp(name, "perspective")     ? 50.0
          : !strcmp(name, "focal_length")    ? 45.0
          : !strcmp(name, "path_falloff")    ? 0.35
          : !strcmp(name, "bevel_depth")     ? 12.0

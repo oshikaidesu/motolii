@@ -17,6 +17,8 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/widgets/painting/glyphs.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
+import 'package:motolii/workspace/stage/camera_gestures.dart'
+    show ensureCameraLayer;
 import 'package:motolii/workspace/stage/stage_options.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_view.dart';
@@ -40,13 +42,35 @@ class StagePane extends StatelessWidget {
   Widget build(BuildContext context) => const Panel(child: _Stage());
 }
 
+/// Activates stage tool [index]. Entering Camera mode immediately enters the
+/// Boxcam overview (pulling back slightly from the default 1:1 eye so the full
+/// frame and corner/roll handles are visible right away) and creates a camera
+/// when none exists; switching back to Select keeps the user's current view.
+void activateStageTool(WorkspaceController ws, int index) {
+  ws.setView(StageViewKey.tool, index);
+  if (index != toolCamera || !projectOpen(ws)) return;
+  if (!ws.hasCamera) {
+    ensureCameraLayer(ws, keepTool: true);
+  }
+  if (!ws.freeEye) {
+    final eye = ws.eye;
+    if (eye.length >= 3 &&
+        eye[0].abs() < 1e-3 &&
+        eye[1].abs() < 1e-3 &&
+        (eye[2] - 1.0).abs() < 1e-3) {
+      ws.setView(StageViewKey.eye, const [0.0, 0.0, 1.45]);
+    }
+    ws.setOverview(true);
+  }
+}
+
 /// The tools as app commands (`tool.select`, `tool.text` ...). Their letters are in the keymap (keymap.dart).
 ///
 /// They work wherever the app has the keys and no text is being typed, as the tool letters of After Effects and
 /// Photoshop do, not only while the stage has focus.
 Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
   for (final (i, t) in stageTools.indexed)
-    'tool.${t.$2.toLowerCase()}': () => ws.setView(StageViewKey.tool, i),
+    'tool.${t.$2.toLowerCase()}': () => activateStageTool(ws, i),
 };
 
 class _Stage extends StatefulWidget {
@@ -63,7 +87,7 @@ class _StageState extends State<_Stage> {
   set _zoom(int v) => _ws.setView(StageViewKey.zoom, v);
   int get _tool =>
       _ws.viewOf(StageViewKey.tool, 0).clamp(0, stageTools.length - 1);
-  set _tool(int v) => _ws.setView(StageViewKey.tool, v);
+  set _tool(int v) => activateStageTool(_ws, v);
   bool get _safe => _ws.viewOf(StageViewKey.safe, false);
   set _safe(bool v) => _ws.setView(StageViewKey.safe, v);
   bool get _grid => _ws.viewOf(StageViewKey.grid, false);
@@ -182,7 +206,7 @@ class _StageState extends State<_Stage> {
                     SizedBox(width: Shape.s(6)),
                     Toggle(
                       key: const ValueKey('ws-stage-edit-view-badge'),
-                      label: 'Edit View',
+                      label: 'Boxcam',
                       icon: StageIcon.overview,
                       on: true,
                       onTap: () => ws.setOverview(false),

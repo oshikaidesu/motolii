@@ -1167,7 +1167,7 @@ String motoliiPropsReferenceByKind() {
     ],
     'Camera (kind:"camera") & Light (kind:"light", file:"sun"|"point"|"spot")':
         [
-          'Camera: x, y, z, rotate, rotate_x, rotate_y, target (layer ID, 0=free), distance (0.05..100), focal_length (1..400), focus, aperture (0..64), blur_level, projection ("perspective"|"orthographic"), shift_x/shift_y (-2..2)',
+          'Camera: x, y, z, rotate, rotate_x, rotate_y, opacity (0..1 blend), target (layer ID, 0=free), distance (0.05..100 frame size), perspective (0..100, 0=flat ortho, 50=standard, 100=ultra-wide dolly-zoom), depth_blur (0..100), focus (legacy: focal_length, projection, aperture, blur_level, shift_x/shift_y)',
           'Light: x, y, z, rotate, rotate_x, rotate_y, fill (color), intensity (0..100), falloff (0.01..1000), cone (1..89), shadows (0|1), shadow_softness (0..1), contact_shadows (0|1), sun_size, sun_halo, light_group (0..7)',
         ],
     'Signals (`signals` pipe)': [

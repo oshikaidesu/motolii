@@ -146,15 +146,13 @@ inline const DocShown doc_shown[] = {
     {"clip", "onoff", "", "Clip to below", 0, 1, nullptr},
     {"label", "", "", "Label colour", 0, 0, nullptr},
     {"target", "thing", "", "Track", 0, 0, nullptr},
-    {"distance", "", "×", "Distance", 0.1, 4, nullptr},
+    {"distance", "share", "%", "Size", 0.1, 4, nullptr},
+    {"perspective", "", "%", "Perspective", 0, 100, nullptr},
+    {"depth_blur", "", "%", "Depth Blur", 0, 100, "Depth Blur"},
     {"focal_length", "", "mm", "Focal Length", 1, 400, nullptr},
-    // Focus distance and aperture follow After Effects' Focus Distance and
-    // Blender's F-Stop. The sliders reach as far as the top view of the camera
-    // panel, 3000 points of a 1080-point-high image or 8.9 units, and f/22.
-    // Typed values may go as far as kinds.h allows: 1e4 and 64.
-    {"focus", "stage", "px", "Focus Distance", 0, 9, "Depth of Field"},
+    {"focus", "stage", "px", "Focus", 0, 9, "Depth Blur"},
     {"aperture", "", "", "F-Stop", 0, 22, nullptr},
-    {"blur_level", "", "×", "Blur", 0, 10, "Depth of Field"},
+    {"blur_level", "", "×", "Blur", 0, 10, "Depth Blur"},
     {"anchor_x", "", "%", "Anchor X", -1, 1, "Anchor"},
     {"anchor_y", "", "%", "Anchor Y", -1, 1, "Anchor"},
     {"anchor_z", "", "%", "Anchor Z", -1, 1, "Anchor"},

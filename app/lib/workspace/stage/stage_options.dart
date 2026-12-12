@@ -13,7 +13,6 @@ import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show layerPlacement;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show
-        cameraAlignToView,
         cameraCenterOffset,
         cameraFocusEditView,
         cameraReleaseTarget,
@@ -31,8 +30,6 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
-import 'package:motolii/workspace/state/window/panel_layout.dart'
-    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -148,19 +145,12 @@ class OptionsStrip extends StatelessWidget {
     final camName = cam == null
         ? null
         : camLayers.where((l) => l.id == cam).firstOrNull?.name;
-    final editPresets = Forms.worn.segment(
+    final viewToggle = Forms.worn.segment(
       c,
       ChoiceSpec(
-        labels: const ['Front', '3D', 'Top'],
-        selected: _editViewPreset(ws.eye),
-        onSelect: (i) => ws.setView(
-          StageViewKey.eye,
-          const [
-            [0.0, 0.0, 1.0],
-            [28.0, -18.0, 1.25],
-            [0.0, -85.0, 1.35],
-          ][i],
-        ),
+        labels: const ['Preview', 'Boxcam'],
+        selected: ws.freeEye ? 1 : 0,
+        onSelect: (i) => ws.setOverview(i == 1),
       ),
     );
     if (cam == null) {
@@ -173,15 +163,7 @@ class OptionsStrip extends StatelessWidget {
               ? null
               : () => ensureCameraLayer(ws, keepTool: true),
         ),
-        Forms.worn.segment(
-          c,
-          ChoiceSpec(
-            labels: const ['Camera', 'Edit'],
-            selected: ws.freeEye ? 1 : 0,
-            onSelect: (i) => ws.setOverview(i == 1),
-          ),
-        ),
-        if (ws.freeEye) editPresets,
+        viewToggle,
       ];
     }
     final at = ws.frame / ws.composition.frameRate;
@@ -205,29 +187,13 @@ class OptionsStrip extends StatelessWidget {
           look: ChipLook.flat(WindowTokens.toneCamera),
           onTap: () => ws.select(cam),
         ),
-      Forms.worn.segment(
-        c,
-        ChoiceSpec(
-          labels: const ['Camera', 'Edit'],
-          selected: ws.freeEye ? 1 : 0,
-          onSelect: (i) => ws.setOverview(i == 1),
-        ),
-      ),
-      if (!ws.freeEye) _seg(c, 'cam.drag', const ['Pan', 'Orbit']),
-      if (ws.freeEye) ...[
-        editPresets,
+      viewToggle,
+      if (ws.freeEye)
         Chip(
           key: const ValueKey('ws-camera-focus-chip'),
-          label: 'Focus (F)',
+          label: 'Fit (F)',
           onTap: () => cameraFocusEditView(ws),
         ),
-        Chip(
-          key: const ValueKey('ws-camera-align-chip'),
-          label: 'Match View',
-          look: ChipLook.action,
-          onTap: () => cameraAlignToView(ws, cam),
-        ),
-      ],
       if (tilted) Chip(label: 'Flat 0°', onTap: () => cameraResetTilt(ws, cam)),
       if (targetLayer != null) ...[
         Chip(
@@ -244,14 +210,6 @@ class OptionsStrip extends StatelessWidget {
           ),
       ],
     ];
-  }
-
-  static int _editViewPreset(List<double> eye) {
-    if (eye.length < 2) return 0;
-    if (eye[0].abs() < 1 && eye[1].abs() < 1) return 0;
-    if (eye[0].abs() < 1 && (eye[1] + 85).abs() < 5) return 2;
-    if ((eye[0] - 28).abs() < 5 && (eye[1] + 18).abs() < 5) return 1;
-    return -1;
   }
 
   int get _tool => tool.clamp(0, stageTools.length - 1);
@@ -486,7 +444,28 @@ class _ReadoutState extends State<_Readout> {
                   style: TextStyles.label(Grey.g56),
                 ), // A 2D layer shows only through the camera, as in After Effects' working views.
               )
-            else if (l.kind != LayerKind.camera) ...[
+            else if (l.kind == LayerKind.camera) ...[
+              Builder(
+                builder: (_) {
+                  final at = ws.frame / ws.composition.frameRate;
+                  final sizePct =
+                      ((layerValue(ws, l.id, 'distance', at) ?? 1.0) * 100)
+                          .round();
+                  final persp =
+                      (layerValue(ws, l.id, 'perspective', at) ?? 50.0).round();
+                  final roll = (layerValue(ws, l.id, 'rotate', at) ?? 0.0)
+                      .round();
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      pair('Size', '$sizePct%'),
+                      pair('Persp', persp <= 0 ? 'Flat' : '$persp%'),
+                      if (roll != 0) pair('R', '$roll°'),
+                    ],
+                  );
+                },
+              ),
+            ] else ...[
               // The same numbers as the inspector shows, which come from the document.
               if (layerPlacement(ws, l.id) case final at
                   when at.isNotEmpty) ...[

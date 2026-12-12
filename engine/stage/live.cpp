@@ -241,36 +241,13 @@ void desk_marks(Stage& s, Live* l, int i) {
         for (int idx = 0; idx < 4; ++idx) {
           f[idx] = toDesk(cam.frame[idx * 2], cam.frame[idx * 2 + 1]);
         }
-        // Subtle non-interactive frustum hairlines showing direction and FOV.
-        if (cam.hasEye && !cam.blended) {
-          SkPaint hair;
-          hair.setAntiAlias(true);
-          hair.setStyle(SkPaint::kStroke_Style);
-          hair.setStrokeWidth(0.9f * pt);
-          hair.setColor(SkColorSetA(ink, cam.picked ? 88 : 52));
-          if (cam.ortho) {
-            for (int idx = 0; idx < 4; ++idx) {
-              const float2 bp =
-                  toDesk(cam.frustumBack[idx * 2], cam.frustumBack[idx * 2 + 1]);
-              canvas.drawLine(f[idx].x, f[idx].y, bp.x, bp.y, hair);
-            }
-          } else {
-            const float2 eyePt = toDesk(cam.eye[0], cam.eye[1]);
-            for (int idx = 0; idx < 4; ++idx) {
-              canvas.drawLine(f[idx].x, f[idx].y, eyePt.x, eyePt.y, hair);
-            }
-            SkPaint eyeDot;
-            eyeDot.setAntiAlias(true);
-            eyeDot.setStyle(SkPaint::kFill_Style);
-            eyeDot.setColor(SkColorSetA(ink, cam.picked ? 160 : 96));
-            canvas.drawCircle(eyePt.x, eyePt.y, 2.2f * pt, eyeDot);
-          }
-        }
+        // Clean Boxcam frame: solid border (dashed when blended) + corner/roll
+        // handles only — no frustum hairlines or always-on thirds clutter.
         if (cam.blended) {
           SkPaint bp;
           bp.setAntiAlias(true);
           bp.setStyle(SkPaint::kStroke_Style);
-          bp.setStrokeWidth(1.35f * pt);
+          bp.setStrokeWidth(1.5f * pt);
           bp.setColor(ink);
           const SkScalar intervals[2] = {5.f * pt, 4.f * pt};
           bp.setPathEffect(SkDashPathEffect::Make(intervals, 0.f));
@@ -280,20 +257,7 @@ void desk_marks(Stage& s, Live* l, int i) {
           pb.close();
           canvas.drawPath(pb.detach(), bp);
         } else {
-          strokePoly(f, 4, true, ink, cam.picked ? 1.5f : 1.0f);
-        }
-        SkPaint guide;
-        guide.setAntiAlias(true);
-        guide.setStyle(SkPaint::kStroke_Style);
-        guide.setStrokeWidth(1.0f * pt);
-        guide.setColor(SkColorSetA(ink, 56));
-        for (float t : {1.f / 3.f, 2.f / 3.f}) {
-          const float2 t0 = f[0] + (f[1] - f[0]) * t;
-          const float2 b0 = f[3] + (f[2] - f[3]) * t;
-          canvas.drawLine(t0.x, t0.y, b0.x, b0.y, guide);
-          const float2 l0 = f[0] + (f[3] - f[0]) * t;
-          const float2 r0 = f[1] + (f[2] - f[1]) * t;
-          canvas.drawLine(l0.x, l0.y, r0.x, r0.y, guide);
+          strokePoly(f, 4, true, ink, cam.picked ? 2.0f : 1.15f);
         }
         if (cam.picked && cam.handles && !k.hideMarks) {
           for (int idx = 0; idx < 4; ++idx) slideHandleSquare(f[idx], 6.5f, ink);

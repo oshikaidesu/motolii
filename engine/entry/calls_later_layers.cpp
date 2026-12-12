@@ -743,8 +743,6 @@ int handle_camera_add_follow(LaterContext& ctx) {
   const DocCameraFrame cur = doc_blended_camera_of(d, now, w, h);
   double rx = 0.0, ry = 0.0, rz = 0.0;
   decompose_yxz(cur.round.upperLeft(), rx, ry, rz);
-  const double focal =
-      std::clamp(12.0 / std::max(1e-4, std::tan(0.5 * cur.fov)), 1.0, 400.0);
   const bool centerTarget = (ctx.word == "center");
   filament::math::double3 pos = cur.look;
   if (targetId > 0) {
@@ -765,16 +763,14 @@ int handle_camera_add_follow(LaterContext& ctx) {
     ok = ok && doc_set(d, made, "x", pos.x) && doc_set(d, made, "y", pos.y) &&
          doc_set(d, made, "z", pos.z) && doc_set(d, made, "rotate_x", rx) &&
          doc_set(d, made, "rotate_y", ry) && doc_set(d, made, "rotate", rz) &&
-         doc_set(d, made, "distance", cur.far) &&
-         doc_set(d, made, "focal_length", focal) &&
-         doc_set(d, made, "shift_x", cur.shift.x) &&
-         doc_set(d, made, "shift_y", cur.shift.y);
-    if (cur.ortho) ok = ok && doc_say(d, made, "projection", "orthographic");
-    if (cur.aperture > 0.0)
+         doc_set(d, made, "distance", cur.size) &&
+         doc_set(d, made, "perspective", cur.perspective);
+    if (cur.depthBlur > 1e-4) {
+      ok = ok && doc_set(d, made, "depth_blur", cur.depthBlur);
+    } else if (cur.aperture > 0.0) {
       ok = ok && doc_set(d, made, "aperture", cur.aperture);
+    }
     if (cur.focus > 0.0) ok = ok && doc_set(d, made, "focus", cur.focus);
-    if (std::fabs(cur.blurLevel - 1.0) > 1e-6)
-      ok = ok && doc_set(d, made, "blur_level", cur.blurLevel);
     if (targetId > 0) {
       ok = ok && doc_set(d, made, "target", (double)targetId);
       const std::string tName = doc_name(d, targetId);

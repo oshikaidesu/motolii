@@ -485,6 +485,35 @@ TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
   EXPECT_GT(std::fabs(doc_number(d, camA, "rotate", 0.0, 0.0) - rotBefore),
             10.0);
   d.held = DocHeld{};
+
+  // 5. Orthogonal `perspective` dolly-zoom invariant: changing perspective
+  //    across 0% (ortho), 50% (standard), and 100% (ultra-wide) keeps the
+  //    Boxcam frame height identical while changing FOV/pullback; `depth_blur`
+  //    maps linearly to CoC without inverse f-number math.
+  const int camP = doc_add(d, "camera", "camera");
+  ASSERT_GT(camP, 0);
+  ASSERT_TRUE(doc_set(d, camP, "distance", 1.2));
+  ASSERT_TRUE(doc_set(d, camP, "perspective", 50.0));
+  const DocCameraFrame f50 =
+      doc_camera_frame_world(d, camP, 0.0, (int)s.w, (int)s.h);
+  ASSERT_TRUE(doc_set(d, camP, "perspective", 100.0));
+  const DocCameraFrame f100 =
+      doc_camera_frame_world(d, camP, 0.0, (int)s.w, (int)s.h);
+  ASSERT_TRUE(doc_set(d, camP, "perspective", 0.0));
+  const DocCameraFrame f0 =
+      doc_camera_frame_world(d, camP, 0.0, (int)s.w, (int)s.h);
+  EXPECT_FALSE(f50.ortho);
+  EXPECT_FALSE(f100.ortho);
+  EXPECT_TRUE(f0.ortho);
+  EXPECT_GT(f100.fov, f50.fov + 0.5);
+  EXPECT_LT(f100.far, f50.far * 0.5);
+  EXPECT_NEAR(length(f100.upVec), length(f50.upVec), 1e-5);
+  EXPECT_NEAR(length(f0.upVec), length(f50.upVec), 1e-5);
+  ASSERT_TRUE(doc_set(d, camP, "depth_blur", 50.0));
+  const DocCameraFrame fBlur =
+      doc_camera_frame_world(d, camP, 0.0, (int)s.w, (int)s.h);
+  EXPECT_GT(fBlur.aperture, 0.5);
+  EXPECT_LT(fBlur.aperture, 2.0);
 }
 
 }  // namespace
