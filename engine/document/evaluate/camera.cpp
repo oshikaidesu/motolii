@@ -208,15 +208,34 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   return e;
 }
 
+int doc_active_environment(Doc& d, double now) {
+  int envLayer = 0;
+  for (int layer : doc_layers(d)) {
+    if (doc_word(d, layer, "kind") != "environment") continue;
+    if (doc_layer_active_at(d, layer, now)) envLayer = layer;
+  }
+  return envLayer;
+}
+
+std::string doc_env_word(Doc& d, const char* name, double now) {
+  const int envLayer = doc_active_environment(d, now);
+  const std::string w = doc_word(d, envLayer, name);
+  return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+}
+
+double doc_env_number(Doc& d, const char* name, double now, double def) {
+  const int envLayer = doc_active_environment(d, now);
+  if (envLayer > 0) {
+    return doc_number(d, envLayer, name, now, doc_number(d, 0, name, now, def));
+  }
+  return doc_number(d, 0, name, now, def);
+}
+
 void doc_look(Doc& d) {
   Stage& s = *d.stage;
   // Resolve the active timeline `environment` object (last visible in-range
   // environment layer in stacking order), falling back to stage layer 0.
-  int envLayer = 0;
-  for (int layer : doc_layers(d)) {
-    if (doc_word(d, layer, "kind") != "environment") continue;
-    if (doc_layer_active_at(d, layer, s.now)) envLayer = layer;
-  }
+  const int envLayer = doc_active_environment(d, s.now);
   const auto envWord = [&](const char* name) {
     const std::string w = doc_word(d, envLayer, name);
     return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;

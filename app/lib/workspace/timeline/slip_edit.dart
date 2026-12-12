@@ -6,6 +6,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
@@ -51,7 +53,7 @@ class SlipEdit extends ChangeNotifier {
   }
 
   double _signedSpeedOf(WorkspaceController ws, int t) {
-    final raw = layerValue(ws, t, 'speed', 0) ?? 1.0;
+    final raw = layerValue(ws, t, 'speed', drawnTime(ws)) ?? 1.0;
     return raw.abs() < 1e-4 ? 1.0 : raw;
   }
 

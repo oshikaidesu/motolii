@@ -578,7 +578,7 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
 
 bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
                       double now) {
-  const double oldSpeed = doc_number(d, layer, "speed", 0, 1);
+  const double oldSpeed = doc_number(d, layer, "speed", now, 1);
   const double was = std::fabs(oldSpeed), to = std::fabs(speed);
   if (!(to >= 1e-3) || !std::isfinite(to) || !(was >= 1e-3))
     return d.error = "a speed of nothing goes nowhere", false;

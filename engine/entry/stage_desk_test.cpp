@@ -14,9 +14,12 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/moment_fx.h"
+#include "document/evaluate/place.h"
 #include "document/evaluate/shown.h"
+#include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/undo.h"
 #include "stage/live.h"
@@ -319,6 +322,97 @@ TEST(StageDesk, EachGroupFxNoRackThrashAnimatedCropAndViewBehind2DLayers) {
     }
   }
   d.working_camera.asked = false;
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+TEST(StageDesk, CameraReleaseTargetOrthoProjectionAndEditViewInvariants) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  const uint64_t errBefore = runtime_error_count();
+
+  // 1. Parented rotated target + parented rotated camera: releasing Z-target
+  //    via doc_camera_target_anchor + inverse(doc_above) must produce ZERO jump
+  //    in both `eye` and `look`.
+  const int targetParent = doc_add(d, "shape", "null");
+  const int target = doc_add(d, "shape", "rect");
+  const int camParent = doc_add(d, "shape", "null");
+  const int cam = doc_add(d, "camera", "");
+  ASSERT_GT(targetParent, 0);
+  ASSERT_GT(target, 0);
+  ASSERT_GT(camParent, 0);
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(d, targetParent, "x", 1.2));
+  ASSERT_TRUE(doc_set(d, targetParent, "y", -0.4));
+  ASSERT_TRUE(doc_set(d, targetParent, "rotate", 45.0));
+  ASSERT_TRUE(doc_parent(d, target, targetParent));
+  ASSERT_TRUE(doc_set(d, target, "x", 0.8));
+  ASSERT_TRUE(doc_set(d, target, "z", -0.6));
+
+  ASSERT_TRUE(doc_set(d, camParent, "x", -0.5));
+  ASSERT_TRUE(doc_set(d, camParent, "rotate_y", 30.0));
+  ASSERT_TRUE(doc_set(d, camParent, "rotate", -15.0));
+  ASSERT_TRUE(doc_parent(d, cam, camParent));
+  ASSERT_TRUE(doc_set(d, cam, "x", 0.3));
+  ASSERT_TRUE(doc_set(d, cam, "y", 0.2));
+  ASSERT_TRUE(doc_set(d, cam, "target", (double)target));
+  env.Sync(0.0);
+
+  const DocViewCamera beforeRelease = doc_view_camera_of(d, cam, 0.0);
+  const filament::math::double3 anchor = doc_camera_target_anchor(d, cam, 0.0);
+  const filament::math::mat4 invAbove = inverse(doc_above(d, cam, 0.0));
+  const filament::math::double3 delta =
+      (invAbove * filament::math::double4{anchor, 0.0}).xyz;
+  const double cx = doc_number(d, cam, "x", 0.0, 0.0);
+  const double cy = doc_number(d, cam, "y", 0.0, 0.0);
+  const double cz = doc_number(d, cam, "z", 0.0, 0.0);
+  ASSERT_TRUE(doc_put(d, cam, "x", 0.0, cx + delta.x));
+  ASSERT_TRUE(doc_put(d, cam, "y", 0.0, cy + delta.y));
+  ASSERT_TRUE(doc_put(d, cam, "z", 0.0, cz + delta.z));
+  ASSERT_TRUE(doc_put(d, cam, "target", 0.0, 0.0));
+  env.Sync(0.0);
+
+  const DocViewCamera afterRelease = doc_view_camera_of(d, cam, 0.0);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_NEAR(afterRelease.look[i], beforeRelease.look[i], 1e-5);
+    EXPECT_NEAR(afterRelease.eye[i], beforeRelease.eye[i], 1e-5);
+  }
+
+  // 2. Orthographic + lens-shift camera under zoomed desk_lay: pre-desk
+  //    projection (`s.desk.was`) must remain identical to non-desk projection
+  //    so workers/WebGPU/doc_seen never shrink or drift with viewport zoom.
+  ASSERT_TRUE(doc_say(d, cam, "projection", "orthographic"));
+  ASSERT_TRUE(doc_set(d, cam, "shift_x", 0.25));
+  ASSERT_TRUE(doc_set(d, cam, "shift_y", -0.15));
+  env.Sync(0.0);
+  const filament::math::mat4 prodProj = s.camera->getProjectionMatrix();
+  const filament::math::double2 seenBefore =
+      doc_seen(d, filament::math::double3{0.5, -0.2, -0.4});
+
+  s.desk.w = 640;
+  s.desk.h = 360;
+  s.desk.x = -120.0;
+  s.desk.y = -80.0;
+  s.desk.scale = 3.5;
+  s.desk.point = 1.0;
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+  live_draw(s, live);
+  // While desk is active, s.desk.was holds the exact un-zoomed production proj
+  // (restored on exit), and doc_seen remains invariant to desk zoom/pan.
+  const filament::math::double2 seenAfter =
+      doc_seen(d, filament::math::double3{0.5, -0.2, -0.4});
+  EXPECT_NEAR(seenAfter.x, seenBefore.x, 1e-3);
+  EXPECT_NEAR(seenAfter.y, seenBefore.y, 1e-3);
+  const filament::math::mat4 projAfter = s.camera->getProjectionMatrix();
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      EXPECT_NEAR(projAfter[col][row], prodProj[col][row], 1e-5);
+    }
+  }
+  live_close(s, live);
 
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;

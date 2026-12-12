@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <map>
 #include <random>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,9 +26,11 @@
 #include "document/edit/parent.h"
 #include "document/edit/presets.h"
 #include "document/edit/time_edit.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
+#include "document/kinds.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
@@ -1162,6 +1165,115 @@ TEST(TimelineInvariants, BatchA_ElementsExposedEachAndAudioClock) {
   ASSERT_TRUE(doc_key(*mc.d, vid, "time_remap", 3.0, 14.0));
   EXPECT_TRUE(doc_audio_sample_time(*mc.d, vid, 2.0, &sec, &vol));
   EXPECT_NEAR(sec, 12.0, 1e-6);
+}
+
+TEST(TimelineInvariants, DynamicKindsSchemaContractAndActiveEnvironment) {
+  MessyCompDoc mc;
+  // 1. Dynamically exercise EVERY entry in engine/document/kinds.h across every
+  //    kind it declares: zero hardcoded property lists.
+  std::map<std::string, int> layerByKind;
+  layerByKind["stage"] = 0;
+  layerByKind["video"] = doc_add(*mc.d, "video", "");
+  layerByKind["image"] = doc_add(*mc.d, "image", "");
+  layerByKind["text"] = doc_add(*mc.d, "text", "");
+  layerByKind["solid"] = doc_add(*mc.d, "solid", "cube");
+  layerByKind["shape"] = doc_add(*mc.d, "shape", "rect");
+  layerByKind["camera"] = doc_add(*mc.d, "camera", "");
+  layerByKind["light"] = doc_add(*mc.d, "light", "sun");
+  layerByKind["environment"] = doc_add(*mc.d, "environment", "lightroom");
+  for (const auto& [k, id] : layerByKind) {
+    if (k != "stage") ASSERT_GT(id, 0) << "failed to add kind=" << k;
+  }
+
+  for (const DocValue& dv : doc_values) {
+    std::istringstream ks(dv.kinds);
+    std::string kind;
+    while (ks >> kind) {
+      auto it = layerByKind.find(kind);
+      ASSERT_NE(it, layerByKind.end()) << "unknown kind in kinds.h: " << kind;
+      const int id = it->second;
+      EXPECT_TRUE(doc_knows(*mc.d, id, dv.name))
+          << "doc_knows rejected " << kind << "." << dv.name;
+
+      if (dv.moves) {
+        // Keyframeable numeric property must accept _loop & _mod_amount and
+        // interpolate cleanly across t=0 -> t=1 -> t=2.
+        const std::string loopProp = std::string(dv.name) + "_loop";
+        const std::string modProp = std::string(dv.name) + "_mod_amount";
+        EXPECT_TRUE(doc_knows(*mc.d, id, loopProp.c_str()))
+            << "missing _loop support for " << kind << "." << dv.name;
+        EXPECT_TRUE(doc_knows(*mc.d, id, modProp.c_str()))
+            << "missing _mod_amount support for " << kind << "." << dv.name;
+
+        const DocShown* sh = doc_shown_of(*mc.d, id, dv.name);
+        const bool isLayerRef = sh && sh->look && std::string(sh->look) == "thing";
+        const double span = std::min(10.0, dv.high - dv.low);
+        const double v0 = isLayerRef ? 0.0 : (dv.low + span * 0.25);
+        const double v1 =
+            isLayerRef ? (double)layerByKind["shape"] : (dv.low + span * 0.75);
+        ASSERT_TRUE(doc_key(*mc.d, id, dv.name, 0.0, v0))
+            << "doc_key failed for " << kind << "." << dv.name << ": "
+            << mc.d->error;
+        ASSERT_TRUE(doc_key(*mc.d, id, dv.name, 2.0, v1))
+            << "doc_key failed for " << kind << "." << dv.name << ": "
+            << mc.d->error;
+        EXPECT_NEAR(doc_number(*mc.d, id, dv.name, 0.0, -999999.0), v0, 1e-4)
+            << kind << "." << dv.name << " @ t=0";
+        if (!isLayerRef) {
+          EXPECT_NEAR(doc_number(*mc.d, id, dv.name, 1.0, -999999.0),
+                      0.5 * (v0 + v1), 1e-4)
+              << kind << "." << dv.name << " @ t=1 (must not stick to t=0)";
+        }
+        EXPECT_NEAR(doc_number(*mc.d, id, dv.name, 2.0, -999999.0), v1, 1e-4)
+            << kind << "." << dv.name << " @ t=2";
+      } else if (dv.words != nullptr && dv.words[0] != '\0') {
+        std::istringstream ws(dv.words);
+        std::vector<std::string> toks;
+        for (std::string tok; ws >> tok;) toks.push_back(tok);
+        for (const std::string& tok : toks) {
+          EXPECT_TRUE(
+              doc_knows(*mc.d, id, dv.name, nullptr, tok.c_str(), false))
+              << "doc_knows rejected valid enum " << kind << "." << dv.name
+              << "=" << tok;
+        }
+        EXPECT_FALSE(doc_knows(*mc.d, id, dv.name, nullptr,
+                               "__invalid_motolii_enum__", false))
+            << "doc_knows accepted invalid enum for " << kind << "." << dv.name;
+      }
+    }
+  }
+
+  // 2. Active Environment SSOT invariant: active visible in-range environment
+  //    layer overrides Stage (layer 0); hidden or out-of-range falls back to 0.
+  MessyCompDoc mcEnv;
+  const int env = doc_add(*mcEnv.d, "environment", "lightroom");
+  ASSERT_GT(env, 0);
+  ASSERT_TRUE(doc_say(*mcEnv.d, 0, "background", "111111"));
+  ASSERT_TRUE(doc_say(*mcEnv.d, 0, "tone_mapping", "pbr_neutral"));
+  ASSERT_TRUE(doc_set(*mcEnv.d, 0, "environment", 1.0));
+  ASSERT_TRUE(doc_set(*mcEnv.d, env, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mcEnv.d, env, "duration", 3.0));
+  ASSERT_TRUE(doc_say(*mcEnv.d, env, "background", "222222"));
+  ASSERT_TRUE(doc_say(*mcEnv.d, env, "tone_mapping", "agx"));
+  ASSERT_TRUE(doc_key(*mcEnv.d, env, "environment", 1.0, 0.2));
+  ASSERT_TRUE(doc_key(*mcEnv.d, env, "environment", 3.0, 0.8));
+
+  EXPECT_EQ(doc_active_environment(*mcEnv.d, 0.5), 0);
+  EXPECT_EQ(doc_env_word(*mcEnv.d, "background", 0.5), "111111");
+  EXPECT_EQ(doc_env_word(*mcEnv.d, "tone_mapping", 0.5), "pbr_neutral");
+  EXPECT_NEAR(doc_env_number(*mcEnv.d, "environment", 0.5, 1.0), 1.0, 1e-5);
+
+  EXPECT_EQ(doc_active_environment(*mcEnv.d, 2.0), env);
+  EXPECT_EQ(doc_env_word(*mcEnv.d, "background", 2.0), "222222");
+  EXPECT_EQ(doc_env_word(*mcEnv.d, "tone_mapping", 2.0), "agx");
+  EXPECT_NEAR(doc_env_number(*mcEnv.d, "environment", 2.0, 1.0), 0.5, 1e-4);
+
+  // Hiding the environment layer falls back cleanly to Stage (0).
+  ASSERT_TRUE(doc_set(*mcEnv.d, env, "visible", 0.0));
+  EXPECT_EQ(doc_active_environment(*mcEnv.d, 2.0), 0);
+  EXPECT_EQ(doc_env_word(*mcEnv.d, "background", 2.0), "111111");
+  ASSERT_TRUE(doc_set(*mcEnv.d, env, "visible", 1.0));
+  EXPECT_EQ(doc_active_environment(*mcEnv.d, 2.0), env);
 }
 
 }  // namespace

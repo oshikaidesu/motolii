@@ -150,7 +150,11 @@ abstract final class RecipeMotions {
           if (const {'camera', 'light'}.contains(m.word(t, 'kind'))) {
             continue;
           }
-          final n = math.max(1, (m.value(t, 'copies', 0) ?? 1).round());
+          final maxCopies = <double>[
+            m.value(t, 'copies', 0.5) ?? 1,
+            ...m.keyValues(t, 'copies'),
+          ].reduce(math.max);
+          final n = math.max(1, maxCopies.round());
           final step = math.max(1, (n / _mostCopies).ceil());
           final copies = <Float32List>[];
           for (var c = 0; c < n; c += step) {

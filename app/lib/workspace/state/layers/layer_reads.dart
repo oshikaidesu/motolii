@@ -6,6 +6,7 @@ import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// How a property is shown to the user: its label and unit, and the range of its slider.
@@ -38,6 +39,40 @@ double? layerValueOrShown(
   String name,
   double at,
 ) => ws.inside?.valueOrShown(layer, name, at);
+
+/// Active visible in-range `environment` layer ID at the current playhead, or `0` (Stage).
+int activeEnvironmentLayer(WorkspaceController ws) {
+  final f = ws.frame;
+  for (final l in ws.layers) {
+    if (l.kind == LayerKind.environment &&
+        !l.hidden &&
+        f >= l.inF &&
+        f < l.outF) {
+      return l.id;
+    }
+  }
+  return 0;
+}
+
+/// Reads an environment word property from the active `environment` layer, falling back to Stage (0).
+String activeEnvironmentWord(WorkspaceController ws, String name) {
+  final env = activeEnvironmentLayer(ws);
+  if (env > 0) {
+    final w = layerWord(ws, env, name);
+    if (w.isNotEmpty) return w;
+  }
+  return layerWord(ws, 0, name);
+}
+
+/// Reads an environment numeric property at [at] from the active `environment` layer, falling back to Stage (0).
+double? activeEnvironmentValue(WorkspaceController ws, String name, double at) {
+  final env = activeEnvironmentLayer(ws);
+  if (env > 0) {
+    final v = layerValueOrShown(ws, env, name, at);
+    if (v != null) return v;
+  }
+  return layerValueOrShown(ws, 0, name, at);
+}
 
 /// The names of a layer's properties that can have keyframes.
 List<String> layerMoving(WorkspaceController ws, int layer) =>

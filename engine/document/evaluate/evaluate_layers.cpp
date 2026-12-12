@@ -93,7 +93,7 @@ void solid_animated(Doc& d, int layer, DocShownLayer& t, double since) {
     for (size_t nth = 0; nth < t.solid->asset->getAssetInstanceCount(); ++nth)
       solid_at(t.solid, doc_word(d, layer, "animation"),
                (since - doc_delay(d, layer, (int)nth)) *
-                   doc_number(d, layer, "speed", 0, 1),
+                   doc_number(d, layer, "speed", doc_stage_now(d), 1),
                nth);
 }
 
@@ -133,7 +133,8 @@ void midi_roll_lit(Doc& d, int layer, DocShownLayer& t, double since) {
   if (t.drawn &&
       std::filesystem::path(doc_word(d, layer, "file")).extension() == ".mid") {
     const std::string file = doc_word(d, layer, "file");
-    const double speed = doc_number(d, layer, "speed", 0, 1), now_in = since;
+    const double speed = doc_number(d, layer, "speed", doc_stage_now(d), 1),
+                 now_in = since;
     std::string why;
     // Notes read from each roll file are cached across evaluations.
     static std::map<std::string, std::vector<MidiRollNote>> read;

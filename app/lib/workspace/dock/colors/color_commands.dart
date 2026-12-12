@@ -10,6 +10,8 @@ import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
+    show motoliiPropSpecs;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show drawnTime;
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
@@ -180,46 +182,20 @@ class ColorCommands {
     );
   }
 
-  // Mirrors engine/document/kinds.h so unsupported layer/property writes never reach the engine.
-  static const _fillKinds = <String>{'text', 'solid', 'shape', 'light'};
-  static const _sheetKinds = <String>{'text', 'shape', 'image'};
-  static const _backgroundKinds = <String>{'stage', 'environment'};
-  static const _visibleKinds = <String>{
-    'video',
-    'image',
-    'text',
-    'solid',
-    'shape',
-  };
-  static const _gradientBlendKinds = <String>{
-    'text',
-    'shape',
-    'stage',
-    'environment',
-  };
-
-  /// Whether a layer of [kind] accepts colour property [prop] in `engine/document/kinds.h`.
+  /// Whether a layer of [kind] accepts colour property [prop], derived directly
+  /// from C++ `engine/document/kinds.h` via [motoliiPropSpecs].
   static bool acceptsColorProp(String kind, String prop) {
     if (kind.isEmpty) return false;
-    if (prop == 'fill') return _fillKinds.contains(kind);
-    if (prop == 'stroke' ||
-        prop.endsWith(':stroke') ||
-        prop == 'copy_fill' ||
-        prop == 'bevel_color' ||
-        prop == 'side_color' ||
-        prop == 'back_color') {
-      return _sheetKinds.contains(kind);
-    }
-    if (prop == 'background') return _backgroundKinds.contains(kind);
-    if (prop == 'effect_background' || prop.endsWith(':effect_background')) {
-      return _visibleKinds.contains(kind);
-    }
+    final colon = prop.indexOf(':');
+    final base = colon >= 0 ? prop.substring(colon + 1) : prop;
+    final spec = motoliiPropSpecs[base];
+    if (spec != null) return spec.kinds.contains(kind);
     return true;
   }
 
-  /// Whether a layer of [kind] accepts `gradient_blend` in `engine/document/kinds.h`.
+  /// Whether a layer of [kind] accepts `gradient_blend`, derived from `kinds.h`.
   static bool acceptsGradientBlend(String kind) =>
-      _gradientBlendKinds.contains(kind);
+      motoliiPropSpecs['gradient_blend']?.kinds.contains(kind) ?? false;
 
   bool _peerAccepts(int layer, String prop, {required bool isGrad}) {
     final kind = layerWord(c.ws, layer, 'kind');

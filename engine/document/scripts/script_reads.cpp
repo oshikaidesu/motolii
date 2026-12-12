@@ -1005,7 +1005,7 @@ void doc_script_reads(Doc& d, Script& run) {
         file = doc_word(d, layer, "file");
         start = doc_number(d, layer, "start", 0, 0);
         begin = doc_number(d, layer, "begin", 0, 0);
-        speed = doc_number(d, layer, "speed", 0, 1);
+        speed = doc_number(d, layer, "speed", doc_stage_now(d), 1);
         lasts = doc_lasts(d, layer);
       }
     }

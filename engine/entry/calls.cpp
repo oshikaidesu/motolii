@@ -313,8 +313,8 @@ const char* motolii_settings(Motolii* m) {
 }
 int motolii_fits(Motolii* m) {
   return by_look(m, [=] {
-    const int wide = (int)doc_number(*m->d, 0, "wide", 0, (double)m->s->w);
-    const int high = (int)doc_number(*m->d, 0, "high", 0, (double)m->s->h);
+    const int wide = (int)doc_comp_wide(*m->d);
+    const int high = (int)doc_comp_high(*m->d);
     return (int)(wide == m->s->w && high == m->s->h);
   });
 }

@@ -258,7 +258,7 @@ double doc_own_clock(Doc& d, int t, double by) {
   if (kind == "video") {
     // Reversed clips play backward from `from + length * |speed|` down to `from`,
     // so trimming the head shortens the top end without advancing `begin`.
-    const double spd = doc_number(d, t, "speed", 0, 1);
+    const double spd = doc_number(d, t, "speed", doc_stage_now(d), 1);
     return spd > 0.0 ? by * spd : 0.0;
   }
   return doc_word(d, t, "script").empty() ? 0.0 : by;
@@ -267,7 +267,7 @@ double doc_own_clock(Doc& d, int t, double by) {
 double doc_own_clock_tail(Doc& d, int t, double cut_tail) {
   if (!doc_knows(d, t, "begin")) return 0.0;
   if (doc_word(d, t, "kind") != "video") return 0.0;
-  const double spd = doc_number(d, t, "speed", 0, 1);
+  const double spd = doc_number(d, t, "speed", doc_stage_now(d), 1);
   return spd < 0.0 ? cut_tail * (-spd) : 0.0;
 }
 

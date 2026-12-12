@@ -12,7 +12,6 @@ import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show drawnTime;
-import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -117,17 +116,7 @@ class CreateCommands {
     if (name == 'Floor') sayWord(c.ws, -1, 'name', name);
     if (asked.$1 == 'light') {
       final at = drawnTime(c.ws);
-      final f = c.ws.frame;
-      var envLayer = 0;
-      for (final l in c.ws.layers) {
-        if (l.kind == LayerKind.environment &&
-            !l.hidden &&
-            f >= l.inF &&
-            f < l.outF) {
-          envLayer = l.id;
-          break;
-        }
-      }
+      final envLayer = activeEnvironmentLayer(c.ws);
       if (layerKeyTimes(c.ws, envLayer, 'environment').isEmpty &&
           (layerValue(c.ws, envLayer, 'environment', at) ?? 1) == 1) {
         // A light added to the project takes over from the default room light.

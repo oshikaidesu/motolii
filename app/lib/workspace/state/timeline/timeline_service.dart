@@ -14,6 +14,8 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
         commitCachedKeyMoves,
         duplicateCachedKeyMoves,
         frameRateOf;
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
+    show drawnTime;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
@@ -358,9 +360,9 @@ Future<List<double>?> loudnessOver(
 Future<List<double>> loudnessOf(WorkspaceController ws, int layer) =>
     ws.inside?.loudness(layer) ?? Future.value(const []);
 
-/// Current playback speed of [layer] (1.0 when unset).
+/// Current playback speed of [layer] at the drawn playhead (1.0 when unset).
 double layerSpeed(WorkspaceController ws, int layer) =>
-    layerValue(ws, layer, 'speed', 0) ?? 1.0;
+    layerValue(ws, layer, 'speed', drawnTime(ws)) ?? 1.0;
 
 /// Current time-stretch hold anchor of [layer] (`start`, `now`, or `end`).
 String layerSpeedHold(WorkspaceController ws, int layer) {

@@ -485,7 +485,9 @@ abstract final class CreateTiles {
       if (script.isNotEmpty) scriptLayer ??= id;
       if (script.contains('/cavalry/')) {
         // Thicken tiny point-cloud dots so they survive 192px downscaling cleanly.
-        if ((m.value(id, 'size', 0) ?? 0.03) < 0.06) m.set(id, 'size', 0.065);
+        if ((m.value(id, 'size', m.now) ?? 0.03) < 0.06) {
+          m.set(id, 'size', 0.065);
+        }
         if (name == 'Platonic Solids') {
           m
             ..set(id, 'js_n2', 2)
@@ -500,7 +502,7 @@ abstract final class CreateTiles {
       (id) =>
           m.word(id, 'script').isNotEmpty ||
           m.word(id, 'fx').isNotEmpty ||
-          (m.value(id, 'copies', 0) ?? 1) > 1 ||
+          (m.value(id, 'copies', 0.5) ?? 1) > 1 ||
           m.layerKeyTimes(id).length > 1,
     );
     if (!hasMotionOrScript) return captureTileStill(m, 0.5, home);

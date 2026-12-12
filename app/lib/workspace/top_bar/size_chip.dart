@@ -274,7 +274,7 @@ class _SizeChipState extends State<SizeChip> {
               Chip(
                 key: ValueKey('size-bg-$label'),
                 label: label,
-                on: layerWord(ws, 0, 'background') == hex,
+                on: activeEnvironmentWord(ws, 'background') == hex,
                 onTap: !projectOpen(ws) ? null : () => setBackground(ws, hex),
               ),
           ]),

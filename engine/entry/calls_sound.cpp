@@ -72,9 +72,9 @@ struct VideoClock {
   double start, begin, speed, lasts;
 };
 static VideoClock video_clock(Doc& d, int layer) {
-  return {doc_number(d, layer, "start", 0, 0),
-          doc_number(d, layer, "begin", 0, 0),
-          doc_number(d, layer, "speed", 0, 1), doc_lasts(d, layer)};
+  const double start = doc_number(d, layer, "start", 0, 0);
+  return {start, doc_number(d, layer, "begin", 0, 0),
+          doc_number(d, layer, "speed", start, 1), doc_lasts(d, layer)};
 }
 
 // Copies the loudness of a video layer's sound, in dB, to db: 100 samples per
@@ -242,7 +242,7 @@ bool duck(Motolii* m, int layer) {
       runs.push_back({a, b});
     i = j;
   }
-  const double was = doc_literal(d, layer, "volume", 0, 1),
+  const double was = doc_number(d, layer, "volume", from, 1),
                low = was * std::pow(10.0, -12.0 / 20.0);
   doc_act(d);
   for (const auto& [a, b] : runs)
@@ -280,13 +280,15 @@ int motolii_strikes(Motolii* m, int layer, double rise, int own, double* at,
   return by_look(m, [&] {
     Doc& d = *m->d;
     const auto [start, begin, speed, lasts] = video_clock(d, layer);
+    double effStart = start, effLasts = lasts;
+    if (!doc_group_active_span(d, layer, effStart, effLasts)) return 0;
     int n = 0;
     for (const double t : struck) {
       const double when = speed == 0.0 ? -1.0
                           : speed < 0.0
                               ? start + lasts - (t - begin) / (-speed)
                               : start + (t - begin) / speed;
-      if (when < start || when >= start + lasts) continue;
+      if (when < effStart || when >= effStart + effLasts) continue;
       if (n < room) at[n] = when;
       ++n;
     }

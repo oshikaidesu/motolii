@@ -518,13 +518,7 @@ void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
         });
     std::string fallbackTm;
     if (tmWord.empty()) {
-      int envLayer = 0;
-      for (const int t : doc_laid(d)) {
-        if (doc_word(d, t, "kind") != "environment") continue;
-        if (doc_layer_active_at(d, t, s.now)) envLayer = t;
-      }
-      if (envLayer > 0) fallbackTm = doc_word(d, envLayer, "tone_mapping");
-      if (fallbackTm.empty()) fallbackTm = doc_word(d, 0, "tone_mapping");
+      fallbackTm = doc_env_word(d, "tone_mapping", s.now);
       if (fallbackTm.empty()) fallbackTm = "pbr_neutral";
     }
     const std::string effTm = tmWord.empty() ? fallbackTm : tmWord;

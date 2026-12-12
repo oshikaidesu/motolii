@@ -201,7 +201,7 @@ class ProjectReader {
     _onChanged();
   }
 
-  double get bpm => _inside?.value(0, 'bpm', 0) ?? 0;
+  double get bpm => _inside?.value(0, 'bpm', _inside?.now ?? 0) ?? 0;
 
   Beats? get beats => bpm > 0
       ? Beats(
@@ -389,7 +389,7 @@ class ProjectReader {
       hidden: (m.value(t, 'visible', 0) ?? 1) < .5,
       muted:
           resolvedKind == LayerKind.audio &&
-          (m.value(t, 'volume', 0) ?? 1) < 0.001,
+          (m.value(t, 'volume', m.now) ?? 1) < 0.001,
       solo: (m.value(t, 'solo', 0) ?? 0) > .5,
       locked: (m.value(t, 'lock', 0) ?? 0) > .5,
       clipped: (m.value(t, 'clip', 0) ?? 0) > .5,
@@ -412,7 +412,7 @@ class ProjectReader {
         'video' => (
           file: m.whole(m.word(t, 'file')),
           begin: m.value(t, 'begin', 0) ?? 0,
-          speed: m.value(t, 'speed', 0) ?? 1,
+          speed: m.value(t, 'speed', m.now) ?? 1,
           still: false,
         ),
         'image' => (

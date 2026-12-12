@@ -2321,7 +2321,7 @@ bool doc_audio_sample_time(Doc& d, int layer, double at, double* out_sec,
   const double start = doc_number(d, layer, "start", 0, 0.0);
   const double lasts = doc_lasts(d, layer);
   const double begin = doc_number(d, layer, "begin", 0, 0.0);
-  const double speed = doc_number(d, layer, "speed", 0, 1.0);
+  const double speed = doc_number(d, layer, "speed", localAt, 1.0);
   double own = speed < 0.0 ? begin + (start + lasts - localAt) * (-speed)
                            : begin + (localAt - start) * speed;
   if (doc_prop_of(d, layer, "time_remap") != nullptr ||

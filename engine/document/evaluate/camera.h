@@ -116,6 +116,15 @@ filament::math::double3 doc_camera_target_anchor(Doc& d, int camera,
                                                  double now);
 // Returns the active camera layer at `now`, or 0 when none is active.
 int doc_active_camera(Doc& d, double now);
+// Returns the active visible in-range `environment` layer at `now` (last in
+// stacking order), or 0 (Stage) when none is active.
+int doc_active_environment(Doc& d, double now);
+// Reads a word property from the active `environment` layer at `now`, falling
+// back to Stage (layer 0) when unset.
+std::string doc_env_word(Doc& d, const char* name, double now);
+// Reads a numeric property from the active `environment` layer at `now`,
+// falling back to Stage (layer 0) and then `def`.
+double doc_env_number(Doc& d, const char* name, double now, double def);
 // Scale applied to the 2D screen-space rig at -kStageBack so 2D layers keep a
 // constant on-screen size regardless of camera FOV or orthographic distance.
 double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,

@@ -4,7 +4,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBoundsOf;
+    show activeEnvironmentWord, layerBoundsOf;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show motoliiPropSpecs;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -38,22 +38,8 @@ bool sceneHasAudio(WorkspaceController ws) {
 
 /// Current stage background color word (e.g. `ffffff` or `0f172a`), or empty.
 /// Resolves the active visible in-range `environment` layer first, falling back to stage layer 0.
-String stageBackground(WorkspaceController ws) {
-  final m = ws.inside;
-  if (m == null) return '';
-  final f = ws.frame;
-  for (final l in ws.layers) {
-    if (l.kind == LayerKind.environment &&
-        !l.hidden &&
-        f >= l.inF &&
-        f < l.outF) {
-      final envBg = m.word(l.id, 'background').trim();
-      if (envBg.isNotEmpty) return envBg;
-      break;
-    }
-  }
-  return m.word(0, 'background').trim();
-}
+String stageBackground(WorkspaceController ws) =>
+    activeEnvironmentWord(ws, 'background').trim();
 
 /// Compact inline scene outline so agents understand the layer tree immediately
 /// without shelling out to python/jq on scene.json.
