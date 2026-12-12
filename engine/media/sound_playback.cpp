@@ -530,8 +530,11 @@ std::map<const void*, Stage::Sound> heard_told(Stage& s, double now) {
 }
 
 void heard(const std::map<const void*, Stage::Sound>& told,
-           std::map<const void*, Heard>& all, double now, bool playing) {
+           std::map<const void*, Heard>& all, double now, bool playing,
+           double playback_rate) {
   static const bool mute = std::getenv("MOTOLII_MUTE") != nullptr;
+  const double rateScale =
+      std::isfinite(playback_rate) ? std::clamp(playback_rate, 0.1, 4.0) : 1.0;
   const auto clockNow = std::chrono::steady_clock::now();
   // A layer that is gone, or no longer has sound, loses its player too.
   for (auto it = all.begin(); it != all.end();)
@@ -690,8 +693,9 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     const double deltaNow = prevNow >= 0.0 ? (now - prevNow) : 0.0;
     const bool timeJumped =
         prevNow >= 0.0 && (deltaNow < -1e-4 || deltaNow > 0.30);
+    const double effSpeed = a.speed * rateScale;
     const bool speedChanged =
-        h.on && std::fabs(a.speed - h.last_speed) > 1e-4;
+        h.on && std::fabs(effSpeed - h.last_speed) > 1e-4;
     // Detect discontinuous seeks or loop wraps using timeline delta rather than
     // wall-clock frame time so GPU/video hitches never cause false audio flushes.
     const double expectedAt = prevWanted + deltaNow * a.speed;
@@ -708,7 +712,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     // Skip a redundant flushing seek when a freshly prerolled playbin is already
     // positioned at t=0 at 1x speed.
     const bool freshAtZero = !h.started && !h.eos && at <= 0.03 &&
-                             std::fabs(a.speed - 1.0) <= 1e-4;
+                             std::fabs(effSpeed - 1.0) <= 1e-4;
     const bool settling =
         h.on && h.has_seeked &&
         (clockNow - h.seeked_at) < std::chrono::milliseconds(500);
@@ -730,11 +734,11 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     }
     if (needSeek) {
       const double rate =
-          a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
-                        : std::max(1e-3, std::fabs(a.speed));
+          effSpeed < 0.0 ? -std::max(1e-3, std::fabs(effSpeed))
+                         : std::max(1e-3, std::fabs(effSpeed));
       const bool seekOk = seek_heard(h.bin, a, at, rate);
       if (seekOk) {
-        h.last_speed = a.speed;
+        h.last_speed = effSpeed;
         h.has_seeked = true;
         h.eos = false;
         h.eos_at = -1.0;
@@ -769,7 +773,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       }
       h.on = true;
       h.started = true;
-      h.last_speed = a.speed;
+      h.last_speed = effSpeed;
       h.retries = 0;
       h.retry_after = {};
     } else if (curState == GST_STATE_PLAYING && !asyncInFlight) {

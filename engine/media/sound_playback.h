@@ -78,7 +78,8 @@ std::map<const void*, Stage::Sound> heard_told(Stage& s, double now = -1.0);
 // `playing` is false when the canvas is stopped. The players are sought and
 // played without holding the document, which heard_told has already read.
 void heard(const std::map<const void*, Stage::Sound>& told,
-           std::map<const void*, Heard>& all, double now, bool playing);
+           std::map<const void*, Heard>& all, double now, bool playing,
+           double playback_rate = 1.0);
 
 // Renders all active sounds offline through the same GStreamer DSP
 // (`audio_fx_gst`) and clip/loop/reverse/volume math as live preview, mixing

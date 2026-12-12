@@ -214,6 +214,9 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
         const double nextDur = std::max(core::kMinLayerDuration, rawDur);
         const core::Layer* committed = d.core.committed_layer(lid);
         const double origStart = committed ? committed->start : 0.0;
+        const double origDur =
+            committed && committed->duration > 0.0 ? committed->duration
+                                                   : core::kDefaultLayerDuration;
         double origBegin = 0.0;
         double origElemLen = 0.0;
         if (committed) {
@@ -224,7 +227,9 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
               eit != committed->properties.end() && eit->second.hasNumeric)
             origElemLen = eit->second.key_value(0);
         }
-        const double on = doc_own_clock(d, lid, nextStart - origStart);
+        const double cutTail = (origStart + origDur) - (nextStart + nextDur);
+        const double on = doc_own_clock(d, lid, nextStart - origStart) +
+                          doc_own_clock_tail(d, lid, cutTail);
         DocHeld::BarSpan sp;
         sp.start = nextStart;
         sp.duration = nextDur;
@@ -257,6 +262,13 @@ double doc_own_clock(Doc& d, int t, double by) {
     return spd > 0.0 ? by * spd : 0.0;
   }
   return doc_word(d, t, "script").empty() ? 0.0 : by;
+}
+
+double doc_own_clock_tail(Doc& d, int t, double cut_tail) {
+  if (!doc_knows(d, t, "begin")) return 0.0;
+  if (doc_word(d, t, "kind") != "video") return 0.0;
+  const double spd = doc_number(d, t, "speed", 0, 1);
+  return spd < 0.0 ? cut_tail * (-spd) : 0.0;
 }
 
 bool doc_carry(Doc& d, const char* by, double a, double b) {
@@ -804,16 +816,23 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else if (!strcmp(by, "tail")) {
     const double lasts = std::max(core::kMinLayerDuration, was("duration"));
-    ok = tries("duration", std::max(core::kMinLayerDuration, lasts + a));
+    const double nextLasts = std::max(core::kMinLayerDuration, lasts + a);
+    ok = tries("duration", nextLasts);
+    if (const double tailOn = doc_own_clock_tail(d, h.layer, lasts - nextLasts);
+        ok && (tailOn != 0.0 || h.from.count("begin")))
+      ok = tries("begin", std::max(0.0, was("begin") + tailOn));
   } else if (!strcmp(by, "span")) {
     // Absolute (start, duration) from drag-start snapshot so Dart and C++ never drift.
     // Clear any prior multi-bar `bar_spans` (e.g. releasing Option mid-trim).
     h.bar_spans.clear();
     const double start0 = was("start");
+    const double lasts0 = std::max(core::kMinLayerDuration, was("duration"));
     const double next_start = std::max(0.0, a);
     const double next_duration = std::max(core::kMinLayerDuration, b);
     ok = tries("start", next_start) && tries("duration", next_duration);
-    if (const double on = doc_own_clock(d, h.layer, next_start - start0);
+    const double cutTail = (start0 + lasts0) - (next_start + next_duration);
+    if (const double on = doc_own_clock(d, h.layer, next_start - start0) +
+                          doc_own_clock_tail(d, h.layer, cutTail);
         ok && (on != 0.0 || h.from.count("begin")))
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else {

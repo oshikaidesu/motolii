@@ -334,6 +334,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       // Advance by wall clock; when Loop is ON wrap inside the work area,
       // when Loop is OFF play freely forward without hitting an artificial wall
       // (Ableton-style open timeline).
+      const double playRate =
+          std::clamp(m->playback.rate.load(std::memory_order_acquire), 0.1, 4.0);
       if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         const bool looping = m->playback.loop.load(std::memory_order_acquire);
@@ -349,7 +351,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         } else {
           const double dt = std::clamp(
               std::chrono::duration<double>(t - last).count(), 0.0, 0.25);
-          const double on = std::min(1e6, m->playback.now + dt);
+          const double on = std::min(1e6, m->playback.now + dt * playRate);
           if (!looping) {
             m->playback.now = on;
           } else if (on >= to || on < from) {
@@ -411,7 +413,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->playback.playing) {
         m->render_thread.status = "putting the sounds at the moment";
         breadcrumb("sounds");
-        heard(sounds, m->playback.heard, m->playback.now, true);
+        heard(sounds, m->playback.heard, m->playback.now, true, playRate);
       } else if (m->s) {
         heard_pause(*m->s, m->playback.heard);
       }

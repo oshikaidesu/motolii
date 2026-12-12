@@ -114,12 +114,9 @@ BodyBox doc_body_box(Doc& d, int layer, int copy) {
   return b;
 }
 
-// Whether the layer is on at `at`: between its start and its end, and shown.
+// Whether the layer is active at `at`, honoring ancestor group trim/visibility.
 bool doc_body_layer_on(Doc& d, int layer, double at) {
-  const double start = doc_literal(d, layer, "start", 0, 0),
-               lasts = doc_lasts(d, layer);
-  return core::range_contains_sec(core::make_finite_range(start, lasts), at) &&
-         doc_visible(d, layer);
+  return doc_layer_active_at(d, layer, at);
 }
 
 // Finds the layers that have bodies: those whose expressions say a mass for

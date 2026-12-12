@@ -179,12 +179,17 @@ int doc_split(Doc& d, int layer, double at, bool with_children) {
   std::map<int, int> idMap;
   const int made = kids.empty() ? doc_duplicate(d, layer)
                                 : doc_duplicate_subtree(d, layer, &idMap);
+  const double origBegin = doc_number(d, layer, "begin", 0, 0);
   bool ok = made && doc_set(d, layer, "duration", at - start) &&
             doc_set(d, made, "start", at) &&
             doc_set(d, made, "duration", end - at);
-  // Move the copy's playback offset on by how far the layer's own clock has run.
+  // Move the later half's `begin` on forward clips, or the earlier half's
+  // `begin` on reversed clips, so the cut is seamless in both directions.
   if (const double on = doc_own_clock(d, layer, at - start); ok && on != 0.0)
-    ok = doc_set(d, made, "begin", doc_number(d, layer, "begin", 0, 0) + on);
+    ok = doc_set(d, made, "begin", std::max(0.0, origBegin + on));
+  if (const double tailOn = doc_own_clock_tail(d, layer, end - at);
+      ok && tailOn != 0.0)
+    ok = doc_set(d, layer, "begin", std::max(0.0, origBegin + tailOn));
   if (kids.empty()) {
     // Place the later part directly above the earlier part.
     ok = ok && doc_lay_above(d, made, layer);
@@ -209,12 +214,15 @@ int doc_split(Doc& d, int layer, double at, bool with_children) {
         ok = ok && doc_remove(d, c);
       } else {
         // Spans the cut: trim original to `at` and copy to `[at, ce]`.
+        const double cOrigBegin = doc_number(d, c, "begin", 0, 0);
         ok = ok && doc_set(d, c, "duration", at - cs) &&
              doc_set(d, copy, "start", at) &&
              doc_set(d, copy, "duration", ce - at);
         if (const double on = doc_own_clock(d, c, at - cs); ok && on != 0.0)
-          ok = ok && doc_set(d, copy, "begin",
-                             doc_number(d, c, "begin", 0, 0) + on);
+          ok = ok && doc_set(d, copy, "begin", std::max(0.0, cOrigBegin + on));
+        if (const double tailOn = doc_own_clock_tail(d, c, ce - at);
+            ok && tailOn != 0.0)
+          ok = ok && doc_set(d, c, "begin", std::max(0.0, cOrigBegin + tailOn));
       }
       if (!ok) break;
     }
@@ -245,8 +253,44 @@ bool doc_extract(Doc& d) {
   std::sort(layers.begin(), layers.end());
   doc_act(d);
   bool ok = true;
+  // Skip layers whose ancestor is an unlocked Group (`shape == "null"`); the
+  // group's own `with_children=true` split/remove/shift keeps descendants
+  // parented to the right half so second-half children are never clipped away.
+  const auto hasUnlockedGroupAncestor = [&](int lid) {
+    int up = (int)doc_number(d, lid, "parent", 0, 0);
+    for (int n = 0; up > 0 && n < 64; ++n) {
+      if (doc_knows(d, up) && doc_word(d, up, "shape") == "null" &&
+          !doc_effectively_locked(d, up))
+        return true;
+      up = (int)doc_number(d, up, "parent", 0, 0);
+    }
+    return false;
+  };
+  const auto removeSubtree = [&](int root) {
+    const std::vector<int> under = doc_under(d, root);
+    for (int c : under) {
+      if (doc_knows(d, c) && !doc_effectively_locked(d, c)) {
+        if (!doc_remove(d, c)) return false;
+      }
+    }
+    return doc_knows(d, root) ? doc_remove(d, root) : true;
+  };
+  const auto shiftSubtree = [&](int root, double delta) {
+    std::vector<int> ids{root};
+    for (int c : doc_under(d, root)) ids.push_back(c);
+    for (int id : ids) {
+      if (!doc_knows(d, id) || doc_effectively_locked(d, id)) continue;
+      if (!doc_set(d, id, "start",
+                   std::max(0.0, doc_number(d, id, "start", 0, 0) + delta)) ||
+          !doc_keys_by(d, id, delta))
+        return false;
+    }
+    return true;
+  };
   for (const int t : layers) {
-    if (doc_effectively_locked(d, t)) continue;
+    if (!doc_knows(d, t) || doc_effectively_locked(d, t) ||
+        hasUnlockedGroupAncestor(t))
+      continue;
     const double s = doc_number(d, t, "start", 0, 0),
                  lasts = doc_lasts(d, t),
                  e = s + lasts;
@@ -256,21 +300,17 @@ bool doc_extract(Doc& d) {
     // If the layer crosses the end of the work area, split it there. The later
     // part is `after`.
     if (!after && e > out + 1e-3)
-      ok = ok && (after = doc_split(d, t, out, /*with_children=*/false)) != 0;
+      ok = ok && (after = doc_split(d, t, out, /*with_children=*/true)) != 0;
     // A layer crossing the start of the work area is split there and the part
     // inside is removed. A layer that starts inside the work area is removed
     // whole, because any part beyond the end was split off above.
     if (s < in - 1e-3 && e > in + 1e-3) {
-      const int within = doc_split(d, t, in, /*with_children=*/false);
-      ok = ok && within && doc_remove(d, within);
+      const int within = doc_split(d, t, in, /*with_children=*/true);
+      ok = ok && within && removeSubtree(within);
     } else if (s >= in - 1e-3 && s < out - 1e-3)
-      ok = ok && doc_remove(d, t);
+      ok = ok && removeSubtree(t);
     // Move the later part earlier by the length of the gap, with its keyframes.
-    if (after)
-      ok = ok &&
-           doc_set(d, after, "start",
-                   std::max(0.0, doc_number(d, after, "start", 0, 0) - gap)) &&
-           doc_keys_by(d, after, -gap);
+    if (after) ok = ok && shiftSubtree(after, -gap);
     if (!ok) break;
   }
   // Markers are the 'mark' and 'mark_colour' properties of layer 0. Delete
@@ -507,8 +547,13 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
     } else if (how == "trim_end") {
       // Final Cut Pro's Trim End: the end moves to `now` if `now` is inside the
       // layer.
-      if (now > was + 1e-3 && now < was + lasts - 1e-3)
+      if (now > was + 1e-3 && now < was + lasts - 1e-3) {
         ok = doc_set(d, t, "duration", now - was);
+        if (const double tailOn = doc_own_clock_tail(d, t, (was + lasts) - now);
+            ok && tailOn != 0.0)
+          ok = doc_set(d, t, "begin",
+                       std::max(0.0, doc_number(d, t, "begin", 0, 0) + tailOn));
+      }
       continue;
     } else if (how == "fit_scene_end") {
       // Explicit user action: match the layer's finite duration to the full scene span.
@@ -531,8 +576,8 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
 
 bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
                       double now) {
-  const double was = std::fabs(doc_number(d, layer, "speed", 0, 1)),
-               to = std::fabs(speed);
+  const double oldSpeed = doc_number(d, layer, "speed", 0, 1);
+  const double was = std::fabs(oldSpeed), to = std::fabs(speed);
   if (!(to >= 1e-3) || !std::isfinite(to) || !(was >= 1e-3))
     return d.error = "a speed of nothing goes nowhere", false;
   if (hold != "start" && hold != "now" && hold != "end")
@@ -544,12 +589,18 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
   const double at = hold == "start" ? start
                     : hold == "end" ? start + lasts
                                     : std::clamp(now, start, start + lasts);
+  const double newStart = std::max(0.0, at + (start - at) * f);
+  const double newLasts = std::max(core::kMinLayerDuration, lasts * f);
+  const bool flipped = (oldSpeed < 0.0) != (speed < 0.0);
   doc_act(d);
   bool ok = doc_set(d, layer, "speed", speed) &&
-            doc_set(d, layer, "start", std::max(0.0, at + (start - at) * f)) &&
-            doc_set(d, layer, "duration",
-                    std::max(core::kMinLayerDuration, lasts * f)) &&
+            doc_set(d, layer, "start", newStart) &&
+            doc_set(d, layer, "duration", newLasts) &&
             doc_retime_layer_keys(d, layer, at, f, 0.0);
+  if (ok && flipped) {
+    // Reversing playback direction mirrors keyframes across the clip span.
+    ok = doc_retime_layer_keys(d, layer, newStart + 0.5 * newLasts, -1.0, 0.0);
+  }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }

@@ -150,6 +150,10 @@ bool doc_carry_spans(Doc& d, const std::string& spec);
 // own. After Effects' Split Layer and in-point leave the layer's keyframes
 // where they are, so what the layer was doing goes on.
 double doc_own_clock(Doc& d, int t, double by);
+// Returns how far `begin` advances when trimming `cut_tail` seconds off the
+// layer's end (positive when shortening, negative when extending). Non-zero
+// only for reversed (`speed < 0`) video clips.
+double doc_own_clock_tail(Doc& d, int t, double cut_tail);
 // Updates the current drag according to mode `by` and the numbers a and b; see
 // the table at the top of this file. Returns false and sets d.error when
 // nothing is being dragged, when a mode that needs "grip" did not get one, or

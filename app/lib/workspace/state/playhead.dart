@@ -68,16 +68,7 @@ class Playhead {
     final next = v.clamp(0.1, 4.0).toDouble();
     if ((next - previewRate.value).abs() < 1e-4) return;
     previewRate.value = next;
-    if (_playing) {
-      if ((next - 1.0).abs() < 1e-4) {
-        _engine()?.at(frame / _composition.frameRate);
-        _engine()?.play(true);
-      } else {
-        // Non-1x playback is stepped from Dart's ticker so layer speed stays untouched.
-        _engine()?.play(false);
-        _engine()?.at(frame / _composition.frameRate);
-      }
-    }
+    _engine()?.playRate(next);
   }
 
   /// Toggles between 1x and 0.5x slow-motion preview.
@@ -89,13 +80,6 @@ class Playhead {
     rate = previewRates[(i + 1) % previewRates.length];
   }
 
-  /// Steps the playhead during non-1x ticker-driven preview playback and seeks the engine.
-  void stepPreview(int f) {
-    final v = f < 0 ? 0 : f;
-    if (v != moment.value) moment.value = v;
-    _engine()?.at(v / _composition.frameRate);
-  }
-
   bool _playing = false;
 
   /// Whether the preview is playing.
@@ -103,11 +87,11 @@ class Playhead {
   set playing(bool p) {
     if (p == _playing) return;
     _playing = p;
-    if (p) _engine()?.at(frame / _composition.frameRate);
-    // At 1x the engine owns the clock; at slow/fast preview rates TimelinePane steps frames.
-    if (p && (rate - 1.0).abs() < 1e-4) {
+    if (p) {
+      _engine()?.playRate(rate);
+      _engine()?.at(frame / _composition.frameRate);
       _engine()?.play(true);
-    } else if (!p) {
+    } else {
       _engine()?.play(false);
       // The clock can run ahead of a preview that is late with its frames, so on stop it returns to the playhead.
       _engine()?.at(frame / _composition.frameRate);

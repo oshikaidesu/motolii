@@ -62,7 +62,6 @@ class _TimelinePaneState extends State<TimelinePane>
   double _flingPpf = 1;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
-  late final VoidCallback _rateListener = _rateChanged;
   late final VoidCallback _pickedListener = _revealSelected;
   int? _lastRevealedId;
   final _focus = FocusNode(debugLabel: 'timeline');
@@ -182,11 +181,9 @@ class _TimelinePaneState extends State<TimelinePane>
     final ws = WorkspaceScope.read(context);
     if (ws != workspace) {
       workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
-      workspace?.previewRateListenable.removeListener(_rateListener);
       workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
       workspace = ws
         ..on[WorkspaceAspect.playing]!.addListener(_listener)
-        ..previewRateListenable.addListener(_rateListener)
         ..on[WorkspaceAspect.picked]!.addListener(_pickedListener);
       // Bind timeline request listeners to the active workspace instance.
       listenForRequests(ws);
@@ -204,7 +201,6 @@ class _TimelinePaneState extends State<TimelinePane>
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
     workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
-    workspace?.previewRateListenable.removeListener(_rateListener);
     workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
     _ticker.dispose();
     _autoScrollTicker.dispose();
@@ -231,8 +227,6 @@ class _TimelinePaneState extends State<TimelinePane>
   bool _clockCaughtUp = false;
   bool _followPaused = false;
   double _startClockSec = 0.0;
-  double _slowFrame = 0.0;
-  Duration? _slowLastTick;
   Duration _seekStartedAt = Duration.zero;
 
   void _pauseFollow() {
@@ -241,18 +235,6 @@ class _TimelinePaneState extends State<TimelinePane>
 
   @override
   void resumeFollow() => _followPaused = false;
-
-  void _rateChanged() {
-    final ws = workspace;
-    if (ws == null) return;
-    _startFrame = ws.frame;
-    _seenSeekEpoch = ws.playhead.seekEpoch;
-    _clockCaughtUp = false;
-    _startClockSec = documentNow(ws) ?? 0.0;
-    _seekStartedAt = Duration.zero;
-    _slowFrame = ws.frame.toDouble();
-    _slowLastTick = null;
-  }
 
   void _changed() {
     final ws = workspace!;
@@ -265,11 +247,8 @@ class _TimelinePaneState extends State<TimelinePane>
       _clockCaughtUp = false;
       _startClockSec = documentNow(ws) ?? 0.0;
       _seekStartedAt = Duration.zero;
-      _slowFrame = ws.frame.toDouble();
-      _slowLastTick = null;
     } else if (!ws.playing && _ticker.isActive) {
       _ticker.stop();
-      _slowLastTick = null;
     }
     _follow(ws.frame);
   }
@@ -285,45 +264,18 @@ class _TimelinePaneState extends State<TimelinePane>
       _startFrame = ws.frame;
       _startClockSec = documentNow(ws) ?? 0.0;
       _seekStartedAt = e;
-      _slowFrame = ws.frame.toDouble();
       _clockCaughtUp = false;
     }
     final fps = ws.composition.frameRate;
-    final rate = ws.previewRate;
     final loopOn = timeline_service.isLooping(ws);
     final (wFrom, wTo) = ws.work;
     final wIn = math.max(0, (wFrom * fps).round());
     final wOut = math.max(0, (wTo * fps).round());
     final useWork = loopOn && wOut > wIn;
-    final startF = useWork ? wIn : 0;
     final endF = useWork ? wOut : math.max(1, ws.composition.duration);
 
-    if ((rate - 1.0).abs() >= 1e-4) {
-      final dt = _slowLastTick == null
-          ? 0.0
-          : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
-      _slowLastTick = e;
-      _slowFrame += dt * fps * rate;
-      if (_slowFrame >= endF) {
-        if (loopOn) {
-          final span = math.max(1, endF - startF);
-          _slowFrame = startF + ((_slowFrame - startF) % span);
-        } else {
-          _slowFrame = endF.toDouble();
-          _lastFrame = endF;
-          ws.playhead.stepPreview(endF);
-          ws.playing = false;
-          _follow(endF);
-          return;
-        }
-      }
-      final next = math.max(0, _slowFrame.round());
-      _lastFrame = next;
-      ws.playhead.stepPreview(next);
-      _follow(next);
-      return;
-    }
-    // The engine keeps the clock. The playhead shows the time of the last frame it drew.
+    // The engine owns the single playback clock across all rates (1x, 0.5x, 0.25x).
+    // The playhead mirrors the time of the last frame rendered by the engine.
     final nowSec = documentNow(ws) ?? 0.0;
     final candidate = math.max(0, (nowSec * fps).round());
     final rewindingFromEnd = loopOn && _startFrame >= endF;

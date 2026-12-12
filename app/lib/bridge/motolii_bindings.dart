@@ -1493,6 +1493,19 @@ class MotoliiBindings {
   late final _motolii_play = _motolii_playPtr
       .asFunction<int Function(ffi.Pointer<Motolii>, int)>();
 
+  double motolii_play_rate(ffi.Pointer<Motolii> m, double rate) {
+    return _motolii_play_rate(m, rate);
+  }
+
+  late final _motolii_play_ratePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Double Function(ffi.Pointer<Motolii>, ffi.Double)
+        >
+      >('motolii_play_rate');
+  late final _motolii_play_rate = _motolii_play_ratePtr
+      .asFunction<double Function(ffi.Pointer<Motolii>, double)>();
+
   double motolii_point(ffi.Pointer<Motolii> m) {
     return _motolii_point(m);
   }

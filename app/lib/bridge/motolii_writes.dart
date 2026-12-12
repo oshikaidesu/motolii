@@ -47,6 +47,9 @@ extension MotoliiWrites on Motolii {
   bool play(bool on) =>
       !isClosed && bindings.motolii_play(handle, on ? 1 : 0) != 0;
 
+  double playRate(double rate) =>
+      isClosed ? 1.0 : bindings.motolii_play_rate(handle, rate);
+
   bool at(double seconds) =>
       !isClosed && bindings.motolii_at(handle, seconds) != 0;
 

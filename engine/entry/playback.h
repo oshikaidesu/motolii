@@ -22,6 +22,8 @@ struct Playback {
   // True if playback goes round the work area. False if it stops at the end.
   // Atomic so it can be read without the document lock.
   std::atomic<bool> loop{true};
+  // Preview playback rate multiplier (1.0 = real-time, 0.5 / 0.25 = slow-mo).
+  std::atomic<double> rate{1.0};
   // The current time in seconds (motolii_at, motolii_now).
   std::atomic<double> now{0.0};
   // The sound of each layer, keyed by pointer, while the live stage plays. See

@@ -325,5 +325,14 @@ int motolii_play(Motolii* m, int playing) {
     m->playback.playing = playing != 0;
   });
 }
+// Sets or queries the preview playback rate multiplier immediately.
+double motolii_play_rate(Motolii* m, double rate) {
+  if (!m) return 1.0;
+  if (!(rate > 0.0) || !std::isfinite(rate))
+    return m->playback.rate.load(std::memory_order_acquire);
+  const double clamped = std::clamp(rate, 0.1, 4.0);
+  m->playback.rate.store(clamped, std::memory_order_release);
+  return clamped;
+}
 // Returns the current time in seconds.
 double motolii_now(Motolii* m) { return m ? m->playback.now.load() : 0.0; }

@@ -67,7 +67,16 @@ void video_shown(Doc& d, int layer, DocShownLayer& t, double now,
   // deferred-work queue, the call is queued to run later instead of running
   // now.
   if (t.video) {
-    const double own = doc_own_time(d, layer, now, since);
+    double own = doc_own_time(d, layer, now, since);
+    // `time_remap` stores file-absolute seconds (seeded from `begin`), whereas
+    // `video_at` expects clip-relative seconds scaled by `|speed|` from `from`/`to`.
+    if (doc_keys(d, layer, "time_remap") > 0) {
+      const double spd = (double)t.video->speed;
+      const double denom = std::max(1e-6, std::fabs(spd));
+      own = spd < 0.0
+                ? std::max(0.0, ((double)t.video->to - own) / denom)
+                : std::max(0.0, (own - (double)t.video->from) / denom);
+    }
     if (s.later)
       s.later->push_back([&s, video = t.video, own = (float)own] {
         video_at(s, video, own);

@@ -945,5 +945,93 @@ TEST(TimelineInvariants, GroupTimeTrimConstrainsAllDescendantsAndStageVisibility
   EXPECT_TRUE(doc_layer_active_at(*mc.d, shapeChild, 6.0));
 }
 
+TEST(TimelineInvariants,
+     NegativeSpeedSplitTrimStretchExtractGroupsAndNestedElements) {
+  MessyCompDoc mc;
+
+  // 1. Reversed video split adjusts the earlier half's `begin` by cutTail * |speed|
+  //    while keeping the later half's `begin` untouched.
+  const int rev = doc_add(*mc.d, "video", "");
+  ASSERT_GT(rev, 0);
+  ASSERT_TRUE(doc_set(*mc.d, rev, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, rev, "duration", 4.0));
+  ASSERT_TRUE(doc_set(*mc.d, rev, "begin", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, rev, "speed", -2.0));
+  const int revLater = doc_split(*mc.d, rev, 2.0);
+  ASSERT_GT(revLater, 0);
+  EXPECT_NEAR(doc_number(*mc.d, rev, "begin", 0.0, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, revLater, "begin", 0.0, 0.0), 1.0, 1e-6);
+
+  // 2. Reversed video trim_end advances `begin` by cutTail * |speed|.
+  ASSERT_TRUE(doc_set(*mc.d, revLater, "speed", -1.5));
+  ASSERT_TRUE(doc_time_align(*mc.d, {revLater}, "trim_end", 3.0));
+  EXPECT_NEAR(doc_lasts(*mc.d, revLater), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, revLater, "begin", 0.0, 0.0), 2.5, 1e-6);
+
+  // 3. doc_time_stretch sign flip mirrors animated keyframes across clip span.
+  const int flipped = doc_add(*mc.d, "shape", "rect");
+  ASSERT_GT(flipped, 0);
+  ASSERT_TRUE(doc_set(*mc.d, flipped, "start", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, flipped, "duration", 4.0));
+  ASSERT_TRUE(doc_key(*mc.d, flipped, "x", 2.0, 10.0));
+  ASSERT_TRUE(doc_key(*mc.d, flipped, "x", 3.0, 40.0));
+  ASSERT_TRUE(doc_key(*mc.d, flipped, "x", 6.0, 90.0));
+  ASSERT_TRUE(doc_time_stretch(*mc.d, flipped, -1.0, "start", 2.0));
+  EXPECT_NEAR(doc_number(*mc.d, flipped, "x", 2.0, 0.0), 90.0, 1e-5);
+  EXPECT_NEAR(doc_number(*mc.d, flipped, "x", 5.0, 0.0), 40.0, 1e-5);
+  EXPECT_NEAR(doc_number(*mc.d, flipped, "x", 6.0, 0.0), 10.0, 1e-5);
+
+  // 4. doc_extract splits groups with their children so the post-cut child
+  //    stays parented to the post-cut group and remains active after the cut.
+  const int grp = doc_add(*mc.d, "shape", "null");
+  const int kid = doc_add(*mc.d, "shape", "circle");
+  ASSERT_GT(grp, 0);
+  ASSERT_GT(kid, 0);
+  ASSERT_TRUE(doc_set(*mc.d, grp, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, grp, "duration", 10.0));
+  ASSERT_TRUE(doc_set(*mc.d, kid, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, kid, "duration", 8.0));
+  ASSERT_TRUE(doc_parent(*mc.d, kid, grp));
+  ASSERT_TRUE(doc_work_is(*mc.d, 3.0, 5.0));
+  ASSERT_TRUE(doc_extract(*mc.d));
+  // Original group & child remain before the cut [0, 3) / [1, 3).
+  EXPECT_NEAR(doc_lasts(*mc.d, grp), 3.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, kid), 2.0, 1e-6);
+  // Find the split-off post-cut circle child: it must be parented to a NEW
+  // group starting at 3.0 (not the truncated original `grp`) and active at 5.0.
+  int postKid = 0;
+  for (int id : doc_layers(*mc.d)) {
+    if (id != kid && doc_word(*mc.d, id, "shape") == "circle") {
+      const int p = (int)std::lround(doc_number(*mc.d, id, "parent", 0.0, 0.0));
+      if (p > 0 && p != grp && doc_word(*mc.d, p, "shape") == "null" &&
+          std::fabs(doc_number(*mc.d, p, "start", 0.0, -1.0) - 3.0) < 1e-5) {
+        postKid = id;
+        break;
+      }
+    }
+  }
+  ASSERT_GT(postKid, 0);
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, postKid, 5.0));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, postKid, 2.0));
+
+  // 5. Multi-level nested Elements compose doc_element_now outermost-to-innermost.
+  const int outerEl = doc_add(*mc.d, "shape", "null");
+  const int innerEl = doc_add(*mc.d, "shape", "null");
+  const int leaf = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*mc.d, outerEl, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, outerEl, "duration", 4.0));
+  ASSERT_TRUE(doc_set(*mc.d, outerEl, "element_length", 2.0));
+  ASSERT_TRUE(doc_say(*mc.d, outerEl, "retime", "stretch"));
+  ASSERT_TRUE(doc_set(*mc.d, innerEl, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, innerEl, "duration", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, innerEl, "element_length", 1.0));
+  ASSERT_TRUE(doc_say(*mc.d, innerEl, "retime", "stretch"));
+  ASSERT_TRUE(doc_parent(*mc.d, innerEl, outerEl));
+  ASSERT_TRUE(doc_parent(*mc.d, leaf, innerEl));
+  // At stage time 2.0: outer stretches [0,4]->[0,2] giving 1.0; inner stretches
+  // [0,2]->[0,1] giving 0.5.
+  EXPECT_NEAR(doc_element_now(*mc.d, leaf, 2.0), 0.5, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

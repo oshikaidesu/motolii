@@ -501,6 +501,9 @@ const char* motolii_fx_titles(Motolii* m, int layer);
 /* Starts playback (playing nonzero), in which time goes on by the clock and
    goes round again at the end, or stops it. */
 int motolii_play(Motolii* m, int playing);
+/* Sets the preview playback rate multiplier (clamped to [0.1, 4.0]) and
+   returns the active rate. A non-positive value queries without changing it. */
+double motolii_play_rate(Motolii* m, double rate);
 /* Returns the preview's current time. */
 double motolii_now(Motolii* m);
 /* Returns the engine layer/property schema JSON derived directly from kinds.h. */

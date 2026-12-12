@@ -407,12 +407,7 @@ class ProjectReader {
       groupLinks: groupLinks,
       groupEach: groupEach,
       lanes: _lanesOf(m, t),
-      retimed: [
-        for (final n in const ['retime_in', 'retime_out'])
-          if ((m.value(t, n, 0) ?? 0) > 0)
-            (((m.value(t, 'start', 0) ?? 0) + m.value(t, n, 0)!) * _frameRate)
-                .round(),
-      ],
+      retimed: _retimedMarksOf(m, t),
       media: switch (kind) {
         'video' => (
           file: m.whole(m.word(t, 'file')),
@@ -585,6 +580,34 @@ class ProjectReader {
   /// Nesting depth (indent level) of layer [l].
   int depth(Layer l) =>
       l.ancestors(byId).where((p) => p.kind == LayerKind.group).length;
+
+  /// Element intro/outro retiming marks in timeline frames, matching C++
+  /// `doc_element_clock` (`outro_start = layer_end - (scene_end - outro)`).
+  List<int> _retimedMarksOf(Motolii m, int t) {
+    final origin = m.value(t, 'start', 0) ?? 0.0;
+    final retimeIn = m.value(t, 'retime_in', 0) ?? 0.0;
+    final retimeOut = m.value(t, 'retime_out', 0) ?? 0.0;
+    if (retimeIn <= 0.0 && retimeOut <= 0.0) return const [];
+    final sceneEnd = m.value(t, 'element_length', 0) ?? 0.0;
+    final lasts = m.value(t, 'duration', 0) ?? 0.0;
+    final layerEnd = lasts > 0.0 ? lasts : sceneEnd;
+    final marks = <int>[];
+    if (sceneEnd > 0.0) {
+      final intro = retimeIn.clamp(0.0, sceneEnd).toDouble();
+      if (retimeIn > 0.0) marks.add(((origin + intro) * _frameRate).round());
+      if (retimeOut > 0.0) {
+        final outro = retimeOut.clamp(intro, sceneEnd).toDouble();
+        final outroStart = layerEnd - (sceneEnd - outro);
+        marks.add(((origin + outroStart) * _frameRate).round());
+      }
+    } else {
+      if (retimeIn > 0.0) marks.add(((origin + retimeIn) * _frameRate).round());
+      if (retimeOut > 0.0) {
+        marks.add(((origin + retimeOut) * _frameRate).round());
+      }
+    }
+    return marks;
+  }
 
   /// What the undo steps changed (null after a drag). Panels use this to skip rebuilds.
   ({bool layers, Set<(int, String)> values})? lastChange;

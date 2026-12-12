@@ -467,19 +467,6 @@ double doc_stepped_count(Doc& d, int layer, size_t keyCount, double at) {
   return at <= start ? at : start + std::floor((at - start) * r + 1e-9) / r;
 }
 
-// Returns the nearest ancestor of `layer` that is a nested element (see
-// doc_element_add), or 0 if there is none.
-int doc_element_above(Doc& d, int layer) {
-  for (int p = layer, n = 0; p && n < 64; ++n) {
-    const core::Property* up = doc_prop_of(d, p, "parent");
-    p = (up && up->hasNumeric) ? (int)up->key_value(0) : 0;
-    if (const core::Property* was =
-            p ? doc_prop_of(d, p, "element_length") : nullptr;
-        was && was->hasNumeric && was->key_value(0) > 0.0)
-      return p;
-  }
-  return 0;
-}
 // Maps stage time `at` to the time inside nested element `el`, which may be
 // shorter or longer than the element's original length. The intro and outro
 // keep their original timing. The middle is held, stretched, looped, or looped
@@ -532,9 +519,27 @@ double doc_element_clock(Doc& d, int el, double at) {
 }
 }  // namespace
 
+// Applies `doc_element_clock` from outermost to innermost ancestor element
+// (`element_length > 0`) so nested elements compose their retiming cleanly.
 double doc_element_now(Doc& d, int layer, double at) {
-  const int el = layer ? doc_element_above(d, layer) : 0;
-  return el ? doc_element_clock(d, el, at) : at;
+  if (!layer) return at;
+  int chain[64];
+  int depth = 0;
+  for (int p = layer, n = 0; p && n < 64; ++n) {
+    const core::Property* up = doc_prop_of(d, p, "parent");
+    p = (up && up->hasNumeric) ? (int)up->key_value(0) : 0;
+    if (const core::Property* was =
+            p ? doc_prop_of(d, p, "element_length") : nullptr;
+        was && was->hasNumeric && was->key_value(0) > 0.0) {
+      chain[depth++] = p;
+    }
+  }
+  double cur = at;
+  for (int i = depth - 1; i >= 0; --i) {
+    cur = doc_element_clock(d, chain[i], cur);
+    if (cur <= -1e8) return cur;
+  }
+  return cur;
 }
 
 double doc_stepped(Doc& d, int layer, const DocKeys& k, double at) {
@@ -889,7 +894,9 @@ double eval_audio_layer_metric(Doc& d, int src_layer, const std::string& band,
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
   if (vol <= 0.0) return 0.0;
-  const double sampleAt = begin + (at - start) * speed;
+  const double sampleAt =
+      speed < 0.0 ? begin + (start + lasts - at) * (-speed)
+                  : begin + (at - start) * speed;
   if (!band.empty() && band != "rms") {
     const SoundAudioBands nowB = sound_audio_bands(read, sampleAt);
     double v = 0.0;
@@ -948,7 +955,10 @@ double eval_lipsync_layer(Doc& d, int src_layer, const std::string& vowel,
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
   if (vol <= 0.0) return 0.0;
-  const LipSyncState st = sound_lipsync(read, begin + (at - start) * speed);
+  const double sampleAt =
+      speed < 0.0 ? begin + (start + lasts - at) * (-speed)
+                  : begin + (at - start) * speed;
+  const LipSyncState st = sound_lipsync(read, sampleAt);
   if (vowel == "index") {
     if (st.open < 0.08) return 0.0;
     const double vs[5] = {st.a, st.i, st.u, st.e, st.o};
