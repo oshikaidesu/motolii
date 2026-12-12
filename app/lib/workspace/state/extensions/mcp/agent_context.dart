@@ -37,8 +37,23 @@ bool sceneHasAudio(WorkspaceController ws) {
 }
 
 /// Current stage background color word (e.g. `ffffff` or `0f172a`), or empty.
-String stageBackground(WorkspaceController ws) =>
-    ws.inside?.word(0, 'background').trim() ?? '';
+/// Resolves the active visible in-range `environment` layer first, falling back to stage layer 0.
+String stageBackground(WorkspaceController ws) {
+  final m = ws.inside;
+  if (m == null) return '';
+  final f = ws.frame;
+  for (final l in ws.layers) {
+    if (l.kind == LayerKind.environment &&
+        !l.hidden &&
+        f >= l.inF &&
+        f < l.outF) {
+      final envBg = m.word(l.id, 'background').trim();
+      if (envBg.isNotEmpty) return envBg;
+      break;
+    }
+  }
+  return m.word(0, 'background').trim();
+}
 
 /// Compact inline scene outline so agents understand the layer tree immediately
 /// without shelling out to python/jq on scene.json.
@@ -122,9 +137,9 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final stackTag = idx == 0
         ? '#1 front'
         : (idx == ws.layers.length - 1 ? '#${idx + 1} back' : '#${idx + 1}');
-    final x = _shortNum(m.value(l.id, 'x', at) ?? 0);
-    final y = _shortNum(m.value(l.id, 'y', at) ?? 0);
-    final z = m.value(l.id, 'z', at) ?? 0;
+    final x = _shortNum(m.valueOrShown(l.id, 'x', at) ?? 0);
+    final y = _shortNum(m.valueOrShown(l.id, 'y', at) ?? 0);
+    final z = m.valueOrShown(l.id, 'z', at) ?? 0;
     final box = layerBoundsOf(
       m,
       l.id,
@@ -151,8 +166,8 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     if (kind == 'shape' && shape != 'null') {
       final fill = m.word(l.id, 'fill').trim();
       final stroke = m.word(l.id, 'stroke').trim();
-      final sw = m.value(l.id, 'stroke_width', at) ?? 0;
-      final dash = m.value(l.id, 'dash', at) ?? 0;
+      final sw = m.valueOrShown(l.id, 'stroke_width', at) ?? 0;
+      final dash = m.valueOrShown(l.id, 'dash', at) ?? 0;
       final pathStr = shape == 'path' ? m.word(l.id, 'path').trim() : '';
       final closedTag = pathStr.isNotEmpty
           ? (pathStr.toUpperCase().contains('Z') ? 'closed' : 'open')

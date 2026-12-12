@@ -1317,4 +1317,39 @@ struct Params {
       );
     }
   });
+
+  test('validateAndNormalizeOps normalizes audio/sound add ops and props reference stays synced with kinds.h', () {
+    final parsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {'op': 'add', 'file': '/tmp/bgm.mp3'},
+          {'op': 'add', 'kind': 'sound', 'file': '/tmp/sfx.wav'},
+          {'op': 'add', 'kind': 'audio', 'file': '/tmp/vo.flac'},
+        ],
+      }),
+    );
+    expect(parsed.error, isNull);
+    final res = validateAndNormalizeOps(parsed.ops);
+    expect(res.errors, isEmpty);
+    expect(res.ops, hasLength(3));
+    for (final op in res.ops) {
+      expect(op.kind, 'video');
+    }
+
+    final ref = motoliiPropsReferenceByKind();
+    for (final token in const [
+      'wave',
+      'post_process',
+      'group_apply',
+      'group_links',
+      'exposed',
+      'projection',
+      'shadow_softness',
+      'tone_mapping',
+      'shadow_catcher',
+      'use_scene_lights',
+    ]) {
+      expect(ref, contains(token));
+    }
+  });
 }

@@ -62,7 +62,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   // The keys of a value gone through again past the last one: `<name>_loop`
   // (see doc_keys_at).
   static const DocValue looped{
-      "_loop", "video image text solid shape camera light stage",
+      "_loop", "video image text solid shape camera light environment stage",
       0,       0,
       false,   "none cycle pingpong offset"};
   if (!v && strlen(name) > 5 && !strcmp(name + strlen(name) - 5, "_loop")) {
@@ -73,7 +73,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   // Keyframeable signal modulator parameters: `<prop>_mod_amount` / `<prop>_mod_phase`
   // (plus grouped axes `position`, `scale`, `rotation` for synchronized 2D/3D Scatter/Wiggle).
   static const DocValue mod_num{
-      "_mod", "video image text solid shape camera light stage",
+      "_mod", "video image text solid shape camera light environment stage",
       -1e9,   1e9,
       true,   nullptr};
   if (!v) {

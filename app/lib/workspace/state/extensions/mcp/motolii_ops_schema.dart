@@ -684,6 +684,10 @@ OpsValidationResult validateAndNormalizeOps(
         );
         return o;
       }
+      if (nextKind == 'sound' || nextKind == 'audio') {
+        normalized.add('kind "$nextKind" -> "video"');
+        nextKind = 'video';
+      }
       if (!motoliiValidKinds.contains(nextKind)) {
         final hint = _closestMatch(nextKind, motoliiValidKinds);
         errors.add(
@@ -693,7 +697,7 @@ OpsValidationResult validateAndNormalizeOps(
         );
         return o;
       }
-      opLayerKind = nextKind == 'sound' ? 'video' : nextKind;
+      opLayerKind = nextKind;
 
       // Guardrails: auto-fill safe defaults whenever subtype/font `file` is omitted!
       if (nextKind == 'text') {
@@ -1146,26 +1150,34 @@ Motolii live motion-graphics MCP server.
 String motoliiPropsReferenceByKind() {
   final groups = <String, List<String>>{
     'Transform (all visible)': [
-      'x, y, z, rotate, rotate_x, rotate_y, scale_x, scale_y, scale_z, size, anchor_x, anchor_y, anchor_z, opacity (0..1), space ("2d"|"2.5d"|"3d"), blend, visible (0|1), start, duration',
+      'x, y, z, rotate, rotate_x, rotate_y, scale_x, scale_y, scale_z, size, anchor_x, anchor_y, anchor_z, opacity (0..1), space ("2d"|"2.5d"|"3d"), post_process (0|1), blend, visible (0|1), start, duration',
     ],
-    'Shape (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer)':
+    'Shape & Group (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer|wave)':
         [
-          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), strokes (extra multi-outlines e.g. `"r1 r2"`, configured via `r1:stroke`, `r1:stroke_width`, `r1:dash`, `r1:dash_offset`, `r1:stroke_align`), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (0.1..360; squircle p = 0.1..40), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-4..4), zigzag, offset, boolean, morph, trail, copies (1..1000 — pair with `script` `each()` / Cavalry), connect / connect_reach (native plexus lines)',
+          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), strokes (extra multi-outlines e.g. `"r1 r2"`, configured via `r1:stroke`, `r1:stroke_width`, `r1:dash`, `r1:dash_offset`, `r1:stroke_align`), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (0.1..360; squircle p = 0.1..40), inner (0..1), path (SVG d in stage units, **+y DOWN**), fill_rule ("nonzero"|"evenodd"), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-4..4), zigzag, offset, resample, path_smooth (0..1), voxel, rough, boolean ("union"|"subtract"|"intersect"|"exclude"), boolean_with, morph, morph_to, morph_steps, trail, trail_length, copies (1..1000 — pair with `script` `each()` / Cavalry), connect / connect_reach (native plexus lines), group_apply ("composite"|"each"), group_links, group_mask ("none"|"mask"|"exclude"), exposed',
         ],
     'Text (kind:"text", omit file for default font — real vector paths!)': [
-      'text, file (font path), text_styles (CSS range/@hiragana/@katakana/@kanji), fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS**), size (stage units: ~0.04..0.06 micro-info, ~0.10 caption, ~0.50 display), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (**thousandths of em**: -20 tight, 80..120 wide — NOT 0.08!), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), split ("none"|"letters"|"words"|"lines"), stagger (seconds per split glyph/word/line), trim (0..1 — path trim draw-on works directly on text!), trim_begin (0..1), trim_offset, dash (**PIXELS**), dash_gap (**PIXELS**), path_ops (round/bloat/zigzag/offset/rough)',
+      'text, file (font path), text_styles (CSS range/@hiragana/@katakana/@kanji), fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS**), size (stage units: ~0.04..0.06 micro-info, ~0.10 caption, ~0.50 display), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (**thousandths of em**: -20 tight, 80..120 wide — NOT 0.08!), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), auto_fit (0|1), split ("none"|"letters"|"words"|"lines"), stagger (seconds per split glyph/word/line), trim (0..1 — path trim draw-on works directly on text!), trim_begin (0..1), trim_offset, dash (**PIXELS**), dash_gap (**PIXELS**), path_ops (round/bloat/zigzag/offset/rough)',
     ],
     'Image & 2D p5.js Sketch (kind:"image", file:.png/.jpg/.webp/.svg/.js)': [
       'file (path to image, SVG, Lottie, or 2D p5.js `.js` sketch), space ("2d"), size (use `3.2154` for a 1:1 1920x1080 p5.js canvas aligned with `layer("Name").bounds`), opacity, blend, crop_left/crop_top/crop_right/crop_bottom, round. Header `// --track@name:Label,min,max,default` in `.js` exposes live Inspector sliders (`js_<name>`) readable in `draw()` via `<name>` or `params.<name>`.',
     ],
+    'Video & Audio (kind:"video", file:.mp4/.mov/.mp3/.wav)': [
+      'file, begin, speed (-100..100), time_remap, time_remap_loop, volume (0..2), beats (0..60 dB), audio_fx, mosh, mosh_with, mosh_at',
+    ],
+    'Camera (kind:"camera") & Light (kind:"light", file:"sun"|"point"|"spot")':
+        [
+          'Camera: x, y, z, rotate, rotate_x, rotate_y, target (layer ID, 0=free), distance (0.05..100), focal_length (1..400), focus, aperture (0..64), blur_level, projection ("perspective"|"orthographic"), shift_x/shift_y (-2..2)',
+          'Light: x, y, z, rotate, rotate_x, rotate_y, fill (color), intensity (0..100), falloff (0.01..1000), cone (1..89), shadows (0|1), shadow_softness (0..1), contact_shadows (0|1), sun_size, sun_halo, light_group (0..7)',
+        ],
     'Signals (`signals` pipe)': [
       'Unix signals: set `signals` word on any layer (`<prop> <+|*|=> <lo> <hi> <wave|audio|beat|ref|solved|index|field> ...`).',
     ],
-    'Stage (layer: 0) & Environment': [
-      'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, room, hdr_file, environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',
+    'Stage (layer: 0) & Environment (kind:"environment")': [
+      'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, gradient_blend ("rgb"|"oklab"|"hue"|"steps"), room, hdr_file, tone_mapping ("pbr_neutral"|"agx"|"agx_punchy"|"aces"|"linear"), environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',
     ],
     '3D Materials (solid / extruded sheet)': [
-      'shading ("lit"|"glass"|"filament_glass"|"lacquer"|"bubble"|"cloth"|"subsurface"), metallic, roughness, reflectance, ior (1..3), dispersion (0..0.5), swim, dark, vivid, clear_coat, emissive, bevel, bevel_depth',
+      'shading ("lit"|"glass"|"filament_glass"|"lacquer"|"bubble"|"cloth"|"subsurface"|"shadow_catcher"|"holdout"), metallic, roughness, reflectance, ior (1..3), dispersion (0..0.5), swim, dark, vivid, clear_coat, clear_coat_roughness, sheen, thickness, anisotropy (-1..1), emissive, bevel, bevel_depth, use_scene_lights (0|1), depth_composite ("z_merge"|"layer"), light_group (0..7)',
     ],
   };
   final buf = StringBuffer(

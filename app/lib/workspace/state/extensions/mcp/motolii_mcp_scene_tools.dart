@@ -19,17 +19,38 @@ extension _McpSceneTools on MotoliiMcpBridge {
           null,
         );
       }
-      final captured = wantPreview
-          ? (await _captureFrames(
-              ws,
-              [atArg],
-              'scene',
-              restorePlayhead: true,
-              encodeBase64: includeImages,
-            )).nonNulls.toList()
-          : <({double at, String path, String data, String mimeType})>[];
-      final decoded = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
-      return (captured, decoded, _liveEngine(ws));
+      final fpsNow = ws.composition.frameRate > 0
+          ? ws.composition.frameRate
+          : 60;
+      final origFrame = ws.frame;
+      final origSec = origFrame / fpsNow;
+      final needSeek = atArg != null && (atArg - origSec).abs() > 1e-6;
+      try {
+        if (needSeek) {
+          ws.frame = (atArg * fpsNow).round();
+          cur.at(atArg);
+          if (!wantPreview) {
+            await cur.answered(cur.later('snapshot_check'));
+          }
+        }
+        final captured = wantPreview
+            ? (await _captureFrames(
+                ws,
+                [atArg],
+                'scene',
+                restorePlayhead: false,
+                encodeBase64: includeImages,
+              )).nonNulls.toList()
+            : <({double at, String path, String data, String mimeType})>[];
+        final decoded = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
+        return (captured, decoded, _liveEngine(ws));
+      } finally {
+        if (needSeek && identical(ws.inside, cur) && !cur.isClosed) {
+          ws.frame = origFrame;
+          cur.at(origSec);
+          ws.reread();
+        }
+      }
     });
     if (liveNow == null) {
       return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
