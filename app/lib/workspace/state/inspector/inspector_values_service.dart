@@ -511,8 +511,8 @@ Map<String, String> inspectorWords(WorkspaceController ws, int? id) {
     if (m.word(t, 'kind') == 'text') 'lacks': _lacks(ws, t),
     // The shape type (rect, polygon, star, …) so the Paths preview matches the engine's rendering.
     'shape': m.word(t, 'shape'),
-    // Universal per-property signal pipes for this layer.
-    if (t > 0) InspectorKey.value('signals'): m.word(t, 'signals'),
+    // Universal per-property signal pipes for every layer including Stage (0).
+    InspectorKey.value('signals'): m.word(t, 'signals'),
   };
 }
 

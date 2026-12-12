@@ -1,5 +1,6 @@
 #include "document/evaluate/evaluate_lights.h"
 
+#include <filament/Color.h>
 #include <filament/Engine.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
@@ -21,6 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/color.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/moment_fx.h"
@@ -141,49 +143,30 @@ void evaluate_lights(const Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
-  // Each offscreen layer/group scene can either declare its own environment map
-  // (`hdr_file` or `room`) or inherit the stage's IBL, and opt in/out of
-  // stage directional/point/spot lights via `use_scene_lights`.
-  std::vector<utils::Entity> stageLights;
-  s.scene->forEach([&](utils::Entity e) {
-    if (s.engine->getLightManager().hasComponent(e)) stageLights.push_back(e);
-  });
-  for (const auto& [layer, fx] : d.effects.layerFx) {
-    if (!fx.view || !fx.view->getScene()) continue;
-    Scene* sc = fx.view->getScene();
-    IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
-    sc->setIndirectLight(ownIbl ? ownIbl : s.scene->getIndirectLight());
-    const bool share =
-        doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
-    for (utils::Entity le : stageLights)
-      share ? (sc->hasEntity(le) ? void() : sc->addEntity(le)) : sc->remove(le);
-  }
+  // First sync all layer light entities against `s.scene` and update live
+  // transforms, intensities, colors, and cones in one pass.
   for (const EvaluatedLayer& one : lies) {
     const utils::Entity e = one.shown->light;
     if (e.isNull()) continue;
-    // Stage always receives active scene lights; offscreen scenes opt in or out
-    // per object via `use_scene_lights` (default 1 = unified with scene).
     one.on ? (s.scene->hasEntity(e) ? void() : s.scene->addEntity(e))
            : s.scene->remove(e);
-    for (const auto& [layer, fx] : d.effects.layerFx) {
-      if (!fx.view || !fx.view->getScene()) continue;
-      if (!doc_holds_fx(d, layer) && !doc_own_fx(d, layer)) continue;
-      Scene* sc = fx.view->getScene();
-      const bool share =
-          one.on && doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
-      share ? (sc->hasEntity(e) ? void() : sc->addEntity(e)) : sc->remove(e);
-    }
     if (!one.on) continue;
     DocBuildTrackScope used_track(d.build_track, one.layer, nullptr,
                                   &one.shown->used);
     one.shown->eval_used = true;
     auto& lights = s.engine->getLightManager();
     const auto it = lights.getInstance(e);
-    const math::mat4 place = doc_place(d, one.layer, now);
+    // Pass member=true so scripts attached to a Light layer drive its pose.
+    const math::mat4 place = doc_place(d, one.layer, now, 0, 0, true);
     lights.setPosition(it,
                        math::float3((place * math::double4{0, 0, 0, 1}).xyz));
     lights.setDirection(
         it, normalize(math::float3((place * math::double4{0, 0, -1, 0}).xyz)));
+    const std::string fill = doc_word(d, one.layer, "fill");
+    float rgba[4] = {1.f, 1.f, 1.f, 1.f};
+    if (!fill.empty()) parse_hex_rgba(fill, rgba);
+    lights.setColor(it, filament::Color::toLinear<filament::ACCURATE>(
+                            filament::sRGBColor{rgba[0], rgba[1], rgba[2]}));
     const float strong = (float)doc_number(d, one.layer, "intensity", now, 1);
     // A sun light is in lux, like the stage's own light. Other lights are in
     // candela, chosen so that at six units, where the stage's own camera
@@ -203,6 +186,34 @@ void evaluate_lights(const Evaluation& evaluation) {
       const float cone = (float)(doc_number(d, one.layer, "cone", now, 30) *
                                  (double)TAU / 360.0);
       lights.setSpotLightCone(it, 0.8f * cone, cone);
+    }
+  }
+  // Then synchronize the up-to-date stage lights and per-layer IBL into every
+  // offscreen layerFx scene once (eliminating the previous 2-pass stale sync).
+  std::vector<utils::Entity> stageLights;
+  s.scene->forEach([&](utils::Entity e) {
+    if (s.engine->getLightManager().hasComponent(e)) stageLights.push_back(e);
+  });
+  for (const auto& [layer, fx] : d.effects.layerFx) {
+    if (!fx.view || !fx.view->getScene()) continue;
+    Scene* sc = fx.view->getScene();
+    IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
+    sc->setIndirectLight(ownIbl ? ownIbl : s.scene->getIndirectLight());
+    const bool share =
+        doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
+    std::vector<utils::Entity> existing;
+    sc->forEach([&](utils::Entity e) {
+      if (s.engine->getLightManager().hasComponent(e)) existing.push_back(e);
+    });
+    for (utils::Entity le : existing) {
+      const bool keep = share && std::find(stageLights.begin(),
+                                           stageLights.end(),
+                                           le) != stageLights.end();
+      if (!keep) sc->remove(le);
+    }
+    if (share) {
+      for (utils::Entity le : stageLights)
+        if (!sc->hasEntity(le)) sc->addEntity(le);
     }
   }
 }

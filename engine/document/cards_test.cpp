@@ -1608,5 +1608,68 @@ TEST(Cards, ExposedPrecompControlsAndLottieTextSlots) {
   EXPECT_NE(slotJson.find("\"Inter\""), std::string::npos) << slotJson;
 }
 
+TEST(Cards, UnifiedSignalsEnvironmentDefaultsAndShapeKinds) {
+  Layer st("shape");
+  Stage dummy{1280, 720};
+  st.d->stage = &dummy;
+  st.d->act.depth = 1;
+  st.d->act.together = true;
+  sqlite3_exec(st.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+
+  // `wave` shape and `.exr` environment resolve cleanly via doc_kind_of.
+  EXPECT_STREQ(doc_kind_of("wave"), "shape");
+  EXPECT_STREQ(doc_kind_of("/tmp/sky.exr"), "environment");
+
+  // Environment layer has visible, name, fx, signals; no Transform/z/parent; .exr sets hdr_file.
+  const int envId = doc_add(*st.d, "", "/tmp/sky.exr");
+  ASSERT_GT(envId, 0) << st.d->error;
+  EXPECT_EQ(doc_word(*st.d, envId, "hdr_file"), "/tmp/sky.exr");
+  EXPECT_EQ(doc_word(*st.d, envId, "behind"), "hdr");
+  EXPECT_TRUE(doc_knows(*st.d, envId, "visible"));
+  EXPECT_TRUE(doc_knows(*st.d, envId, "name"));
+  EXPECT_TRUE(doc_knows(*st.d, envId, "fx"));
+  EXPECT_TRUE(doc_knows(*st.d, envId, "signals"));
+  EXPECT_FALSE(doc_knows(*st.d, envId, "z"));
+  EXPECT_FALSE(doc_knows(*st.d, envId, "parent"));
+  std::string envMore;
+  const std::string envCards = doc_cards_of(*st.d, envId, &envMore);
+  EXPECT_EQ(envCards.find("Transform\n"), std::string::npos) << envCards;
+
+  // Signals work on Stage (0), Light, Camera, and Environment layers uniformly.
+  const int camId = doc_add(*st.d, "camera", "");
+  const int lightId = doc_add(*st.d, "light", "point");
+  ASSERT_GT(camId, 0);
+  ASSERT_GT(lightId, 0);
+  EXPECT_TRUE(doc_say(*st.d, 0, "signals", "environment + 0 0.5 wave sine 1.0 0.0"));
+  EXPECT_TRUE(doc_say(*st.d, camId, "signals", "distance + 0 0.5 wave sine 1.0 0.0"));
+  EXPECT_TRUE(doc_say(*st.d, lightId, "signals", "intensity + 0 0.5 wave sine 1.0 0.0"));
+  EXPECT_TRUE(doc_say(*st.d, envId, "signals", "environment + 0 0.5 wave sine 1.0 0.0"));
+  EXPECT_TRUE(doc_has_signals(*st.d, 0));
+  EXPECT_TRUE(doc_has_signals(*st.d, camId));
+  EXPECT_TRUE(doc_has_signals(*st.d, lightId));
+  EXPECT_TRUE(doc_has_signals(*st.d, envId));
+  // Stage (0) signal actually evaluates on doc_number!
+  EXPECT_NEAR(doc_number(*st.d, 0, "environment", 0.25, 1.0), 1.5, 1e-4);
+
+  // doc_usual / doc_usual_on match evaluator defaults (no UI vs render inversion).
+  const int shape25 = doc_add(*st.d, "shape", "rect");
+  ASSERT_GT(shape25, 0);
+  EXPECT_NEAR(doc_usual_on(*st.d, shape25, "post_process"), 1.0, 1e-6);
+  EXPECT_TRUE(doc_say(*st.d, shape25, "space", "2d"));
+  EXPECT_NEAR(doc_usual_on(*st.d, shape25, "post_process"), 0.0, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "use_scene_lights"), 1.0, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "bevel_depth"), 12.0, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "head_size"), 4.0, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "avoid_pad"), 0.3, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "text_bg_pad_x"), 0.35, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "text_bg_pad_y"), 0.18, 1e-6);
+  EXPECT_NEAR(doc_usual(*st.d, "text_bg_radius"), 0.20, 1e-6);
+
+  st.d->stage = nullptr;
+}
+
 }  // namespace
 }  // namespace motolii

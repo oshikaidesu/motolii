@@ -95,10 +95,10 @@ inline constexpr std::array<LayerTraits,
          false, false, false, true, false, false},
         // Light
         {LayerKind::Light, "light", false, true, false, false, true, false,
-         false, false, false, false, false, false},
+         false, false, false, true, false, false},
         // Environment
         {LayerKind::Environment, "environment", false, false, false, false,
-         false, false, false, false, false, false, false, false},
+         false, false, false, false, false, true, false, false},
         // Stage
         {LayerKind::Stage, "stage", false, false, false, false, false, false,
          false, false, false, true, false, false},

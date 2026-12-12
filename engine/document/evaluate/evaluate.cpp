@@ -135,12 +135,25 @@ void evaluate_layer_states(Evaluation& evaluation) {
   evaluation.lie = doc_laid(d);
   const std::vector<int>& lie = evaluation.lie;
   std::vector<EvaluatedLayer>& lies = evaluation.lies;
-  // While any layer is solo, only solo layers are shown.
-  bool solo = false;
-  for (int layer : lie) solo = solo || doc_number(d, layer, "solo", 0, 0) > 0.5;
+  // While any visual layer is solo, only solo visual layers are shown. Scene
+  // lights stay on unless a light layer itself is explicitly soloed.
+  bool soloVisual = false;
+  bool soloLight = false;
+  for (int layer : lie) {
+    if (doc_number(d, layer, "solo", 0, 0) <= 0.5) continue;
+    const auto f = d.on_stage.shown.find(layer);
+    const bool isLight = f != d.on_stage.shown.end() && !f->second.light.isNull();
+    if (isLight)
+      soloLight = true;
+    else
+      soloVisual = true;
+  }
   for (int layer : lie) {
     const auto found = d.on_stage.shown.find(layer);
-    if (found == d.on_stage.shown.end() || found->second.camera) continue;
+    if (found == d.on_stage.shown.end() || found->second.camera ||
+        found->second.environment)
+      continue;
+    const bool isLight = !found->second.light.isNull();
     const double since = doc_element_now(d, layer, now) -
                          doc_number(d, layer, "start", 0, 0);
     // The box is open when the layer has depth and its Scale Z is not 0. At
@@ -149,6 +162,9 @@ void evaluate_layer_states(Evaluation& evaluation) {
     const bool open = found->second.drawn &&
                       found->second.drawn->boxed.z > 0.f &&
                       doc_literal(d, layer, "scale_z", now, 1) != 0.0;
+    const bool allowBySoloAndFocus =
+        isLight ? (!soloLight || solo_of(d, layer))
+                : ((!soloVisual || solo_of(d, layer)) && in_isolated(d, layer));
     // A layer is on when it is within its time range, visible, and not excluded
     // by solo. A layer that is not a 2D layer, or whose box is open, or is
     // itself a solid, takes part in depth sorting with the solid layers. A
@@ -156,9 +172,7 @@ void evaluate_layer_states(Evaluation& evaluation) {
     // placed.
     EvaluatedLayer one{layer,
                        &found->second,
-                       doc_layer_active_at(d, layer, now) &&
-                           (!solo || solo_of(d, layer)) &&
-                           in_isolated(d, layer),
+                       doc_layer_active_at(d, layer, now) && allowBySoloAndFocus,
                        !doc_holds_fx(d, layer) && found->second.space != 2,
                        since,
                        open};

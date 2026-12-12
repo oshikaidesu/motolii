@@ -7,6 +7,8 @@ namespace motolii {
 
 inline const char* const doc_kinds =
     "video image text solid shape camera light environment";
+inline const char* const doc_all_kinds =
+    "video image text solid shape camera light environment stage";
 inline const char* const doc_visible_kinds = "video image text solid shape";
 inline const char* const doc_placed_kinds =
     "video image text solid shape camera light";
@@ -14,6 +16,9 @@ inline const char* const doc_sheet_kinds = "text shape image";
 inline const char* const doc_sheet_solid_kinds = "image text shape solid";
 inline const char* const doc_video_sheet_kinds = "video image text shape";
 inline const char* const doc_shapes = "ring gem cube ball sketch";
+inline const char* const doc_flat_shapes =
+    "rect circle polygon star line null ring arc arrow squircle cog path "
+    "spiral chamfer wave";
 // open: low and high only say how far the control goes; a typed value beyond
 // them is accepted.
 struct DocValue {
@@ -28,7 +33,7 @@ inline const DocValue doc_values[] = {
     // For a group, z is how far its layers spread when it is expanded.
     {"x", doc_placed_kinds, -1e4, 1e4, true, nullptr},
     {"y", doc_placed_kinds, -1e4, 1e4, true, nullptr},
-    {"z", doc_kinds, -1e4, 1e4, true, nullptr},
+    {"z", doc_placed_kinds, -1e4, 1e4, true, nullptr},
     // For a relation, rotate is added to each of its layers in turn.
     {"rotate", doc_placed_kinds, -1e6, 1e6, true, nullptr},
     {"rotate_x", doc_placed_kinds, -1e6, 1e6, true, nullptr},
@@ -42,10 +47,11 @@ inline const DocValue doc_values[] = {
     {"script",
      "video image text shape solid stage camera light", 0, 0, false,
      ""},
-    // .wgsl effects stacked on the layer. Camera fx are motions only.
-    {"fx", "video image text shape solid camera", 0, 0, false, ""},
+    // .wgsl effects stacked on the layer. Camera fx are motions only; environment fx hold viewer/post JSON.
+    {"fx", "video image text shape solid camera environment", 0, 0, false, ""},
     // Titles of turned-off effects, separated by ";". Values are kept.
-    {"fx_off", "video image text shape solid camera", 0, 0, false, ""},
+    {"fx_off", "video image text shape solid camera environment", 0, 0, false,
+     ""},
     // The layer that stage effects follow in place of a mouse. 0 = none.
     {"follow", "stage", 0, 1e9, false, nullptr},
     {"size", "video image text solid shape", 1e-3, 1e4, true,
@@ -80,13 +86,11 @@ inline const DocValue doc_values[] = {
     {"clip_feather", doc_visible_kinds, 0, 500, true, nullptr},
     {"solo", doc_kinds, 0, 1, false, nullptr},
     {"lock", doc_kinds, 0, 1, false, nullptr},
-    {"visible", doc_placed_kinds, 0, 1, false, nullptr},
+    {"visible", doc_kinds, 0, 1, false, nullptr},
     {"order", doc_kinds, -1e9, 1e9, false, nullptr},
     {"wide", "shape", 1e-3, 1e3, true, nullptr},
     // points sets corner count (3 = triangle, 4 = quad, inner > 0 = star; squircle p = 0.1..40).
-    {"shape", "shape", 0, 0, false,
-     "rect circle polygon star line null ring arc arrow squircle cog path "
-     "spiral chamfer wave"},
+    {"shape", "shape", 0, 0, false, doc_flat_shapes},
     // Crop as a share of width/height. Implemented via Filament's scissor.
     {"points", "shape", 0.1, 360, true, nullptr},
     {"inner", "shape", 0, 1, true, nullptr},
@@ -127,7 +131,7 @@ inline const DocValue doc_values[] = {
     {"data_row", "video image text solid shape stage", 0, 1e6, true, nullptr,
      true},
     // Universal per-property signal pipe stack (docs/design/signals.md).
-    {"signals", doc_visible_kinds, 0, 0, false, ""},
+    {"signals", doc_all_kinds, 0, 0, false, ""},
     // glTF BlendShape weights (0..1) on 3D solid layers.
     {"morph_1", "solid", 0, 1, true, nullptr},
     {"morph_2", "solid", 0, 1, true, nullptr},
@@ -153,7 +157,7 @@ inline const DocValue doc_values[] = {
     {"cel", "image", -1, 1e6, true, nullptr},
     // Named stretch of the source file. "all" = whole file.
     {"marker", "image", 0, 0, false, ""},
-    {"name", doc_placed_kinds, 0, 0, false, ""},
+    {"name", doc_kinds, 0, 0, false, ""},
     // "auto" picks a color by the layer's number.
     {"label", doc_kinds, 0, 0, false,
      "auto rose orange yellow lime green mint aqua sky blue periwinkle orchid "
@@ -184,14 +188,14 @@ inline const DocValue doc_values[] = {
     {"sun_halo", "light", 0, 100, true, nullptr},
     // Group 1–7 lights only solids of that group. 0 lights group 0 and all.
     {"light_group", "light solid", 0, 7, false, nullptr},
-    {"parent", doc_kinds, 0, 1e9, false, nullptr},
+    {"parent", doc_placed_kinds, 0, 1e9, false, nullptr},
     // How much of its parent's rotation/size it takes: 0 none, 1 all, 2 twice.
-    {"parent_rotate", doc_kinds, 0, 2, true, nullptr},
-    {"parent_size", doc_kinds, 0, 2, true, nullptr},
+    {"parent_rotate", doc_placed_kinds, 0, 2, true, nullptr},
+    {"parent_size", doc_placed_kinds, 0, 2, true, nullptr},
     // Rolls like a wheel along x or y. Radius = half smaller side +
     // roll_radius.
-    {"roll", doc_kinds, 0, 0, false, "x y"},
-    {"roll_radius", doc_kinds, -1e3, 1e3, true, nullptr},
+    {"roll", doc_placed_kinds, 0, 0, false, "x y"},
+    {"roll_radius", doc_placed_kinds, -1e3, 1e3, true, nullptr},
     // Point cloud (point_cloud.h). dissolve = scatter distance, grain = size.
     {"dissolve", "solid", 0, 100, true, nullptr},
     {"grain", "solid", 0.05, 20, true, nullptr},

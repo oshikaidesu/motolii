@@ -364,17 +364,20 @@ String _inferKindFromFile(String file) {
   if (motoliiValidSolids.contains(f)) return 'solid';
   if (motoliiValidLights.contains(f)) return 'light';
   final lower = f.toLowerCase();
-  if (RegExp(r'\.(ttf|otf|ttc|woff2)$').hasMatch(lower)) return 'text';
-  if (RegExp(r'\.(svg|png|jpg|jpeg|webp|gif|json|lot|mid|js)$')
-      .hasMatch(lower)) {
+  if (RegExp(r'\.(ttf|otf|ttc)$').hasMatch(lower)) return 'text';
+  if (RegExp(
+    r'\.(png|jpg|jpeg|webp|avif|bmp|tga|tif|tiff|psd|svg|json|lot|mid|js|srt|ass|lrc)$',
+  ).hasMatch(lower)) {
     return 'image';
   }
-  if (RegExp(r'\.(glb|gltf|ply)$').hasMatch(lower)) return 'solid';
-  if (RegExp(r'\.(mp4|mov|m4v|webm|mkv)$').hasMatch(lower)) return 'video';
+  if (RegExp(r'\.(glb|gltf|ply|splat|sog)$').hasMatch(lower)) return 'solid';
+  if (RegExp(r'\.(mp4|mov|m4v|webm|mkv|avi|gif|apng)$').hasMatch(lower)) {
+    return 'video';
+  }
   if (RegExp(r'\.(mp3|wav|m4a|aac|flac|ogg|opus)$').hasMatch(lower)) {
     return 'sound';
   }
-  if (RegExp(r'\.hdr$').hasMatch(lower)) return 'environment';
+  if (RegExp(r'\.(hdr|exr)$').hasMatch(lower)) return 'environment';
   return '';
 }
 
@@ -752,7 +755,7 @@ OpsValidationResult validateAndNormalizeOps(
           return o;
         }
       } else if (nextKind == 'environment') {
-        if (nextFile.isEmpty) nextFile = 'small_studio';
+        if (nextFile.isEmpty) nextFile = 'lightroom';
       } else if ((nextKind == 'image' ||
               nextKind == 'video' ||
               nextKind == 'sound') &&

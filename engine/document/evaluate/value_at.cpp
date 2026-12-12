@@ -804,7 +804,7 @@ DocValueCache::LayerPipesEntry parse_signals_word(const std::string& raw) {
 const DocValueCache::LayerPipesEntry& doc_layer_pipes_entry(
     Doc& d, int layer, const core::Layer* knownLayer = nullptr) {
   static const DocValueCache::LayerPipesEntry kEmpty;
-  if (layer <= 0) return kEmpty;
+  if (layer < 0) return kEmpty;
   if (const auto* sd = d.held.said_for(layer)) {
     if (const auto sit = sd->find("signals"); sit != sd->end()) {
       if (d.value_cache.held_signals_layer != layer ||
@@ -838,7 +838,7 @@ const DocValueCache::LayerPipesEntry& doc_layer_pipes_entry(
 DocValueCache::SignalPipeList doc_pipes_ref(
     Doc& d, int layer, const char* name,
     const core::Layer* knownLayer = nullptr) {
-  if (layer <= 0 || !name || !*name || !std::strcmp(name, "signals"))
+  if (layer < 0 || !name || !*name || !std::strcmp(name, "signals"))
     return nullptr;
   const auto& entry = doc_layer_pipes_entry(d, layer, knownLayer);
   if (entry.pipes.empty()) return nullptr;
@@ -1705,7 +1705,7 @@ bool doc_has_signals(Doc& d, int layer) {
 
 bool doc_signal_base(Doc& d, int layer, const char* name, double at,
                      double otherwise, double* base_out) {
-  if (!base_out || layer <= 0 || !name || !*name) return false;
+  if (!base_out || layer < 0 || !name || !*name) return false;
   const auto pipes = doc_pipes_ref(d, layer, name);
   if (!pipes) return false;
   bool has_active_num = false;
@@ -2236,7 +2236,7 @@ double doc_number(Doc& d, int layer, const char* name, double at,
 
 double doc_signal_own(Doc& d, int layer, const char* name, double at,
                       double shown) {
-  if (layer <= 0 || !name || !*name) return shown;
+  if (layer < 0 || !name || !*name) return shown;
   const auto pipes = doc_pipes_ref(d, layer, name);
   if (!pipes) return shown;
   bool has_active_num = false;

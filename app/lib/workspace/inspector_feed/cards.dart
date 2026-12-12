@@ -410,9 +410,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
     for (final (title, names) in layerCardsOf(ws, t))
       // A sound layer has a volume and nothing to place on the canvas
       // (docs/design/alight_motion_ui.md).
-      // The Matte card is shown only when the layer is clipped (clip=1): the clip toggle is in the timeline.
-      if ((title == 'Audio' || !soundLayer(ws, t)) &&
-          (title != 'Matte' || (layerValue(ws, t, 'clip', 0) ?? 0) > .5))
+      if (title == 'Audio' || !soundLayer(ws, t))
         () {
           final colourParts = {
             for (final x in names)

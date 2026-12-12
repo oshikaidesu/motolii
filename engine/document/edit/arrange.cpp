@@ -310,13 +310,19 @@ double doc_usual(Doc& d, const char* name) {
   return doc_among(
              "parent_rotate parent_size scale_x scale_y scale_z size speed "
              "volume opacity effect_opacity wide tall visible distance "
-             "copies blur_level environment gradient_scale",
+             "copies blur_level environment gradient_scale use_scene_lights",
              name)
              ? 1.0
          : (!strcmp(name, "duration") || !strcmp(name, "layer_length"))
              ? core::kDefaultLayerDuration
-         : !strcmp(name, "focal_length") ? 45.0
-         : !strcmp(name, "path_falloff") ? 0.35
+         : !strcmp(name, "focal_length")    ? 45.0
+         : !strcmp(name, "path_falloff")    ? 0.35
+         : !strcmp(name, "bevel_depth")     ? 12.0
+         : !strcmp(name, "head_size")       ? 4.0
+         : !strcmp(name, "avoid_pad")       ? 0.3
+         : !strcmp(name, "text_bg_pad_x")   ? 0.35
+         : !strcmp(name, "text_bg_pad_y")   ? 0.18
+         : !strcmp(name, "text_bg_radius")  ? 0.20
          // CSS's usual line height: the 1.2 Blitz takes for line-height: normal
          // (blitz-dom stylo_to_parley.rs).
          : !strcmp(name, "line_spacing") ? 1.2
@@ -347,6 +353,8 @@ double doc_usual(Doc& d, const char* name) {
 
 double doc_usual_on(Doc& d, int layer, const char* name) {
   return !strcmp(name, "scale_z") && doc_word(d, layer, "kind") != "solid" ? 0.0
+         : !strcmp(name, "post_process")
+             ? (doc_word(d, layer, "space") == "2d" ? 0.0 : 1.0)
          : !strcmp(name, "points")
              ? (doc_word(d, layer, "shape") == "star"   ? 5.0
                 : doc_word(d, layer, "shape") == "rect" ? 4.0

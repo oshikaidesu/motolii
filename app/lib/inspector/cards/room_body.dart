@@ -37,7 +37,7 @@ const _fallbackBright = Parameter(
   label: 'Bright',
   look: ParameterLook.bar,
   min: 0,
-  max: 5,
+  max: 10,
   def: 1,
   dec: 1,
   unit: '×',

@@ -210,6 +210,13 @@ void doc_look(Doc& d) {
     const std::string w = doc_word(d, envLayer, name);
     return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
   };
+  const auto envNumber = [&](const char* name, double def) {
+    if (envLayer > 0) {
+      return doc_number(d, envLayer, name, s.now,
+                        doc_number(d, 0, name, s.now, def));
+    }
+    return doc_number(d, 0, name, s.now, def);
+  };
   // Filament viewer settings files (JSON) with the parameter values of their
   // effects filled in, see stage/effects/viewer_settings.h. Stage-wide viewer
   // settings live on the canvas (layer 0) and active `environment` layers;
@@ -376,10 +383,9 @@ void doc_look(Doc& d) {
   }
   if (IndirectLight* room = s.scene->getIndirectLight()) {
     room->setIntensity(d.look.roomLight * 0.48f *
-                       (float)doc_number(d, envLayer, "environment", s.now, 1));
+                       (float)envNumber("environment", 1.0));
     room->setRotation(math::mat3f::rotation(
-        (float)(doc_number(d, envLayer, "environment_rotate", s.now, 0) *
-                (double)TAU / 360.0),
+        (float)(envNumber("environment_rotate", 0.0) * (double)TAU / 360.0),
         math::float3{0, 1, 0}));
   }
   // Gives the canvas effects access to the analysis of a sound file.
@@ -467,11 +473,7 @@ void doc_look(Doc& d) {
   const std::string behind = envWord("background");
   const std::string bgGrad = envWord("background_gradient");
   const std::string bgBlend = envWord("gradient_blend");
-  const double bgAngle = doc_number(d, envLayer, "background_angle", s.now,
-                                    envLayer > 0
-                                        ? doc_number(d, 0, "background_angle",
-                                                     s.now, 0.0)
-                                        : 0.0);
+  const double bgAngle = envNumber("background_angle", 0.0);
   const std::string bgMedia = resolveFile(envWord("background_media"));
 
   // HDR skybox behind everything (supports both built-in studio KTX rooms and

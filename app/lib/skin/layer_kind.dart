@@ -47,7 +47,7 @@ enum LayerKind {
   };
 
   /// Pickable on the stage canvas with a transform bounding box.
-  bool get hasTransformBox => isVisual || this == LayerKind.light;
+  bool get hasTransformBox => isVisual;
 
   /// Supports vector stroke / outline cards.
   bool get canStroke =>
@@ -58,9 +58,8 @@ enum LayerKind {
   /// Supports interactive cropping handles on the stage.
   bool get canCrop => isVisual;
 
-  /// Supports speed / time-stretch edits in the timeline.
-  bool get canTimeStretch =>
-      this != LayerKind.camera && this != LayerKind.group;
+  /// Supports speed / time-stretch edits in the timeline (matches engine kinds.h).
+  bool get canTimeStretch => isVisual || this == LayerKind.audio;
 
   /// Carries an audio track (waveform / volume / ducking).
   bool get canHaveAudio => this == LayerKind.video || this == LayerKind.audio;

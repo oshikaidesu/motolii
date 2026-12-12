@@ -291,10 +291,7 @@ const char* doc_kind_of(const char* file) {
   std::string end = std::filesystem::path(file).extension().generic_string();
   for (char& c : end) c = (char)std::tolower((unsigned char)c);
   if (doc_among(doc_shapes, file)) return "solid";
-  if (doc_among("rect circle polygon star line null ring arc arrow squircle "
-                "cog path spiral chamfer",
-                file))
-    return "shape";
+  if (doc_among(doc_flat_shapes, file)) return "shape";
   for (const auto& one : made)
     if (end.size() > 1 && doc_among(one.ends, end.substr(1))) return one.kind;
   return "";
@@ -362,7 +359,7 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   } else if (ok && !strcmp(kind, "environment")) {
     std::string ext = std::filesystem::path(file).extension().generic_string();
     for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-    if (ext == ".hdr") {
+    if (ext == ".hdr" || ext == ".exr") {
       ok = doc_write_word(d, layer, "hdr_file", file) &&
            doc_write_word(d, layer, "behind", "hdr");
     } else {
@@ -407,7 +404,8 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   // as it is given (docs/design/create_and_program_shelves.md). If it is
   // already there, it stays as it is.
   if (!strcmp(name, "script") && word && layer != 0 &&
-      doc_among("image text shape solid", doc_word(d, layer, "kind")) &&
+      doc_knows(d, layer, "fx") && doc_word(d, layer, "kind") != "camera" &&
+      doc_word(d, layer, "kind") != "environment" &&
       doc_expression(d, word)) {
     std::vector<std::string> list = doc_fx_entries(d, layer, true);
     if (std::any_of(list.begin(), list.end(), [&](const std::string& w) {
