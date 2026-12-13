@@ -1,44 +1,22 @@
 #include "community/after_effects_plugin/ae_plugin_fx.h"
 
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
 #include <sstream>
-#include <unordered_map>
 
+#include "base/file_read.h"
 #include "base/pixel_alpha.h"
 #include "base/runtime_errors.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
-#include "stage/render/render_layers.h"
 
 namespace motolii {
 
-using filament::RenderTarget;
-using filament::Texture;
-
 namespace {
-
-struct AeDawnTex {
-  WGPUTexture read_wgpu = nullptr;
-  WGPUTexture out_wgpu = nullptr;
-};
-
-std::mutex g_ae_dawn_mu;
-std::unordered_map<const AePluginRun*, AeDawnTex> g_ae_dawn_tex;
-
-AeDawnTex& ae_dawn_state(const AePluginRun& r) {
-  std::lock_guard<std::mutex> lk(g_ae_dawn_mu);
-  return g_ae_dawn_tex[&r];
-}
 
 constexpr int kRenderTimeoutMs = 5000;
 
@@ -96,45 +74,44 @@ void push_tag(std::vector<uint8_t>& buf, ParamTag tag) {
   push_le<uint8_t>(buf, static_cast<uint8_t>(tag));
 }
 
-bool use_float_pipeline(const AePluginRun& r, Texture* from) {
+bool use_float_pipeline(const Stage& s, const AePluginRun& r,
+                        filament::Texture* from) {
   if (!r.info.d32) return false;
   if (const char* env = std::getenv("MOTOLII_AE_DEPTH"); env && *env) {
     if (std::strcmp(env, "8") == 0) return false;
     if (std::strcmp(env, "32") == 0) return true;
   }
-  if (!from) return false;
-  const auto fmt = from->getFormat();
-  return fmt == Texture::InternalFormat::RGBA16F ||
-         fmt == Texture::InternalFormat::RGBA32F;
+  WGPUTexture fromW = stage_wgpu_of(s, from);
+  if (!fromW) return false;
+  const WGPUTextureFormat fmt = wgpuTextureGetFormat(fromW);
+  return fmt == WGPUTextureFormat_RGBA16Float ||
+         fmt == WGPUTextureFormat_RGBA32Float;
 }
 
-bool read_texture_straight(Stage& s, AePluginRun& r, Texture* src, uint32_t w,
-                           uint32_t h, bool f32, std::vector<uint8_t>& out) {
+bool read_texture_straight(Stage& s, AePluginRun& r, filament::Texture* src,
+                           uint32_t w, uint32_t h, bool f32,
+                           std::vector<uint8_t>& out) {
   if (!src || !s.dawn || !w || !h) return false;
   WGPUTexture srcW = stage_wgpu_of(s, src);
   DawnPass* copy = screen_shared_copy(s);
   if (!srcW || !copy) return false;
-  AeDawnTex& dt = ae_dawn_state(r);
-  if (!dt.read_wgpu || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
-    if (dt.read_wgpu) {
-      wgpuTextureRelease(dt.read_wgpu), dt.read_wgpu = nullptr;
-      s.dawn->bump_texture_gen();
-    }
-    dt.read_wgpu = s.dawn->create_texture(
+  if (!r.read_wgpu || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
+    s.dawn->release_texture(r.read_wgpu);
+    r.read_wgpu = s.dawn->create_texture(
         w, h,
         f32 ? WGPUTextureFormat_RGBA32Float : WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
         "ae_read");
-    if (!dt.read_wgpu) return false;
+    if (!r.read_wgpu) return false;
     r.read_w = w, r.read_h = h, r.read_f32 = f32;
   }
-  copy->draw(*s.dawn, &srcW, 1, dt.read_wgpu);
+  copy->draw(*s.dawn, &srcW, 1, r.read_wgpu);
   const size_t bpp = f32 ? 16u : 4u;
   out.assign((size_t)w * h * bpp, 0);
   const bool ok =
-      f32 ? s.dawn->readback_rgba32f(dt.read_wgpu, w, h,
+      f32 ? s.dawn->readback_rgba32f(r.read_wgpu, w, h,
                                      reinterpret_cast<float*>(out.data()))
-          : s.dawn->readback_rgba8(dt.read_wgpu, w, h, out.data());
+          : s.dawn->readback_rgba8(r.read_wgpu, w, h, out.data());
   if (!ok) return false;
   if (f32)
     unpremultiply_rgba32f(out.data(), out.size());
@@ -224,8 +201,8 @@ std::string build_param_signature(const AePluginRun& r,
       }
       sig << "|" << p.index << "=" << c[0] << "," << c[1] << "," << c[2];
     } else if (p.kind == "layer") {
-      Texture* other = textures ? textures(r.file, p.name) : nullptr;
-      sig << "|" << p.index << "=" << (const void*)other;
+      const void* other = textures ? textures(r.file, p.name) : nullptr;
+      sig << "|" << p.index << "=" << other;
     }
   }
   return sig.str();
@@ -309,7 +286,7 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
       for (int i = 0; i < 4; ++i) push_le<uint8_t>(out, c[i]);
       ++sent;
     } else if (p.kind == "layer") {
-      Texture* other = textures ? textures(r.file, p.name) : nullptr;
+      filament::Texture* other = textures ? textures(r.file, p.name) : nullptr;
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Layer);
       std::vector<uint8_t> lp;
@@ -327,75 +304,73 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
   return sent;
 }
 
-void upload_and_draw(Stage& s, AePluginRun& r, RenderTarget* to, uint32_t w,
-                     uint32_t h, uint32_t ow, uint32_t oh, bool f32,
-                     std::vector<uint8_t>& out_pixels) {
-  if (!s.dawn) return;
+void upload_and_draw(Stage& s, AePluginRun& r, filament::RenderTarget* to,
+                     uint32_t w, uint32_t h, uint32_t ow, uint32_t oh,
+                     bool f32, std::vector<uint8_t>& out_pixels) {
+  WGPUTexture toW = stage_wgpu_of(s, to);
+  if (!s.dawn || !toW) return;
   if (f32)
     premultiply_rgba32f(out_pixels.data(), out_pixels.size());
   else
     premultiply_rgba8(out_pixels.data(), out_pixels.size());
-  AeDawnTex& dt = ae_dawn_state(r);
-  if (!r.out_tex || !dt.out_wgpu || r.out_w != ow || r.out_h != oh ||
-      r.out_f32 != f32) {
-    if (r.out_tex) {
-      stage_destroy_texture(s, r.out_tex);
-      if (s.engine && !s.inFilamentFrame) filament_sync_submit(s);
-    }
-    if (dt.out_wgpu) {
-      wgpuTextureRelease(dt.out_wgpu), dt.out_wgpu = nullptr;
-      s.dawn->bump_texture_gen();
-    }
-    dt.out_wgpu = s.dawn->create_texture(
+  if (!r.out_wgpu || r.out_w != ow || r.out_h != oh || r.out_f32 != f32) {
+    s.dawn->release_texture(r.out_wgpu);
+    r.out_wgpu = s.dawn->create_texture(
         ow, oh,
         f32 ? WGPUTextureFormat_RGBA32Float : WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, "ae_out");
-    if (!dt.out_wgpu) return;
-    r.out_tex = stage_import_texture(
-        s, dt.out_wgpu,
-        f32 ? Texture::InternalFormat::RGBA32F : Texture::InternalFormat::RGBA8,
-        Texture::Usage::SAMPLEABLE);
+    if (!r.out_wgpu) return;
     r.out_w = ow, r.out_h = oh, r.out_f32 = f32;
   }
   const uint32_t bpp = f32 ? 16u : 4u;
   WGPUTexelCopyTextureInfo dst{};
-  dst.texture = dt.out_wgpu;
+  dst.texture = r.out_wgpu;
   WGPUTexelCopyBufferLayout layout{};
   layout.bytesPerRow = ow * bpp;
   layout.rowsPerImage = oh;
   const WGPUExtent3D ext{ow, oh, 1};
   wgpuQueueWriteTexture(s.dawn_queue(), &dst, out_pixels.data(),
                         out_pixels.size(), &layout, &ext);
-  if (ow < w || oh < h)
-    screen_upscale(s, r.out_tex, to, w, h);
-  else
-    screen_place(s, r.out_tex, to, w, h, nullptr);
+  if (ow < w || oh < h) {
+    auto ensure_fsr = [&](int slot, const char* label, const char* file,
+                          uint32_t ubo) {
+      if (s.place_fsr[slot]) return;
+      screen_cache(s);
+      const std::string wgsl = read_text(doc_engine(file));
+      if (!wgsl.empty())
+        s.place_fsr[slot] =
+            DawnPass::create(*s.dawn, label, wgsl.c_str(), 1, ubo);
+    };
+    ensure_fsr(0, "fsr1_easu", "stage/effects/fsr1_easu.wgsl", 0);
+    ensure_fsr(1, "fsr1_rcas", "stage/effects/fsr1_rcas.wgsl", 16);
+    if (s.place_fsr[0] && s.place_fsr[1]) {
+      if (!s.fsr_mid_wgpu || s.fsr_mid_w != w || s.fsr_mid_h != h) {
+        s.dawn->release_texture(s.fsr_mid_wgpu);
+        s.fsr_mid_wgpu = s.dawn->create_texture(
+            w, h, WGPUTextureFormat_RGBA8Unorm,
+            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+            "fsr_mid");
+        s.fsr_mid_w = w, s.fsr_mid_h = h;
+      }
+      if (s.fsr_mid_wgpu) {
+        s.place_fsr[0]->draw(*s.dawn, &r.out_wgpu, 1, s.fsr_mid_wgpu);
+        const float u[4] = {0.2f, 0.0f, 0.0f, 0.0f};
+        s.place_fsr[1]->draw(*s.dawn, &s.fsr_mid_wgpu, 1, toW, u, sizeof u);
+        return;
+      }
+    }
+  }
+  if (DawnPass* copy = screen_shared_copy(s))
+    copy->draw(*s.dawn, &r.out_wgpu, 1, toW);
 }
 
 }  // namespace
 
 AePluginRun::~AePluginRun() {
   proc.stop();
-  AeDawnTex dt{};
-  {
-    std::lock_guard<std::mutex> lk(g_ae_dawn_mu);
-    if (auto it = g_ae_dawn_tex.find(this); it != g_ae_dawn_tex.end()) {
-      dt = it->second;
-      g_ae_dawn_tex.erase(it);
-    }
-  }
-  if (stage && stage->engine) {
-    if (read_rt) stage_destroy_rt(*stage, read_rt);
-    if (read_tex) stage_destroy_texture(*stage, read_tex);
-    if (out_tex) {
-      stage_destroy_texture(*stage, out_tex);
-      if (!stage->inFilamentFrame) filament_sync_submit(*stage);
-    }
-  }
-  bool released = false;
-  if (dt.read_wgpu) wgpuTextureRelease(dt.read_wgpu), released = true;
-  if (dt.out_wgpu) wgpuTextureRelease(dt.out_wgpu), released = true;
-  if (released && stage && stage->dawn) stage->dawn->bump_texture_gen();
+  const DawnHost* dawn = (stage && stage->dawn) ? stage->dawn.get() : nullptr;
+  release_wgpu_texture(dawn, read_wgpu);
+  release_wgpu_texture(dawn, out_wgpu);
 }
 
 std::shared_ptr<AePluginRun> ae_plugin_open(Stage& s,
@@ -411,8 +386,9 @@ std::shared_ptr<AePluginRun> ae_plugin_open(Stage& s,
   return r;
 }
 
-void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
-                         RenderTarget* to, const ScreenNumbers& numbers,
+void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
+                         filament::RenderTarget* to,
+                         const ScreenNumbers& numbers,
                          const ScreenTextures& textures, uint32_t w,
                          uint32_t h) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
@@ -445,7 +421,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   if (!ensure_worker(r)) return fail(r.trouble);
 
   const auto t_start = std::chrono::steady_clock::now();
-  const bool f32 = use_float_pipeline(r, from);
+  const bool f32 = use_float_pipeline(s, r, from);
   std::vector<uint8_t> param_bytes;
   const uint32_t sent_params =
       serialize_params(s, r, numbers, textures, w, h, rw, rh, f32, param_bytes);

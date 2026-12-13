@@ -2,7 +2,6 @@
 // curve hit-testing for continuous vector layers.
 #include "stage/canvas/canvas_vector_internal.h"
 
-#include <filament/Color.h>
 #include <include/core/SkCanvas.h>
 #include <include/core/SkColor.h>
 #include <include/core/SkPaint.h>
@@ -27,6 +26,7 @@
 
 #include "base/hash.h"
 #include "community/absent_motion/absent_motion.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
 
 namespace motolii {
@@ -38,7 +38,7 @@ namespace {
 
 // OKLab / HSV / Constant ramp expansion matching canvas_ramp.cpp.
 float3 vec_oklab(float3 c) {
-  const float3 lin = filament::Color::toLinear<filament::ACCURATE>(c);
+  const float3 lin = canvas_srgb_to_linear(c);
   const float l = std::cbrt(0.4122214708f * lin.r + 0.5363325363f * lin.g +
                             0.0514459929f * lin.b),
               m = std::cbrt(0.2119034982f * lin.r + 0.6806995451f * lin.g +
@@ -62,7 +62,7 @@ float3 vec_srgb(float3 o) {
                  0.f, 1.f),
       std::clamp(-0.0041960863f * L - 0.7034186147f * M + 1.7076147010f * S,
                  0.f, 1.f)};
-  return filament::Color::toSRGB<filament::ACCURATE>(lin);
+  return canvas_linear_to_srgb(lin);
 }
 
 float3 vec_hsv(float3 c) {

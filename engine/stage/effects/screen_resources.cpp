@@ -2,13 +2,6 @@
 // inputs, the uniform struct of its parameters, and the textures of its
 // targets.
 
-#include <backend/DriverEnums.h>
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-#include <filament/View.h>
-#include <math/half.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -25,16 +18,11 @@
 
 namespace motolii {
 
-using filament::Engine;
-using filament::RenderTarget;
-using filament::Texture;
-namespace backend = filament::backend;
 namespace math = filament::math;
 
 namespace {
 // Loads a picture file with ThorVG, draws it once at its own size, and returns
-// it as a Filament texture. Returns nullptr when the file cannot be read or is
-// larger than 4096 in either direction.
+// it as a Dawn WGPUTexture. Returns nullptr when unreadable.
 WGPUTexture screen_image(Stage& s, const std::string& file) {
   if (!s.dawn) return nullptr;
   float w = 0, h = 0;

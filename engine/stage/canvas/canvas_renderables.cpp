@@ -55,7 +55,126 @@ float lottie_in(const char* file) {
                                                        : 0.f;
 }
 
+TextureSampler make_canvas_sampler(CanvasSamplerMode mode) {
+  if (mode == CanvasSamplerMode::Linear) {
+    return TextureSampler(TextureSampler::MinFilter::LINEAR,
+                          TextureSampler::MagFilter::LINEAR);
+  }
+  if (mode == CanvasSamplerMode::ContinuousClamp ||
+      mode == CanvasSamplerMode::ContinuousMipClamp) {
+    return TextureSampler(
+        mode == CanvasSamplerMode::ContinuousMipClamp
+            ? TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR
+            : TextureSampler::MinFilter::LINEAR,
+        TextureSampler::MagFilter::LINEAR,
+        TextureSampler::WrapMode::CLAMP_TO_EDGE);
+  }
+  TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
+                         TextureSampler::MagFilter::LINEAR);
+  sampler.setAnisotropy(8.0f);
+  return sampler;
+}
+
 }  // namespace
+
+void canvas_refresh_mips(Stage& s, Canvas2D* d) {
+  if (d && d->texture && d->texture->getLevels() > 1)
+    d->texture->generateMipmaps(*s.engine);
+}
+
+bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
+                         bool mipmapped) {
+  if (!d || !wgpu) return false;
+  Texture::Usage usage = Texture::Usage::SAMPLEABLE;
+  if (mipmapped) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
+  d->texture =
+      stage_import_texture(s, wgpu, Texture::InternalFormat::RGBA8, usage);
+  return d->texture != nullptr;
+}
+
+Texture* canvas_import_edge_tex(Stage& s, WGPUTexture wgpu) {
+  return stage_import_texture(
+      s, wgpu, Texture::InternalFormat::RGBA16F,
+      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+}
+
+Mesh* canvas_make_quad(float high, float aspect, bool thick,
+                       float3* boxedOut) {
+  Mesh* m = new Mesh;
+  for (float2 c :
+       {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
+    m->pos.push_back({0.5f * high * aspect * c.x, 0.5f * high * c.y, 0.f});
+    m->nrm.push_back({0, 0, 1});
+    m->uv.push_back(c * 0.5f + 0.5f);
+  }
+  m->idx = {0, 1, 2, 0, 2, 3};
+  if (thick) {
+    sheet_deep(m, 0.1f * high);
+    if (boxedOut) *boxedOut = float3{m->pos[1].x, m->pos[2].y, 0.1f * high};
+  }
+  return m;
+}
+
+bool canvas_attach_sheet(Stage& s, Canvas2D* d, const mat4f& place,
+                         const char* lay, const Canvas2DFx& fx,
+                         CanvasSamplerMode sampler, uint32_t edgeW,
+                         uint32_t edgeH) {
+  d->inLight = fx.lit;
+  d->look =
+      add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+          std::vector<mat4f>(
+              (size_t)std::max(1, d->letters.empty() ? fx.copies
+                                                     : (int)d->letters.size()),
+              place),
+          1, fx.lit, 1, 4, fx.together && d->letters.empty());
+  if (!d->look) return false;
+  d->look->setParameter("picture", d->texture, make_canvas_sampler(sampler));
+  if (fx.thick) {
+    d->look->setParameter("deep", float4{d->boxed, 0.f});
+    d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
+  }
+  if (fx.bevel) {
+    edge_make(s, d, edgeW, edgeH);
+    d->look->setParameter("edge", d->edge[2],
+                          make_canvas_sampler(CanvasSamplerMode::Linear));
+  }
+  return true;
+}
+
+bool canvas_attach_cut_mesh(Stage& s, Canvas2D* d, const mat4f& place,
+                            const std::vector<uint32_t>& ends, float3 colour,
+                            const char* lay, float4 edge,
+                            const Canvas2DFx& fx) {
+  d->wash = float4{canvas_srgb_to_linear(colour), 1.f};
+  d->inLight = fx.lit;
+  const std::vector<filament::MaterialInstance*> looks =
+      add_parts(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+                std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
+                1, fx.lit, 1, 4, fx.together);
+  if (looks.empty()) return false;
+  d->look = looks[0];
+  d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
+  for (filament::MaterialInstance* look : looks)
+    look->setParameter("picture", white_point(s), TextureSampler());
+  d->look->setParameter("wash", d->wash);
+  if (d->edgeLook)
+    d->edgeLook->setParameter("wash",
+                              float4{canvas_srgb_to_linear(edge.xyz), 1.f});
+  return true;
+}
+
+bool canvas_recolor_cut_mesh(Canvas2D* d, bool edge, float3 colour) {
+  const float4 wash{canvas_srgb_to_linear(colour), 1.f};
+  if (edge) {
+    if (!d->edgeLook) return false;
+    d->edgeLook->setParameter("wash", wash);
+    return true;
+  }
+  if (d->hollow || !d->look) return false;
+  d->wash = wash;
+  d->look->setParameter("wash", d->wash);
+  return true;
+}
 
 Canvas2D* place_canvas(
     Stage& s, const std::function<tvg::Paint*(Canvas2D*, int*, int*)>& paints,
@@ -143,61 +262,21 @@ Canvas2D* place_canvas(
     delete d;
     return nullptr;
   }
-  const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
-  d->texture = Texture::Builder()
-                   .width((uint32_t)w)
-                   .height((uint32_t)h)
-                   .levels(mipLevels)
-                   .sampler(Texture::Sampler::SAMPLER_2D)
-                   .format(Texture::InternalFormat::RGBA8)
-                   .usage(Texture::Usage::SAMPLEABLE |
-                          Texture::Usage::GEN_MIPMAPPABLE)
-                   .import((intptr_t)built)
-                   .build(*s.engine);
-  stage_register_wgpu(s, d->texture, built);
+  canvas_import_rgba8(s, d, built, true);
   canvas_refresh_mips(s, d);
   // The sheet is a quad centered on the origin whose width follows the
-  // texture's aspect ratio.
-  d->sheet = new Mesh;
-  for (float2 c :
-       {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
-    d->sheet->pos.push_back(
-        {0.5f * high * (float)w / (float)h * c.x, 0.5f * high * c.y, 0.f});
-    d->sheet->nrm.push_back({0, 0, 1});
-    d->sheet->uv.push_back(c * 0.5f + 0.5f);
-  }
-  d->sheet->idx = {0, 1, 2, 0, 2, 3};
-  // Give the sheet depth: a fifth of its height in total. This is the depth
-  // that shelves/solids/Raster_Extrude.js gives at Scale Z 1.
-  if (fx.thick)
-    sheet_deep(d->sheet, 0.1f * own),
-        d->boxed = float3{d->sheet->pos[1].x, d->sheet->pos[2].y, 0.1f * own};
+  // texture's aspect ratio; thick sheets get depth 0.1 * height each side.
+  d->sheet = canvas_make_quad(high, (float)w / (float)h, fx.thick, &d->boxed);
   // An animation advances by itself with the stage's time and loops.
   if (d->frames > 1.f)
     s.playing[d] = [&s, d](double now) {
       canvas_at(s, d, std::fmod((float)now + d->starts, d->seconds));
     };
   if (!shown) return d;
-  d->inLight = fx.lit;
-  // When the text is split into letters, there is one copy per letter.
-  d->look =
-      add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-          std::vector<mat4f>(
-              (size_t)std::max(
-                  1, d->letters.empty() ? fx.copies : (int)d->letters.size()),
-              place),
-          1, fx.lit, 1, 4, fx.together && d->letters.empty());
-  if (!d->look) return nullptr;
-  d->look->setParameter("picture", d->texture, canvas_sampler());
-  if (fx.thick)
-    d->look->setParameter("deep", float4{d->boxed, 0.f}),
-        d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
-  if (fx.bevel)
-    edge_make(s, d, (uint32_t)w, (uint32_t)h),
-        d->look->setParameter(
-            "edge", d->edge[2],
-            TextureSampler(TextureSampler::MinFilter::LINEAR,
-                           TextureSampler::MagFilter::LINEAR));
+  if (!canvas_attach_sheet(s, d, place, lay, fx,
+                           CanvasSamplerMode::TrilinearAniso, (uint32_t)w,
+                           (uint32_t)h))
+    return nullptr;
   return d;
 }
 

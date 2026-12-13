@@ -1,9 +1,6 @@
 // Host-level GPU spatial upscaler using external AMD FSR 1.0 WGSL shaders
 // (`fsr1_easu.wgsl` and `fsr1_rcas.wgsl` beside this file).
 
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <cstdint>
 #include <string>
 
@@ -34,12 +31,11 @@ const std::string& fsr_wgsl(const char* name) {
 void screen_upscale(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
                     uint32_t h, float sharpness) {
   if (!from || !s.dawn || !w || !h) return;
-  if (from->getWidth() >= w && from->getHeight() >= h)
-    return screen_place(s, from, to, w, h, nullptr);
-
   WGPUTexture fromWgpu = stage_wgpu_of(s, from);
   WGPUTexture toWgpu = stage_wgpu_of(s, to);
-  if (!fromWgpu || !toWgpu) return screen_place(s, from, to, w, h, nullptr);
+  if (!fromWgpu || !toWgpu ||
+      (wgpuTextureGetWidth(fromWgpu) >= w && wgpuTextureGetHeight(fromWgpu) >= h))
+    return screen_place(s, from, to, w, h, nullptr);
 
   if (!s.place_fsr[0]) {
     screen_cache(s);

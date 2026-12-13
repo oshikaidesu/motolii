@@ -15,9 +15,6 @@
 // A call the script makes that is not implemented stops the script with "not
 // yet: obj.X", reported once, and leaves the image as it came in. The result is
 // never an image that silently differs from what the script would produce.
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <array>
 #include <chrono>
 #include <cstdint>

@@ -3,9 +3,6 @@
 
 // Per-layer canvas state, shared disk-cache I/O, and path outline helpers.
 
-#include <filament/MaterialInstance.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
 #include <math/vec4.h>

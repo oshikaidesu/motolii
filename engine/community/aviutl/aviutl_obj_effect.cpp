@@ -2,8 +2,6 @@
 
 #include "community/aviutl/aviutl_pixels.h"
 
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -33,8 +31,6 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::Texture;
 
 namespace {
 
@@ -150,7 +146,7 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
                         numbers,
                         {},
                         nullptr,
-                        filament::math::mat4{},
+                        {},
                         true,
                         inSlot->shared.get(),
                         outSlot->shared.get()};

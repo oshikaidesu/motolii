@@ -2,11 +2,7 @@
 #define MOTOLII_STAGE_EFFECTS_SCREEN_FX_H_
 // Whole-screen WGSL effects. Parameters are declared in leading comment lines
 // (see script.h). Built-in struct members: time, frame, aspect, resolution,
-// width, height. Stage draws into a texture, effects chain through it via
-// Filament's driver (gpu/screen_interop.h).
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
+// width, height. Stage draws into a texture, effects chain through DawnPass.
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +17,12 @@
 #include "gpu/dawn_pass.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class RenderTarget;
+class Texture;
+class View;
+}  // namespace filament
 
 namespace motolii {
 
@@ -96,7 +98,6 @@ struct ScreenFx {
   // generators or filters writing constant alpha = 1.0), so `effect_mask=auto`
   // clips it to the object's shape on regular layers.
   bool fillsAlpha = false;
-  bool alphaProbeDone = false;
   bool usesTime = true;
   // Precomputed mask of uniform float slots holding Time/ClipTime/Frame so
   // static cache-key hashing skips them in O(1) without scanning `fields`.

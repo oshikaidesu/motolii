@@ -1,9 +1,5 @@
 #include "stage/canvas/canvas_sketch.h"
 
-#include <filament/Engine.h>
-#include <filament/MaterialInstance.h>
-#include <filament/Texture.h>
-#include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
@@ -32,11 +28,6 @@
 
 namespace motolii {
 
-using filament::Texture;
-using filament::TextureSampler;
-using filament::math::float2;
-using filament::math::float3;
-using filament::math::float4;
 using filament::math::mat4f;
 
 namespace {
@@ -70,18 +61,13 @@ Canvas2D* make_sketch_surface(Stage& s, int w, int h, float high, bool shown,
     w = std::max(2, (int)std::floor((float)w * scaleOut));
     h = std::max(2, (int)std::floor((float)h * scaleOut));
   }
-  const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
-  WGPUTextureDescriptor like{};
-  like.size = {(uint32_t)w, (uint32_t)h, 1};
-  like.format = WGPUTextureFormat_BGRA8Unorm;
-  like.usage = WGPUTextureUsage_RenderAttachment |
-               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
-               WGPUTextureUsage_CopyDst;
-  like.dimension = WGPUTextureDimension_2D;
-  like.mipLevelCount = mipLevels;
-  like.sampleCount = 1;
+  const WGPUTextureUsage usage =
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+      WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst;
   OwnedTexture built(s.dawn.get(),
-                     wgpuDeviceCreateTexture(s.dawn_device(), &like));
+                     s.dawn->create_texture((uint32_t)w, (uint32_t)h,
+                                            WGPUTextureFormat_BGRA8Unorm, usage,
+                                            "canvas_sketch"));
   if (!built) return nullptr;
   sketch_clear_graphite(s, built.get());
 
@@ -93,61 +79,22 @@ Canvas2D* make_sketch_surface(Stage& s, int w, int h, float high, bool shown,
   d->frames = 36000.f;
   d->seconds = 600.f;
 
-  d->texture = Texture::Builder()
-                   .width((uint32_t)w)
-                   .height((uint32_t)h)
-                   .levels(mipLevels)
-                   .sampler(Texture::Sampler::SAMPLER_2D)
-                   .format(Texture::InternalFormat::RGBA8)
-                   .usage(Texture::Usage::SAMPLEABLE |
-                          Texture::Usage::GEN_MIPMAPPABLE)
-                   .import((intptr_t)built.get())
-                   .build(*s.engine);
-  if (!d->texture) {
+  if (!canvas_import_rgba8(s, d, built.get(), false)) {
     delete d;
     return nullptr;
   }
   d->target = built.release();
-  stage_register_wgpu(s, d->texture, d->target);
-  canvas_refresh_mips(s, d);
 
-  d->sheet = new Mesh;
-  for (float2 c :
-       {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
-    d->sheet->pos.push_back(
-        {0.5f * high * (float)w / (float)h * c.x, 0.5f * high * c.y, 0.f});
-    d->sheet->nrm.push_back({0, 0, 1});
-    d->sheet->uv.push_back(c * 0.5f + 0.5f);
-  }
-  d->sheet->idx = {0, 1, 2, 0, 2, 3};
-  if (fx.thick) {
-    sheet_deep(d->sheet, 0.1f * high);
-    d->boxed = float3{d->sheet->pos[1].x, d->sheet->pos[2].y, 0.1f * high};
-  }
+  d->sheet = canvas_make_quad(high, (float)w / (float)h, fx.thick, &d->boxed);
   if (!shown) return d;
 
   s.playing[d] = [&s, d](double now) {
     canvas_at(s, d, std::fmod((float)now + d->starts, d->seconds));
   };
-  d->inLight = fx.lit;
-  d->look = add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-                std::vector<mat4f>((size_t)std::max(1, fx.copies), mat4f{}), 1,
-                fx.lit, 1, 4, fx.together);
-  if (!d->look) {
+  if (!canvas_attach_sheet(s, d, mat4f{}, lay, fx, CanvasSamplerMode::Linear,
+                           (uint32_t)w, (uint32_t)h)) {
     canvas_off(s, d);
     return nullptr;
-  }
-  d->look->setParameter("picture", d->texture, canvas_sampler());
-  if (fx.thick) {
-    d->look->setParameter("deep", float4{d->boxed, 0.f});
-    d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
-  }
-  if (fx.bevel) {
-    edge_make(s, d, (uint32_t)w, (uint32_t)h);
-    d->look->setParameter(
-        "edge", d->edge[2],
-        TextureSampler(TextureSampler::MinFilter::LINEAR,
-                       TextureSampler::MagFilter::LINEAR));
   }
   return d;
 }

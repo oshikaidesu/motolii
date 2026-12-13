@@ -3,12 +3,6 @@
 // Per-layer effects. Each layer is drawn alone into an offscreen texture
 // (post-processing off), effects chain on it, and the result is mapped onto a
 // sheet at the layer's position (effected.mat).
-#include <filament/Camera.h>
-#include <filament/ColorGrading.h>
-#include <filament/MaterialInstance.h>
-#include <filament/Scene.h>
-#include <filament/Texture.h>
-#include <filament/View.h>
 #include <math/mat4.h>
 #include <math/vec2.h>
 #include <utils/Entity.h>
@@ -25,6 +19,16 @@
 #include "stage/canvas/canvas_cache.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class Camera;
+class ColorGrading;
+class Engine;
+class MaterialInstance;
+class Scene;
+class Texture;
+class View;
+}  // namespace filament
 
 namespace motolii {
 

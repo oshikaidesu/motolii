@@ -1,11 +1,5 @@
 #include "community/aviutl/aviutl_pixels.h"
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Renderer.h>
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -21,10 +15,6 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::RenderTarget;
-using filament::Texture;
-namespace backend = filament::backend;
 
 namespace {
 

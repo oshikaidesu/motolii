@@ -250,18 +250,11 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
 
   Texture::Usage usage = Texture::Usage::SAMPLEABLE;
   if (mips > 1) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
-  Texture* nextTex = Texture::Builder()
-                         .width(wantW)
-                         .height(wantH)
-                         .levels(mips)
-                         .sampler(Texture::Sampler::SAMPLER_2D)
-                         .format(Texture::InternalFormat::RGBA8)
-                         .usage(usage)
-                         .import((intptr_t)nextWgpu.get())
-                         .build(*s.engine);
+  Texture* nextTex =
+      stage_import_texture(s, nextWgpu.get(), Texture::InternalFormat::RGBA8,
+                           usage);
   if (!nextTex) return false;
   WGPUTexture ownedWgpu = nextWgpu.release();
-  stage_register_wgpu(s, nextTex, ownedWgpu);
 
   Texture* oldTex = d->texture;
   WGPUTexture oldWgpu = d->target;
@@ -401,16 +394,7 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
     return nullptr;
   }
 
-  d->sheet = new Mesh;
-  const float aspect = v->logicalW / std::max(v->logicalH, 1e-6f);
-  for (float2 c :
-       {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
-    d->sheet->pos.push_back(
-        {0.5f * high * aspect * c.x, 0.5f * high * c.y, 0.f});
-    d->sheet->nrm.push_back({0, 0, 1});
-    d->sheet->uv.push_back(c * 0.5f + 0.5f);
-  }
-  d->sheet->idx = {0, 1, 2, 0, 2, 3};
+  d->sheet = canvas_make_quad(high, v->logicalW / std::max(v->logicalH, 1e-6f));
   if (can_expand_sheet(d, *v)) update_sheet_bounds(s, d, *v);
 
   if (fx.thick) {
@@ -441,29 +425,13 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
     return d;
   }
 
-  d->inLight = fx.lit;
-  d->look =
-      add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-          std::vector<mat4f>(
-              (size_t)std::max(1, d->letters.empty() ? fx.copies
-                                                     : (int)d->letters.size()),
-              place),
-          1, fx.lit, 1, 4, fx.together && d->letters.empty());
-  if (!d->look) {
+  if (!canvas_attach_sheet(
+          s, d, place, lay, fx,
+          v->allocMips > 1 ? CanvasSamplerMode::ContinuousMipClamp
+                           : CanvasSamplerMode::ContinuousClamp,
+          v->allocW, v->allocH)) {
     canvas_off(s, d);
     return nullptr;
-  }
-  d->look->setParameter("picture", d->texture,
-                        continuous_sampler(v->allocMips > 1));
-  if (fx.thick) {
-    d->look->setParameter("deep", float4{d->boxed, 0.f});
-    d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
-  }
-  if (fx.bevel) {
-    edge_make(s, d, v->allocW, v->allocH);
-    d->look->setParameter("edge", d->edge[2],
-                          TextureSampler(TextureSampler::MinFilter::LINEAR,
-                                         TextureSampler::MagFilter::LINEAR));
   }
   register_continuous(s, d);
   return d;

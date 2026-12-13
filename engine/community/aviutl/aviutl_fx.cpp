@@ -1,9 +1,5 @@
 #include "community/aviutl/aviutl_fx.h"
 
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <cctype>
 #include <chrono>

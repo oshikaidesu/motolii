@@ -1,5 +1,4 @@
 // FxPlugin and FxRuntimeProvider adapter for external expression workers.
-#include <filament/Camera.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 
@@ -110,7 +109,7 @@ class WorkerPlugin final : public FxPlugin {
     worker_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
                         ctx.numbers, ctx.width, ctx.height,
                         run_->desc.needs_depth ? ctx.inputDepth : nullptr,
-                        meshPtr, audioPtr);
+                        meshPtr, audioPtr, ctx.inputShared, ctx.outputShared);
   }
 
  private:

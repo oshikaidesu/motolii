@@ -5,8 +5,6 @@
 // Three/TypeGPU) and external runtimes (Workers, AviUtl2, Vision/ONNX,
 // After Effects plugins) across per-layer tracks and the Layer 0 master stage.
 
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
 #include <math/mat4.h>
 
 #include <cstdint>
@@ -15,6 +13,11 @@
 
 #include "gpu/shared_image.h"
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 

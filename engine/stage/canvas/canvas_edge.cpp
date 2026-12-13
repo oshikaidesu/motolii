@@ -1,8 +1,5 @@
 #include "stage/canvas/canvas_edge.h"
 
-#include <filament/Engine.h>
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <array>
 #include <map>
@@ -11,6 +8,7 @@
 #include "base/file_read.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
@@ -40,9 +38,7 @@ void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
     d->edgeWgpu[k] = s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA16Float, kEdgeUsage, "canvas_edge");
   }
-  d->edge[2] = stage_import_texture(
-      s, d->edgeWgpu[2], Texture::InternalFormat::RGBA16F,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  d->edge[2] = canvas_import_edge_tex(s, d->edgeWgpu[2]);
   d->edgeW = w, d->edgeH = h;
 }
 
@@ -130,16 +126,14 @@ Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
       filament_sync_submit(s);
     }
     for (int k = 0; k < 3; ++k) {
-      s.dawn->release_texture(sc.wgpu[k]);
+      release_wgpu_texture(s.dawn.get(), sc.wgpu[k]);
     }
     sc.w = w, sc.h = h;
     for (int k = 0; k < 3; ++k) {
       sc.wgpu[k] = s.dawn->create_texture(
           w, h, WGPUTextureFormat_RGBA16Float, kEdgeUsage, "edge_scratch");
     }
-    sc.outTex = stage_import_texture(
-        s, sc.wgpu[2], Texture::InternalFormat::RGBA16F,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+    sc.outTex = canvas_import_edge_tex(s, sc.wgpu[2]);
   }
   edge_run_jfa_wgpu(s, srcWgpu, sc.wgpu, reach);
   return sc.outTex;

@@ -1,22 +1,9 @@
 // Stage-wide shared compiled shaders and transient GPU render-target pool.
 #include "stage/effects/screen_pool.h"
 
-#include <backend/DriverEnums.h>
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderTarget.h>
-#include <filament/RenderableManager.h>
-#include <filament/Renderer.h>
-#include <filament/Scene.h>
+#include <filament/Camera.h>
 #include <filament/Texture.h>
-#include <filament/TextureSampler.h>
-#include <filament/TransformManager.h>
-#include <filament/View.h>
-#include <filament/Viewport.h>
 #include <math/half.h>
-#include <utils/EntityManager.h>
 #include <webgpu/webgpu.h>
 
 #include <algorithm>
@@ -115,7 +102,6 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   }
   sh.computeProg.reset();
   sh.pass = std::move(built);
-  sh.alphaProbe = std::make_shared<std::atomic<int>>(-1);
   next.wgsl = std::move(code);
   screen_analyze_pointwise(next, next.wgsl, hasAnalysis ? &analysis : nullptr);
   sh.proto = std::move(next);
@@ -140,24 +126,13 @@ void screen_cache_off(Stage& s) {
   for (int k = 0; k < 2; ++k) cache->flatBlit[k].reset();
   cache->fxComposite.reset();
   cache->backdropProject.reset();
+  cache->meshMask.reset();
   cache->workerScreens.clear();
   const DawnHost* dawn = s.dawn.get();
-  release_wgpu_texture(dawn, cache->probeOutTex);
-  release_wgpu_texture(dawn, cache->probeClearTex);
   for (auto& [k, snd] : cache->sounds) release_wgpu_texture(dawn, snd.tex);
   release_wgpu_texture(dawn, cache->audioLink.tex);
   for (PooledTarget& t : cache->targets) destroy_target(s, t);
   if (s.engine) {
-    for (utils::Entity e : cache->maskPool) {
-      if (cache->maskScene) cache->maskScene->remove(e);
-      s.engine->destroy(e);
-      utils::EntityManager::get().destroy(e);
-    }
-    cache->maskPool.clear();
-    cache->maskUsed = 0;
-    if (cache->maskView) s.engine->destroy(cache->maskView);
-    if (cache->maskScene) s.engine->destroy(cache->maskScene);
-    if (cache->maskMat) s.engine->destroy(cache->maskMat);
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
     bool anyDepth = false;
     for (auto& [k, d] : cache->depths) {
@@ -181,7 +156,6 @@ void screen_frame_begin(Stage& s) {
   StageFxCache& cache = screen_cache(s);
   if (cache.lastFrame == s.frameCount && s.frameCount != 0) return;
   cache.lastFrame = s.frameCount;
-  cache.maskUsed = 0;
   // Evict pooled textures that have not been touched for 180 frames (e.g. after
   // resizing the stage panel).
   if (s.frameCount > 180 && (s.frameCount % 60) == 0) {
@@ -671,138 +645,6 @@ WGPUTexture screen_pool_audiolink(
   return al.tex;
 }
 
-void screen_probe_fills_alpha(Stage& s, ScreenFx& fx) {
-  if (fx.alphaProbeDone) return;
-  if (!s.dawn || fx.isCompute || !fx.gpuPass || fx.source || fx.spill ||
-      fx.alpha || fx.preservesZeroAlpha || fx.preservesAlpha ||
-      fx.layered != 0 || fx.depthMask != 0 || fx.passes.size() > 1 ||
-      !fx.targets.empty()) {
-    fx.alphaProbeDone = true;
-    return;
-  }
-  for (const std::string& nm : fx.others) {
-    if (nm == "endImage" || nm == "backdrop") {
-      fx.alphaProbeDone = true;
-      return;
-    }
-  }
-  SharedScreen& sh = fx.shared ? *fx.shared : screen_shared(s, fx.file);
-  if (!sh.alphaProbe || !sh.pass) {
-    fx.alphaProbeDone = true;
-    return;
-  }
-  int state = sh.alphaProbe->load(std::memory_order_acquire);
-  if (state >= 0) {
-    const bool probed = (state == 1);
-    fx.fillsAlpha = probed;
-    sh.proto.fillsAlpha = probed;
-    fx.alphaProbeDone = true;
-    return;
-  }
-  if (state != -1) return;
-  int expected = -1;
-  if (!sh.alphaProbe->compare_exchange_strong(expected, -2,
-                                              std::memory_order_acq_rel))
-    return;
-  StageFxCache& cache = screen_cache(s);
-  constexpr uint32_t kSize = 4;
-  if (!cache.probeClearTex) {
-    cache.probeClearTex = s.dawn->create_texture(
-        kSize, kSize, WGPUTextureFormat_RGBA8Unorm,
-        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
-        "probe_clear");
-    std::vector<uint8_t> zeros(kSize * kSize * 4, 0);
-    WGPUTexelCopyTextureInfo dst{};
-    dst.texture = cache.probeClearTex;
-    WGPUTexelCopyBufferLayout layout{};
-    layout.bytesPerRow = kSize * 4u;
-    layout.rowsPerImage = kSize;
-    const WGPUExtent3D ext{kSize, kSize, 1};
-    wgpuQueueWriteTexture(s.dawn_queue(), &dst, zeros.data(), zeros.size(),
-                          &layout, &ext);
-  }
-  if (!cache.probeOutTex) {
-    cache.probeOutTex = s.dawn->create_texture(
-        kSize, kSize, WGPUTextureFormat_RGBA8Unorm,
-        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
-        "probe_out");
-  }
-  std::vector<float> buf;
-  if (fx.bytes > 0) {
-    buf.assign(fx.bytes / 4, 0.f);
-    const ScreenNumbers defaults = [](const std::string&, const std::string&,
-                                      double usual) { return usual; };
-    const double savedFrame[4] = {fx.frame[0], fx.frame[1], fx.frame[2],
-                                  fx.frame[3]};
-    const double savedPass[4] = {fx.pass[0], fx.pass[1], fx.pass[2],
-                                 fx.pass[3]};
-    fx.frame[0] = 0.0, fx.frame[1] = 0.0, fx.frame[2] = 1.0, fx.frame[3] = 1.0;
-    fx.pass[0] = 0.0, fx.pass[1] = 0.0, fx.pass[2] = 1.0, fx.pass[3] = 1.0;
-    screen_fill_parameters(s, fx, defaults, buf.data(), 0, kSize, kSize);
-    std::copy(savedFrame, savedFrame + 4, fx.frame);
-    std::copy(savedPass, savedPass + 4, fx.pass);
-  }
-  std::vector<WGPUTexture> inputs((size_t)std::max(1, fx.textureCount),
-                                  cache.probeClearTex);
-  DawnDrawOptions opts{};
-  opts.uniform_data = buf.empty() ? nullptr : buf.data();
-  opts.uniform_bytes = fx.bytes;
-  opts.sampler_mode = fx.sampler;
-  sh.pass->draw_ex(*s.dawn, inputs.data(), (int)inputs.size(),
-                   cache.probeOutTex, opts);
-
-  constexpr uint32_t bpr = 256;
-  constexpr uint64_t total = bpr * kSize;
-  WGPUBufferDescriptor bd{};
-  bd.size = total;
-  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-  WGPUBuffer staging = wgpuDeviceCreateBuffer(s.dawn_device(), &bd);
-  if (!staging) {
-    sh.alphaProbe->store(0, std::memory_order_release);
-    return;
-  }
-  WGPUCommandEncoder enc =
-      wgpuDeviceCreateCommandEncoder(s.dawn_device(), nullptr);
-  WGPUTexelCopyTextureInfo src{};
-  src.texture = cache.probeOutTex;
-  WGPUTexelCopyBufferInfo dst{};
-  dst.buffer = staging;
-  dst.layout.bytesPerRow = bpr;
-  dst.layout.rowsPerImage = kSize;
-  const WGPUExtent3D ext{kSize, kSize, 1};
-  wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
-  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(s.dawn_queue(), 1, &cmd);
-  wgpuCommandBufferRelease(cmd);
-  wgpuCommandEncoderRelease(enc);
-
-  struct ProbeCtx {
-    WGPUBuffer buf;
-    std::shared_ptr<std::atomic<int>> flag;
-  };
-  auto* ctx = new ProbeCtx{staging, sh.alphaProbe};
-  WGPUBufferMapCallbackInfo cb{};
-  cb.mode = WGPUCallbackMode_AllowSpontaneous;
-  cb.userdata1 = ctx;
-  cb.callback = [](WGPUMapAsyncStatus st, WGPUStringView, void* u1, void*) {
-    auto* c = static_cast<ProbeCtx*>(u1);
-    uint8_t maxAlpha = 0;
-    if (st == WGPUMapAsyncStatus_Success) {
-      if (const auto* ptr = static_cast<const uint8_t*>(
-              wgpuBufferGetConstMappedRange(c->buf, 0, bpr * kSize))) {
-        for (uint32_t y = 0; y < kSize; ++y)
-          for (uint32_t x = 0; x < kSize; ++x)
-            maxAlpha = std::max(maxAlpha, ptr[y * bpr + x * 4 + 3]);
-      }
-      wgpuBufferUnmap(c->buf);
-    }
-    c->flag->store(maxAlpha > 2 ? 1 : 0, std::memory_order_release);
-    wgpuBufferRelease(c->buf);
-    delete c;
-  };
-  wgpuBufferMapAsync(staging, WGPUMapMode_Read, 0, total, cb);
-}
-
 void screen_blit_flat(Stage& s, Texture* from, RenderTarget* to, uint32_t,
                       uint32_t, const float rect[4], const float wash[4],
                       bool toLinear) {
@@ -1131,68 +973,49 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
                              const filament::math::mat4f& place,
                              filament::Camera* cam, RenderTarget* to,
                              uint32_t w, uint32_t h) {
-  if (!mesh || !mesh->vb || !mesh->ib || mesh->idx.empty() || !cam || !to ||
-      !s.engine || !s.renderer)
+  if (!mesh || mesh->pos.empty() || mesh->idx.empty() || !cam || !to || !s.dawn)
     return false;
+  WGPUTexture toW = stage_wgpu_of(s, to);
+  if (!toW) return false;
   StageFxCache& cache = screen_cache(s);
-  if (!cache.maskMat) {
-    filament::Material* base = material(s, "matte.filamat");
-    if (!base) return false;
-    cache.maskMat = base->createInstance();
-    cache.maskMat->setParameter(
-        "picture", white_point(s),
-        filament::TextureSampler(filament::TextureSampler::MinFilter::LINEAR,
-                                 filament::TextureSampler::MagFilter::LINEAR));
-    cache.maskMat->setParameter("byLight", 0.f);
-    cache.maskMat->setParameter("strength", 1.f);
+  if (!cache.meshMask) {
+    static const char* const kMaskWgsl = R"(
+@fragment fn main(@builtin(position) frag: vec4<f32>, @location(0) uv: vec2<f32>,
+                  @location(1) colour: vec4<f32>) -> @location(0) vec4<f32> {
+  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+}
+)";
+    DawnPassOptions popts{};
+    popts.mesh = true;
+    cache.meshMask =
+        DawnPass::create(*s.dawn, "mesh_mask", kMaskWgsl, 0, 0, popts);
   }
-  if (!cache.maskScene) cache.maskScene = s.engine->createScene();
-  if (!cache.maskView) {
-    cache.maskView = s.engine->createView();
-    cache.maskView->setScene(cache.maskScene);
-    cache.maskView->setPostProcessingEnabled(false);
-    cache.maskView->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
-  }
-  auto& rm = s.engine->getRenderableManager();
-  auto& tm = s.engine->getTransformManager();
-  utils::Entity ent;
-  if (cache.maskUsed < cache.maskPool.size()) {
-    ent = cache.maskPool[cache.maskUsed++];
-    rm.setGeometryAt(rm.getInstance(ent), 0,
-                     filament::RenderableManager::PrimitiveType::TRIANGLES,
-                     mesh->vb, mesh->ib, 0, mesh->idx.size());
-    tm.setTransform(tm.getInstance(ent), place);
-  } else {
-    ent = utils::EntityManager::get().create();
-    filament::RenderableManager::Builder(1)
-        .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
-                  mesh->vb, mesh->ib, 0, mesh->idx.size())
-        .material(0, cache.maskMat)
-        .culling(false)
-        .castShadows(false)
-        .receiveShadows(false)
-        .build(*s.engine, ent);
-    tm.create(ent, {}, place);
-    cache.maskPool.push_back(ent);
-    ++cache.maskUsed;
-  }
-  cache.maskScene->addEntity(ent);
+  if (!cache.meshMask) return false;
 
-  const auto clearWas = s.renderer->getClearOptions();
-  auto clear = clearWas;
-  clear.clearColor = {0, 0, 0, 0};
-  clear.clear = true;
-  clear.discard = true;
-  s.renderer->setClearOptions(clear);
-  cache.maskView->setCamera(cam);
-  cache.maskView->setViewport({0, 0, w, h});
-  cache.maskView->setRenderTarget(to);
-  filament_render_offscreen(s, cache.maskView);
-  filament_sync_submit(s);
-  cache.maskView->setRenderTarget(nullptr);
-  s.renderer->setClearOptions(clearWas);
-  cache.maskScene->remove(ent);
-  return true;
+  // Filament's getProjectionMatrix() already maps to inverted [0, w] clip Z,
+  // matching WebGPU NDC directly.
+  const filament::math::mat4 mvp =
+      cam->getProjectionMatrix() * cam->getViewMatrix() *
+      filament::math::mat4(place);
+  std::vector<float> corners;
+  corners.reserve(mesh->idx.size() * DawnPass::kMeshCornerFloats);
+  for (uint32_t idx : mesh->idx) {
+    if (idx >= mesh->pos.size()) continue;
+    const filament::math::float3& p = mesh->pos[idx];
+    const filament::math::double4 c =
+        mvp * filament::math::double4{(double)p.x, (double)p.y, (double)p.z, 1.0};
+    corners.insert(corners.end(),
+                   {(float)c.x, (float)c.y, (float)c.z, (float)c.w, 1.f, 1.f,
+                    1.f, 1.f, 0.f, 0.f});
+  }
+  if (corners.size() < 3 * DawnPass::kMeshCornerFloats) return false;
+  const int vp[4] = {0, 0, (int)w, (int)h};
+  DawnDrawOptions dopts{};
+  dopts.clear_target = true;
+  if (w > 0 && h > 0) dopts.viewport = vp;
+  dopts.mesh_corners = corners.data();
+  dopts.mesh_count = (uint32_t)(corners.size() / DawnPass::kMeshCornerFloats);
+  return cache.meshMask->draw_ex(*s.dawn, nullptr, 0, toW, dopts);
 }
 
 }  // namespace motolii

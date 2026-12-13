@@ -3,8 +3,6 @@
 // letters out, with CSS on ranges of them (community/css/text.h), and ThorVG
 // draws their outlines.
 
-#include <filament/Color.h>
-#include <filament/TextureSampler.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -360,32 +358,12 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         d->cut = true;
         d->wideBy = w / h;
         d->ownHalf = {0.5f * d->sheetHigh * d->wideBy, 0.5f * d->sheetHigh};
-        d->wash = float4{
-            filament::Color::toLinear<filament::ACCURATE>(
-                filament::sRGBColor{colour}),
-            1.f};
-        d->inLight = fx.lit;
-        const std::vector<filament::MaterialInstance*> looks = add_parts(
-            s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-            std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
-            1, fx.lit, 1, 4, fx.together);
-        if (looks.empty()) {
+        if (!canvas_attach_cut_mesh(s, d, place, ends, colour, lay, edge, fx)) {
           delete d->sheet;
           d->sheet = nullptr;
           delete d;
           return nullptr;
         }
-        d->look = looks[0];
-        d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
-        for (filament::MaterialInstance* look : looks)
-          look->setParameter("picture", white_point(s),
-                             filament::TextureSampler());
-        d->look->setParameter("wash", d->wash);
-        if (d->edgeLook)
-          d->edgeLook->setParameter(
-              "wash", float4{filament::Color::toLinear<filament::ACCURATE>(
-                                 filament::sRGBColor{edge.xyz}),
-                             1.f});
         return d;
       }
     }

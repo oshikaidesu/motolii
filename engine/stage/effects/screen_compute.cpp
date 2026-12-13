@@ -4,9 +4,6 @@
 // `sampler`) with binding numbers reflected directly via Dawn Tint.
 #include "stage/effects/screen_compute.h"
 
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
 #include <webgpu/webgpu.h>
 
 #include <algorithm>
@@ -27,7 +24,6 @@ using filament::RenderTarget;
 using filament::Texture;
 
 struct ComputeProgram {
-  filament::Engine* engine = nullptr;
   WGPUShaderModule module = nullptr;
   WGPUBindGroupLayout bgl = nullptr;
   WGPUPipelineLayout pl = nullptr;
@@ -119,7 +115,6 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
   }
 
   auto prog = std::make_shared<ComputeProgram>();
-  prog->engine = s.engine;
   prog->outBinding = fx.computeOutBinding >= 0 ? fx.computeOutBinding : 0;
   prog->outAccess = fx.computeOutAccess;
   prog->outFormat = fx.computeOutFormat;

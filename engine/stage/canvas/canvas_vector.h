@@ -8,9 +8,6 @@
 // - Lottie (.json / .lot) stays on official ThorVG LottieAnimation + WgCanvas,
 //   upgraded to viewport-bounded dynamic rasterization instead of fixed baking.
 
-#include <filament/Camera.h>
-#include <filament/Scene.h>
-#include <filament/Viewport.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>

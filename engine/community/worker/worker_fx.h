@@ -4,9 +4,6 @@
 // declared in shelves/runners/runners.json as one step of a layer's effect
 // stack, using a persistent subprocess and memory-mapped RGBA(+Depth) buffers.
 
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -20,6 +17,11 @@
 #include "gpu/shared_image.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 
@@ -85,7 +87,6 @@ struct WorkerFxRun {
   WGPUTexture read_wgpu = nullptr;
   uint32_t read_w = 0, read_h = 0;
 
-  filament::Texture* out_tex = nullptr;
   WGPUTexture out_wgpu = nullptr;
   uint32_t out_w = 0, out_h = 0;
 
@@ -96,12 +97,9 @@ struct WorkerFxRun {
   // Double-buffered output avoids tearing against the previous frame in flight.
   struct SharedSlot {
     std::unique_ptr<SharedImage> image;
-    filament::Texture* texture = nullptr;
-    filament::RenderTarget* render_target = nullptr;
-    bool as_render_target = false;
     uint64_t ext_id = 0;
     std::string ext_name;
-    bool valid() const { return image && texture; }
+    bool valid() const { return image != nullptr; }
   };
   SharedSlot gpu_in;
   SharedSlot gpu_depth_in;
@@ -120,8 +118,7 @@ struct WorkerFxRun {
   // Differential node output cache: skips worker IPC & GPU re-render when
   // inputs (dimensions, time, params, camera, reload_gen) are unchanged.
   std::string cached_sig;
-  filament::Texture* cached_color_tex = nullptr;
-  uint32_t cached_rw = 0, cached_rh = 0;
+  WGPUTexture cached_color_wgpu = nullptr;
   bool cached_premul = false;
   bool cached_bottom_up = false;
   bool cached_has_depth = false;
@@ -182,7 +179,9 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
                          const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                          filament::Texture* depth_in = nullptr,
                          const WorkerMeshInput* mesh_in = nullptr,
-                         const WorkerAudioInput* audio_in = nullptr);
+                         const WorkerAudioInput* audio_in = nullptr,
+                         SharedImage* input_shared = nullptr,
+                         SharedImage* output_shared = nullptr);
 
 // Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out + optional
 // linear float32 depth) using a persistent WorkerFxRun.

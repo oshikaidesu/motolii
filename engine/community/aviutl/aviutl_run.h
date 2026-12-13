@@ -2,9 +2,6 @@
 #define MOTOLII_COMMUNITY_AVIUTL_AVIUTL_RUN_H_
 // Runs an AviUtl2 script on a layer: creates the Lua state once per script file
 // and executes one frame of the script on the layer's image.
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <cstdint>
 #include <lua.hpp>
 #include <memory>
@@ -13,6 +10,11 @@
 #include "community/aviutl/aviutl_fx.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 

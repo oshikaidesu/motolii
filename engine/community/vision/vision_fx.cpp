@@ -1,12 +1,6 @@
 // Runs .vision and .onnx image-to-mask/texture steps inside a layer's effect chain.
 #include "community/vision/vision_fx.h"
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Renderer.h>
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,10 +16,6 @@
 #include "stage/effects/screen_pool.h"
 
 namespace motolii {
-
-using filament::RenderTarget;
-using filament::Texture;
-namespace backend = filament::backend;
 
 namespace {
 
@@ -79,15 +69,9 @@ long long file_stamp(const std::string& path) {
 }  // namespace
 
 VisionFxRun::~VisionFxRun() {
-  const auto drop = [&](WGPUTexture& t) {
-    if (!t) return;
-    if (stage && stage->dawn)
-      stage->dawn->release_texture(t);
-    else
-      wgpuTextureRelease(t), t = nullptr;
-  };
-  drop(read_wgpu);
-  drop(out_wgpu);
+  const DawnHost* dawn = stage ? stage->dawn.get() : nullptr;
+  release_wgpu_texture(dawn, read_wgpu);
+  release_wgpu_texture(dawn, out_wgpu);
 }
 
 std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s,
@@ -102,9 +86,10 @@ std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s,
   return r;
 }
 
-void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
-                         RenderTarget* to, const ScreenNumbers& numbers,
-                         uint32_t w, uint32_t h) {
+void vision_fx_draw_step(Stage& s, VisionFxRun& r, filament::Texture* from,
+                         filament::RenderTarget* to,
+                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
+                         SharedImage* inputShared, SharedImage* outputShared) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   if (r.seen != files_changed()) {
     r.seen = files_changed();
@@ -115,13 +100,22 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       r.lastHash = 0;
     }
   }
-  if (!from || !w || !h) return;
-  if (!r.valid) return screen_place(s, from, to, w, h, nullptr);
-
-  if (!s.dawn) return;
-  WGPUTexture fromWgpu = stage_wgpu_of(s, from);
-  WGPUTexture toWgpu = stage_wgpu_of(s, to);
-  if (!fromWgpu || !toWgpu) return screen_place(s, from, to, w, h, nullptr);
+  if (!s.dawn || !w || !h) return;
+  WGPUTexture fromWgpu = inputShared ? inputShared->begin_dawn(true) : nullptr;
+  if (!fromWgpu) fromWgpu = stage_wgpu_of(s, from);
+  WGPUTexture toWgpu = outputShared ? outputShared->begin_dawn(false) : nullptr;
+  if (!toWgpu) toWgpu = stage_wgpu_of(s, to);
+  if (!fromWgpu || !toWgpu) return;
+  auto blit = [&](WGPUTexture src) {
+    if (DawnPass* copy = screen_shared_copy(s)) {
+      copy->draw(*s.dawn, &src, 1, toWgpu);
+      if (outputShared) {
+        outputShared->set_origin(SharedImageOrigin::TopLeft);
+        outputShared->set_cleared(true);
+      }
+    }
+  };
+  if (!r.valid) return blit(fromWgpu);
   if (!r.read_wgpu || r.read_w != w || r.read_h != h) {
     s.dawn->release_texture(r.read_wgpu);
     r.read_wgpu = s.dawn->create_texture(
@@ -193,7 +187,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
         ok = vision_mask_mac(r.spec.task, feed, cw, ch, subMask, why);
       if (!ok) {
         report_runtime_error("vision", "vision " + r.file + ": " + why);
-        return screen_place(s, from, to, w, h, nullptr);
+        return blit(fromWgpu);
       }
       std::vector<float> fullMask((size_t)w * h * channels, 0.f);
       if (!cropped) {
@@ -230,8 +224,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
     wgpuQueueWriteTexture(s.dawn_queue(), &dst, r.cachedOut.data(),
                           r.cachedOut.size(), &layout, &ext);
   }
-  if (DawnPass* copy = screen_shared_copy(s))
-    copy->draw(*s.dawn, &r.out_wgpu, 1, toWgpu);
+  blit(r.out_wgpu);
 }
 
 }  // namespace motolii

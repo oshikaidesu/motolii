@@ -61,7 +61,6 @@ class GpuShaderPlugin final : public FxPlugin {
   void refresh(Stage& s) override {
     if (!fx_) return;
     screen_fresh(s, *fx_);
-    screen_probe_fills_alpha(s, *fx_);
   }
   void process(const FxProcessContext& ctx) override {
     if (!fx_) return;
@@ -217,11 +216,10 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   const bool wantHdr = !st.hasExternalSteps();
   const bool shotOk =
       !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
-                    st.shot->getWidth() == w && st.shot->getHeight() == h);
+                    st.shotSlot->w == w && st.shotSlot->h == h);
   const bool outOk =
       !needOut || (st.between[0] && st.outSlot && st.outSlot->hdr == wantHdr &&
-                   st.between[0]->getWidth() == w &&
-                   st.between[0]->getHeight() == h);
+                   st.outSlot->w == w && st.outSlot->h == h);
   if (shotOk && outOk) return;
 
   // Back per-layer `shot` and `between[0]` with StageFxCache layer slots so
@@ -323,8 +321,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const bool canCache =
       owner && owner->cacheEligible && st.allExternalCacheable() &&
       (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
-      st.between[0] && st.between[0]->getWidth() == w &&
-      st.between[0]->getHeight() == h;
+      st.between[0] && st.outSlot && st.outSlot->w == w && st.outSlot->h == h;
   if (canCache) {
     fullKey = owner->cacheBaseKey;
     fnv1a64_mix(fullKey, &w, sizeof(w));

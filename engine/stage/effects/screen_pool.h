@@ -3,10 +3,6 @@
 // Stage-wide shared GPU nodes for effects: compiled WGSL/ISF shader cache,
 // automatically fused pointwise shader cache, transient RenderTarget / Texture
 // pool, and shared AudioLink bus. 詳細: docs/design/effect_pipeline.md
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <list>
@@ -21,6 +17,12 @@
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
+namespace filament {
+class Camera;
+class RenderTarget;
+class Texture;
+}  // namespace filament
+
 namespace motolii {
 
 struct WgslAnalysis;
@@ -33,9 +35,6 @@ struct SharedScreen {
   int seen = -1;
   std::unique_ptr<DawnPass> pass;
   std::shared_ptr<struct ComputeProgram> computeProg;
-  // Async 4x4 transparent-black GPU probe result: -1 unprobed, -2 in flight,
-  // 0 preserves transparent input, 1 paints opaque alpha over transparent areas.
-  std::shared_ptr<std::atomic<int>> alphaProbe;
   ScreenFx proto;
 };
 
@@ -118,15 +117,8 @@ struct StageFxCache {
   // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
   // transitions (`screen_project_backdrop`).
   std::unique_ptr<DawnPass> backdropProject;
-  // Reusable Filament scene/view/material for rasterizing triangulated shape or
-  // text meshes used as external effect masks in the consumer's camera space.
-  filament::Scene* maskScene = nullptr;
-  filament::View* maskView = nullptr;
-  filament::MaterialInstance* maskMat = nullptr;
-  // Persistent pool of renderable entities reused across frames via
-  // RenderableManager::setGeometryAt() to avoid per-frame Entity churn.
-  std::vector<utils::Entity> maskPool;
-  size_t maskUsed = 0;
+  // Pure Dawn mesh rasterizer for external shape/text effect masks.
+  std::unique_ptr<DawnPass> meshMask;
   // Stage-shared worker DawnPasses (premul, zmerge, depth_pack, direct WGSL).
   std::map<std::string, std::unique_ptr<DawnPass>> workerScreens;
   // Stage-shared copy (adaptive box filter) and linear<->sRGB tone passes
@@ -134,9 +126,6 @@ struct StageFxCache {
   std::unique_ptr<DawnPass> placeCopy;
   std::unique_ptr<DawnPass> placeRect;
   std::unique_ptr<DawnPass> placeTone[2];
-  // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
-  WGPUTexture probeClearTex = nullptr;
-  WGPUTexture probeOutTex = nullptr;
 };
 
 // Returns (creating on first use) the Stage's shared GPU effect cache.
@@ -202,10 +191,6 @@ WGPUTexture screen_pool_sound(
 // and its fusion metadata when the shader strictly samples only its own pixel.
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
                               const WgslAnalysis* precomputed = nullptr);
-
-// Probes unknown single-pass shaders once with a 4x4 transparent-black input
-// and updates `fx.fillsAlpha` from the empirical GPU result (zero-stall async).
-void screen_probe_fills_alpha(Stage& s, ScreenFx& fx);
 
 // Blits a straight-sRGB flat Canvas2D texture directly into `to` at normalized
 // rectangle `rect` = {u0, v0, 1/uw, 1/vh} with optional linear `wash`,

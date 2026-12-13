@@ -1,11 +1,5 @@
 #include "community/aviutl/aviutl_run.h"
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-#include <math/half.h>
-
 #include <cstring>
 #include <algorithm>
 #include <array>
@@ -39,11 +33,6 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::RenderTarget;
-using filament::Texture;
-namespace backend = filament::backend;
-namespace math = filament::math;
 
 namespace {
 
@@ -432,10 +421,19 @@ std::shared_ptr<AviutlRun> aviutl_open(
     const WGPUExtent3D ext0{1, 1, 1};
     wgpuQueueWriteTexture(s.dawn_queue(), &dst0, &zero, 4, &lay0, &ext0);
 
-    std::vector<math::half> noise(256 * 256);
+    std::vector<uint16_t> noise(256 * 256);
     std::mt19937 rng(1);
-    for (math::half& h : noise)
-      h = math::half(std::uniform_real_distribution<float>(0.f, 1.f)(rng));
+    std::uniform_real_distribution<float> dist(0.f, 1.f);
+    for (uint16_t& h : noise) {
+      const float v = dist(rng);
+      uint32_t bits = 0;
+      std::memcpy(&bits, &v, sizeof bits);
+      const int exp = (int)((bits >> 23) & 0xFFu) - 127 + 15;
+      const uint32_t mant = (bits >> 13) & 0x3FFu;
+      h = exp > 0     ? (uint16_t)(((uint32_t)exp << 10) | mant)
+          : exp > -10 ? (uint16_t)((0x400u | mant) >> (1 - exp))
+                      : 0u;
+    }
     r->random = s.dawn->create_texture(
         256, 256, WGPUTextureFormat_R16Float,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
@@ -477,8 +475,9 @@ std::shared_ptr<AviutlRun> aviutl_open(
   return r;
 }
 
-void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
-                      const ScreenNumbers& numbers, uint32_t w, uint32_t h) {
+void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
+                      filament::RenderTarget* to, const ScreenNumbers& numbers,
+                      uint32_t w, uint32_t h) {
   r.s = &s, r.target = "framebuffer", r.blend = "none", r.sampler.clear(),
   r.drew = false, r.font = {}, r.numbers = &numbers,
   r.pixelFrom = "object", r.pixelType = "col", r.pixelRead = false;

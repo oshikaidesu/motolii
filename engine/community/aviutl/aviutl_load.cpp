@@ -15,9 +15,6 @@
 #include <CoreText/CoreText.h>
 #endif
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/Texture.h>
 #include <thorvg.h>
 
 #include <lua.hpp>
@@ -27,9 +24,6 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::Texture;
-namespace backend = filament::backend;
 
 namespace {
 

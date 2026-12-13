@@ -3,9 +3,6 @@
 // Runs a native After Effects plugin as one step of a layer's effect stack
 // through an isolated persistent motolii_ae_worker process.
 
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
-
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -17,6 +14,11 @@
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
+
 namespace motolii {
 
 struct AePluginRun {
@@ -26,14 +28,13 @@ struct AePluginRun {
   // Persistent isolated worker process (POSIX + Windows).
   WorkerProc proc;
 
-  // Reusable staging buffers on the Filament side to avoid per-frame allocs.
+  // Reusable Dawn staging textures to avoid per-frame allocations.
   Stage* stage = nullptr;
-  filament::Texture* read_tex = nullptr;
-  filament::RenderTarget* read_rt = nullptr;
+  WGPUTexture read_wgpu = nullptr;
   uint32_t read_w = 0, read_h = 0;
   bool read_f32 = false;
 
-  filament::Texture* out_tex = nullptr;
+  WGPUTexture out_wgpu = nullptr;
   uint32_t out_w = 0, out_h = 0;
   bool out_f32 = false;
 

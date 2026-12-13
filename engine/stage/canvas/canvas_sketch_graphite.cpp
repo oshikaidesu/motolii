@@ -431,22 +431,29 @@ std::shared_ptr<const ImagePixels> sketch_rasterize_skia(
   const float safeDensity = std::max(0.01f, density);
   const float scale = ((float)bw / (float)fw) / safeDensity;
 
-  const SkImageInfo drawInfo =
-      SkImageInfo::Make(bw, bh, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
-  sk_sp<SkSurface> surface = SkSurfaces::Raster(drawInfo);
-  if (!surface || !surface->getCanvas()) return nullptr;
-  sketch_replay_skia(*surface->getCanvas(), nullptr, d, o, scale, true);
-
   auto img = std::make_shared<ImagePixels>();
   img->w = fw;
   img->h = fh;
   img->bufW = bw;
   img->bufH = bh;
-  img->rgba.resize((size_t)bw * (size_t)bh * 4u);
-  const SkImageInfo readInfo =
-      SkImageInfo::Make(bw, bh, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
-  if (!surface->readPixels(readInfo, img->rgba.data(), (size_t)bw * 4u, 0, 0))
-    return nullptr;
+  img->rgba.assign((size_t)bw * (size_t)bh * 4u, 0);
+  const SkImageInfo drawInfo =
+      SkImageInfo::Make(bw, bh, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+  sk_sp<SkSurface> surface =
+      SkSurfaces::WrapPixels(drawInfo, img->rgba.data(), (size_t)bw * 4u);
+  if (!surface || !surface->getCanvas()) return nullptr;
+  sketch_replay_skia(*surface->getCanvas(), nullptr, d, o, scale, true);
+  // Convert Skia's premultiplied CPU raster RGBA8 to unpremultiplied RGBA8 in place.
+  for (size_t i = 0; i < img->rgba.size(); i += 4) {
+    const uint8_t a = img->rgba[i + 3];
+    if (a == 0) {
+      img->rgba[i] = img->rgba[i + 1] = img->rgba[i + 2] = 0;
+    } else if (a < 255) {
+      for (int c = 0; c < 3; ++c)
+        img->rgba[i + c] = (uint8_t)std::min(
+            255u, ((uint32_t)img->rgba[i + c] * 255u + a / 2u) / a);
+    }
+  }
   return img;
 }
 

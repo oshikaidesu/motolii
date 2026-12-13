@@ -3,13 +3,9 @@
 
 #include "stage/effects/screen_fx.h"
 
-#include <backend/DriverEnums.h>
-#include <backend/PixelBufferDescriptor.h>
 #include <filament/Engine.h>
-#include <filament/RenderTarget.h>
 #include <filament/Texture.h>
 #include <filament/View.h>
-#include <math/half.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,11 +29,8 @@
 
 namespace motolii {
 
-using filament::Engine;
 using filament::RenderTarget;
 using filament::Texture;
-namespace backend = filament::backend;
-namespace math = filament::math;
 
 void screen_place(Stage& s, Texture* from, RenderTarget* to, uint32_t,
                   uint32_t h, const int* at) {
@@ -282,14 +275,6 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.preservesZeroAlpha = sh.proto.preservesZeroAlpha;
   fx.preservesAlpha = sh.proto.preservesAlpha;
   fx.fillsAlpha = sh.proto.fillsAlpha;
-  fx.alphaProbeDone = false;
-  if (sh.alphaProbe) {
-    const int probed = sh.alphaProbe->load(std::memory_order_acquire);
-    if (probed >= 0) {
-      fx.fillsAlpha = (probed == 1);
-      fx.alphaProbeDone = true;
-    }
-  }
   fx.usesTime = sh.proto.usesTime;
   fx.hasTimeFields = sh.proto.hasTimeFields;
   fx.timeSkipBits = sh.proto.timeSkipBits;
@@ -404,7 +389,6 @@ ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& entry) {
 }
 
 void screen_stack_off(Stage& s, ScreenStack& st) {
-  if (!s.engine) return;
   for (auto& [key, fx] : st.built) {
     if (!fx) continue;
     fx->gpuPass = nullptr;
@@ -420,10 +404,10 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.built.clear();
   st.fx.clear();
   st.rack.clear();
-  if (st.depthView) s.engine->destroy(st.depthView), st.depthView = nullptr;
-  if (st.depthTarget)
-    s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
-  if (st.depthColor) s.engine->destroy(st.depthColor), st.depthColor = nullptr;
+  if (s.engine && st.depthView)
+    s.engine->destroy(st.depthView), st.depthView = nullptr;
+  stage_destroy_rt(s, st.depthTarget);
+  stage_destroy_texture(s, st.depthColor);
   if (st.shotSlot) {
     screen_pool_release_layer(s, st.shotSlot);
     st.shotSlot = nullptr;
@@ -433,7 +417,7 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   } else {
     stage_destroy_rt(s, st.target);
     stage_destroy_texture(s, st.shot);
-    if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
+    stage_destroy_texture(s, st.depth);
   }
   stage_destroy_texture(s, st.clear);
   release_wgpu_texture(s.dawn.get(), st.clearWgpu);

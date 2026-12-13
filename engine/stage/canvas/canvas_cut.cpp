@@ -14,11 +14,6 @@
 
 namespace motolii {
 
-using filament::ACCURATE;
-using filament::Color;
-using filament::MaterialInstance;
-using filament::sRGBColor;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;

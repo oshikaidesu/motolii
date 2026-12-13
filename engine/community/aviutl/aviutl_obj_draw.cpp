@@ -2,8 +2,6 @@
 
 #include "community/aviutl/aviutl_pixels.h"
 
-#include <filament/Texture.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

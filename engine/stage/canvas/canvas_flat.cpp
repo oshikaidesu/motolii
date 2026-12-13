@@ -3,7 +3,6 @@
 #include <array>
 #include <cmath>
 
-#include <filament/TextureSampler.h>
 #include <webgpu/webgpu.h>
 
 #include "base/hash.h"
@@ -15,11 +14,6 @@
 
 namespace motolii {
 
-using filament::ACCURATE;
-using filament::Color;
-using filament::MaterialInstance;
-using filament::sRGBColor;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -193,38 +187,14 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   d->cut = true, d->wideBy = wide;
   d->ownHalf = {0.5f * high * wide, 0.5f * high};
   if (fx.thick) d->boxed = float3{0.5f * high * wide, 0.5f * high, 0.1f * high};
-  d->wash = float4{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
-  d->inLight = fx.lit;
-  const std::vector<MaterialInstance*> looks =
-      add_parts(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-                std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
-                1, fx.lit, 1, 4, fx.together);
-  if (looks.empty()) return nullptr;
-  d->look = looks[0];
-  d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
-  for (MaterialInstance* look : looks)
-    look->setParameter("picture", white_point(s), TextureSampler());
-  d->look->setParameter("wash", d->wash);
-  if (d->edgeLook)
-    d->edgeLook->setParameter(
-        "wash", float4{Color::toLinear<ACCURATE>(sRGBColor{edge.xyz}), 1.f});
+  if (!canvas_attach_cut_mesh(s, d, place, ends, colour, lay, edge, fx))
+    return nullptr;
   return d;
 }
 
 bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
   if (!d) return false;
-  if (d->cut) {
-    const float4 wash{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
-    if (edge) {
-      if (!d->edgeLook) return false;
-      d->edgeLook->setParameter("wash", wash);
-      return true;
-    }
-    if (d->hollow || !d->look) return false;
-    d->wash = wash;
-    d->look->setParameter("wash", d->wash);
-    return true;
-  }
+  if (d->cut) return canvas_recolor_cut_mesh(d, edge, colour);
   if (d->vector) return vector_sync_color(d, edge, colour);
   return false;
 }

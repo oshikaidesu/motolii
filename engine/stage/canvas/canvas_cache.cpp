@@ -1,7 +1,6 @@
 // Disk frame cache I/O (used by playback_cache.cpp) and Canvas2D frame dispatch.
 #include "stage/canvas/canvas_cache.h"
 
-#include <filament/TextureSampler.h>
 #include <zstd.h>
 
 #include <algorithm>
@@ -17,8 +16,6 @@
 #include "stage/canvas/canvas_vector.h"
 
 namespace motolii {
-
-using filament::TextureSampler;
 
 std::atomic<int> cache_unwritten{0};
 
@@ -159,20 +156,10 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
     return;
   }
   if (d->sketch) {
-    const bool direct_sketch = s.dawn != nullptr;
-    if (d->look) {
-      d->look->setParameter(
-          "picture", d->texture,
-          direct_sketch
-              ? TextureSampler(TextureSampler::MinFilter::LINEAR,
-                               TextureSampler::MagFilter::LINEAR)
-              : canvas_sampler());
-    }
     const std::vector<double> paints = d->sketch(at, d->sketchAt);
     d->sketchAt = at;
     sketch_draw(s, d, paints);
     d->targetAt = at;
-    if (!direct_sketch) canvas_refresh_mips(s, d);
     return;
   }
   if (d->redraw) {

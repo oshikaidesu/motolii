@@ -22,7 +22,5 @@ ignores:
   - third_party/**
   - out/**
   - '**/*_test.cpp'
-  # baseline
-  - community/after_effects_plugin/ae_plugin_fx.cpp
-  - community/vision/vision_fx.cpp
+  # baseline (1 remaining; ratcheted down from 3)
   - document/match/match_layers.cpp

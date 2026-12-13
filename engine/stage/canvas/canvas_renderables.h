@@ -4,8 +4,6 @@
 // Entry points for 2D vector layers (Skia Graphite / ThorVG Lottie) and 3D
 // extruded meshes placed as sheets in the stage.
 
-#include <filament/Texture.h>
-#include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
@@ -37,20 +35,48 @@ inline uint8_t canvas_mip_levels(uint32_t w, uint32_t h) {
   return levels;
 }
 
-// Trilinear + anisotropic sampler shared by all Canvas2D texture bindings.
-inline filament::TextureSampler canvas_sampler() {
-  filament::TextureSampler sampler(
-      filament::TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
-      filament::TextureSampler::MagFilter::LINEAR);
-  sampler.setAnisotropy(8.0f);
-  return sampler;
+// Exact IEC 61966-2-1 sRGB <-> linear float3 conversions.
+inline filament::math::float3 canvas_srgb_to_linear(filament::math::float3 c) {
+  for (size_t i = 0; i < 3; ++i)
+    c[i] = c[i] <= 0.04045f ? c[i] / 12.92f
+                            : std::pow((c[i] + 0.055f) / 1.055f, 2.4f);
+  return c;
+}
+
+inline filament::math::float3 canvas_linear_to_srgb(filament::math::float3 c) {
+  for (size_t i = 0; i < 3; ++i)
+    c[i] = c[i] <= 0.0031308f ? c[i] * 12.92f
+                              : 1.055f * std::pow(c[i], 1.f / 2.4f) - 0.055f;
+  return c;
 }
 
 // Rebuilds GPU mipmaps after a Canvas2D texture is drawn or updated (main thread).
-inline void canvas_refresh_mips(Stage& s, Canvas2D* d) {
-  if (d && d->texture && d->texture->getLevels() > 1)
-    d->texture->generateMipmaps(*s.engine);
-}
+void canvas_refresh_mips(Stage& s, Canvas2D* d);
+
+enum class CanvasSamplerMode : uint8_t {
+  TrilinearAniso = 0,
+  Linear,
+  ContinuousClamp,
+  ContinuousMipClamp,
+};
+
+// Shared Dawn-to-Stage sheet/texture/material adapters for canvas backends.
+bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
+                         bool mipmapped);
+filament::Texture* canvas_import_edge_tex(Stage& s, WGPUTexture wgpu);
+Mesh* canvas_make_quad(float high, float aspect, bool thick = false,
+                       filament::math::float3* boxedOut = nullptr);
+bool canvas_attach_sheet(Stage& s, Canvas2D* d,
+                         const filament::math::mat4f& place, const char* lay,
+                         const Canvas2DFx& fx, CanvasSamplerMode sampler,
+                         uint32_t edgeW, uint32_t edgeH);
+bool canvas_attach_cut_mesh(Stage& s, Canvas2D* d,
+                            const filament::math::mat4f& place,
+                            const std::vector<uint32_t>& ends,
+                            filament::math::float3 colour, const char* lay,
+                            filament::math::float4 edge, const Canvas2DFx& fx);
+bool canvas_recolor_cut_mesh(Canvas2D* d, bool edge,
+                             filament::math::float3 colour);
 
 // Pushes the ThorVG canvas' change to its target texture right now (driver
 // thread). After this the next `s.renderer->render(s.view)` shows the result.
