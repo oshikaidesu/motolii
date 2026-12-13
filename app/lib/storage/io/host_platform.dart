@@ -97,6 +97,26 @@ List<String> get systemFontFolders {
 /// The system's temporary folder.
 String get tempFolder => Directory.systemTemp.path;
 
+/// Common user/Homebrew tool directories on POSIX that may be absent from Finder's minimal PATH.
+List<String> posixFallbackPathDirs({String? home}) {
+  if (Platform.isWindows) return const <String>[];
+  final h = home ?? homeFolder;
+  return <String>[
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    if (h != null && h.isNotEmpty) ...[
+      '$h/.local/bin',
+      '$h/.npm-global/bin',
+      '$h/.bun/bin',
+      '$h/.cargo/bin',
+      '$h/.volta/bin',
+      '$h/.asdf/shims',
+      '$h/.asdf/bin',
+    ],
+  ];
+}
+
 /// Resolves [name] to an existing executable path in PATH or common user tool folders, or null.
 /// On Windows, probes `.exe`, `.cmd`, and `.bat` when [name] has no extension.
 String? resolveProgramPath(
@@ -130,21 +150,9 @@ String? resolveProgramPath(
     return null;
   }
   final sep = Platform.isWindows ? ';' : ':';
-  final home = homeFolder;
   final dirs = <String>[
     ...(pathEnv ?? Platform.environment['PATH'] ?? '').split(sep),
-    ...(fallbacks ??
-        (Platform.isWindows
-            ? const <String>[]
-            : <String>[
-                '/opt/homebrew/bin',
-                '/usr/local/bin',
-                if (home != null) ...[
-                  '$home/.local/bin',
-                  '$home/.cargo/bin',
-                  '$home/.bun/bin',
-                ],
-              ])),
+    ...(fallbacks ?? posixFallbackPathDirs()),
   ];
   final names = Platform.isWindows ? winCandidates(name) : [name];
   for (final rawDir in dirs) {

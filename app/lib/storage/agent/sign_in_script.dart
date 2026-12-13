@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart' show resolveProgramPath;
+import 'package:motolii/storage/io/host_platform.dart'
+    show posixFallbackPathDirs, resolveProgramPath;
 
 List<String> _linuxTerminalCommand(String scriptPath) {
   const candidates = <(String, List<String>)>[
@@ -124,6 +125,7 @@ Future<int?> runSignInScript({
     } else {
       String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
       final shell = _safePosixShell();
+      final extraPath = posixFallbackPathDirs().join(':');
       final quotedWords = words.map(q).join(' ');
       script = File('${dir.path}/$stem.command')
         ..writeAsStringSync(
@@ -133,8 +135,8 @@ Future<int?> runSignInScript({
             'trap \'rc=\$?; [ -s "\$STATUS" ] || echo "\${rc:-1}" > "\$STATUS"\' EXIT HUP INT TERM',
             'cd ${q(folder)}',
             for (final e in safeEnv.entries) 'export ${e.key}=${q(e.value)}',
-            // Pass argv positionally to a verified POSIX login shell so words are never re-parsed by shell syntax.
-            '${q(shell)} -lc \'exec -- "\$@"\' -- $quotedWords',
+            // Pass fallback PATH and argv positionally to a verified POSIX login shell so words are never re-parsed.
+            '${q(shell)} -lc \'[ -n "\$1" ] && export PATH="\$PATH:\$1"; shift; exec -- "\$@"\' -- ${q(extraPath)} $quotedWords',
             'echo \$? > "\$STATUS"',
           ].join('\n'),
         );

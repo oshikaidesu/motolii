@@ -875,5 +875,205 @@ for line in sys.stdin:
       expect(session.ready, isTrue);
       expect(session.signInNotice, 'Signed in to MockAgent');
     });
+
+    test('SignInWay pairs _meta["terminal-auth"].command with its own args instead of mixing top-level args', () {
+      final way = SignInWay({
+        'id': 'claude-login',
+        'name': 'Log in with Claude',
+        'description': 'Run `claude /login` in the terminal',
+        'type': 'terminal',
+        'args': ['--cli'],
+        '_meta': {
+          'terminal-auth': {
+            'command': '/usr/local/bin/node',
+            'args': ['/opt/claude/bin/claude-agent-acp', '--cli'],
+            'label': 'Claude Login',
+          },
+        },
+      });
+      expect(way.terminal, isTrue);
+      expect(way.command, '/usr/local/bin/node');
+      expect(way.args, ['/opt/claude/bin/claude-agent-acp', '--cli']);
+      expect(
+        way.resolvedTerminalWords(const [
+          'npx',
+          '-y',
+          '@agentclientprotocol/claude-agent-acp',
+        ]),
+        ['/usr/local/bin/node', '/opt/claude/bin/claude-agent-acp', '--cli'],
+      );
+    });
+
+    test('terminalFallbackWords strips acp flag and appends login for binary CLI agents', () {
+      final cursor = AcpChatSession(
+        'Cursor',
+        const AcpAgentConfig(command: 'echo'),
+        Directory.systemTemp.path,
+        line: const ['cursor-agent', 'acp'],
+      );
+      addTearDown(cursor.dispose);
+      expect(cursor.terminalFallbackWords, ['cursor-agent', 'login']);
+
+      final gemini = AcpChatSession(
+        'Gemini CLI',
+        const AcpAgentConfig(command: 'echo'),
+        Directory.systemTemp.path,
+        line: const ['npx', '-y', '@google/gemini-cli', '--acp'],
+      );
+      addTearDown(gemini.dispose);
+      expect(gemini.terminalFallbackWords, ['npx', '-y', '@google/gemini-cli']);
+    });
+
+    test('auth/status_update unauthenticated keeps needsSignIn true even when session/new succeeds, and RpcError.data.message is surfaced', () async {
+      final tmp = Directory.systemTemp.createTempSync('motolii_acp_status_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final script = File('${tmp.path}/mock_status_acp.py')
+        ..writeAsStringSync(r'''
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "Claude Agent", "version": "0.112.0"},
+                "agentCapabilities": {"auth": {"logout": {}, "status": {}}},
+                "authMethods": [
+                    {"id": "claude-login", "name": "Log in with Claude", "type": "terminal", "args": ["--cli"]},
+                ],
+            },
+        })
+        send({
+            "jsonrpc": "2.0",
+            "method": "_auth/status_update",
+            "params": {"authStatus": {"kind": "none", "label": "Not logged in"}},
+        })
+    elif method == "session/new":
+        send({
+            "jsonrpc": "2.0",
+            "method": "auth/status_update",
+            "params": {"state": "unauthenticated"},
+        })
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "sess-unauthed"}})
+    elif method == "authenticate":
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "error": {
+                "code": -32000,
+                "message": "Authentication required",
+                "data": {"message": "Please run 'agent login' first."},
+            },
+        })
+''');
+
+      final session = AcpChatSession(
+        'Claude Agent',
+        AcpAgentConfig(
+          command: Platform.isWindows ? 'python' : 'python3',
+          args: [script.path],
+          workingDirectory: tmp.path,
+        ),
+        tmp.path,
+        line: [Platform.isWindows ? 'python' : 'python3', script.path],
+      );
+      addTearDown(session.dispose);
+
+      await session.start();
+      expect(session.needsSignIn, isTrue);
+      expect(session.ready, isFalse);
+      expect(session.supportsLogout, isTrue);
+      expect(session.authStatusLabel, 'Not logged in');
+
+      // Verify RpcError.data['message'] surfaces verbatim instead of generic error.message.
+      final authWay = SignInWay({'id': 'cursor_login', 'name': 'Cursor Login'});
+      await session.signIn(authWay);
+      expect(session.signInWhy, "Please run 'agent login' first.");
+    });
+
+    testWidgets(
+      'full-focus sign-in gate hides empty composer, collapses secondary env_var form, and toggles secret reveal',
+      (tester) async {
+        final tmp = Directory.systemTemp.createTempSync('motolii_sign_in_ui_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final session =
+            AcpChatSession(
+                'Codex',
+                const AcpAgentConfig(command: 'echo'),
+                tmp.path,
+                line: const ['codex-acp'],
+              )
+              ..starting = false
+              ..needsSignIn = true
+              ..signInWhy = 'Authentication required'
+              ..ways = [
+                SignInWay({
+                  'id': 'chatgpt',
+                  'name': 'Login with ChatGPT',
+                  'description': 'Use your ChatGPT subscription',
+                }),
+                SignInWay({
+                  'id': 'openai-api-key',
+                  'name': 'Use OPENAI_API_KEY',
+                  'type': 'env_var',
+                  'vars': [
+                    {'name': 'OPENAI_API_KEY', 'label': 'OpenAI API Key'},
+                  ],
+                }),
+              ];
+        addTearDown(session.dispose);
+
+        await tester.pumpWidget(
+          _wrap(
+            AgentPane(
+              previewSession: session,
+              previewOwnFolder: tmp.path,
+              previewSituation: 'Scene · 0.00s',
+            ),
+            width: 300,
+            height: 540,
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('Sign in to Codex'), findsOneWidget);
+        expect(find.text('Login with ChatGPT'), findsOneWidget);
+        expect(find.text('Visual Motion Agent'), findsNothing);
+        // Secondary env_var form starts collapsed until user opens it.
+        expect(
+          find.byKey(const ValueKey('agent-sign-in-field-OPENAI_API_KEY')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('agent-sign-in-env-toggle-openai-api-key')),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('agent-sign-in-field-OPENAI_API_KEY')),
+          findsOneWidget,
+        );
+        expect(find.text('Show'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('agent-sign-in-reveal-OPENAI_API_KEY')),
+        );
+        await tester.pump();
+        expect(find.text('Hide'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

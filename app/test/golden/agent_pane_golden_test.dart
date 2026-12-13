@@ -17,6 +17,7 @@ import 'package:motolii/storage/agent/agent_registry_file.dart'
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';
+import 'package:motolii/workspace/agent/agent_sign_in.dart' show SignInWay;
 import 'package:motolii/workspace/agent/layer_code.dart' show ReferenceMode;
 
 import '../main_tests_only.dart';
@@ -434,4 +435,107 @@ void main() {
       await tester.pump();
     },
   );
+
+  for (final light in [false, true]) {
+    testWidgets('agent pane — sign-in gate (${light ? 'light' : 'dark'})', (
+      tester,
+    ) async {
+      final prevShade = Grey.shade.value;
+      Grey.shade.value = light ? Shade.light : Shade.dark;
+      addTearDown(() => Grey.shade.value = prevShade);
+
+      late Directory tmp;
+      await tester.runAsync(() async {
+        tmp = await Directory.systemTemp.createTemp(
+          'motolii_agent_signin_golden_',
+        );
+        clearAgentIconCacheForTest();
+        _writeIconSvg(tmp, 'codex', _codexSvg);
+      });
+      addTearDown(() {
+        clearAgentIconCacheForTest();
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      });
+
+      final session =
+          AcpChatSession(
+              'Codex',
+              const AcpAgentConfig(command: 'echo'),
+              tmp.path,
+              line: const ['npx', '-y', '@agentclientprotocol/codex-acp'],
+            )
+            ..starting = false
+            ..needsSignIn = true
+            ..signInWhy = 'Authentication required'
+            ..ways = [
+              SignInWay({
+                'id': 'chatgpt',
+                'name': 'Login with ChatGPT',
+                'description': 'Use your ChatGPT login with Codex CLI',
+              }),
+              SignInWay({
+                'id': 'claude-cli',
+                'name': 'Log in via Terminal',
+                'description': 'Run interactive login in Terminal',
+                'type': 'terminal',
+                '_meta': {
+                  'terminal-auth': {
+                    'command': '/usr/local/bin/node',
+                    'args': ['/opt/codex/bin/codex-acp', '--login'],
+                  },
+                },
+              }),
+              SignInWay({
+                'id': 'openai-api-key',
+                'name': 'Use OPENAI_API_KEY',
+                'type': 'env_var',
+                'vars': [
+                  {'name': 'OPENAI_API_KEY', 'label': 'OpenAI API Key'},
+                ],
+              }),
+            ];
+      addTearDown(session.dispose);
+
+      const panelWidth = 320.0;
+      const panelHeight = 520.0;
+      tester.view.physicalSize = const Size(panelWidth, panelHeight);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => ColoredBox(
+                  color: WindowTokens.body,
+                  child: SizedBox(
+                    width: panelWidth,
+                    height: panelHeight,
+                    child: AgentPane(
+                      previewSession: session,
+                      previewOwnFolder: tmp.path,
+                      previewSituation: 'Scene · 0.00s',
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      await expectLater(
+        find.byType(AgentPane),
+        matchesGoldenFile(
+          'goldens/agent_pane_sign_in_${light ? 'light' : 'dark'}.png',
+        ),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
 }

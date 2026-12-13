@@ -457,43 +457,38 @@ extension _AgentPaneChrome on _AgentPaneState {
   Widget _authTrigger(AcpChatSession talk) {
     final open = _isSignInOpen(talk);
     final disconnected = !talk.ready && !talk.starting && !talk.signingIn;
-    final String label;
+    final String? label;
     final Color dot;
-    final Color borderColor;
     final Color textColor;
     if (talk.signingIn) {
-      label = 'Signing in…';
+      label = 'Waiting';
       dot = Role.warning;
-      borderColor = Role.warning.withValues(alpha: 0.55);
-      textColor = Grey.g91;
+      textColor = Grey.g76;
     } else if (talk.starting) {
-      label = 'Connecting…';
+      label = 'Connecting';
       dot = Grey.g56;
-      borderColor = WindowTokens.line;
       textColor = Grey.g63;
     } else if (talk.needsSignIn) {
       label = 'Sign in';
       dot = Role.error;
-      borderColor = Role.error.withValues(alpha: 0.65);
       textColor = Role.error;
     } else if (disconnected) {
       label = 'Disconnected';
       dot = Role.error;
-      borderColor = Role.error.withValues(alpha: 0.65);
       textColor = Role.error;
     } else {
-      label = 'Signed in';
+      label = null;
       dot = WindowTokens.accentInk;
-      borderColor = open
-          ? WindowTokens.accentInk.withValues(alpha: 0.7)
-          : WindowTokens.line;
       textColor = open ? Grey.g95 : Grey.g76;
     }
     final locked = talk.needsSignIn || talk.signingIn;
     return Pressable(
       key: const ValueKey('agent-sign-in'),
+      tactile: true,
       tip: talk.ready
-          ? 'Account & sign-in options'
+          ? (talk.authStatusLabel.isNotEmpty
+                ? 'Signed in (${talk.authStatusLabel}) · Account options'
+                : 'Signed in · Account & sign-in options')
           : 'Sign in to ${talk.agentName}',
       onTap: locked
           ? null
@@ -505,32 +500,39 @@ extension _AgentPaneChrome on _AgentPaneState {
                 _signInOpenedAtEpoch = null;
               }
             }),
-      builder: (_, hot) => AnimatedContainer(
-        duration: Motion.dur,
-        curve: Motion.ease,
+      builder: (context, hot) => AnimatedContainer(
+        duration: Motion.durOf(context, Motion.effectsFastDur),
+        curve: Motion.curveOf(context, Motion.effectsFastCurve),
+        constraints: BoxConstraints(
+          minWidth: Shape.z(20),
+          minHeight: Shape.z(20),
+        ),
         height: Shape.z(20),
         padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
         decoration: BoxDecoration(
-          color: open || hot
+          color: (open && !locked) || hot
               ? WindowTokens.card
-              : (disconnected
-                    ? Role.error.withValues(alpha: 0.12)
-                    : WindowTokens.well),
+              : DarkGrey.transparent,
           borderRadius: Shape.round(WindowTokens.chipRadius),
-          border: Border.all(
-            color: hot && !disconnected ? Grey.g44 : borderColor,
-          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: Shape.z(5),
-              height: Shape.z(5),
+              width: Shape.z(6),
+              height: Shape.z(6),
               decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
             ),
-            SizedBox(width: Shape.s(4)),
-            Text(label, style: TextStyles.micro(hot ? Grey.g95 : textColor)),
+            if (label != null) ...[
+              SizedBox(width: Shape.s(5)),
+              Text(
+                label,
+                style: TextStyles.micro(
+                  hot && !locked ? Grey.g95 : textColor,
+                ).copyWith(fontWeight: disconnected ? FontWeight.w600 : null),
+              ),
+            ],
           ],
         ),
       ),
@@ -539,17 +541,15 @@ extension _AgentPaneChrome on _AgentPaneState {
 
   Widget _signInNoticeBanner(AcpChatSession talk, String notice) => Container(
     key: const ValueKey('agent-sign-in-notice'),
-    margin: EdgeInsets.fromLTRB(
+    padding: EdgeInsets.fromLTRB(
       WindowTokens.inset,
+      Shape.s(4),
       Shape.s(6),
-      WindowTokens.inset,
-      0,
+      Shape.s(4),
     ),
-    padding: EdgeInsets.symmetric(horizontal: Shape.s(8), vertical: Shape.s(5)),
     decoration: BoxDecoration(
       color: WindowTokens.card,
-      borderRadius: Shape.round(WindowTokens.radius),
-      border: Border.all(color: WindowTokens.accentInk.withValues(alpha: 0.55)),
+      border: Border(bottom: BorderSide(color: WindowTokens.line)),
     ),
     child: Row(
       children: [

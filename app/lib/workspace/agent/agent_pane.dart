@@ -799,71 +799,99 @@ class _AgentPaneState extends State<AgentPane> {
                     ShelfSearchField(controller: _find, hint: 'Search agents'),
                     Expanded(child: _list(talk)),
                   ] else ...[
-                    if (_isSignInOpen(talk))
-                      signInCard(
-                        context,
-                        talk,
-                        onSwitchAgent: () => setState(() {
-                          _signInOpenedAtEpoch = null;
-                          _addingThread = false;
-                          _choosing = true;
-                        }),
-                        onDismiss: talk.needsSignIn || talk.signingIn
-                            ? null
-                            : () => setState(() => _signInOpenedAtEpoch = null),
+                    if (_isSignInOpen(talk) &&
+                        talk.needsSignIn &&
+                        talk.entries.isEmpty)
+                      Expanded(
+                        child: signInCard(
+                          context,
+                          talk,
+                          icon: _sessionIcon(
+                            talk,
+                            size: Shape.z(16),
+                            color: Grey.g95,
+                          ),
+                          fullFocus: true,
+                          onSwitchAgent: () => setState(() {
+                            _signInOpenedAtEpoch = null;
+                            _addingThread = false;
+                            _choosing = true;
+                          }),
+                        ),
+                      )
+                    else ...[
+                      if (_isSignInOpen(talk))
+                        signInCard(
+                          context,
+                          talk,
+                          icon: _sessionIcon(
+                            talk,
+                            size: Shape.z(14),
+                            color: Grey.g91,
+                          ),
+                          onSwitchAgent: () => setState(() {
+                            _signInOpenedAtEpoch = null;
+                            _addingThread = false;
+                            _choosing = true;
+                          }),
+                          onDismiss: talk.needsSignIn || talk.signingIn
+                              ? null
+                              : () =>
+                                    setState(() => _signInOpenedAtEpoch = null),
+                        ),
+                      if (talk.signInNotice case final notice?
+                          when !talk.needsSignIn)
+                        _signInNoticeBanner(talk, notice),
+                      if (talk.plan.isNotEmpty) _planBar(talk.plan),
+                      Expanded(child: _conversation(talk)),
+                      if (talk.asked case final r?) _question(context, talk, r),
+                      _with(context, talk),
+                      if (talk.entries.isEmpty &&
+                          !talk.sending &&
+                          preview == null)
+                        _contextChips(context, talk),
+                      Builder(
+                        builder: (context) {
+                          final hint = preview != null
+                              ? (talk.turnMode == AgentTurnMode.talk
+                                    ? 'まずはチャットで相談（例:「この色どう？」「どう動かそう？」）'
+                                    : '例:「ここ物足りない」「この色で仕上げて」…')
+                              : composerHintFor(
+                                  WorkspaceScope.of(context, {
+                                    WorkspaceAspect.picked,
+                                    WorkspaceAspect.structure,
+                                    WorkspaceAspect.view,
+                                  }),
+                                  talk.agentName,
+                                  talkMode: talk.turnMode == AgentTurnMode.talk,
+                                );
+                          return AgentComposer(
+                            talk: talk,
+                            controller: _say,
+                            hint: hint,
+                            attachments: _attachments,
+                            attachmentSwatches: _attachmentSwatches,
+                            attachmentModes: _attachmentModes,
+                            importingReference: _importingReference,
+                            onAttach: preview == null ? _pickAttachment : () {},
+                            onRemoveAttachment: (p) => setState(() {
+                              _attachments.remove(p);
+                              _attachmentSwatches.remove(p);
+                              _attachmentModes.remove(p);
+                            }),
+                            onCycleAttachmentMode: (p) => setState(() {
+                              final cur =
+                                  _attachmentModes[p] ?? ReferenceMode.style;
+                              _attachmentModes[p] = cur.next;
+                            }),
+                            onPasteImageOrUrl: preview == null
+                                ? _pasteImageOrUrl
+                                : null,
+                            onSend: (t) => _send(talk, t),
+                          );
+                        },
                       ),
-                    if (talk.signInNotice case final notice?
-                        when !talk.needsSignIn)
-                      _signInNoticeBanner(talk, notice),
-                    if (talk.plan.isNotEmpty) _planBar(talk.plan),
-                    Expanded(child: _conversation(talk)),
-                    if (talk.asked case final r?) _question(context, talk, r),
-                    _with(context, talk),
-                    if (talk.entries.isEmpty &&
-                        !talk.sending &&
-                        preview == null)
-                      _contextChips(context, talk),
-                    Builder(
-                      builder: (context) {
-                        final hint = preview != null
-                            ? (talk.turnMode == AgentTurnMode.talk
-                                  ? 'まずはチャットで相談（例:「この色どう？」「どう動かそう？」）'
-                                  : '例:「ここ物足りない」「この色で仕上げて」…')
-                            : composerHintFor(
-                                WorkspaceScope.of(context, {
-                                  WorkspaceAspect.picked,
-                                  WorkspaceAspect.structure,
-                                  WorkspaceAspect.view,
-                                }),
-                                talk.agentName,
-                                talkMode: talk.turnMode == AgentTurnMode.talk,
-                              );
-                        return AgentComposer(
-                          talk: talk,
-                          controller: _say,
-                          hint: hint,
-                          attachments: _attachments,
-                          attachmentSwatches: _attachmentSwatches,
-                          attachmentModes: _attachmentModes,
-                          importingReference: _importingReference,
-                          onAttach: preview == null ? _pickAttachment : () {},
-                          onRemoveAttachment: (p) => setState(() {
-                            _attachments.remove(p);
-                            _attachmentSwatches.remove(p);
-                            _attachmentModes.remove(p);
-                          }),
-                          onCycleAttachmentMode: (p) => setState(() {
-                            final cur =
-                                _attachmentModes[p] ?? ReferenceMode.style;
-                            _attachmentModes[p] = cur.next;
-                          }),
-                          onPasteImageOrUrl: preview == null
-                              ? _pasteImageOrUrl
-                              : null,
-                          onSend: (t) => _send(talk, t),
-                        );
-                      },
-                    ),
+                    ],
                   ],
                 ],
               ),

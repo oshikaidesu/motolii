@@ -35,15 +35,20 @@ class AgentEntry {
   final Map<String, String> env;
 
   /// How the agent is started: directly on Windows (never `cmd /c` on untrusted args)
-  /// or via the user's login shell on POSIX with single-quoted arguments.
+  /// or via the user's login shell on POSIX with single-quoted arguments and fallback PATH dirs.
   AcpAgentConfig get config {
     if (hostIsWindows) {
       return buildWindowsAgentConfig(line, env);
     }
-    final quoted = line.map((w) => "'${w.replaceAll("'", r"'\''")}'").join(' ');
+    String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
+    final extraPath = posixFallbackPathDirs().join(':');
+    final quoted = line.map(q).join(' ');
+    final pathExport = extraPath.isEmpty
+        ? ''
+        : 'export PATH="\$PATH:${extraPath.replaceAll('"', r'\"')}"; ';
     return AcpAgentConfig(
       command: loginShell,
-      args: ['-lc', 'exec $quoted'],
+      args: ['-lc', '${pathExport}exec $quoted'],
       env: env,
     );
   }
