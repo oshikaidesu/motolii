@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 
+import 'package:motolii/storage/agent/agent_binary.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
     show readCustomAgentsFile;
 import 'package:motolii/storage/agent/agent_registry_file.dart';
@@ -24,15 +25,37 @@ class AgentEntry {
     this.method = '',
     this.installed = false,
     this.iconUrl = '',
+    this.binarySpec,
   });
   final String id, name, description, method, iconUrl;
 
-  /// True when a native binary for this agent is already present locally.
+  /// True when a native binary for this agent is already present locally (PATH or cached archive).
   final bool installed;
+
+  /// Optional downloadable binary archive metadata from `registry.json`.
+  final AgentBinarySpec? binarySpec;
 
   /// The agent's command, word by word, and its env, as the registry gives them.
   final List<String> line;
   final Map<String, String> env;
+
+  /// Ensures a registry `binary` archive is downloaded and returns a launch-ready entry.
+  Future<AgentEntry> resolveForLaunch(String ownFolder) async {
+    final spec = binarySpec;
+    if (installed || spec == null || spec.archiveUrl.isEmpty) return this;
+    final exe = await ensureAgentBinary(ownFolder, spec);
+    return AgentEntry(
+      id,
+      name,
+      [exe, ...line.skip(1)],
+      env,
+      description: description,
+      method: method,
+      installed: true,
+      iconUrl: iconUrl,
+      binarySpec: spec,
+    );
+  }
 
   /// How the agent is started: directly on Windows (never `cmd /c` on untrusted args)
   /// or via the user's login shell on POSIX with single-quoted arguments and fallback PATH dirs.
@@ -113,6 +136,7 @@ AcpAgentConfig buildWindowsAgentConfig(
 List<AgentEntry> parseAgentRegistryJson(
   String text, {
   Set<String> excludeIds = const {},
+  String ownFolder = '',
 }) {
   try {
     final decoded = jsonDecode(text);
@@ -121,8 +145,14 @@ List<AgentEntry> parseAgentRegistryJson(
     return [
       for (final a in agents)
         if (a is Map && a['distribution'] is Map)
-          if (_command(a['distribution'] as Map)
-              case (final line, final env, final method)
+          if (_command('${a['id']}', a['distribution'] as Map, ownFolder)
+              case (
+                final line,
+                final env,
+                final method,
+                final installed,
+                final binarySpec,
+              )
               when !excludeIds.contains('${a['id']}'))
             AgentEntry(
               '${a['id']}',
@@ -131,8 +161,9 @@ List<AgentEntry> parseAgentRegistryJson(
               env,
               description: '${a['description'] ?? ''}'.trim(),
               method: method,
-              installed: method == 'binary' && hostHasProgram(line.first),
+              installed: installed,
               iconUrl: a['icon'] is String ? (a['icon'] as String).trim() : '',
+              binarySpec: binarySpec,
             ),
     ];
   } catch (_) {
@@ -147,7 +178,10 @@ Future<List<AgentEntry>> agentRegistry(String ownFolder) async {
   final seenIds = {for (final a in custom) a.id};
   final text = await registryText(_registry, '$ownFolder/agents/registry.json');
   if (text == null) return custom;
-  return [...custom, ...parseAgentRegistryJson(text, excludeIds: seenIds)];
+  return [
+    ...custom,
+    ...parseAgentRegistryJson(text, excludeIds: seenIds, ownFolder: ownFolder),
+  ];
 }
 
 /// User-defined custom ACP agents from `<ownFolder>/agents/custom.json`.
@@ -179,22 +213,56 @@ List<AgentEntry> customAgents(String ownFolder) {
   return out;
 }
 
-(List<String>, Map<String, String>, String)? _command(Map d) {
+(List<String>, Map<String, String>, String, bool, AgentBinarySpec?)? _command(
+  String agentId,
+  Map d,
+  String ownFolder,
+) {
   Map<String, String> envOf(Object? env) => {
     if (env is Map)
       for (final e in env.entries) '${e.key}': '${e.value}',
   };
+  AgentBinarySpec? binSpecOf(Map p) {
+    final archive = p['archive'] is String
+        ? (p['archive'] as String).trim()
+        : '';
+    final rawCmd = p['cmd'] is String ? (p['cmd'] as String).trim() : '';
+    if (archive.isEmpty || rawCmd.isEmpty) return null;
+    final sha = p['sha256'] is String ? (p['sha256'] as String).trim() : '';
+    return AgentBinarySpec(
+      agentId: agentId,
+      archiveUrl: archive,
+      cmd: rawCmd,
+      sha256Hex: sha,
+    );
+  }
+
   if (d case {'binary': final Map b} when b[_platform] is Map) {
     final p = b[_platform] as Map;
+    final spec = binSpecOf(p);
     final cmd = '${p['cmd'] ?? ''}'.split(RegExp(r'[/\\]')).last.trim();
+    final args = _words(p['args']);
     if (cmd.isNotEmpty) {
-      final line = [cmd, ..._words(p['args'])];
-      if (!line.any(_controlChars.hasMatch) && hostHasProgram(line.first)) {
-        return (line, envOf(p['env']), 'binary');
+      final pathLine = [cmd, ...args];
+      if (!pathLine.any(_controlChars.hasMatch) && hostHasProgram(cmd)) {
+        return (pathLine, envOf(p['env']), 'binary', true, spec);
+      }
+      if (spec != null && ownFolder.isNotEmpty) {
+        if (cachedAgentBinaryPath(ownFolder, spec) case final cached?) {
+          final cachedLine = [cached, ...args];
+          if (!cachedLine.any(_controlChars.hasMatch)) {
+            return (cachedLine, envOf(p['env']), 'binary', true, spec);
+          }
+        }
       }
     }
   }
-  final (List<String> line, Object? env, String method) = switch (d) {
+  final (
+    List<String> line,
+    Object? env,
+    String method,
+    AgentBinarySpec? spec,
+  ) = switch (d) {
     {'npx': final Map n}
         when n['package'] is String &&
             (n['package'] as String).trim().isNotEmpty &&
@@ -203,6 +271,7 @@ List<AgentEntry> customAgents(String ownFolder) {
         ['npx', '-y', (n['package'] as String).trim(), ..._words(n['args'])],
         n['env'],
         'npx',
+        null,
       ),
     {'uvx': final Map u}
         when u['package'] is String &&
@@ -212,6 +281,7 @@ List<AgentEntry> customAgents(String ownFolder) {
         ['uvx', (u['package'] as String).trim(), ..._words(u['args'])],
         u['env'],
         'uvx',
+        null,
       ),
     {'binary': final Map b} when b[_platform] is Map => (
       [
@@ -223,13 +293,14 @@ List<AgentEntry> customAgents(String ownFolder) {
       ],
       (b[_platform] as Map)['env'],
       'binary',
+      binSpecOf(b[_platform] as Map),
     ),
-    _ => (const <String>[], null, ''),
+    _ => (const <String>[], null, '', null),
   };
   if (line.isEmpty || line.first.isEmpty || line.any(_controlChars.hasMatch)) {
     return null;
   }
-  return (line, envOf(env), method);
+  return (line, envOf(env), method, false, spec);
 }
 
 List<String> _words(Object? args) => [

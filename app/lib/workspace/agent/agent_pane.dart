@@ -216,6 +216,8 @@ class _AgentPaneState extends State<AgentPane> {
   var _choosing = false;
   var _addingThread = false;
   int? _signInOpenedAtEpoch;
+  String? _installingAgentId;
+  String? _installError;
   var _importingReference = false;
 
   bool _isSignInOpen(AcpChatSession talk) =>
@@ -420,6 +422,7 @@ class _AgentPaneState extends State<AgentPane> {
   }
 
   Future<void> _choose(AgentEntry a) async {
+    if (_installingAgentId != null) return;
     final active = _currentTalk();
     if (!_addingThread &&
         active != null &&
@@ -427,10 +430,29 @@ class _AgentPaneState extends State<AgentPane> {
       setState(() => _choosing = false);
       return;
     }
+    var launchEntry = a;
+    if (!a.installed && a.binarySpec != null) {
+      setState(() {
+        _installingAgentId = a.id;
+        _installError = null;
+      });
+      try {
+        launchEntry = await a.resolveForLaunch(ownFolder());
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _installingAgentId = null;
+          _installError = '$e';
+        });
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _installingAgentId = null);
+    }
     final ws = WorkspaceScope.read(context);
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);
     if (!mounted) return;
-    final c = a.config;
+    final c = launchEntry.config;
     final extraDirs = <String>[
       if (ws.documentFolder case final df? when df.isNotEmpty) df,
       shelvesFolder(),
@@ -438,7 +460,7 @@ class _AgentPaneState extends State<AgentPane> {
     late final AcpChatSession session;
     session =
         AcpChatSession(
-            a.name,
+            launchEntry.name,
             AcpAgentConfig(
               command: c.command,
               args: c.args,
@@ -446,8 +468,8 @@ class _AgentPaneState extends State<AgentPane> {
               workingDirectory: ownFolder(),
             ),
             ownFolder(),
-            line: a.line,
-            env: a.env,
+            line: launchEntry.line,
+            env: launchEntry.env,
             mcpServers: [?mcp],
             additionalDirectories: extraDirs,
           )
@@ -796,6 +818,21 @@ class _AgentPaneState extends State<AgentPane> {
                   if (sessions.length > 1 && !listing) _sessionBar(sessions),
                   if (listing) ...[
                     if (talk == null) _intro(choose: true),
+                    if (_installError case final err?)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          WindowTokens.inset,
+                          0,
+                          WindowTokens.inset,
+                          Shape.s(4),
+                        ),
+                        child: Text(
+                          err,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyles.micro(Role.error),
+                        ),
+                      ),
                     ShelfSearchField(controller: _find, hint: 'Search agents'),
                     Expanded(child: _list(talk)),
                   ] else ...[

@@ -15,9 +15,20 @@ import 'package:motolii/storage/agent/agent_files.dart'
         tryFileUriToPath,
         writeAgentTextFile;
 import 'package:motolii/storage/io/host_platform.dart' show isRooted, slashed;
+import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
+import 'package:motolii/workspace/agent/agent_login_terminal.dart'
+    show extractSignInUrl;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 part 'acp_chat_auth.dart';
+
+/// Active embedded PTY sign-in request rendered inline inside the ACP panel.
+typedef TerminalAuthRequest = ({
+  SignInWay way,
+  List<String> words,
+  Map<String, String> env,
+  int gen,
+});
 
 /// Who said a line of the conversation.
 enum Said { you, agent, thought, tool, error }
@@ -161,8 +172,10 @@ class AcpChatSession extends ChangeNotifier {
   var supportsLogout = false;
   var authStatusLabel = '';
   var signInWhy = '';
+  String? signInUrl;
   String? signInNotice;
   SignInWay? signingInWay;
+  TerminalAuthRequest? activeTerminalAuth;
   var signInSuccessCount = 0;
   bool _reportedUnauthenticated = false;
 
@@ -460,6 +473,8 @@ class AcpChatSession extends ChangeNotifier {
     if (!fromSignIn) {
       _signInGen++;
       signingIn = false;
+      signingInWay = null;
+      activeTerminalAuth = null;
     }
     starting = true;
     sending = false;
@@ -468,6 +483,7 @@ class AcpChatSession extends ChangeNotifier {
     authStatusLabel = '';
     supportsLogout = false;
     signInWhy = '';
+    signInUrl = null;
     signInNotice = null;
     ways = const [];
     _cancelAllPermissions(notify: false);
@@ -507,40 +523,6 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   bool get ready => !starting && _session != null && !needsSignIn;
-
-  /// Opens the session; an agent that wants sign-in first answers auth_required, and the pane offers its ways.
-  Future<void> _open() async {
-    final client = _client;
-    if (client == null) return;
-    try {
-      final session = await client.client.newSession(
-        NewSessionRequest(
-          cwd: folder,
-          additionalDirectories: additionalDirectories,
-          mcpServers: mcpServers,
-        ),
-      );
-      if (_disposed || !identical(_client, client)) return;
-      _session = session.sessionId;
-      options = session.configOptions;
-      modes = session.modes;
-      if (!_reportedUnauthenticated) {
-        needsSignIn = false;
-        signInWhy = '';
-      }
-      entries.removeWhere((e) => e.who == Said.error);
-    } on RpcError catch (e) {
-      if (_disposed || !identical(_client, client)) return;
-      final reason = _rpcErrorReason(e);
-      if (e.code != ErrorCode.authRequired.code &&
-          !_looksLikeAuthFailure(reason)) {
-        rethrow;
-      }
-      needsSignIn = true;
-      signInNotice = null;
-      signInWhy = reason;
-    }
-  }
 
   /// Sends [text] with [more] (such as the selected layer's files), noted on the
   /// line as [note] and visually displaying any attached [visuals] + [stagePreviewPath].

@@ -3,13 +3,15 @@
 // auth_required (-32000). A `terminal` way is the agent's own command run again with the way's args and env, in a
 // terminal, where the person signs in; exit status 0 is success. An `env_var` way collects session-only variables
 // (kept in memory, never written to disk) and restarts the agent with them. Any other way runs `authenticate`.
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent/sign_in_script.dart';
+import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -17,6 +19,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
     show DisclosureTriangle;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
+import 'package:motolii/workspace/agent/agent_login_terminal.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
 
 /// One way to sign in, as the agent sent it in authMethods.
@@ -100,33 +103,12 @@ class SignInWay {
   final Map<String, String> env;
   final List<({String name, String label, bool optional})> envVars;
 
-  /// Full argv executed in Terminal (using [command] when declared, else [agentLine]).
+  /// Full argv executed in the embedded PTY terminal (using [command] when declared, else [agentLine]).
   List<String> resolvedTerminalWords(List<String> agentLine) {
     final base = command != null ? <String>[command!] : agentLine;
     if (base.isEmpty) return const [];
     return [...base, ...args];
   }
-}
-
-/// Runs [way]'s terminal sign-in command with [way]'s paired args and env in the system's terminal, and gives its exit
-/// status once it ends: null if the terminal could not be opened, or once [waiting] says no one waits any more (the
-/// window was closed before it ended).
-Future<int?> signInInTerminal(
-  List<String> line,
-  Map<String, String> env,
-  SignInWay way,
-  String folder,
-  bool Function() waiting,
-) {
-  final words = way.resolvedTerminalWords(line);
-  if (words.isEmpty) return Future<int?>.value(null);
-  return runSignInScript(
-    id: way.id,
-    words: words,
-    env: {...env, ...way.env},
-    folder: folder,
-    waiting: waiting,
-  );
 }
 
 /// The pane's sign-in surface while the agent waits for authentication or the
@@ -312,6 +294,8 @@ class _SignInCardState extends State<_SignInCard> {
         !talk.signingIn &&
         talk.signInWhy.isNotEmpty &&
         !(talk.needsSignIn && _isGenericAuthPrompt(talk.signInWhy));
+    final signInUrl = !talk.signingIn ? talk.signInUrl : null;
+    final activeTerm = talk.activeTerminalAuth;
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -332,8 +316,48 @@ class _SignInCardState extends State<_SignInCard> {
             style: TextStyles.micro(Role.error).copyWith(height: 1.4),
           ),
         ],
+        if (signInUrl != null) ...[
+          SizedBox(height: Shape.s(8)),
+          _actionButton(
+            context,
+            label: 'Open Login Page ↗',
+            detail: signInUrl,
+            monoDetail: true,
+            copyWords: [signInUrl],
+            primary: true,
+            bottomGap: 4,
+            onTap: () => unawaited(openInHost(signInUrl)),
+          ),
+        ],
         SizedBox(height: Shape.s(12)),
-        if (talk.signingIn)
+        if (activeTerm != null) ...[
+          AgentLoginTerminal(
+            key: ValueKey('agent-login-term-${activeTerm.gen}'),
+            words: activeTerm.words,
+            env: activeTerm.env,
+            folder: talk.folder,
+            title: _shortCommandLabel(activeTerm.words),
+            copied: _copiedCmd == _formatShellWords(activeTerm.words),
+            onCopyCommand: () => _copyCommand(activeTerm.words),
+            onCancel: talk.stopSignIn,
+            onComplete: (code, url) => talk.finishTerminalSignIn(
+              activeTerm.gen,
+              code,
+              detectedUrl: url,
+            ),
+          ),
+          SizedBox(height: Shape.s(8)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: Shape.s(14),
+              children: [
+                _quietLink('Cancel', talk.stopSignIn),
+                _quietLink('Retry', () => talk.retry()),
+              ],
+            ),
+          ),
+        ] else if (talk.signingIn)
           _waitingSection(context, talk)
         else ...[
           for (final (i, w) in talk.ways.indexed)
@@ -341,7 +365,9 @@ class _SignInCardState extends State<_SignInCard> {
               context,
               talk,
               w,
-              primary: i == primaryIdx || (!hasNonEnvWay && i == 0),
+              primary:
+                  signInUrl == null &&
+                  (i == primaryIdx || (!hasNonEnvWay && i == 0)),
               collapsibleEnv: hasNonEnvWay && w.envVars.isNotEmpty,
             ),
           if ((talk.ways.isEmpty ||
@@ -354,7 +380,7 @@ class _SignInCardState extends State<_SignInCard> {
               detail: _shortCommandLabel(talk.terminalFallbackWords),
               monoDetail: true,
               copyWords: talk.terminalFallbackWords,
-              primary: talk.ways.isEmpty,
+              primary: talk.ways.isEmpty && signInUrl == null,
               onTap: talk.starting ? null : talk.signInWithTerminalFallback,
             ),
           SizedBox(height: Shape.s(4)),
@@ -375,7 +401,9 @@ class _SignInCardState extends State<_SignInCard> {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: Shape.z(340)),
+            constraints: BoxConstraints(
+              maxWidth: Shape.z(activeTerm != null ? 520 : 340),
+            ),
             child: body,
           ),
         ),

@@ -17,6 +17,8 @@ import 'package:motolii/widgets/primitives/controls.dart' show IconPress;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
+import 'package:motolii/workspace/agent/agent_login_terminal.dart'
+    show extractSignInUrl;
 import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show SignInWay;
@@ -1075,5 +1077,104 @@ for line in sys.stdin:
         await tester.pump();
       },
     );
+
+    test('extractSignInUrl strips ANSI codes and extracts OAuth URLs from agent errors and PTY output', () {
+      expect(
+        extractSignInUrl(
+          'Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl?challenge=abc&mode=login.',
+        ),
+        'https://cursor.com/loginDeepControl?challenge=abc&mode=login',
+      );
+      expect(
+        extractSignInUrl(
+          '\x1B[36mOpen this link:\x1B[0m https://claude.ai/oauth/authorize?code=123\r\n',
+        ),
+        'https://claude.ai/oauth/authorize?code=123',
+      );
+      expect(extractSignInUrl('http://insecure.example.com/login'), isNull);
+    });
+
+    test('terminal auth method opens embedded PTY request instead of external terminal script, and stopSignIn clears it', () async {
+      final session = AcpChatSession(
+        'Claude Agent',
+        const AcpAgentConfig(command: 'echo'),
+        Directory.systemTemp.path,
+        line: const ['npx', '-y', '@agentclientprotocol/claude-agent-acp'],
+      )..starting = false;
+      addTearDown(session.dispose);
+
+      final way = SignInWay({
+        'id': 'claude-login',
+        'name': 'Log in with Claude',
+        'type': 'terminal',
+        'args': ['--cli'],
+        '_meta': {
+          'terminal-auth': {
+            'command': '/usr/local/bin/node',
+            'args': ['/opt/claude/bin/claude-agent-acp', '--cli'],
+          },
+        },
+      });
+      await session.signIn(way);
+      expect(session.signingIn, isTrue);
+      expect(session.activeTerminalAuth, isNotNull);
+      expect(session.activeTerminalAuth!.words, [
+        '/usr/local/bin/node',
+        '/opt/claude/bin/claude-agent-acp',
+        '--cli',
+      ]);
+      session.stopSignIn();
+      expect(session.signingIn, isFalse);
+      expect(session.activeTerminalAuth, isNull);
+    });
+
+    test('parseAgentRegistryJson preserves binary archive spec and detects cached binaries', () {
+      final raw = '''
+        {
+          "agents": [
+            {
+              "id": "demo-bin",
+              "name": "Demo Binary",
+              "distribution": {
+                "binary": {
+                  "darwin-aarch64": {
+                    "archive": "https://example.com/demo.tar.gz",
+                    "cmd": "./demo-bin-unlikely-in-path",
+                    "args": ["acp"],
+                    "sha256": "deadbeef"
+                  },
+                  "darwin-x86_64": {
+                    "archive": "https://example.com/demo.tar.gz",
+                    "cmd": "./demo-bin-unlikely-in-path",
+                    "args": ["acp"],
+                    "sha256": "deadbeef"
+                  },
+                  "linux-x86_64": {
+                    "archive": "https://example.com/demo.tar.gz",
+                    "cmd": "./demo-bin-unlikely-in-path",
+                    "args": ["acp"],
+                    "sha256": "deadbeef"
+                  },
+                  "windows-x86_64": {
+                    "archive": "https://example.com/demo.zip",
+                    "cmd": "./demo-bin-unlikely-in-path.exe",
+                    "args": ["acp"],
+                    "sha256": "deadbeef"
+                  }
+                }
+              }
+            }
+          ]
+        }
+        ''';
+      final entries = parseAgentRegistryJson(raw);
+      expect(entries, hasLength(1));
+      expect(entries.first.binarySpec, isNotNull);
+      expect(
+        entries.first.binarySpec!.archiveUrl,
+        startsWith('https://example.com/demo.'),
+      );
+      expect(entries.first.binarySpec!.sha256Hex, 'deadbeef');
+    });
   });
 }

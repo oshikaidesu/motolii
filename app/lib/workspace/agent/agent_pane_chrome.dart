@@ -760,7 +760,14 @@ extension _AgentPaneChrome on _AgentPaneState {
                   ],
                 ),
               ),
-              if (active) ...[
+              if (_installingAgentId == a.id) ...[
+                SizedBox(width: Shape.s(8)),
+                Text(
+                  'Installing…',
+                  style: TextStyles.micro(WindowTokens.accentInk)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ] else if (active) ...[
                 SizedBox(width: Shape.s(8)),
                 Glyph(
                   AppGlyphs.check,
@@ -773,7 +780,7 @@ extension _AgentPaneChrome on _AgentPaneState {
               ] else if (!a.installed && hot) ...[
                 SizedBox(width: Shape.s(8)),
                 Text(
-                  'Connect',
+                  a.binarySpec != null ? 'Install' : 'Connect',
                   style: TextStyles.micro(Grey.g63)
                       .copyWith(fontWeight: FontWeight.w500),
                 ),
