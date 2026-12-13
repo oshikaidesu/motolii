@@ -269,8 +269,8 @@ List<Widget> settingsPageSections({
             ),
           ),
           toggleRow(
-            'Auto-translate Guides',
-            subtitle: 'Translate effect and expression guides offline when written in another language',
+            'Auto-translate',
+            subtitle: 'Translate effect guides and agent thinking offline when written in another language',
             value: WindowFile.autoTranslate,
             onToggle: (v) {
               WindowFile.autoTranslate = v;

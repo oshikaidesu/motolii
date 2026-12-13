@@ -20,7 +20,6 @@ import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_svg/flutter_svg.dart' show SvgPicture, SvgTheme;
-import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -60,6 +59,8 @@ import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';
 import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
+import 'package:motolii/workspace/agent/agent_thought_card.dart'
+    show AgentThoughtCard;
 import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
@@ -572,7 +573,6 @@ class _AgentPaneState extends State<AgentPane> {
   Future<void> _send(AcpChatSession talk, String rawText) async {
     final trimmed = rawText.trim();
     if (!talk.ready ||
-        talk.sending ||
         _sendingPending ||
         _importingReference ||
         (trimmed.isEmpty && _attachments.isEmpty)) {
@@ -614,6 +614,10 @@ class _AgentPaneState extends State<AgentPane> {
       });
     }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
+    if (talk.sending && attachments.isEmpty) {
+      await talk.steerOrQueue(text, note: situationSummary(ws));
+      return;
+    }
     final isTalk = talk.turnMode == AgentTurnMode.talk;
     MotoliiMcpBridge.instance.attach(ws);
     _syncMcpFor(talk);
@@ -649,103 +653,109 @@ class _AgentPaneState extends State<AgentPane> {
       }
     }
     final originDoc = ws.document;
-    talk.settled = ({required bool turnEnded}) {
-      if (isTalk || !mounted || ws.document != originDoc) return;
-      // Apply ops.json only once at turn end (never mid-turn on incremental edits,
-      // which previously duplicated `add` layers across repeated file writes).
-      if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
-        opsSeen = time(opsFile);
-        try {
-          final raw = readTextNow(opsFile);
-          if (raw != opsAppliedRaw) {
-            opsAppliedRaw = raw;
-            final parsed = parsePanelOpsJson(raw);
-            if (parsed.error != null) {
-              writeText(
-                opsResultFile,
-                jsonEncode({'ok': false, 'error': parsed.error}),
-              );
-              talk.tell('ops.json error: ${parsed.error}');
-            } else if (parsed.ops.isNotEmpty) {
-              for (final o in parsed.ops) {
-                if (o.op == 'fx' && o.file.isNotEmpty) {
-                  opsOwnedFiles.add(o.file);
-                  seen[o.file] = time(o.file);
-                }
-              }
-              applyPanelOpsAsync(ws, parsed.ops).then((res) {
-                final done = res.ok, why = res.error;
-                final fps = ws.composition.frameRate > 0
-                    ? ws.composition.frameRate
-                    : 60;
+    if (!talk.sending) {
+      talk.settled = ({required bool turnEnded}) {
+        if (talk.turnMode == AgentTurnMode.talk ||
+            !mounted ||
+            ws.document != originDoc) {
+          return;
+        }
+        // Apply ops.json only once at turn end (never mid-turn on incremental edits,
+        // which previously duplicated `add` layers across repeated file writes).
+        if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
+          opsSeen = time(opsFile);
+          try {
+            final raw = readTextNow(opsFile);
+            if (raw != opsAppliedRaw) {
+              opsAppliedRaw = raw;
+              final parsed = parsePanelOpsJson(raw);
+              if (parsed.error != null) {
                 writeText(
                   opsResultFile,
-                  jsonEncode({
-                    'ok': done,
-                    'applied': done ? parsed.ops.length : 0,
-                    if (res.created.isNotEmpty) 'created': res.created,
-                    if (!done)
-                      'error': why.trim().isEmpty
-                          ? 'Operation refused by engine (undo group rolled back).'
-                          : why.trim(),
-                    'layerCount': ws.layers.length,
-                    'frame': ws.frame,
-                    'time': ws.frame / fps,
-                  }),
+                  jsonEncode({'ok': false, 'error': parsed.error}),
                 );
-                if (!done) {
-                  talk.tell(
-                    'ops.json refused (all ops rolled back): '
-                    '${why.trim().isEmpty ? 'invalid property or value' : why.trim()}',
+                talk.tell('ops.json error: ${parsed.error}');
+              } else if (parsed.ops.isNotEmpty) {
+                for (final o in parsed.ops) {
+                  if (o.op == 'fx' && o.file.isNotEmpty) {
+                    opsOwnedFiles.add(o.file);
+                    seen[o.file] = time(o.file);
+                  }
+                }
+                applyPanelOpsAsync(ws, parsed.ops).then((res) {
+                  final done = res.ok, why = res.error;
+                  final fps = ws.composition.frameRate > 0
+                      ? ws.composition.frameRate
+                      : 60;
+                  writeText(
+                    opsResultFile,
+                    jsonEncode({
+                      'ok': done,
+                      'applied': done ? parsed.ops.length : 0,
+                      if (res.created.isNotEmpty) 'created': res.created,
+                      if (!done)
+                        'error': why.trim().isEmpty
+                            ? 'Operation refused by engine (undo group rolled back).'
+                            : why.trim(),
+                      'layerCount': ws.layers.length,
+                      'frame': ws.frame,
+                      'time': ws.frame / fps,
+                    }),
                   );
-                  return;
-                }
-                if (parsed.notice != null && parsed.notice!.isNotEmpty) {
-                  ws.notice = parsed.notice;
-                }
-                if (!mounted) return;
-                Future<void>.delayed(const Duration(milliseconds: 120), () {
+                  if (!done) {
+                    talk.tell(
+                      'ops.json refused (all ops rolled back): '
+                      '${why.trim().isEmpty ? 'invalid property or value' : why.trim()}',
+                    );
+                    return;
+                  }
+                  if (parsed.notice != null && parsed.notice!.isNotEmpty) {
+                    ws.notice = parsed.notice;
+                  }
                   if (!mounted) return;
-                  writeAgentSceneSnapshot(ws, fresh);
-                  seen[sceneFile] = time(sceneFile);
-                  seen[stageFile] = time(stageFile);
+                  Future<void>.delayed(const Duration(milliseconds: 120), () {
+                    if (!mounted) return;
+                    writeAgentSceneSnapshot(ws, fresh);
+                    seen[sceneFile] = time(sceneFile);
+                    seen[stageFile] = time(stageFile);
+                  });
                 });
-              });
+              }
             }
+          } catch (e) {
+            talk.tell('ops.json could not be read: $e');
           }
-        } catch (e) {
-          talk.tell('ops.json could not be read: $e');
         }
-      }
-      for (final f in filesIn(fresh)) {
-        if (f == opsFile ||
-            f == opsResultFile ||
-            f == sceneFile ||
-            f == stageFile) {
-          continue;
+        for (final f in filesIn(fresh)) {
+          if (f == opsFile ||
+              f == opsResultFile ||
+              f == sceneFile ||
+              f == stageFile) {
+            continue;
+          }
+          if (opsOwnedFiles.contains(f)) continue;
+          if (!seen.containsKey(f)) {
+            seen[f] = time(f);
+            _handleNewFile(ws, talk, code != null, f);
+          }
         }
-        if (opsOwnedFiles.contains(f)) continue;
-        if (!seen.containsKey(f)) {
-          seen[f] = time(f);
-          _handleNewFile(ws, talk, code != null, f);
+        for (final f in seen.keys.toList()) {
+          if (f == sceneFile ||
+              f == stageFile ||
+              f == opsFile ||
+              f == opsResultFile) {
+            continue;
+          }
+          if (time(f) case final t when t != seen[f]) {
+            seen[f] = t;
+            _read(ws, talk, f);
+          }
         }
-      }
-      for (final f in seen.keys.toList()) {
-        if (f == sceneFile ||
-            f == stageFile ||
-            f == opsFile ||
-            f == opsResultFile) {
-          continue;
-        }
-        if (time(f) case final t when t != seen[f]) {
-          seen[f] = t;
-          _read(ws, talk, f);
-        }
-      }
-      // Refresh shelf metadata cache so newly written `meta.yaml` guides show up immediately.
-      clearShelfMetaCache();
-      ws.reread();
-    };
+        // Refresh shelf metadata cache so newly written `meta.yaml` guides show up immediately.
+        clearShelfMetaCache();
+        ws.reread();
+      };
+    }
     String? stagePreviewPath;
     for (final b in more) {
       if (b is ImageContent && b.uri != null && b.uri!.endsWith('/stage.png')) {
@@ -769,53 +779,12 @@ class _AgentPaneState extends State<AgentPane> {
           swatches: swatchesSnap[p] ?? const <int>[],
         ),
     ];
-    talk.send(
+    await talk.steerOrQueue(
       text,
       more: more,
       note: situationSummary(ws),
       visuals: userVisuals,
       stagePreviewPath: stagePreviewPath,
-    );
-  }
-
-  /// Handles a newly written file without mis-attaching `.ui.js` cards or Vism panels.
-  void _handleNewFile(
-    WorkspaceController ws,
-    AcpChatSession talk,
-    bool hasLayer,
-    String file,
-  ) {
-    if (file.endsWith('.ui.js') || file.endsWith('.way')) {
-      reloadAgentShelves(ws);
-      return;
-    }
-    if (file.contains('/panels/') && file.endsWith('.js')) {
-      openVismPanelInDock(ws, path: file);
-      ws.reread();
-      return;
-    }
-    if (hasLayer) _put(ws, talk, file);
-  }
-
-  /// Puts a new file the agent wrote on the selected layer, as the Effects shelf puts an empty one (empty_effect.dart).
-  void _put(WorkspaceController ws, AcpChatSession talk, String file) {
-    final isPack = file.endsWith('/vism.json') || file == 'vism.json';
-    if (!isPack &&
-        !RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
-            .hasMatch(file)) {
-      return;
-    }
-    putEffectFile(
-      ws,
-      file,
-      expression: !isPack && (file.endsWith('.js') || file.endsWith('.css')),
-      told: (why) {
-        if (why.isNotEmpty) {
-          talk.tell(
-            '${file.split('/').last} was not put on the layer: ${why.trim()}',
-          );
-        }
-      },
     );
   }
 
@@ -973,24 +942,4 @@ class _AgentPaneState extends State<AgentPane> {
   }
 
   void _refresh(VoidCallback fn) => setState(fn);
-
-  /// Has the engine read a file the agent wrote, including `.ui.js` cards and Vism panels.
-  void _read(WorkspaceController ws, AcpChatSession talk, String file) {
-    if (file.endsWith('.ui.js') ||
-        file.endsWith('.way') ||
-        (file.contains('/panels/') && file.endsWith('.js'))) {
-      reloadAgentShelves(ws);
-      return;
-    }
-    if (!RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
-        .hasMatch(file)) {
-      return;
-    }
-    readCodeFile(ws, file, (done, why) {
-      if (!done) {
-        talk.tell('${file.split('/').last} does not run: ${why.trim()}');
-      }
-      ws.reread();
-    });
-  }
 }

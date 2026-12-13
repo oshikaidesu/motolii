@@ -108,12 +108,17 @@ class _AgentComposerState extends State<AgentComposer> {
   Widget build(BuildContext context) {
     final talk = widget.talk;
     final hint = talk.ready
-        ? (widget.hint ?? 'Ask ${talk.agentName}')
+        ? (talk.sending
+              ? (talk.supportsSteering
+                    ? 'Steer ${talk.agentName} without stopping…'
+                    : 'Queue follow-up message…')
+              : (widget.hint ?? 'Ask ${talk.agentName}'))
         : talk.needsSignIn
         ? 'Sign in above, then ask'
         : talk.starting
         ? 'Starting ${talk.agentName}'
         : 'Not started';
+    final hasQueued = talk.queuedPrompts.isNotEmpty;
     final hasTray = widget.attachments.isNotEmpty || widget.importingReference;
     return TapRegion(
       onTapOutside: (_) {
@@ -146,6 +151,10 @@ class _AgentComposerState extends State<AgentComposer> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (hasQueued) ...[
+                _queuedTray(talk),
+                SizedBox(height: Shape.s(6)),
+              ],
               if (hasTray) ...[_attachmentTray(), SizedBox(height: Shape.s(7))],
               // Shift-Enter inserts a newline; Cmd/Ctrl+V pastes clipboard images/URLs as references.
               Shortcuts(
@@ -249,6 +258,88 @@ class _AgentComposerState extends State<AgentComposer> {
       ),
     );
   }
+
+  Widget _queuedTray(AcpChatSession talk) => Container(
+    key: const ValueKey('agent-queued-tray'),
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(7), vertical: Shape.s(5)),
+    decoration: BoxDecoration(
+      color: WindowTokens.well,
+      borderRadius: Shape.round(WindowTokens.radius + 1),
+      border: Border.all(color: WindowTokens.line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Queued (${talk.queuedPrompts.length})',
+              style: TextStyles.micro(Grey.g63)
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+            const Spacer(),
+            Text(
+              talk.sending ? 'Sends next' : 'Paused',
+              style: TextStyles.micro(Grey.g44),
+            ),
+          ],
+        ),
+        for (final item in talk.queuedPrompts) ...[
+          SizedBox(height: Shape.s(4)),
+          Row(
+            children: [
+              Container(
+                width: Shape.z(4),
+                height: Shape.z(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: talk.sending ? Accent.fill : Grey.g56,
+                ),
+              ),
+              SizedBox(width: Shape.s(5)),
+              Expanded(
+                child: Text(
+                  item.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(Grey.g91),
+                ),
+              ),
+              if (!talk.sending) ...[
+                SizedBox(width: Shape.s(4)),
+                Pressable(
+                  key: ValueKey('agent-queue-send-${item.id}'),
+                  onTap: () => talk.sendQueuedNow(item.id),
+                  cursor: SystemMouseCursors.click,
+                  builder: (_, h) => Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
+                    child: Text(
+                      '↑',
+                      style: TextStyles.micro(h ? Grey.g100 : Accent.ink),
+                    ),
+                  ),
+                ),
+              ],
+              SizedBox(width: Shape.s(2)),
+              Pressable(
+                key: ValueKey('agent-queue-remove-${item.id}'),
+                onTap: () => talk.removeQueued(item.id),
+                cursor: SystemMouseCursors.click,
+                builder: (_, h) => Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
+                  child: Text(
+                    '×',
+                    style: TextStyles.micro(h ? Grey.g100 : Grey.g56),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
 
   Widget _attachmentTray() => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
@@ -472,43 +563,74 @@ class _AgentComposerState extends State<AgentComposer> {
     c.value = c.value.replaced(sel, text);
   }
 
-  /// Send, or Stop while the agent works: a round button at the end of the row.
+  /// Send while idle; while working, keeps Stop reachable alongside live Steer / Queue send.
   Widget _button(AcpChatSession talk) {
     final working = talk.sending;
     final hasInput =
         widget.controller.text.trim().isNotEmpty ||
         widget.attachments.isNotEmpty;
-    final can =
-        working || (talk.ready && !widget.importingReference && hasInput);
-    return Pressable(
-      onTap: !can ? null : (working ? talk.stop : _send),
-      cursor: can ? SystemMouseCursors.click : MouseCursor.defer,
+    final canSend = talk.ready && !widget.importingReference && hasInput;
+    Widget sendCircle({required Key key, required bool enabled}) => Pressable(
+      key: key,
+      onTap: enabled ? _send : null,
+      cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
       builder: (context, h) => Container(
         width: Shape.z(24),
         height: Shape.z(24),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: !can
+          color: !enabled
               ? Grey.g26
-              : working
-              ? (h ? Role.error : WindowTokens.raised)
               : (h ? WindowTokens.accentHot : WindowTokens.accent),
-          border: working ? Border.all(color: Role.error) : null,
         ),
         child: Text(
-          working ? '■' : '↑',
+          '↑',
           style: TextStyles.name(
-            !can
-                ? Grey.g56
-                : working
-                ? (h ? Grey.g100 : Role.error)
-                : WindowTokens.onAccent,
+            !enabled ? Grey.g56 : WindowTokens.onAccent,
             11.5,
             FontWeight.w700,
           ),
         ),
       ),
+    );
+    if (!working) {
+      return sendCircle(
+        key: const ValueKey('agent-send-btn'),
+        enabled: canSend,
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (canSend) ...[
+          sendCircle(key: const ValueKey('agent-steer-btn'), enabled: true),
+          SizedBox(width: Shape.s(5)),
+        ],
+        Pressable(
+          key: const ValueKey('agent-stop-btn'),
+          onTap: talk.stop,
+          cursor: SystemMouseCursors.click,
+          builder: (context, h) => Container(
+            width: Shape.z(24),
+            height: Shape.z(24),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: h ? Role.error : WindowTokens.raised,
+              border: Border.all(color: Role.error),
+            ),
+            child: Text(
+              '■',
+              style: TextStyles.name(
+                h ? Grey.g100 : Role.error,
+                11.5,
+                FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

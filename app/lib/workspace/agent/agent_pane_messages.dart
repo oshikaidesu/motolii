@@ -38,48 +38,19 @@ extension _AgentPaneMessages on _AgentPaneState {
   Widget _line(AcpChatSession talk, int index, Entry e) => switch (e.who) {
     Said.you => _userBubble(e),
     Said.agent => _agentReply(talk, index, e),
-    Said.thought => Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(8),
-        vertical: Shape.s(5),
-      ),
-      decoration: BoxDecoration(
-        color: WindowTokens.well,
-        borderRadius: Shape.round(WindowTokens.radius + 1),
-        border: Border.all(color: WindowTokens.line),
-      ),
-      child: NakedDisclosure(
-        expanded: _expandedThoughts.contains((identityHashCode(talk), index)),
-        onExpandedChanged: (open) => _refresh(() {
-          final key = (identityHashCode(talk), index);
-          if (open) {
-            _expandedThoughts.add(key);
-          } else {
-            _expandedThoughts.remove(key);
-          }
-        }),
-        enableFeedback: false,
-        builder: (_, state, _) => Row(
-          children: [
-            DisclosureTriangle(
-              open: state.isExpanded,
-              color: state.isHovered ? Grey.g91 : Grey.g56,
-            ),
-            SizedBox(width: Shape.s(4)),
-            Text(
-              'Thinking',
-              style: TextStyles.micro(state.isHovered ? Grey.g91 : Grey.g56),
-            ),
-          ],
-        ),
-        panel: Padding(
-          padding: EdgeInsets.only(top: Shape.s(5)),
-          child: Text(
-            e.text,
-            style: TextStyles.micro(Grey.g63).copyWith(height: 1.45),
-          ),
-        ),
-      ),
+    Said.thought => AgentThoughtCard(
+      key: ValueKey('agent-thought-${identityHashCode(talk)}-$index'),
+      text: e.text,
+      streaming: talk.sending && index == talk.entries.length - 1,
+      expanded: _expandedThoughts.contains((identityHashCode(talk), index)),
+      onExpandedChanged: (open) => _refresh(() {
+        final key = (identityHashCode(talk), index);
+        if (open) {
+          _expandedThoughts.add(key);
+        } else {
+          _expandedThoughts.remove(key);
+        }
+      }),
     ),
     Said.tool => _toolCard(talk, index, e),
     Said.error => Container(
@@ -544,5 +515,66 @@ extension _AgentPaneMessages on _AgentPaneState {
       blockquotePadding: EdgeInsets.all(Shape.s(7)),
       blockSpacing: Shape.s(6),
     );
+  }
+
+  /// Handles a newly written file without mis-attaching `.ui.js` cards or Vism panels.
+  void _handleNewFile(
+    WorkspaceController ws,
+    AcpChatSession talk,
+    bool hasLayer,
+    String file,
+  ) {
+    if (file.endsWith('.ui.js') || file.endsWith('.way')) {
+      reloadAgentShelves(ws);
+      return;
+    }
+    if (file.contains('/panels/') && file.endsWith('.js')) {
+      openVismPanelInDock(ws, path: file);
+      ws.reread();
+      return;
+    }
+    if (hasLayer) _put(ws, talk, file);
+  }
+
+  /// Puts a new file the agent wrote on the selected layer, as the Effects shelf puts an empty one (empty_effect.dart).
+  void _put(WorkspaceController ws, AcpChatSession talk, String file) {
+    final isPack = file.endsWith('/vism.json') || file == 'vism.json';
+    if (!isPack &&
+        !RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
+            .hasMatch(file)) {
+      return;
+    }
+    putEffectFile(
+      ws,
+      file,
+      expression: !isPack && (file.endsWith('.js') || file.endsWith('.css')),
+      told: (why) {
+        if (why.isNotEmpty) {
+          talk.tell(
+            '${file.split('/').last} was not put on the layer: ${why.trim()}',
+          );
+        }
+      },
+    );
+  }
+
+  /// Has the engine read a file the agent wrote, including `.ui.js` cards and Vism panels.
+  void _read(WorkspaceController ws, AcpChatSession talk, String file) {
+    if (file.endsWith('.ui.js') ||
+        file.endsWith('.way') ||
+        (file.contains('/panels/') && file.endsWith('.js'))) {
+      reloadAgentShelves(ws);
+      return;
+    }
+    if (!RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
+        .hasMatch(file)) {
+      return;
+    }
+    readCodeFile(ws, file, (done, why) {
+      if (!done) {
+        talk.tell('${file.split('/').last} does not run: ${why.trim()}');
+      }
+      ws.reread();
+    });
   }
 }

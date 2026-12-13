@@ -21,6 +21,7 @@ import 'package:motolii/workspace/agent/agent_login_terminal.dart'
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 part 'acp_chat_auth.dart';
+part 'acp_chat_steering.dart';
 
 /// Active embedded PTY sign-in request rendered inline inside the ACP panel.
 typedef TerminalAuthRequest = ({
@@ -132,6 +133,10 @@ class AcpChatSession extends ChangeNotifier {
   /// Prompt capabilities advertised by the agent during `initialize`.
   var supportsImage = false;
   var supportsAudio = false;
+  var supportsSteering = false;
+  final queuedPrompts = <QueuedPrompt>[];
+  int _nextQueueId = 1;
+  bool _stopRequested = false;
 
   /// Whether stage/preview images are sent as base64 image blocks to the LLM.
   /// Defaults to false so turns stay fast using deterministic spatial grids +
@@ -421,6 +426,7 @@ class AcpChatSession extends ChangeNotifier {
         closeLocal();
         return;
       }
+      supportsSteering = _detectSteeringSupport(said);
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
           supportsImage = pc['image'] == true;
@@ -482,6 +488,9 @@ class AcpChatSession extends ChangeNotifier {
     _reportedUnauthenticated = false;
     authStatusLabel = '';
     supportsLogout = false;
+    supportsSteering = false;
+    _stopRequested = false;
+    if (!fromSignIn) queuedPrompts.clear();
     signInWhy = '';
     signInUrl = null;
     signInNotice = null;
@@ -564,19 +573,15 @@ class AcpChatSession extends ChangeNotifier {
   Future<void> _prompt(String text, List<ContentBlock> more) async {
     final client = _client, session = _session;
     if (client == null || session == null) return;
+    _stopRequested = false;
     sending = true;
     notifyListeners();
-    List<ContentBlock> buildBlocks({required bool allowImages}) => [
-      TextContentBlock(text: text),
-      for (final b in more)
-        if (allowImages || b is! ImageContent) b,
-    ];
     final hadImages = _sendImages && more.any((b) => b is ImageContent);
     try {
       await client.client.prompt(
         PromptRequest(
           sessionId: session,
-          prompt: buildBlocks(allowImages: _sendImages),
+          prompt: _buildPromptBlocks(text, more, allowImages: _sendImages),
         ),
       );
       if (_disposed || !identical(_client, client)) return;
@@ -598,7 +603,7 @@ class AcpChatSession extends ChangeNotifier {
           await client.client.prompt(
             PromptRequest(
               sessionId: session,
-              prompt: buildBlocks(allowImages: false),
+              prompt: _buildPromptBlocks(text, more, allowImages: false),
             ),
           );
           if (_disposed || !identical(_client, client)) return;
@@ -639,6 +644,7 @@ class AcpChatSession extends ChangeNotifier {
       if (!_disposed && identical(_client, client)) {
         sending = false;
         notifyListeners();
+        _drainNextQueued(client);
       }
     }
   }
@@ -701,6 +707,7 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   void stop() {
+    _stopRequested = true;
     if (_session case final s?) _client?.client.cancel(s);
     _cancelAllPermissions();
   }

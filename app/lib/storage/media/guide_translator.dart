@@ -192,8 +192,12 @@ class GuideTranslator {
     return code.isEmpty ? 'en' : code.split(RegExp(r'[-_]')).first;
   }
 
+  /// Test override for [cacheDir]. Null uses the host user cache folder.
+  static String? cacheDirOverride;
+
   /// Root directory for cached translated Markdown files.
-  static String cacheDir() => '$userCacheFolder/translations';
+  static String cacheDir() =>
+      cacheDirOverride ?? '$userCacheFolder/translations';
 
   /// Root directory for offline Bergamot language-pair models (`<from>-<to>/`).
   static String modelsDir() => '$userCacheFolder/models/bergamot';
