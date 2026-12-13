@@ -177,6 +177,8 @@ Future<BoundedHttpResult> fetchBoundedBytes(
   bool allowPrivateHosts = false,
   Map<String, String> headers = const {},
   int maxRedirects = 6,
+  void Function(int receivedBytes, int? totalBytes)? onProgress,
+  bool Function()? isCancelled,
 }) async {
   // Always own a pinned HttpClient when SSRF protection is active so callers
   // passing a shared HttpClient cannot bypass DNS-rebinding IP pinning.
@@ -304,9 +306,20 @@ Future<BoundedHttpResult> fetchBoundedBytes(
       }
 
       final builder = BytesBuilder(copy: false);
+      final totalBytes = res.contentLength > 0 ? res.contentLength : null;
+      var lastReportMs = 0;
       final it = StreamIterator<List<int>>(res);
       try {
         while (await it.moveNext().timeout(remaining())) {
+          if (isCancelled?.call() == true) {
+            return (
+              bytes: null,
+              contentType: '',
+              finalUri: current,
+              statusCode: 0,
+              error: 'Cancelled',
+            );
+          }
           final chunk = it.current;
           if (builder.length + chunk.length > maxBytes) {
             return (
@@ -318,6 +331,14 @@ Future<BoundedHttpResult> fetchBoundedBytes(
             );
           }
           builder.add(chunk);
+          if (onProgress != null) {
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            if (nowMs - lastReportMs >= 80 ||
+                (totalBytes != null && builder.length >= totalBytes)) {
+              lastReportMs = nowMs;
+              onProgress(builder.length, totalBytes);
+            }
+          }
         }
       } finally {
         await it.cancel();

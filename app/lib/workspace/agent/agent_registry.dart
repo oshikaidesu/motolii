@@ -40,10 +40,19 @@ class AgentEntry {
   final Map<String, String> env;
 
   /// Ensures a registry `binary` archive is downloaded and returns a launch-ready entry.
-  Future<AgentEntry> resolveForLaunch(String ownFolder) async {
+  Future<AgentEntry> resolveForLaunch(
+    String ownFolder, {
+    void Function(AgentBinaryProgress progress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     final spec = binarySpec;
     if (installed || spec == null || spec.archiveUrl.isEmpty) return this;
-    final exe = await ensureAgentBinary(ownFolder, spec);
+    final exe = await ensureAgentBinary(
+      ownFolder,
+      spec,
+      onProgress: onProgress,
+      isCancelled: isCancelled,
+    );
     return AgentEntry(
       id,
       name,
@@ -58,7 +67,8 @@ class AgentEntry {
   }
 
   /// How the agent is started: directly on Windows (never `cmd /c` on untrusted args)
-  /// or via the user's login shell on POSIX with single-quoted arguments and fallback PATH dirs.
+  /// or via the user's login shell on POSIX with single-quoted arguments, fallback PATH dirs,
+  /// and desktop-clean env (stripping inherited SSH/BROWSER overrides so OAuth opens the OS browser).
   AcpAgentConfig get config {
     if (hostIsWindows) {
       return buildWindowsAgentConfig(line, env);
@@ -69,9 +79,11 @@ class AgentEntry {
     final pathExport = extraPath.isEmpty
         ? ''
         : 'export PATH="\$PATH:${extraPath.replaceAll('"', r'\"')}"; ';
+    const cleanDesktopEnv =
+        'unset SSH_CONNECTION SSH_CLIENT SSH_TTY NO_OPEN_BROWSER BROWSER; ';
     return AcpAgentConfig(
       command: loginShell,
-      args: ['-lc', '${pathExport}exec $quoted'],
+      args: ['-lc', '$cleanDesktopEnv${pathExport}exec $quoted'],
       env: env,
     );
   }

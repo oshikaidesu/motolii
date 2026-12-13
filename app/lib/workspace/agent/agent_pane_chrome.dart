@@ -23,7 +23,7 @@ extension _AgentPaneChrome on _AgentPaneState {
                 _activeIndex.value = i;
                 _syncMcpFor(s);
               },
-              builder: (_, hot) {
+              builder: (context, hot) {
                 final active = i == _activeIndex.value;
                 return Container(
                   padding: EdgeInsets.symmetric(
@@ -698,14 +698,17 @@ extension _AgentPaneChrome on _AgentPaneState {
     child: Pressable(
       key: ValueKey('agent-row-${a.id}'),
       onTap: () => _choose(a),
-      builder: (_, hot) {
-        final bg = active || hot ? WindowTokens.card : DarkGrey.transparent;
-        final iconInk = active || hot
+      builder: (context, hot) {
+        final installing = _installingAgentId == a.id;
+        final bg = active || installing || hot
+            ? WindowTokens.card
+            : DarkGrey.transparent;
+        final iconInk = active || installing || hot
             ? Grey.g95
             : (a.installed ? Grey.g91 : Grey.g76);
         return AnimatedContainer(
-          duration: Motion.dur,
-          curve: Motion.ease,
+          duration: Motion.durOf(context, Motion.effectsFastDur),
+          curve: Motion.curveOf(context, Motion.effectsFastCurve),
           constraints: BoxConstraints(minHeight: Shape.z(36)),
           padding: EdgeInsets.symmetric(
             horizontal: Shape.s(8),
@@ -715,74 +718,107 @@ extension _AgentPaneChrome on _AgentPaneState {
             color: bg,
             borderRadius: Shape.round(WindowTokens.radius),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AgentIcon(
-                agentId: a.id,
-                iconUrl: a.iconUrl,
-                ownFolder: _iconFolder,
-                isCustom: a.method == 'custom',
-                size: Shape.z(16),
-                slotSize: Shape.z(20),
-                fallbackSize: Shape.z(13),
-                color: iconInk,
-              ),
-              SizedBox(width: Shape.s(8)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      a.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyles.name(
-                            active || hot || a.installed ? Grey.g95 : Grey.g91,
-                          ).copyWith(
-                            fontWeight: active || a.installed
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                    ),
-                    if (a.description.isNotEmpty) ...[
-                      SizedBox(height: Shape.s(1)),
-                      Text(
-                        a.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(
-                          active || hot ? Grey.g63 : Grey.g56,
+              Row(
+                children: [
+                  AgentIcon(
+                    agentId: a.id,
+                    iconUrl: a.iconUrl,
+                    ownFolder: _iconFolder,
+                    isCustom: a.method == 'custom',
+                    size: Shape.z(16),
+                    slotSize: Shape.z(20),
+                    fallbackSize: Shape.z(13),
+                    color: iconInk,
+                  ),
+                  SizedBox(width: Shape.s(8)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          a.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              TextStyles.name(
+                                active || installing || hot || a.installed
+                                    ? Grey.g95
+                                    : Grey.g91,
+                              ).copyWith(
+                                fontWeight: active || installing || a.installed
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
                         ),
-                      ),
-                    ],
+                        if (installing) ...[
+                          SizedBox(height: Shape.s(1)),
+                          Text(
+                            _installLabel.isNotEmpty
+                                ? _installLabel
+                                : 'Installing…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(WindowTokens.accentInk),
+                          ),
+                        ] else if (a.description.isNotEmpty) ...[
+                          SizedBox(height: Shape.s(1)),
+                          Text(
+                            a.description,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(
+                              active || hot ? Grey.g63 : Grey.g56,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (installing) ...[
+                    SizedBox(width: Shape.s(6)),
+                    IconPress(
+                      _headerGlyph(AppGlyphs.close),
+                      tip: 'Cancel install',
+                      onTap: _cancelInstall,
+                    ),
+                  ] else if (active) ...[
+                    SizedBox(width: Shape.s(8)),
+                    Glyph(
+                      AppGlyphs.check,
+                      size: Shape.z(11),
+                      color: WindowTokens.accentInk,
+                    ),
+                  ] else if (a.installed && hot) ...[
+                    SizedBox(width: Shape.s(8)),
+                    DisclosureTriangle(open: false, color: Grey.g63, size: 10),
+                  ] else if (!a.installed && hot) ...[
+                    SizedBox(width: Shape.s(8)),
+                    Text(
+                      a.binarySpec != null ? 'Install' : 'Connect',
+                      style: TextStyles.micro(Grey.g63)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
                   ],
-                ),
+                ],
               ),
-              if (_installingAgentId == a.id) ...[
-                SizedBox(width: Shape.s(8)),
-                Text(
-                  'Installing…',
-                  style: TextStyles.micro(WindowTokens.accentInk)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ] else if (active) ...[
-                SizedBox(width: Shape.s(8)),
-                Glyph(
-                  AppGlyphs.check,
-                  size: Shape.z(11),
-                  color: WindowTokens.accentInk,
-                ),
-              ] else if (a.installed && hot) ...[
-                SizedBox(width: Shape.s(8)),
-                DisclosureTriangle(open: false, color: Grey.g63, size: 10),
-              ] else if (!a.installed && hot) ...[
-                SizedBox(width: Shape.s(8)),
-                Text(
-                  a.binarySpec != null ? 'Install' : 'Connect',
-                  style: TextStyles.micro(Grey.g63)
-                      .copyWith(fontWeight: FontWeight.w500),
+              if (installing) ...[
+                SizedBox(height: Shape.s(5)),
+                ClipRRect(
+                  borderRadius: Shape.round(1),
+                  child: Container(
+                    height: Shape.z(2),
+                    color: WindowTokens.well,
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: (_installFraction ?? 0.35).clamp(0.05, 1.0),
+                      child: Container(color: WindowTokens.accent),
+                    ),
+                  ),
                 ),
               ],
             ],

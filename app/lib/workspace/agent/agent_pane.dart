@@ -217,6 +217,9 @@ class _AgentPaneState extends State<AgentPane> {
   var _addingThread = false;
   int? _signInOpenedAtEpoch;
   String? _installingAgentId;
+  String _installLabel = '';
+  double? _installFraction;
+  int _installGen = 0;
   String? _installError;
   var _importingReference = false;
 
@@ -421,6 +424,16 @@ class _AgentPaneState extends State<AgentPane> {
     return false;
   }
 
+  void _cancelInstall() {
+    if (_installingAgentId == null) return;
+    _installGen++;
+    setState(() {
+      _installingAgentId = null;
+      _installLabel = '';
+      _installFraction = null;
+    });
+  }
+
   Future<void> _choose(AgentEntry a) async {
     if (_installingAgentId != null) return;
     final active = _currentTalk();
@@ -432,22 +445,42 @@ class _AgentPaneState extends State<AgentPane> {
     }
     var launchEntry = a;
     if (!a.installed && a.binarySpec != null) {
+      final gen = ++_installGen;
       setState(() {
         _installingAgentId = a.id;
+        _installLabel = 'Downloading…';
+        _installFraction = 0.0;
         _installError = null;
       });
       try {
-        launchEntry = await a.resolveForLaunch(ownFolder());
+        launchEntry = await a.resolveForLaunch(
+          ownFolder(),
+          isCancelled: () => !mounted || gen != _installGen,
+          onProgress: (p) {
+            if (!mounted || gen != _installGen) return;
+            setState(() {
+              _installLabel = p.label;
+              _installFraction = p.fraction;
+            });
+          },
+        );
       } catch (e) {
-        if (!mounted) return;
+        if (!mounted || gen != _installGen) return;
+        final msg = '$e';
         setState(() {
           _installingAgentId = null;
-          _installError = '$e';
+          _installLabel = '';
+          _installFraction = null;
+          if (!msg.contains('Cancelled')) _installError = msg;
         });
         return;
       }
-      if (!mounted) return;
-      setState(() => _installingAgentId = null);
+      if (!mounted || gen != _installGen) return;
+      setState(() {
+        _installingAgentId = null;
+        _installLabel = '';
+        _installFraction = null;
+      });
     }
     final ws = WorkspaceScope.read(context);
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);

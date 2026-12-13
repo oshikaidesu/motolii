@@ -127,6 +127,14 @@ Future<AgentPtyHandle> spawnAgentPty({
       if (_isSafePtyEnvKey(e.key) && !_controlChars.hasMatch(e.value))
         e.key: e.value,
   };
+  // Strip parent launcher/SSH hints so CLI login flows detect the local desktop and open the OS browser.
+  const strippedDesktopEnv = <String>{
+    'SSH_CONNECTION',
+    'SSH_CLIENT',
+    'SSH_TTY',
+    'NO_OPEN_BROWSER',
+    'BROWSER',
+  };
   final session = await Pty.spawn(
     PtySpawnOptions(
       executable: resolved,
@@ -134,7 +142,10 @@ Future<AgentPtyHandle> spawnAgentPty({
       workingDirectory: folder.isNotEmpty && Directory(folder).existsSync()
           ? folder
           : null,
-      environment: PtyEnvironment.inherit(overrides: overrides),
+      environment: PtyEnvironment.inherit(
+        overrides: overrides,
+        remove: strippedDesktopEnv,
+      ),
       size: PtySize(columns: columns.clamp(20, 400), rows: rows.clamp(6, 200)),
     ),
   );
