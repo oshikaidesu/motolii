@@ -1,12 +1,12 @@
-// One conversation with an agent that speaks the Agent Client Protocol (agentclientprotocol.com), as Zed's agent panel
-// holds one. acpd_io starts the agent and acpd speaks the protocol (fluttercandies/acpd, Apache-2.0). A tool call is
-// kept as the ACP JSON it came as (title, status, kind, content with diffs, locations); the pane reads those fields.
+// One conversation with an ACP agent (agentclientprotocol.com), backed by Motolii's
+// official `agent-client-protocol` Rust SDK sidecar (`app/acp_host/`). Matches Zed's
+// ACP thread lifecycle (auth, steering + queue, permissions, tool updates, config options).
 import 'dart:async';
 
-import 'package:acpd/acpd.dart';
-import 'package:acpd_io/acpd_io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import 'package:motolii/storage/agent/acp_host_client.dart';
+import 'package:motolii/storage/agent/acp_protocol_types.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
     show
         imageMimeForPath,
@@ -19,6 +19,8 @@ import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
 import 'package:motolii/workspace/agent/agent_login_terminal.dart'
     show extractSignInUrl;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
+
+export 'package:motolii/storage/agent/acp_protocol_types.dart';
 
 part 'acp_chat_auth.dart';
 part 'acp_chat_steering.dart';
@@ -93,7 +95,6 @@ class AcpChatSession extends ChangeNotifier {
     if (_autoApprove == value) return;
     _autoApprove = value;
     if (value) {
-      // Drain any already-queued tool permissions that are now auto-approvable.
       final kept =
           <
             ({
@@ -134,14 +135,13 @@ class AcpChatSession extends ChangeNotifier {
   var supportsImage = false;
   var supportsAudio = false;
   var steeringMode = AcpSteeringMode.none;
+  bool _steerWhenBusy = true;
   final queuedPrompts = <QueuedPrompt>[];
   int _nextQueueId = 1;
   int _activePrompts = 0;
   bool _stopRequested = false;
 
   /// Whether stage/preview images are sent as base64 image blocks to the LLM.
-  /// Defaults to false so turns stay fast using deterministic spatial grids +
-  /// HEX tokens; local PNG previews still render in the ACP panel.
   bool _sendImages = false;
   bool get sendImages => _sendImages;
   set sendImages(bool value) {
@@ -171,8 +171,7 @@ class AcpChatSession extends ChangeNotifier {
   /// Slash commands advertised by the agent via `available_commands_update`.
   var commands = <AvailableCommand>[];
 
-  /// The ways to sign in the agent offered (ACP authMethods), shown while [needsSignIn]; [signInWhy] says what the
-  /// agent or the last try said, [signInNotice] shows the latest sign-in confirmation, and [signingIn] is true while a way is under way.
+  /// Sign-in state advertised via ACP `authMethods` and `auth/status_update`.
   var ways = <SignInWay>[];
   var needsSignIn = false, signingIn = false;
   var supportsLogout = false;
@@ -191,16 +190,12 @@ class AcpChatSession extends ChangeNotifier {
   final entries = <Entry>[];
   var starting = true, sending = false;
 
-  /// Latest visual snapshot the agent actually observed (stage.png, 2x2 contact
-  /// sheet, onion-skin trajectory, or analyzed reference image).
+  /// Latest visual snapshot the agent actually observed.
   EntryVisual? latestVisual;
 
-  /// Visuals emitted by Motolii's MCP bridge before the matching ACP tool-call
-  /// entry arrives; attached automatically as soon as the next tool entry opens.
+  /// Visuals emitted by Motolii's MCP bridge before the matching ACP tool-call arrives.
   final _pendingVisuals = <EntryVisual>[];
 
-  /// Records a visual observation emitted by Motolii's MCP bridge or prompt
-  /// snapshot so the user sees what the agent sees in real time.
   void recordVisual(EntryVisual visual, {bool attachToRecentTool = true}) {
     latestVisual = visual;
     if (attachToRecentTool) {
@@ -230,8 +225,7 @@ class AcpChatSession extends ChangeNotifier {
   /// agent's turn ends (`turnEnded: true`, when `ops.json` is applied once).
   void Function({required bool turnEnded})? settled;
 
-  /// The settings the agent offers for this session (ACP session config options: model, effort, mode…), as it
-  /// declared them; each [choose] / [chooseBool] sends one back. Motolii keeps no list of its own.
+  /// Session config options declared by the agent (model, effort, mode…).
   var options = <SessionConfigOption>[];
 
   /// Legacy session mode state when an agent declares `modes` outside `configOptions`.
@@ -243,19 +237,17 @@ class AcpChatSession extends ChangeNotifier {
       (modes != null && modes!.availableModes.isNotEmpty) ||
       (used != null && (size ?? 0) > 0);
 
-  /// The session's context as the agent last told it (ACP usage_update): tokens in use and the window's size.
+  /// Context window tokens in use and total size (ACP `usage_update`).
   int? used, size;
 
-  /// What the agent said of its usage limit, as it sent it in usage_update's free-form _meta (Claude Agent:
-  /// `_claude/rateLimit` with each window's utilization); empty when it said nothing.
+  /// Rate limit metadata from `usage_update._meta._claude/rateLimit`.
   Map<String, Object?> limit = const {};
 
-  /// What the agent asks leave for, and the answers it offers; null when it asks nothing.
+  /// Active pending permission request, or null.
   RequestPermissionRequest? get asked =>
       _pending.isEmpty ? null : _pending.first.req;
 
-  AcpAgent? _agent;
-  ClientConnection? _client;
+  AcpHostClient? _host;
   String? _session;
   bool _disposed = false;
   int _startGen = 0;
@@ -274,8 +266,7 @@ class AcpChatSession extends ChangeNotifier {
     if (!_disposed) super.notifyListeners();
   }
 
-  /// Starts the agent and opens a session in [folder]. Auth failures open the
-  /// guided sign-in card instead of dumping raw errors.
+  /// Starts the agent through the official Rust ACP SDK host (`motolii_acp_host`).
   Future<void> start({Map<String, String> extraEnv = const {}}) async {
     if (_disposed) return;
     final gen = ++_startGen;
@@ -288,18 +279,12 @@ class AcpChatSession extends ChangeNotifier {
   }) async {
     starting = true;
     notifyListeners();
-    AcpAgent? localAgent;
-    ClientConnection? localClient;
+    AcpHostClient? localHost;
     void closeLocal() {
-      final c = localClient;
-      final a = localAgent;
-      if (c != null) {
-        if (identical(_client, c)) _client = null;
-        unawaited(c.close().catchError((_) {}));
-      }
-      if (a != null) {
-        if (identical(_agent, a)) _agent = null;
-        unawaited(a.close().catchError((_) => 0));
+      final h = localHost;
+      if (h != null) {
+        if (identical(_host, h)) _host = null;
+        unawaited(h.close().catchError((_) {}));
       }
     }
 
@@ -313,120 +298,40 @@ class AcpChatSession extends ChangeNotifier {
               env: mergedEnv,
               workingDirectory: _config.workingDirectory,
             );
-      final agent = await AcpAgent.start(config);
-      localAgent = agent;
-      if (_disposed || gen != _startGen) {
-        closeLocal();
-        return;
-      }
-      final prevClient = _client;
-      final prevAgent = _agent;
-      _agent = agent;
-      final client = localClient = _client =
-          (ClientRole()
-                ..handleNotification('session/update', (p, _) {
-                  if (_disposed || gen != _startGen) return;
-                  final n = SessionUpdateNotification.fromJson(p);
-                  if (n.sessionId == _session || _session == null) {
-                    _take(n.update);
-                  }
-                })
-                ..handleNotification('auth/status_update', (p, _) {
-                  if (_disposed || gen != _startGen) return;
-                  _takeAuthStatus(p);
-                })
-                ..handleNotification('_auth/status_update', (p, _) {
-                  if (_disposed || gen != _startGen) return;
-                  _takeAuthStatus(p);
-                })
-                ..handleRequest(RequestPermissionRequest.methodName, (
-                  p,
-                  _,
-                ) async {
-                  if (_disposed || gen != _startGen) {
-                    return encodePermissionResponse(
-                      const PermissionCancelled(),
-                    );
-                  }
-                  return encodePermissionResponse(
-                    await _ask(RequestPermissionRequest.fromJson(p)),
-                  );
-                })
-                ..onReadTextFile((_, r, _) async {
-                  if (_disposed || gen != _startGen) {
-                    throw StateError('ACP session is no longer active.');
-                  }
-                  final safePath = resolveAgentWorkspacePath(
-                    r.path,
-                    folder,
-                    additionalDirectories,
-                  );
-                  if (safePath == null) {
-                    throw StateError(
-                      'Access denied: path is outside the allowed workspace directories.',
-                    );
-                  }
-                  return ReadTextFileResponse(
-                    content: readAgentTextFile(
-                      safePath,
-                      line: r.line,
-                      limit: r.limit,
-                    ),
-                  );
-                })
-                ..onWriteTextFile((_, r, _) async {
-                  if (_disposed || gen != _startGen) {
-                    throw StateError('ACP session is no longer active.');
-                  }
-                  if (turnMode == AgentTurnMode.talk) {
-                    throw StateError(
-                      'Talk mode is read-only; switch to Edit mode to write files.',
-                    );
-                  }
-                  final safePath = resolveAgentWorkspacePath(
-                    r.path,
-                    folder,
-                    additionalDirectories,
-                  );
-                  if (safePath == null) {
-                    throw StateError(
-                      'Access denied: path is outside the allowed workspace directories.',
-                    );
-                  }
-                  writeAgentTextFile(safePath, r.content);
-                  if (!_disposed && gen == _startGen) {
-                    settled?.call(turnEnded: false);
-                  }
-                  return const WriteTextFileResponse();
-                }))
-              .connect(agent.transport);
-      if (prevClient != null) unawaited(prevClient.close().catchError((_) {}));
-      if (prevAgent != null) unawaited(prevAgent.close().catchError((_) => 0));
-      // Sent as JSON so authMethods keep their type/args and Motolii advertises
-      // full FS + terminal-auth capabilities to any ACP agent.
-      final hello = const InitializeRequest(
-        protocolVersion: ProtocolVersion.v1,
-        clientInfo: Implementation(name: 'Motolii', version: '0'),
-        clientCapabilities: ClientCapabilities(
-          fs: FileSystemCapabilities(readTextFile: true, writeTextFile: true),
-        ),
-      ).toJson();
-      final said = await client.connection.sendRequest(
-        InitializeRequest.methodName,
-        params: {
-          ...hello,
-          'clientCapabilities': {
-            ...?hello['clientCapabilities'] as Map<String, Object?>?,
-            'auth': {'terminal': line.isNotEmpty},
-            '_meta': {'terminal-auth': line.isNotEmpty},
-          },
+      final started = await AcpHostClient.start(
+        config,
+        terminalAuth: line.isNotEmpty,
+        onSpawned: (host) {
+          localHost = host;
+          if (_disposed || gen != _startGen) {
+            unawaited(host.close().catchError((_) {}));
+          } else {
+            final prev = _host;
+            _host = host;
+            if (prev != null && !identical(prev, host)) {
+              unawaited(prev.close().catchError((_) {}));
+            }
+          }
         },
-        mapResult: (r) => r is Map ? r : const {},
+        onNotification: (method, params) {
+          if (_disposed || gen != _startGen) return;
+          _handleNotification(method, params);
+        },
+        onInboundRequest: (method, params) =>
+            _handleInboundRequest(gen, method, params),
+        onClosed: () {
+          if (_disposed || gen != _startGen) return;
+          _cancelAllPermissions();
+        },
       );
+      localHost = started.client;
       if (_disposed || gen != _startGen) {
         closeLocal();
         return;
       }
+      _host = started.client;
+
+      final said = started.initResult;
       steeringMode = _detectSteeringMode(said);
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
@@ -451,7 +356,7 @@ class AcpChatSession extends ChangeNotifier {
         closeLocal();
         return;
       }
-      final tail = _agent?.stderrTail ?? '';
+      final tail = e is AcpRpcError ? e.stderrTail : (_host?.stderrTail ?? '');
       final full = '$e\n$tail'.trim();
       if (_looksLikeAuthFailure(full)) {
         needsSignIn = true;
@@ -500,17 +405,12 @@ class AcpChatSession extends ChangeNotifier {
     _cancelAllPermissions(notify: false);
     _toolAt.clear();
     _pendingVisuals.clear();
-    final oldClient = _client;
-    final oldAgent = _agent;
+    final oldHost = _host;
     _session = null;
-    _client = null;
-    _agent = null;
+    _host = null;
     notifyListeners();
     try {
-      await oldClient?.close();
-    } catch (_) {}
-    try {
-      await oldAgent?.close();
+      await oldHost?.close();
     } catch (_) {}
     if (_disposed || gen != _startGen) return;
     entries.removeWhere((e) => e.who == Said.error);
@@ -539,47 +439,54 @@ class AcpChatSession extends ChangeNotifier {
   Future<void> Function()? _again;
 
   Future<void> _prompt(String text, List<ContentBlock> more) async {
-    final client = _client, session = _session;
-    if (client == null || session == null) return;
+    final host = _host, session = _session;
+    if (host == null || session == null) return;
     _stopRequested = false;
     _activePrompts++;
     sending = true;
     notifyListeners();
     final hadImages = _sendImages && more.any((b) => b is ImageContent);
     try {
-      await client.client.prompt(
-        PromptRequest(
-          sessionId: session,
-          prompt: _buildPromptBlocks(text, more, allowImages: _sendImages),
-        ),
-      );
-      if (_disposed || !identical(_client, client)) return;
-    } on RpcError catch (e) {
-      if (_disposed || !identical(_client, client)) return;
-      // Not signed in, or the sign-in ran out: the pane offers the ways, and the request goes again after.
+      await host.request('session/prompt', {
+        'sessionId': session,
+        'prompt': [
+          for (final b in _buildPromptBlocks(
+            text,
+            more,
+            allowImages: _sendImages,
+          ))
+            b.toJson(),
+        ],
+      });
+      if (_disposed || !identical(_host, host)) return;
+    } on AcpRpcError catch (e) {
+      if (_disposed || !identical(_host, host)) return;
       final reason = _rpcErrorReason(e);
-      if (e.code == ErrorCode.authRequired.code ||
+      if (e.code == AcpErrorCode.authRequired.code ||
           _looksLikeAuthFailure(reason)) {
         needsSignIn = true;
         signInNotice = null;
         signInWhy = reason;
         _again = () => _prompt(text, more);
       } else if (hadImages) {
-        // Text-only models behind an image-capable ACP proxy reject image blocks
-        // (often with a generic -32603); auto-fallback to text-only and retry once.
         sendImages = false;
         try {
-          await client.client.prompt(
-            PromptRequest(
-              sessionId: session,
-              prompt: _buildPromptBlocks(text, more, allowImages: false),
-            ),
-          );
-          if (_disposed || !identical(_client, client)) return;
-        } on RpcError catch (e2) {
-          if (_disposed || !identical(_client, client)) return;
+          await host.request('session/prompt', {
+            'sessionId': session,
+            'prompt': [
+              for (final b in _buildPromptBlocks(
+                text,
+                more,
+                allowImages: false,
+              ))
+                b.toJson(),
+            ],
+          });
+          if (_disposed || !identical(_host, host)) return;
+        } on AcpRpcError catch (e2) {
+          if (_disposed || !identical(_host, host)) return;
           final reason2 = _rpcErrorReason(e2);
-          if (e2.code == ErrorCode.authRequired.code ||
+          if (e2.code == AcpErrorCode.authRequired.code ||
               _looksLikeAuthFailure(reason2)) {
             needsSignIn = true;
             signInNotice = null;
@@ -589,14 +496,14 @@ class AcpChatSession extends ChangeNotifier {
             entries.add(Entry(Said.error, e2.message));
           }
         } catch (e2) {
-          if (_disposed || !identical(_client, client)) return;
+          if (_disposed || !identical(_host, host)) return;
           entries.add(Entry(Said.error, '$e2'));
         }
       } else {
         entries.add(Entry(Said.error, e.message));
       }
     } catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+      if (_disposed || !identical(_host, host)) return;
       if (_looksLikeAuthFailure('$e')) {
         needsSignIn = true;
         signInNotice = null;
@@ -606,7 +513,7 @@ class AcpChatSession extends ChangeNotifier {
         entries.add(Entry(Said.error, '$e'));
       }
     }
-    if (_disposed || !identical(_client, client)) return;
+    if (_disposed || !identical(_host, host)) return;
     final remaining = _activePrompts > 0 ? --_activePrompts : 0;
     if (remaining > 0) {
       notifyListeners();
@@ -615,43 +522,48 @@ class AcpChatSession extends ChangeNotifier {
     try {
       settled?.call(turnEnded: true);
     } finally {
-      if (!_disposed && identical(_client, client)) {
+      if (!_disposed && identical(_host, host)) {
         sending = false;
         notifyListeners();
-        _drainNextQueued(client);
+        _drainNextQueued(host);
       }
     }
   }
 
-  /// Sets the agent's select setting [id] to [value]; the agent answers with all its settings as they now are.
+  /// Sets the agent's select setting [id] to [value].
   Future<void> choose(String id, String value) async {
-    final client = _client, session = _session;
-    if (client == null || session == null) return;
+    final host = _host, session = _session;
+    if (host == null || session == null) return;
     try {
-      final res = await client.client.setSessionConfigOption(
-        SetValueIdConfigOption(sessionId: session, configId: id, value: value),
-      );
-      if (_disposed || !identical(_client, client)) return;
-      options = res.configOptions;
+      final res = await host.request('session/set_config_option', {
+        'sessionId': session,
+        'configId': id,
+        'value': value,
+      });
+      if (_disposed || !identical(_host, host)) return;
+      options = SessionConfigOption.parseList(res['configOptions']);
     } catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+      if (_disposed || !identical(_host, host)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
   }
 
-  /// Sets the agent's boolean setting [id] to [value]; the agent answers with all its settings as they now are.
+  /// Sets the agent's boolean setting [id] to [value].
   Future<void> chooseBool(String id, bool value) async {
-    final client = _client, session = _session;
-    if (client == null || session == null) return;
+    final host = _host, session = _session;
+    if (host == null || session == null) return;
     try {
-      final res = await client.client.setSessionConfigOption(
-        SetBooleanConfigOption(sessionId: session, configId: id, value: value),
-      );
-      if (_disposed || !identical(_client, client)) return;
-      options = res.configOptions;
+      final res = await host.request('session/set_config_option', {
+        'sessionId': session,
+        'configId': id,
+        'type': 'boolean',
+        'value': value,
+      });
+      if (_disposed || !identical(_host, host)) return;
+      options = SessionConfigOption.parseList(res['configOptions']);
     } catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+      if (_disposed || !identical(_host, host)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -659,13 +571,14 @@ class AcpChatSession extends ChangeNotifier {
 
   /// Sets the legacy ACP session mode when declared outside `configOptions`.
   Future<void> chooseMode(String modeId) async {
-    final client = _client, session = _session;
-    if (client == null || session == null) return;
+    final host = _host, session = _session;
+    if (host == null || session == null) return;
     try {
-      await client.client.setSessionMode(
-        SetSessionModeRequest(sessionId: session, modeId: modeId),
-      );
-      if (_disposed || !identical(_client, client)) return;
+      await host.request('session/set_mode', {
+        'sessionId': session,
+        'modeId': modeId,
+      });
+      if (_disposed || !identical(_host, host)) return;
       if (modes case final cur?) {
         modes = SessionModeState(
           currentModeId: modeId,
@@ -674,7 +587,7 @@ class AcpChatSession extends ChangeNotifier {
         );
       }
     } catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+      if (_disposed || !identical(_host, host)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -682,7 +595,14 @@ class AcpChatSession extends ChangeNotifier {
 
   void stop() {
     _stopRequested = true;
-    if (_session case final s?) _client?.client.cancel(s);
+    if (_session case final s?) {
+      final host = _host;
+      if (host != null) {
+        unawaited(
+          host.notify('session/cancel', {'sessionId': s}).catchError((_) {}),
+        );
+      }
+    }
     _cancelAllPermissions();
   }
 
@@ -716,77 +636,186 @@ class AcpChatSession extends ChangeNotifier {
     _startGen++;
     _signInGen++;
     _cancelAllPermissions(notify: false);
-    final c = _client;
-    final a = _agent;
-    _client = null;
-    _agent = null;
-    if (c != null) unawaited(c.close().catchError((_) {}));
-    if (a != null) unawaited(a.close().catchError((_) => 0));
+    final h = _host;
+    _host = null;
+    if (h != null) unawaited(h.close().catchError((_) {}));
     super.dispose();
   }
 
-  void _take(SessionUpdate u) {
-    switch (u) {
-      case AgentMessageChunk(
-        chunk: ContentChunk(content: TextContentBlock(:final text)),
-      ):
-        final last = entries.lastOrNull;
-        if (last != null && last.who == Said.agent) {
-          last.text += text;
-        } else {
-          entries.add(Entry(Said.agent, text));
-        }
-      case AgentMessageChunk(
-        chunk: ContentChunk(content: ImageContent(:final data, :final uri)),
-      ):
-        final path = tryFileUriToPath(uri);
-        final vis = (
-          path: path,
-          base64: data,
-          label: path != null ? path.split('/').last : 'Agent image',
-          badge: 'AGENT',
-          swatches: const <int>[],
+  Future<Map<String, Object?>> _handleInboundRequest(
+    int gen,
+    String method,
+    Map<String, Object?> params,
+  ) async {
+    if (_disposed || gen != _startGen) {
+      if (method == 'session/request_permission') {
+        return encodePermissionResponse(const PermissionCancelled());
+      }
+      throw const AcpRpcError(
+        code: -32000,
+        message: 'ACP session is no longer active.',
+      );
+    }
+    switch (method) {
+      case 'session/request_permission':
+        return encodePermissionResponse(
+          await _ask(RequestPermissionRequest.fromJson(params)),
         );
-        latestVisual = vis;
-        final last = entries.lastOrNull;
-        if (last != null && last.who == Said.agent) {
-          last.visuals.add(vis);
-        } else {
-          entries.add(Entry(Said.agent, '', const {}, '', data, [vis]));
+      case 'fs/read_text_file':
+        final rawPath = '${params['path'] ?? ''}';
+        final safePath = resolveAgentWorkspacePath(
+          rawPath,
+          folder,
+          additionalDirectories,
+        );
+        if (safePath == null) {
+          throw const AcpRpcError(
+            code: -32603,
+            message: 'Access denied: path is outside the allowed workspace directories.',
+          );
         }
-      case AgentThoughtChunk(
-        chunk: ContentChunk(content: TextContentBlock(:final text)),
-      ):
+        return {
+          'content': readAgentTextFile(
+            safePath,
+            line: params['line'] is int ? params['line'] as int : null,
+            limit: params['limit'] is int ? params['limit'] as int : null,
+          ),
+        };
+      case 'fs/write_text_file':
+        if (turnMode == AgentTurnMode.talk) {
+          throw const AcpRpcError(
+            code: -32603,
+            message:
+                'Talk mode is read-only; switch to Edit mode to write files.',
+          );
+        }
+        final rawPath = '${params['path'] ?? ''}';
+        final safePath = resolveAgentWorkspacePath(
+          rawPath,
+          folder,
+          additionalDirectories,
+        );
+        if (safePath == null) {
+          throw const AcpRpcError(
+            code: -32603,
+            message: 'Access denied: path is outside the allowed workspace directories.',
+          );
+        }
+        final agentsDir =
+            '${slashed(folder).replaceAll(RegExp(r'/+$'), '')}/agents/';
+        if (slashed(safePath).startsWith(agentsDir)) {
+          throw const AcpRpcError(
+            code: -32603,
+            message:
+                'Access denied: agent configuration directory is protected.',
+          );
+        }
+        final content = '${params['content'] ?? ''}';
+        if (content.length > 10 * 1024 * 1024) {
+          throw const AcpRpcError(
+            code: -32603,
+            message: 'Write refused: content exceeds 10 MiB safety limit.',
+          );
+        }
+        writeAgentTextFile(safePath, content);
+        if (!_disposed && gen == _startGen) {
+          settled?.call(turnEnded: false);
+        }
+        return const {};
+      default:
+        throw AcpRpcError(
+          code: AcpErrorCode.methodNotFound.code,
+          message: 'Unsupported client request: $method',
+        );
+    }
+  }
+
+  void _handleNotification(String method, Map<String, Object?> params) {
+    switch (method) {
+      case 'session/update':
+        final sid = params['sessionId'] as String?;
+        if (sid != null && _session != null && sid != _session) return;
+        final rawUpdate = params['update'];
+        if (rawUpdate is Map) {
+          _takeUpdate(Map<String, Object?>.from(rawUpdate));
+        }
+      case 'auth/status_update' || '_auth/status_update':
+        _takeAuthStatus(params);
+    }
+  }
+
+  void _takeUpdate(Map<String, Object?> u) {
+    final kind = u['sessionUpdate'];
+    switch (kind) {
+      case 'agent_message_chunk':
+        final content = u['content'];
+        if (content is! Map) return;
+        if (content['type'] == 'text') {
+          final text = '${content['text'] ?? ''}';
+          final last = entries.lastOrNull;
+          if (last != null && last.who == Said.agent) {
+            last.text += text;
+          } else {
+            entries.add(Entry(Said.agent, text));
+          }
+        } else if (content['type'] == 'image' && content['data'] is String) {
+          final data = content['data'] as String;
+          final uri = content['uri'] as String?;
+          final path = tryFileUriToPath(uri);
+          final vis = (
+            path: path,
+            base64: data,
+            label: path != null ? path.split('/').last : 'Agent image',
+            badge: 'AGENT',
+            swatches: const <int>[],
+          );
+          latestVisual = vis;
+          final last = entries.lastOrNull;
+          if (last != null && last.who == Said.agent) {
+            last.visuals.add(vis);
+          } else {
+            entries.add(Entry(Said.agent, '', const {}, '', data, [vis]));
+          }
+        } else {
+          return;
+        }
+      case 'agent_thought_chunk':
+        final content = u['content'];
+        if (content is! Map || content['type'] != 'text') return;
+        final text = '${content['text'] ?? ''}';
         final last = entries.lastOrNull;
         if (last != null && last.who == Said.thought) {
           last.text += text;
         } else {
           entries.add(Entry(Said.thought, text));
         }
-      case PlanUpdate(plan: final p):
-        plan = p.entries;
-      case AvailableCommandsSessionUpdate(update: final up):
-        commands = up.availableCommands;
-      case ConfigOptionSessionUpdate(:final configOptions):
-        options = configOptions;
-      case CurrentModeSessionUpdate(:final currentModeId):
-        if (modes case final cur?) {
+      case 'plan':
+        plan = PlanEntry.parseList(u['entries']);
+      case 'available_commands_update':
+        commands = AvailableCommand.parseList(u['availableCommands']);
+      case 'config_option_update':
+        options = SessionConfigOption.parseList(u['configOptions']);
+      case 'current_mode_update':
+        final modeId = '${u['currentModeId'] ?? ''}';
+        if (modeId.isNotEmpty && modes != null) {
           modes = SessionModeState(
-            currentModeId: currentModeId,
-            availableModes: cur.availableModes,
-            meta: cur.meta,
+            currentModeId: modeId,
+            availableModes: modes!.availableModes,
+            meta: modes!.meta,
           );
         }
-      case UsageSessionUpdate(used: final u, size: final z, :final meta):
-        used = u ?? used;
-        size = z ?? size;
-        if (meta['_claude/rateLimit'] case final Map<String, Object?> l) {
-          limit = l;
+      case 'usage_update':
+        if (u['used'] is num) used = (u['used'] as num).toInt();
+        if (u['size'] is num) size = (u['size'] as num).toInt();
+        if (u['_meta'] case final Map meta) {
+          if (meta['_claude/rateLimit'] case final Map rl) {
+            limit = Map<String, Object?>.from(rl);
+          }
         }
-      case ToolCallUpdateSession(:final toolCall):
-        _tool(toolCall.toolCallId, toolCall.toJson());
-      case ToolCallStatusUpdate(:final update):
-        _tool(update.toolCallId, update.toJson());
+      case 'tool_call' || 'tool_call_update':
+        final id = '${u['toolCallId'] ?? ''}';
+        if (id.isEmpty) return;
+        _tool(id, u);
       default:
         return;
     }
@@ -813,7 +842,6 @@ class AcpChatSession extends ChangeNotifier {
         _pendingVisuals.clear();
       }
     }
-    // Also surface any image content blocks embedded directly in ACP tool output.
     if (json['content'] case final List contentList) {
       for (final item in contentList) {
         if (item is! Map) continue;
@@ -896,8 +924,15 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   String? _autoApproveOption(RequestPermissionRequest r) {
-    // Never auto-answer interactive multiple-choice user questions (e.g. Cursor AskQuestion).
     if (r.options.any((o) => o.optionId == '__ask_question_skip__')) {
+      return null;
+    }
+    final kind = r.toolCall.kind;
+    if (turnMode == AgentTurnMode.talk &&
+        (kind == ToolKind.execute ||
+            kind == ToolKind.edit ||
+            kind == ToolKind.delete ||
+            kind == ToolKind.move)) {
       return null;
     }
     if (!_autoApprove && !_isBuiltInMotoliiMcp(r)) return null;
@@ -955,9 +990,3 @@ class AcpChatSession extends ChangeNotifier {
     return false;
   }
 }
-
-/// Encodes `session/request_permission` results per the ACP spec (nested `outcome`).
-/// acpd 1.0.0's `RequestPermissionResponse.toJson()` flattens `outcome`, which agents reject as "Unknown response".
-Map<String, Object?> encodePermissionResponse(
-  RequestPermissionOutcome outcome,
-) => {'outcome': outcome.toJson()};

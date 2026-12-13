@@ -7,15 +7,6 @@ import 'dart:async' show unawaited;
 import 'dart:convert' show jsonEncode;
 import 'dart:ui' show AppExitResponse;
 
-import 'package:acpd/acpd.dart'
-    show
-        ContentBlock,
-        ImageContent,
-        PlanEntry,
-        PlanEntryStatus,
-        RequestPermissionRequest,
-        ResourceLink;
-import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';

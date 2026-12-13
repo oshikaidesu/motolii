@@ -227,6 +227,7 @@ if command -v ldd >/dev/null 2>&1; then
   echo "==> Auditing ELF shared library dependencies via ldd"
   AUDIT_TARGETS=("$DST_DIR/libmotolii.so")
   [ -f "$DST_DIR/engine/out/motolii_ae_worker" ] && AUDIT_TARGETS+=("$DST_DIR/engine/out/motolii_ae_worker")
+  [ -f "$DST_DIR/engine/out/motolii_acp_host" ] && AUDIT_TARGETS+=("$DST_DIR/engine/out/motolii_acp_host")
   MISSING_LIBS=""
   for target in "${AUDIT_TARGETS[@]}"; do
     LDD_OUT="$(LD_LIBRARY_PATH="$DST_DIR:$DST_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$target" 2>&1 || true)"

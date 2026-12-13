@@ -4,15 +4,6 @@
 // model or effort list: everything shown comes directly from the ACP session.
 import 'dart:math' as math;
 
-import 'package:acpd/acpd.dart'
-    show
-        SessionConfigBooleanOption,
-        SessionConfigGroupedOptions,
-        SessionConfigOption,
-        SessionConfigOptionCategory,
-        SessionConfigSelectOptionValue,
-        SessionConfigUngroupedOptions,
-        SessionModeState;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';

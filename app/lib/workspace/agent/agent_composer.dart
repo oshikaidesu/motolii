@@ -109,7 +109,7 @@ class _AgentComposerState extends State<AgentComposer> {
     final talk = widget.talk;
     final hint = talk.ready
         ? (talk.sending
-              ? (talk.supportsSteering
+              ? (talk.supportsSteering && talk.steerWhenBusy
                     ? 'Steer ${talk.agentName} without stopping…'
                     : 'Queue follow-up message…')
               : (widget.hint ?? 'Ask ${talk.agentName}'))
@@ -247,6 +247,14 @@ class _AgentComposerState extends State<AgentComposer> {
                         onTap: () => talk.autoApprove = !talk.autoApprove,
                         marginRight: Shape.s(5),
                       ),
+                    if (talk.sending && talk.supportsSteering)
+                      _pillToggle(
+                        key: const ValueKey('agent-busy-delivery-toggle'),
+                        label: talk.steerWhenBusy ? 'Steer' : 'Queue',
+                        active: talk.steerWhenBusy,
+                        onTap: () => talk.steerWhenBusy = !talk.steerWhenBusy,
+                        marginRight: Shape.s(5),
+                      ),
                     const Spacer(),
                     _button(talk),
                   ],
@@ -306,7 +314,21 @@ class _AgentComposerState extends State<AgentComposer> {
                   style: TextStyles.micro(Grey.g91),
                 ),
               ),
-              if (!talk.sending) ...[
+              if (talk.sending && talk.supportsSteering) ...[
+                SizedBox(width: Shape.s(4)),
+                Pressable(
+                  key: ValueKey('agent-queue-steer-${item.id}'),
+                  onTap: () => talk.steerQueuedNow(item.id),
+                  cursor: SystemMouseCursors.click,
+                  builder: (_, h) => Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
+                    child: Text(
+                      'Steer',
+                      style: TextStyles.micro(h ? Grey.g100 : Accent.ink),
+                    ),
+                  ),
+                ),
+              ] else if (!talk.sending) ...[
                 SizedBox(width: Shape.s(4)),
                 Pressable(
                   key: ValueKey('agent-queue-send-${item.id}'),

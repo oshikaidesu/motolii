@@ -4,7 +4,8 @@
 // by its command name. The command runs in the login shell, so a Finder-opened app finds npx where a terminal does.
 import 'dart:convert';
 
-import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
+import 'package:motolii/storage/agent/acp_protocol_types.dart'
+    show AcpAgentConfig;
 
 import 'package:motolii/storage/agent/agent_binary.dart';
 import 'package:motolii/storage/agent/agent_files.dart'

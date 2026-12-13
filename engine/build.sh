@@ -88,6 +88,7 @@ if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps materials -newer out/de
     ./deps/absent_motion.sh
     ./deps/stylo.sh
     ./deps/aexlo.sh
+    ../app/acp_host/build.sh
 
     ./materials/build.sh
     touch out/deps.stamp

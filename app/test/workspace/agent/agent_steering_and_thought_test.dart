@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/media/guide_translator.dart'
@@ -405,7 +404,7 @@ for line in sys.stdin:
           ),
         );
 
-        // Busy hint + queued tray + Stop button (no steer button while input is empty).
+        // Busy hint + queued tray + Stop button + Zed-style Steer/Queue toggle.
         expect(
           find.text('Steer Claude Agent without stopping…'),
           findsOneWidget,
@@ -414,6 +413,29 @@ for line in sys.stdin:
         expect(find.text('Queued follow-up'), findsOneWidget);
         expect(find.byKey(const ValueKey('agent-stop-btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('agent-steer-btn')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('agent-busy-delivery-toggle')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('agent-queue-steer-7')),
+          findsOneWidget,
+        );
+
+        // Toggling to Queue switches hint to queue follow-up mode (like Zed).
+        await tester.tap(
+          find.byKey(const ValueKey('agent-busy-delivery-toggle')),
+        );
+        await tester.pump();
+        expect(live.steerWhenBusy, isFalse);
+        expect(find.text('Queue follow-up message…'), findsOneWidget);
+
+        // Toggle back to Steer.
+        await tester.tap(
+          find.byKey(const ValueKey('agent-busy-delivery-toggle')),
+        );
+        await tester.pump();
+        expect(live.steerWhenBusy, isTrue);
 
         // Typing mid-turn reveals the Steer/Queue send button alongside Stop.
         ctrl.text = 'Change accent color';

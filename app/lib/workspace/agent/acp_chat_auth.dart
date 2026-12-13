@@ -19,7 +19,7 @@ String _cleanAuthReason(String raw) {
   return lines.isEmpty ? 'Authentication is required.' : lines.first;
 }
 
-String _rpcErrorReason(RpcError e) {
+String _rpcErrorReason(AcpRpcError e) {
   if (e.data case final Map data) {
     if (data['message'] case final String msg when msg.trim().isNotEmpty) {
       return _cleanAuthReason(msg);
@@ -31,30 +31,30 @@ String _rpcErrorReason(RpcError e) {
 extension AcpChatAuth on AcpChatSession {
   /// Opens the session; an agent that wants sign-in first answers auth_required, and the pane offers its ways.
   Future<void> _open() async {
-    final client = _client;
-    if (client == null) return;
+    final host = _host;
+    if (host == null) return;
     try {
-      final session = await client.client.newSession(
-        NewSessionRequest(
-          cwd: folder,
-          additionalDirectories: additionalDirectories,
-          mcpServers: mcpServers,
-        ),
-      );
-      if (_disposed || !identical(_client, client)) return;
-      _session = session.sessionId;
-      options = session.configOptions;
-      modes = session.modes;
+      final res = await host.request('session/new', {
+        'cwd': folder,
+        if (additionalDirectories.isNotEmpty)
+          'additionalDirectories': additionalDirectories,
+        'mcpServers': [for (final s in mcpServers) s.toJson()],
+      });
+      if (_disposed || !identical(_host, host)) return;
+      _session = '${res['sessionId'] ?? ''}';
+      if (_session!.isEmpty) _session = null;
+      options = SessionConfigOption.parseList(res['configOptions']);
+      modes = SessionModeState.fromJson(res['modes']);
       if (!_reportedUnauthenticated) {
         needsSignIn = false;
         signInWhy = '';
         signInUrl = null;
       }
       entries.removeWhere((e) => e.who == Said.error);
-    } on RpcError catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+    } on AcpRpcError catch (e) {
+      if (_disposed || !identical(_host, host)) return;
       final reason = _rpcErrorReason(e);
-      if (e.code != ErrorCode.authRequired.code &&
+      if (e.code != AcpErrorCode.authRequired.code &&
           !_looksLikeAuthFailure(reason)) {
         rethrow;
       }
@@ -103,19 +103,15 @@ extension AcpChatAuth on AcpChatSession {
     );
   }
 
-  /// Signs out via ACP `logout` when advertised in `agentCapabilities.auth.logout`,
+  /// Signs out via ACP `auth/logout` when advertised in `agentCapabilities.auth.logout`,
   /// then resets into the sign-in flow.
   Future<void> signOut() async {
-    final client = _client;
-    if (_disposed ||
-        signingIn ||
-        starting ||
-        client == null ||
-        !supportsLogout) {
+    final host = _host;
+    if (_disposed || signingIn || starting || host == null || !supportsLogout) {
       return;
     }
     try {
-      await client.client.logout();
+      await host.request('auth/logout');
     } catch (_) {}
     if (_disposed) return;
     authStatusLabel = '';
@@ -176,10 +172,10 @@ extension AcpChatAuth on AcpChatSession {
     if (way.terminal) {
       return _startEmbeddedTerminalAuth(way);
     }
-    final client = _client;
-    if (client == null) return Future.value();
+    final host = _host;
+    if (host == null) return Future.value();
     return _runSignIn(
-      client: client,
+      host: host,
       activeWay: way,
       authMethodId: way.id,
       retrySession: false,
@@ -247,7 +243,9 @@ extension AcpChatAuth on AcpChatSession {
     } catch (e) {
       if (_disposed || gen != _signInGen) return;
       signInNotice = null;
-      signInWhy = e is RpcError ? _rpcErrorReason(e) : _cleanAuthReason('$e');
+      signInWhy = e is AcpRpcError
+          ? _rpcErrorReason(e)
+          : _cleanAuthReason('$e');
       signInUrl = extractSignInUrl(signInWhy);
     } finally {
       if (!_disposed && gen == _signInGen) {
@@ -260,7 +258,7 @@ extension AcpChatAuth on AcpChatSession {
 
   /// Shared sign-in lifecycle for ACP `authenticate` and `env_var` session restart.
   Future<void> _runSignIn({
-    ClientConnection? client,
+    AcpHostClient? host,
     SignInWay? activeWay,
     String? authMethodId,
     Map<String, String>? extraEnv,
@@ -271,7 +269,7 @@ extension AcpChatAuth on AcpChatSession {
     bool stale() =>
         _disposed ||
         signGen != _signInGen ||
-        (client != null && !identical(_client, client));
+        (host != null && !identical(_host, host));
 
     signingIn = true;
     signingInWay = activeWay;
@@ -281,10 +279,8 @@ extension AcpChatAuth on AcpChatSession {
     signInNotice = null;
     notifyListeners();
     try {
-      if (authMethodId != null && client != null) {
-        await client.client.authenticate(
-          AuthenticateRequest(methodId: authMethodId),
-        );
+      if (authMethodId != null && host != null) {
+        await host.request('authenticate', {'methodId': authMethodId});
         if (stale()) return;
       }
       if (retrySession) {
@@ -314,7 +310,9 @@ extension AcpChatAuth on AcpChatSession {
     } catch (e) {
       if (stale()) return;
       signInNotice = null;
-      signInWhy = e is RpcError ? _rpcErrorReason(e) : _cleanAuthReason('$e');
+      signInWhy = e is AcpRpcError
+          ? _rpcErrorReason(e)
+          : _cleanAuthReason('$e');
       signInUrl = extractSignInUrl(signInWhy);
       if (signInUrl != null &&
           signInWhy.toLowerCase().contains('failed to open browser')) {

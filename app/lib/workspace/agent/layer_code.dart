@@ -1,10 +1,9 @@
 // Builds rich situational context for ACP agents: current playhead/beat/marks,
 // single or multi-layer selection, selected keyframes/stretches, Group Focus,
 // compact scene tree, layer cards & own code copies, and accurate Motolii rules.
-import 'package:acpd/acpd.dart'
-    show ContentBlock, ImageContent, ResourceLink, TextContentBlock;
-
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/storage/agent/acp_protocol_types.dart'
+    show ContentBlock, ImageContent, ResourceLink, TextContentBlock;
 import 'package:motolii/storage/agent/agent_files.dart'
     show imageMimeForPath, listProjectFonts, readBase64Image;
 

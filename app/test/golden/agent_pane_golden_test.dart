@@ -7,7 +7,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
+import 'package:motolii/storage/agent/acp_protocol_types.dart'
+    show AcpAgentConfig;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';

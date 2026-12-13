@@ -90,6 +90,7 @@
     "macos": [
       {"name": "motolii_ae_worker", "is_dylib": false},
       {"name": "motolii_mod2_worker", "is_dylib": false},
+      {"name": "motolii_acp_host", "is_dylib": false},
       {"name": "dawn.node", "is_dylib": true},
       {"name": "angle.node", "is_dylib": true},
       {"name": "modules/mod_aviutl.dylib", "is_dylib": true},
@@ -99,12 +100,14 @@
     ],
     "windows": [
       "motolii_ae_worker.exe",
+      "motolii_acp_host.exe",
       "dawn.node",
       "angle.node"
     ],
     "linux": [
       "motolii_ae_worker",
       "motolii_mod2_worker",
+      "motolii_acp_host",
       "dawn.node",
       "angle.node"
     ]

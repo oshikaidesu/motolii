@@ -5,22 +5,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:acpd/acpd.dart'
-    show
-        McpServerHttp,
-        PermissionCancelled,
-        PermissionOption,
-        PermissionOptionKind,
-        RequestPermissionRequest,
-        SessionConfigBooleanOption,
-        SessionConfigOptionCategory,
-        SessionConfigSelectOption,
-        SessionConfigSelectOptionValue,
-        SessionConfigUngroupedOptions,
-        TextContentBlock,
-        ToolCallUpdate,
-        ToolKind;
-import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

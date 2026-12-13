@@ -1,5 +1,5 @@
-// Mid-turn steering (`_session/steering`, concurrent `session/prompt` for Antigravity ACP)
-// and automatic follow-up queue for AcpChatSession.
+// Zed-aligned mid-turn steering (`_session/steering`, concurrent `session/prompt`
+// for Antigravity ACP) and automatic follow-up queue for AcpChatSession.
 part of 'acp_chat_session.dart';
 
 /// How an ACP agent accepts user interjections while a turn is already running.
@@ -64,6 +64,15 @@ extension AcpChatSteering on AcpChatSession {
   set supportsSteering(bool v) =>
       steeringMode = v ? AcpSteeringMode.steeringMethod : AcpSteeringMode.none;
 
+  /// Zed-aligned toggle: when true (default) and the agent supports steering,
+  /// mid-turn messages steer immediately; when false, they stage in [queuedPrompts].
+  bool get steerWhenBusy => _steerWhenBusy;
+  set steerWhenBusy(bool value) {
+    if (_steerWhenBusy == value) return;
+    _steerWhenBusy = value;
+    notifyListeners();
+  }
+
   /// Sends [text] with [more] (such as the selected layer's files), noted on the
   /// line as [note] and visually displaying any attached [visuals] + [stagePreviewPath].
   Future<void> send(
@@ -73,7 +82,7 @@ extension AcpChatSteering on AcpChatSession {
     List<EntryVisual> visuals = const [],
     String? stagePreviewPath,
   }) async {
-    if (_client == null || _session == null || text.trim().isEmpty) return;
+    if (_host == null || _session == null || text.trim().isEmpty) return;
     signInNotice = null;
     if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
       latestVisual = (
@@ -99,17 +108,18 @@ extension AcpChatSteering on AcpChatSession {
   }
 
   /// Sends [text] immediately when idle; while a turn is running, injects live via
-  /// `_session/steering` or concurrent `session/prompt` (Antigravity ACP) when
-  /// supported, and otherwise queues for auto-delivery at turn end.
+  /// `_session/steering` or concurrent `session/prompt` (when [steerWhenBusy] is true
+  /// and supported), and otherwise queues for auto-delivery at turn end.
   Future<void> steerOrQueue(
     String text, {
     List<ContentBlock> more = const [],
     String note = '',
     List<EntryVisual> visuals = const [],
     String? stagePreviewPath,
+    bool? forceSteer,
   }) async {
-    final client = _client, session = _session;
-    if (client == null || session == null || text.trim().isEmpty) return;
+    final host = _host, session = _session;
+    if (host == null || session == null || text.trim().isEmpty) return;
     if (!sending) {
       await send(
         text,
@@ -120,19 +130,16 @@ extension AcpChatSteering on AcpChatSession {
       );
       return;
     }
-    if (steeringMode == AcpSteeringMode.steeringMethod) {
+    final wantSteer = forceSteer ?? _steerWhenBusy;
+    if (wantSteer && steeringMode == AcpSteeringMode.steeringMethod) {
       final blocks = _buildPromptBlocks(text, more, allowImages: _sendImages);
       try {
-        final res = await client.connection.sendRequest(
-          '_session/steering',
-          params: {
-            'sessionId': session,
-            'prompt': [for (final b in blocks) b.toJson()],
-            'idleBehavior': 'promptRequired',
-          },
-          mapResult: (r) => r is Map ? r : const {},
-        );
-        if (_disposed || !identical(_client, client)) return;
+        final res = await host.request('_session/steering', {
+          'sessionId': session,
+          'prompt': [for (final b in blocks) b.toJson()],
+          'idleBehavior': 'promptRequired',
+        });
+        if (_disposed || !identical(_host, host)) return;
         final status = '${res['status'] ?? ''}'.trim();
         if (status != 'promptRequired') {
           _recordSteeredUserEntry(
@@ -143,13 +150,14 @@ extension AcpChatSteering on AcpChatSession {
           );
           return;
         }
-      } on RpcError catch (e) {
-        if (_disposed || !identical(_client, client)) return;
-        if (e.code == -32601 || e.code == -32600) {
+      } on AcpRpcError catch (e) {
+        if (_disposed || !identical(_host, host)) return;
+        if (e.code == AcpErrorCode.methodNotFound.code ||
+            e.code == AcpErrorCode.invalidRequest.code) {
           steeringMode = AcpSteeringMode.none;
         }
       } catch (_) {
-        if (_disposed || !identical(_client, client)) return;
+        if (_disposed || !identical(_host, host)) return;
       }
       if (!sending) {
         await send(
@@ -161,10 +169,11 @@ extension AcpChatSteering on AcpChatSession {
         );
         return;
       }
-    } else if (steeringMode == AcpSteeringMode.concurrentPrompt &&
+    } else if (wantSteer &&
+        steeringMode == AcpSteeringMode.concurrentPrompt &&
         asked == null) {
       await _steerConcurrentPrompt(
-        client,
+        host,
         session,
         text,
         more: more,
@@ -184,7 +193,7 @@ extension AcpChatSteering on AcpChatSession {
   }
 
   Future<void> _steerConcurrentPrompt(
-    ClientConnection client,
+    AcpHostClient host,
     String session,
     String text, {
     required List<ContentBlock> more,
@@ -203,25 +212,28 @@ extension AcpChatSteering on AcpChatSession {
     notifyListeners();
     var fellBack = false;
     try {
-      await client.client.prompt(
-        PromptRequest(
-          sessionId: session,
-          prompt: _buildPromptBlocks(text, more, allowImages: _sendImages),
-        ),
-      );
-      if (_disposed || !identical(_client, client)) return;
-    } on RpcError catch (e) {
-      if (_disposed || !identical(_client, client)) return;
+      await host.request('session/prompt', {
+        'sessionId': session,
+        'prompt': [
+          for (final b in _buildPromptBlocks(
+            text,
+            more,
+            allowImages: _sendImages,
+          ))
+            b.toJson(),
+        ],
+      });
+      if (_disposed || !identical(_host, host)) return;
+    } on AcpRpcError catch (e) {
+      if (_disposed || !identical(_host, host)) return;
       final reason = _rpcErrorReason(e);
-      if (e.code == ErrorCode.authRequired.code ||
+      if (e.code == AcpErrorCode.authRequired.code ||
           _looksLikeAuthFailure(reason)) {
         needsSignIn = true;
         signInNotice = null;
         signInWhy = reason;
         _again = () => _prompt(text, more);
       } else {
-        // Agent refused concurrent prompt (e.g. awaiting permission or busy):
-        // roll back the optimistic bubble if untouched and queue for turn end.
         fellBack = true;
         if (entries.isNotEmpty && identical(entries.last, bubble)) {
           entries.removeLast();
@@ -235,7 +247,7 @@ extension AcpChatSteering on AcpChatSession {
         );
       }
     } catch (_) {
-      if (_disposed || !identical(_client, client)) return;
+      if (_disposed || !identical(_host, host)) return;
       fellBack = true;
       if (entries.isNotEmpty && identical(entries.last, bubble)) {
         entries.removeLast();
@@ -248,16 +260,16 @@ extension AcpChatSteering on AcpChatSession {
         stagePreviewPath: stagePreviewPath,
       );
     } finally {
-      if (!_disposed && identical(_client, client)) {
+      if (!_disposed && identical(_host, host)) {
         final remaining = _activePrompts > 0 ? --_activePrompts : 0;
         if (remaining == 0) {
           try {
             if (!fellBack) settled?.call(turnEnded: true);
           } finally {
-            if (!_disposed && identical(_client, client)) {
+            if (!_disposed && identical(_host, host)) {
               sending = false;
               notifyListeners();
-              _drainNextQueued(client);
+              _drainNextQueued(host);
             }
           }
         } else {
@@ -340,9 +352,25 @@ extension AcpChatSteering on AcpChatSession {
     );
   }
 
-  void _drainNextQueued(ClientConnection expectedClient) {
+  /// Zed-style promote: immediately steers a queued follow-up mid-turn (or sends if idle).
+  Future<void> steerQueuedNow(int id) async {
+    final idx = queuedPrompts.indexWhere((q) => q.id == id);
+    if (idx < 0) return;
+    final item = queuedPrompts.removeAt(idx);
+    notifyListeners();
+    await steerOrQueue(
+      item.text,
+      more: item.more,
+      note: item.note,
+      visuals: item.visuals,
+      stagePreviewPath: item.stagePreviewPath,
+      forceSteer: true,
+    );
+  }
+
+  void _drainNextQueued(AcpHostClient expectedHost) {
     if (_disposed ||
-        !identical(_client, expectedClient) ||
+        !identical(_host, expectedHost) ||
         needsSignIn ||
         _stopRequested ||
         sending ||

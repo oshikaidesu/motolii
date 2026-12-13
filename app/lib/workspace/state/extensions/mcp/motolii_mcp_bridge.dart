@@ -6,7 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
+import 'package:motolii/storage/agent/acp_protocol_types.dart'
+    show HttpHeader, McpServer, McpServerHttp;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'

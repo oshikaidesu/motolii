@@ -20,8 +20,6 @@ dependencies:
   perfect_freehand: ^2.5.2+1
   vector_math: ^2.4.3
   yaml: ^3.1.0   # (meta.yaml in shelves: author, licence and source of each effect, read by shelf_meta.dart)
-  acpd: ^1.0.0
-  acpd_io: ^1.0.0
   flutter_markdown_plus: ^1.0.12
   code_forge: ^11.8.0
   re_highlight: ^0.0.3
