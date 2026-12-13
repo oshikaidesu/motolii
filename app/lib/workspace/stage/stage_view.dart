@@ -132,11 +132,14 @@ class _StageViewState extends State<StageView>
 
   @override
   Map<String, Offset> get handles {
-    final v = _shown,
+    final ws = WorkspaceScope.read(context),
+        v = _shown,
         scene = widget.scene,
         b = ArtGeometry.boxOf(scene, widget.selected),
         l = scene.layer(widget.selected);
-    if (v == null || b == null || l == null) return const {};
+    if (v == null || b == null || l == null || is2dLayer(ws, widget.selected)) {
+      return const {};
+    }
     return selectionHandles(
       v.toScreen,
       b,
@@ -145,29 +148,20 @@ class _StageViewState extends State<StageView>
     );
   }
 
-  /// The selected image's crop, as the share cut from each side, while it is being cropped; empty otherwise.
   List<double> _cropOf() {
     final ws = WorkspaceScope.read(context), t = widget.selected;
-    if (!projectOpen(ws) ||
-        t == null ||
-        _cropping != widget.selected ||
-        !_croppable(widget.selected)) {
+    if (!projectOpen(ws) || t == null || _cropping != t || !_croppable(t)) {
       return const [];
     }
     final at = documentNow(ws) ?? 0;
     return [for (final n in cropSides) layerValue(ws, t, n, at) ?? 0];
   }
 
-  /// Any placed, visible layer can be cropped — a photo, a video, text, a solid or a shape.
-  /// Groups, particles, audio, the camera and the background are left out.
   bool _croppable(int? id) {
-    if (id == null) return false;
-    final l = widget.scene.layer(id);
+    final l = id == null ? null : widget.scene.layer(id);
     return l != null && l.kind.canCrop;
   }
 
-  // Double-clicking a path layer enters vertex/handle edit mode; double-clicking another
-  // croppable layer starts cropping. Esc, Enter, clicking outside, or changing tool exits.
   int? _cropping;
   int? _editingPath;
   final _taps = StageTapDispatcher();
@@ -458,12 +452,12 @@ class _StageViewState extends State<StageView>
     final engineHits = projectOpen(ws)
         ? stageHitsAt(ws, d.dx, d.dy, slop: slop)
         : null;
-    final raw = engineHits != null
-        ? [
-            for (final id in engineHits)
-              if (!widget.scene.isLocked(id)) id,
-          ]
-        : ArtGeometry.hits(widget.scene, d, slop: slop);
+    // 2D layers are edited exclusively in Camera View so Stage never misgrabs them.
+    final raw = [
+      for (final id
+          in engineHits ?? ArtGeometry.hits(widget.scene, d, slop: slop))
+        if (!widget.scene.isLocked(id) && !is2dLayer(ws, id)) id,
+    ];
     if (!widget.tool.group || !projectOpen(ws)) return raw;
     final out = <int>[];
     for (final id in raw) {
@@ -560,19 +554,19 @@ class _StageViewState extends State<StageView>
             final lockedTarget = activeCam == null
                 ? null
                 : cameraTargetOf(wsNow, activeCam);
-            // Strictly separate Camera mode from Select/object mode so camera
-            // gizmos and object gizmos never fight or clutter the Stage.
             final camActive = widget.tool.make == 'camera' || pickingTarget;
             final inCamView = camActive && !wsNow.freeEye;
             final editingThisPath =
                 _editingPath != null && _editingPath == widget.selected;
-            // Flutter fallback painter (live GPU pass draws all gizmos in engine/stage/live.cpp when hasDesk is true).
+            final stageSelected = is2dLayer(wsNow, widget.selected)
+                ? null
+                : widget.selected;
             ViewPainter painter(ViewPart part, {bool hasDesk = false}) =>
                 ViewPainter(
                   scene,
                   v,
-                  editingThisPath ? null : widget.selected,
-                  _hover == widget.selected ? null : _hover,
+                  editingThisPath ? null : stageSelected,
+                  _hover == stageSelected ? null : _hover,
                   grid: widget.grid,
                   safe: widget.safe,
                   alpha: widget.alpha,
@@ -605,8 +599,6 @@ class _StageViewState extends State<StageView>
               textured: widget.texture != null,
             );
             final liveHover = quiet ? null : _hover;
-            // Send live selection, hover, and transient overlay state to Skia Graphite
-            // (`desk_marks`) so GPU draws every Stage gizmo directly in one pass with zero lag.
             desk.pick(quiet ? null : widget.selected, quiet ? null : liveHover);
             desk.overlay(
               _buildDeskOverlaySpec(

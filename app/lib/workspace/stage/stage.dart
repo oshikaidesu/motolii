@@ -79,12 +79,15 @@ class _StageState extends State<_Stage> {
   set _grid(bool v) => _ws.setView(StageViewKey.grid, v);
   bool get _alpha => _ws.viewOf(StageViewKey.alpha, false);
   set _alpha(bool v) => _ws.setView(StageViewKey.alpha, v);
+  bool get _overlay2d => _ws.viewOf(StageViewKey.overlay2d, true);
+  set _overlay2d(bool v) => _ws.setView(StageViewKey.overlay2d, v);
   bool get _rulers => _ws.viewOf(StageViewKey.rulers, false);
   set _rulers(bool v) => _ws.setView(StageViewKey.rulers, v);
   bool get _navigator => _ws.viewOf(StageViewKey.navigator, false);
   set _navigator(bool v) => _ws.setView(StageViewKey.navigator, v);
   final _eyeTold = ViewCameraLink();
   final _alphaTold = StageAlphaLink();
+  final _overlay2dTold = Stage2dOverlayLink();
 
   /// Tells the engine which view camera the stage is seen through, when that has changed.
   void _tellEye(WorkspaceController ws) =>
@@ -242,6 +245,12 @@ class _StageState extends State<_Stage> {
                         id: 'ws-stage-overview',
                         keys: ws.freeEye ? '✓' : '',
                       ),
+                      ContextMenuItem(
+                        '2D Overlay',
+                        () => setState(() => _overlay2d = !_overlay2d),
+                        id: 'ws-stage-overlay2d',
+                        keys: _overlay2d ? '✓' : '',
+                      ),
                       const ContextMenuItem.rule(),
                       ContextMenuItem(
                         'Safe Area',
@@ -349,6 +358,7 @@ class _StageState extends State<_Stage> {
                   builder: (context, scene, toolColumn) {
                     _tellEye(ws);
                     _alphaTold.tell(ws, _alpha);
+                    _overlay2dTold.tell(ws, _overlay2d);
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

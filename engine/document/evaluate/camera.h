@@ -59,6 +59,7 @@ struct DocWorkingCamera {
   double position[3] = {0.0, 0.0, 1.0};
   double focus[3] = {0.0, 0.0, 0.0};
   bool on = false;
+  bool show_2d_overlay = true;
 };
 
 struct DocViewCamera {

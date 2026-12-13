@@ -50,6 +50,10 @@ List<Offset> stagePathPoints(WorkspaceController ws, int layer) =>
 List<(Offset, Offset)> stagePathHandles(WorkspaceController ws, int layer) =>
     ws.inside?.handles(layer) ?? const [];
 
+/// Whether [id] is a screen-locked 2D layer (`space == '2d'`).
+bool is2dLayer(WorkspaceController ws, int? id) =>
+    id != null && ws.inside?.word(id, 'space') == '2d';
+
 /// The camera the Camera tool acts on: the selected camera when selected, else
 /// the active visible camera with opacity > 0 at the current playhead (matching
 /// C++ `camera_layer_now`), falling back to the topmost active/any camera.
@@ -304,5 +308,19 @@ class StageAlphaLink {
     _engine = m;
     _on = on;
     m.later('stage_alpha', number: on ? 1.0 : 0.0);
+  }
+}
+
+/// Tracks Boxcam 2D onion overlay visibility so each change is told once.
+class Stage2dOverlayLink {
+  Motolii? _engine;
+  bool _on = true;
+
+  void tell(WorkspaceController ws, bool on) {
+    final m = ws.inside;
+    if (m == null || (m == _engine && on == _on)) return;
+    _engine = m;
+    _on = on;
+    m.later('stage_2d_overlay', number: on ? 1.0 : 0.0);
   }
 }

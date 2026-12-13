@@ -403,7 +403,8 @@ class _ReadoutState extends State<_Readout> {
           ); // Several layers selected together: say so, as the bar above the stage does.
         }
         final scene = ArtScene.of(ws, camera: !ws.freeEye);
-        final box = ArtGeometry.boxOf(scene, l.id);
+        final is2d = is2dLayer(ws, l.id);
+        final liveNow = scene.layer(l.id)?.live(scene.frame) ?? false;
         Widget pair(String k, String v) => Padding(
           padding: EdgeInsets.only(left: Shape.s(10)),
           child: Row(
@@ -425,12 +426,7 @@ class _ReadoutState extends State<_Readout> {
               style: TextStyles.name(Grey.g95)
                   .copyWith(fontWeight: FontWeight.w600),
             ),
-            // Distinguish time-range absence, hidden state, audio, 2D-in-freeEye,
-            // and live non-boxed layers (groups, lights, environments, cameras).
-            if (l.kind == LayerKind.audio ||
-                l.hidden ||
-                !(scene.layer(l.id)?.live(scene.frame) ?? false) ||
-                (box == null && ws.freeEye && l.kind.hasTransformBox))
+            if (l.kind == LayerKind.audio || l.hidden || !liveNow)
               Padding(
                 padding: EdgeInsets.only(left: Shape.s(10)),
                 child: Text(
@@ -438,11 +434,9 @@ class _ReadoutState extends State<_Readout> {
                       ? 'No picture'
                       : l.hidden
                       ? 'Hidden'
-                      : !(scene.layer(l.id)?.live(scene.frame) ?? false)
-                      ? 'Not on this frame'
-                      : '2D (Camera only)',
+                      : 'Not on this frame',
                   style: TextStyles.label(Grey.g56),
-                ), // A 2D layer shows only through the camera, as in After Effects' working views.
+                ),
               )
             else if (l.kind == LayerKind.camera) ...[
               Builder(
@@ -466,6 +460,25 @@ class _ReadoutState extends State<_Readout> {
                 },
               ),
             ] else ...[
+              if (is2d) ...[
+                SizedBox(width: Shape.s(8)),
+                if (!ws.layout.isTwoViews)
+                  Chip(
+                    key: const ValueKey('ws-open-camera-view-chip'),
+                    label: '2D · Open Camera View',
+                    look: ChipLook.action,
+                    onTap: () => ws.layout.toggleSplitPane(
+                      'Camera View',
+                      beside: 'Stage',
+                    ),
+                  )
+                else
+                  Text(
+                    '2D · Camera View',
+                    key: const ValueKey('ws-2d-camera-view-label'),
+                    style: TextStyles.micro(Grey.g56),
+                  ),
+              ],
               // The same numbers as the inspector shows, which come from the document.
               if (layerPlacement(ws, l.id) case final at
                   when at.isNotEmpty) ...[

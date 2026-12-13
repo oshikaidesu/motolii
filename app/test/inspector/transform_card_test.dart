@@ -194,4 +194,27 @@ void main() {
       expect(find.text('Top left · Front'), findsOneWidget);
     },
   );
+
+  testWidgets('Space separates 2D from 2.5D/3D with a gap and writes 0/1/2', (
+    tester,
+  ) async {
+    await mount(tester);
+    final seg2d = find.byKey(const ValueKey('space-2d-segment'));
+    final segWorld = find.byKey(const ValueKey('space-world-segment'));
+    expect(seg2d, findsOneWidget);
+    expect(segWorld, findsOneWidget);
+    expect(
+      tester.getTopLeft(segWorld).dx - tester.getTopRight(seg2d).dx,
+      greaterThanOrEqualTo(4.0),
+    );
+    await tester.tap(find.text('2.5D'));
+    await tester.pumpAndSettle();
+    expect(told.last['v_space'], 1.0);
+    await tester.tap(find.text('3D'));
+    await tester.pumpAndSettle();
+    expect(told.last['v_space'], 2.0);
+    await tester.tap(find.text('2D'));
+    await tester.pumpAndSettle();
+    expect(told.last['v_space'], 0.0);
+  });
 }

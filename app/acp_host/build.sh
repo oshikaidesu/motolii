@@ -18,6 +18,8 @@ esac
 
 mkdir -p "$ROOT/engine/out" "$ROOT/app/build/acp_host_target"
 CARGO_TARGET_DIR="$TARGET_DIR" cargo build --release --manifest-path "$MANIFEST"
-cp "$ROOT/app/build/acp_host_target/release/motolii_acp_host${EXT}" \
-  "$ROOT/engine/out/motolii_acp_host${EXT}"
-echo "Built $ROOT/engine/out/motolii_acp_host${EXT}"
+OUT="$ROOT/engine/out/motolii_acp_host${EXT}"
+# Unlink before copying so macOS Apple Silicon never reuses a stale AMFI code-signature cache inode.
+rm -f "$OUT"
+cp "$ROOT/app/build/acp_host_target/release/motolii_acp_host${EXT}" "$OUT"
+echo "Built $OUT"

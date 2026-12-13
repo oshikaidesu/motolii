@@ -39,7 +39,7 @@ constexpr uint32_t kLayerLabelPalette[16] = {
 bool fill_desk_box(Doc& d, int layer, double now, Stage::DeskBox& out,
                    uint32_t color) {
   out = {};
-  if (layer <= 0) return false;
+  if (layer <= 0 || doc_literal_word(d, layer, "space") == "2d") return false;
   double f[8] = {};
   if (!doc_frame(d, layer, now, f)) return false;
   const double cx = f[0], cy = f[1], hw = 0.5 * f[2], hh = 0.5 * f[3];
@@ -326,13 +326,22 @@ void live_camera(Motolii* m) {
   const bool working = d.working_camera.on;
   if (desk) live_draw(s, m->live);
   const uint32_t w = s.desk.w;
-  // Render the secondary Camera View directly through `s.film` without
-  // mutating `d.working_camera.asked` or re-running `time_is`.
-  if (working) god_view(s, false);
+  const bool prevWorkingView = s.desk.workingView;
+  if (working) {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+    d.working_camera.asked = false;
+    s.desk.workingView = false;
+    time_is(s, m->playback.now);
+  }
   s.desk.w = 0;
   live_draw(s, m->live);
   s.desk.w = w;
-  if (working) god_view(s, true);
+  if (working) {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+    d.working_camera.asked = true;
+    s.desk.workingView = prevWorkingView;
+    time_is(s, m->playback.now);
+  }
 }
 void stage_scale(Motolii* m) {
   static const double fixed = std::getenv("MOTOLII_SCALE")

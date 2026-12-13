@@ -326,11 +326,12 @@ void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
 LayerOpacity evaluate_opacity(Doc& d, int layer, DocShownLayer& t, double now) {
   const double groupFactor =
       doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);
-  const double whole = doc_number(d, layer, "opacity", now, 1) * groupFactor;
+  const double onion = (d.working_camera.on && t.space == 2)
+                           ? (d.working_camera.show_2d_overlay ? 0.28 : 0.0)
+                           : 1.0;
+  const double whole =
+      doc_number(d, layer, "opacity", now, 1) * groupFactor * onion;
   const auto fxOf = d.effects.layerFx.find(layer);
-  // With effects of its own, opacity is applied after the effects, on the
-  // effects sheet.
-  // transform in that order.
   const bool sheetClear =
       fxOf != d.effects.layerFx.end() &&
       stage_mi_has_param(fxOf->second.look, "opacity");

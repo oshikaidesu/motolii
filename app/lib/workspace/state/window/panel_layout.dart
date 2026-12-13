@@ -23,6 +23,7 @@ abstract final class StageViewKey {
   static const safe = 'stage.safe';
   static const grid = 'stage.grid';
   static const alpha = 'stage.alpha';
+  static const overlay2d = 'stage.overlay2d';
   static const rulers = 'stage.rulers';
   static const navigator = 'stage.navigator';
   static const options = 'stage.options';

@@ -518,16 +518,39 @@ TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
   EXPECT_GT(fBlur.aperture, 0.5);
   EXPECT_LT(fBlur.aperture, 2.0);
 
-  // 6. In Boxcam overview, tilting the camera layer must NOT tilt the stage
-  //    backdrop/2D world rig (`d.camera.rig` stays flat identity at world Z=0).
+  // 6. In Boxcam overview, `d.camera.rig` anchors the 2D onion overlay coplanar
+  //    with the tilted Boxcam frame rectangle (`frame.corners[0..3]`), and
+  //    orbiting `s.god` must not move `d.camera.rig`.
   ASSERT_TRUE(doc_set(d, camP, "rotate_x", 35.0));
   ASSERT_TRUE(doc_set(d, camP, "rotate_y", -25.0));
   d.working_camera.asked = true;
   env.Sync(0.0);
-  const filament::math::mat4 ident;
+  const DocCameraFrame tilted =
+      doc_blended_camera_of(d, 0.0, (int)s.w, (int)s.h);
+  const filament::math::double3 rigCenter =
+      (d.camera.rig * filament::math::double4{0.0, 0.0, 0.0, 1.0}).xyz;
+  EXPECT_NEAR(rigCenter.x, tilted.frameCenter.x, 1e-4);
+  EXPECT_NEAR(rigCenter.y, tilted.frameCenter.y, 1e-4);
+  EXPECT_NEAR(rigCenter.z, tilted.frameCenter.z, 1e-4);
+  const double halfY = kStageBack * (12.0 / 45.0);
+  const double halfX = halfY * ((double)s.w / (double)s.h);
+  const filament::math::double3 c0 =
+      (d.camera.rig * filament::math::double4{-halfX, halfY, 0.0, 1.0}).xyz;
+  const filament::math::double3 c2 =
+      (d.camera.rig * filament::math::double4{halfX, -halfY, 0.0, 1.0}).xyz;
+  EXPECT_NEAR(c0.x, tilted.corners[0].x, 1e-4);
+  EXPECT_NEAR(c0.y, tilted.corners[0].y, 1e-4);
+  EXPECT_NEAR(c0.z, tilted.corners[0].z, 1e-4);
+  EXPECT_NEAR(c2.x, tilted.corners[2].x, 1e-4);
+  EXPECT_NEAR(c2.y, tilted.corners[2].y, 1e-4);
+  EXPECT_NEAR(c2.z, tilted.corners[2].z, 1e-4);
+  const filament::math::mat4 rigBeforeOrbit = d.camera.rig;
+  d.working_camera.position[0] = 3.5;
+  d.working_camera.position[1] = 2.0;
+  env.Sync(0.0);
   for (int col = 0; col < 4; ++col) {
     for (int row = 0; row < 4; ++row) {
-      EXPECT_NEAR(d.camera.rig[col][row], ident[col][row], 1e-6);
+      EXPECT_NEAR(d.camera.rig[col][row], rigBeforeOrbit[col][row], 1e-6);
     }
   }
   d.working_camera.asked = false;
@@ -730,6 +753,79 @@ TEST(StageDesk, LiveTextTypingPreservesPathEffects) {
   ASSERT_TRUE(doc_let_go(d, true));
   checkBent("after let_go styled vector text");
   s.dawn->wait_idle();
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+  live_close(s, live);
+}
+
+TEST(StageDesk, TwoDLayerOnionOverlayAndProductionCameraMaster) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+  const uint64_t errBefore = runtime_error_count();
+
+  ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
+  ASSERT_TRUE(doc_say(d, 0, "background", "000000"));
+  const int cam = doc_add(d, "camera", "camera");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 25.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_y", -30.0));
+  const int rect = doc_add(d, "shape", "rect");
+  ASSERT_GT(rect, 0);
+  ASSERT_TRUE(doc_say(d, rect, "space", "2d"));
+  ASSERT_TRUE(doc_say(d, rect, "fill", "ff0000"));
+
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+
+  // 1. Boxcam overview with 2D overlay ON: 2D layer renders as a thin onion
+  //    (~28% opacity) while `doc_frame` and `doc_hits_at` still project in
+  //    Camera View composition coordinates via `s.film`.
+  d.working_camera.asked = true;
+  d.working_camera.show_2d_overlay = true;
+  d.working_camera.position[0] = 4.0;
+  d.working_camera.position[1] = 1.5;
+  env.Sync(0.0);
+  double f[8] = {};
+  ASSERT_TRUE(doc_frame(d, rect, 0.0, f));
+  EXPECT_NEAR(f[0], 160.0, 2.0);
+  EXPECT_NEAR(f[1], 90.0, 2.0);
+  int hits[8] = {};
+  const int hitCount = doc_hits_at(d, 160.0, 90.0, 0.0, 4.0, hits, 8);
+  ASSERT_GE(hitCount, 1);
+  EXPECT_EQ(hits[0], rect);
+
+  // Draw through `s.film` while still in Boxcam edit state vs production eval:
+  // with show_2d_overlay=true in Boxcam, opacity is ~28% (dim red);
+  // with show_2d_overlay=false, opacity is 0% (pure black);
+  // with working_camera.asked=false (Camera View master), opacity is 100%.
+  auto readCenterRed = [&]() -> int {
+    god_view(s, false);
+    s.desk.w = 0;
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int slot = (live->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> rgba(320u * 180u * 4u, 0);
+    EXPECT_TRUE(s.dawn->readback_rgba8(live->shared[slot], 320, 180, rgba.data()));
+    return (int)rgba[(90u * 320u + 160u) * 4u + 0];
+  };
+
+  const int onionRed = readCenterRed();
+  EXPECT_GT(onionRed, 40);
+  EXPECT_LT(onionRed, 200);
+
+  d.working_camera.show_2d_overlay = false;
+  env.Sync(0.0);
+  const int hiddenRed = readCenterRed();
+  EXPECT_LT(hiddenRed, 10);
+
+  d.working_camera.asked = false;
+  d.working_camera.show_2d_overlay = true;
+  env.Sync(0.0);
+  const int masterRed = readCenterRed();
+  EXPECT_GT(masterRed, 230);
+
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
   live_close(s, live);

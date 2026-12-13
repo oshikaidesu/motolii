@@ -371,7 +371,9 @@ class StageDrag extends ChangeNotifier {
   (String, String?)? findHandle(StageViewport v, Offset local) {
     final ws = _stage.workspace;
     final picked = _stage.selected;
-    if (!projectOpen(ws) || picked == null) return null;
+    if (!projectOpen(ws) || picked == null || is2dLayer(ws, picked)) {
+      return null;
+    }
     String? by, grip;
     var near = 10.0;
     if (_stage.editingPath) {
@@ -536,7 +538,7 @@ class StageDrag extends ChangeNotifier {
   /// Grabs the whole layer and selects it, preserving multi-selection when grabbing an already picked layer.
   void layerDragStart(int id, Offset local) {
     final ws = _stage.workspace;
-    if (!projectOpen(ws)) return;
+    if (!projectOpen(ws) || is2dLayer(ws, id)) return;
     final mods = clickKeys();
     if (ws.many.length > 1 && ws.many.contains(id)) {
       if (ws.selected != id) {

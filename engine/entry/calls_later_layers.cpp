@@ -394,6 +394,13 @@ int handle_stage_alpha(LaterContext& ctx) {
   return 1;
 }
 
+int handle_stage_2d_overlay(LaterContext& ctx) {
+  ctx.m->d->working_camera.show_2d_overlay = ctx.number != 0.0;
+  if (ctx.m->s) doc_evaluate(*ctx.m->d, ctx.m->s->now);
+  ctx.m->render_thread.changed = true;
+  return 1;
+}
+
 constexpr const char* kEaseInOut = "Bezier 0.42 0 0.58 1";
 
 bool camera_target_has_cycle(Doc& d, int cam, int targetId, double now) {
@@ -837,6 +844,7 @@ constexpr LaterEntry kLayerHandlers[] = {
     {"camera_align_to_view", handle_camera_align_to_view},
     {"camera_add_follow", handle_camera_add_follow},
     {"stage_alpha", handle_stage_alpha},
+    {"stage_2d_overlay", handle_stage_2d_overlay},
 };
 
 }  // namespace

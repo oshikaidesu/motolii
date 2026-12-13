@@ -139,25 +139,18 @@ DocKeys resolved_target_keys(Doc& d, int camera) {
   std::stable_sort(idx.begin(), idx.end(),
                    [&](size_t a, size_t b) { return k.at[a] < k.at[b]; });
   DocKeys sorted;
-  sorted.at.reserve(idx.size());
-  sorted.value.reserve(idx.size());
-  sorted.interp.reserve(idx.size());
-  sorted.own.reserve(idx.size());
+  sorted.at.reserve(idx.size()); sorted.value.reserve(idx.size());
+  sorted.interp.reserve(idx.size()); sorted.own.reserve(idx.size());
   for (size_t i : idx) {
-    sorted.at.push_back(k.at[i]);
-    sorted.value.push_back(k.value[i]);
-    sorted.interp.push_back(k.interp[i]);
-    sorted.own.push_back(k.own[i]);
+    sorted.at.push_back(k.at[i]); sorted.value.push_back(k.value[i]);
+    sorted.interp.push_back(k.interp[i]); sorted.own.push_back(k.own[i]);
   }
   return sorted;
 }
 
 struct TargetSegmentEval {
-  int a_id = 0;
-  int b_id = 0;
-  double t_a = 0.0;
-  double t_b = 0.0;
-  double eased = 0.0;
+  int a_id = 0, b_id = 0;
+  double t_a = 0.0, t_b = 0.0, eased = 0.0;
   bool transitioning = false;
 };
 
@@ -1021,13 +1014,19 @@ void evaluate_camera(Evaluation& evaluation) {
                                                  d.working_camera.focus[1],
                                                  d.working_camera.focus[2]});
   }
-  // Keep 2D rig at identity in overview mode so camera tilt does not warp the stage.
+  const math::mat4 filmModel = stage_cam_model(s.film);
+  constexpr double baseTanHalf = 12.0 / 45.0;
   if (d.working_camera.on) {
+    // Anchor the 2D onion overlay coplanar with the Boxcam frame rectangle.
+    const double frameScale = halfH / (kStageBack * baseTanHalf);
     d.camera.facing = math::mat4{};
-    d.camera.rig = math::mat4{};
+    d.camera.rig =
+        filmModel *
+        math::mat4::translation(math::double3{-2.0 * frame.shift.x * halfH * aspect,
+                                              -2.0 * frame.shift.y * halfH,
+                                              -kStageBack * far}) *
+        math::mat4::scaling(math::double3{frameScale, frameScale, frameScale});
   } else {
-    const math::mat4 filmModel = stage_cam_model(s.film);
-    constexpr double baseTanHalf = 12.0 / 45.0;
     const double rigScale =
         (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
     const double rigHalfH = kStageBack * baseTanHalf * rigScale;
@@ -1056,17 +1055,12 @@ void evaluate_depth_of_field(const Evaluation& evaluation) {
       if (!item.on || !item.shown) continue;
       if (item.shown->solid || item.shown->shape || item.open ||
           item.shown->space == 3 || !item.shown->deep.empty()) {
-        has3d = true;
-        break;
+        has3d = true; break;
       }
     }
     if (!has3d) {
-      for (const auto& [_, fx] : d.effects.layerFx) {
-        if (fx.solid) {
-          has3d = true;
-          break;
-        }
-      }
+      for (const auto& [_, fx] : d.effects.layerFx)
+        if (fx.solid) { has3d = true; break; }
     }
     stage_view_set_ao_flag(s.view, has3d);
   }

@@ -101,18 +101,57 @@ class TransformBody extends StatelessWidget {
               TransformRow(
                 label: 'Space',
                 cells: [
-                  Segmented(
-                    key: ValueKey('choice:$spaceId'),
-                    items: space.options,
-                    index: doc.layer.mixed.contains(spaceId)
-                        ? -1
-                        : (doc.get(spaceId) ?? 0).round().clamp(
-                            0,
-                            space.options.length - 1,
-                          ),
-                    onChanged: (i) => doc.set(spaceId, i.toDouble()),
-                    glyphs: [for (final o in space.options) _spaceGlyph(o)],
-                  ),
+                  if (space.options.length == 3)
+                    Builder(
+                      builder: (_) {
+                        final cur = doc.layer.mixed.contains(spaceId)
+                            ? -1
+                            : (doc.get(spaceId) ?? 0).round().clamp(0, 2);
+                        return Row(
+                          key: ValueKey('choice:$spaceId'),
+                          children: [
+                            Expanded(
+                              flex: 1,
+                              child: Segmented(
+                                key: const ValueKey('space-2d-segment'),
+                                items: [space.options[0]],
+                                index: cur == 0 ? 0 : -1,
+                                onChanged: (_) => doc.set(spaceId, 0.0),
+                                glyphs: [_spaceGlyph(space.options[0])],
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(6)),
+                            Expanded(
+                              flex: 2,
+                              child: Segmented(
+                                key: const ValueKey('space-world-segment'),
+                                items: space.options.sublist(1),
+                                index: cur > 0 ? cur - 1 : -1,
+                                onChanged: (i) =>
+                                    doc.set(spaceId, (i + 1).toDouble()),
+                                glyphs: [
+                                  for (final o in space.options.sublist(1))
+                                    _spaceGlyph(o),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    )
+                  else
+                    Segmented(
+                      key: ValueKey('choice:$spaceId'),
+                      items: space.options,
+                      index: doc.layer.mixed.contains(spaceId)
+                          ? -1
+                          : (doc.get(spaceId) ?? 0).round().clamp(
+                              0,
+                              space.options.length - 1,
+                            ),
+                      onChanged: (i) => doc.set(spaceId, i.toDouble()),
+                      glyphs: [for (final o in space.options) _spaceGlyph(o)],
+                    ),
                 ],
               ),
             // The preview box drives move, scale, rotate and anchor, so it is

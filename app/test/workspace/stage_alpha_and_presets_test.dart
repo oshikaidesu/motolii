@@ -18,6 +18,7 @@ import 'package:motolii/storage/project/panel_presets_file.dart'
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;
 import 'package:motolii/workspace/stage/stage.dart';
+import 'package:motolii/workspace/stage/stage_camera.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -53,11 +54,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(ws.viewOf('stage.alpha', false), isFalse);
+    expect(ws.viewOf('stage.overlay2d', true), isTrue);
     expect(ws.viewOf('stage.rulers', false), isFalse);
     expect(ws.viewOf('stage.navigator', false), isFalse);
 
     final viewMenu = find.byKey(const ValueKey('ws-stage-view'));
     expect(viewMenu, findsOneWidget);
+
+    await tester.tap(viewMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-overlay2d')));
+    await tester.pumpAndSettle();
+    expect(ws.viewOf('stage.overlay2d', true), isFalse);
+
+    await tester.tap(viewMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-overlay2d')));
+    await tester.pumpAndSettle();
+    expect(ws.viewOf('stage.overlay2d', true), isTrue);
 
     await tester.tap(viewMenu);
     await tester.pumpAndSettle();
@@ -82,6 +96,31 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ws-stage-zoom-2')));
     await tester.pumpAndSettle();
     expect(ws.viewOf('stage.zoom', 0), 2);
+  });
+
+  testWidgets('CameraView mounts interactive 2D edit surface', (tester) async {
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        debugShowCheckedModeBanner: false,
+        pageRouteBuilder: <T>(settings, builder) =>
+            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+        home: WorkspaceScope(ws: ws, child: const CameraView()),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('2D Edit'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ws-camera-view-surface')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Vism card saves, applies, and deletes user presets live', (
