@@ -87,7 +87,7 @@ void video_shown(Doc& d, int layer, DocShownLayer& t, double now,
 // comes on, shifted by the copy's delay and scaled by the speed.
 void solid_animated(Doc& d, int layer, DocShownLayer& t, double since) {
   if (t.solid && !t.solid->moves.empty())
-    for (size_t nth = 0; nth < t.solid->asset->getAssetInstanceCount(); ++nth)
+    for (size_t nth = 0; nth < stage_solid_instance_count(t.solid); ++nth)
       solid_at(t.solid, doc_word(d, layer, "animation"),
                (since - doc_delay(d, layer, (int)nth)) *
                    doc_number(d, layer, "speed", doc_stage_now(d), 1),
@@ -280,8 +280,12 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
   // Add the layer to, or remove it from, the scene of its run.
   if (in != t.in) {
     Scene* sc = t.scene ? t.scene : s.scene;
-    doc_entities(
-        s, t, [&](utils::Entity e) { in ? sc->addEntity(e) : sc->remove(e); });
+    doc_entities(s, t, [&](utils::Entity e) {
+      if (in)
+        stage_scene_add(sc, e);
+      else
+        stage_scene_remove(sc, e);
+    });
     t.in = in;
   }
   if (!in) return;

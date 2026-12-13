@@ -1,9 +1,6 @@
-// Verifies DawnHost ownership, child Filament attachment on the same Dawn
-// device, pure Dawn fullscreen passes, and Skia Graphite zero-copy rendering.
+// Verifies DawnHost ownership, pure Dawn fullscreen passes, and Skia Graphite zero-copy rendering.
 #include "gpu/dawn_host.h"
 
-#include <filament/Engine.h>
-#include <filament/Texture.h>
 #include <gtest/gtest.h>
 #include <webgpu/webgpu.h>
 
@@ -48,41 +45,6 @@ TEST(DawnHost, CreatesDeviceAndValidatesWgsl) {
   EXPECT_FALSE(host->validate_wgsl("@fragment fn main() -> @location(0) vec4f { return nope; }",
                                    &bad_err));
   EXPECT_FALSE(bad_err.empty());
-}
-
-TEST(DawnHost, FilamentAttachesAsChildOnSameDevice) {
-  std::string err;
-  auto host = DawnHost::create(&err);
-  ASSERT_NE(host, nullptr) << err;
-
-  filament::Engine* engine = filament::Engine::Builder()
-                                 .backend(filament::Engine::Backend::WEBGPU)
-                                 .platform(host->filament_platform())
-                                 .build();
-  ASSERT_NE(engine, nullptr);
-
-  // Import a texture created on Motolii's DawnHost directly into Filament to
-  // prove Filament attached to the exact same WGPUDevice.
-  WGPUTexture wtex = host->create_texture(
-      4, 4, WGPUTextureFormat_RGBA8Unorm,
-      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
-      "attach_probe");
-  ASSERT_NE(wtex, nullptr);
-  filament::Texture* ftex = filament::Texture::Builder()
-                                .width(4)
-                                .height(4)
-                                .levels(1)
-                                .format(filament::Texture::InternalFormat::RGBA8)
-                                .usage(filament::Texture::Usage::SAMPLEABLE)
-                                .import((intptr_t)wtex)
-                                .build(*engine);
-  ASSERT_NE(ftex, nullptr);
-  engine->flushAndWait();
-  engine->destroy(ftex);
-  engine->flushAndWait();
-  wgpuTextureRelease(wtex);
-  filament::Engine::destroy(&engine);
-  host->wait_idle();
 }
 
 TEST(DawnHost, PureDawnPassRendersSolidColor) {

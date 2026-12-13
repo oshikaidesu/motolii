@@ -53,10 +53,8 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::Camera;
 using filament::Skybox;
 using filament::Texture;
-using filament::View;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -64,9 +62,7 @@ using filament::math::mat4f;
 
 namespace {
 
-// Guards per-frame filesystem stat() calls by files_changed() generation and
-// a 250 ms wall-clock throttle so normal frames issue 0 syscalls while
-// external edits still hot-reload promptly.
+// Throttle stat() to 250ms per files_changed() generation.
 long long cached_file_mtime(const std::string& path) {
   struct Entry {
     int gen = -1;
@@ -94,7 +90,6 @@ long long cached_file_mtime(const std::string& path) {
   return stamp;
 }
 
-// World-space center of a target layer, guarded against recursive camera lookups.
 math::double3 target_layer_center(Doc& d, int camera, int target_id,
                                   double now) {
   thread_local int depth = 0;
@@ -109,7 +104,6 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
   return (doc_place(d, target_id, now) * math::double4{0, 0, 0, 1}).xyz;
 }
 
-// Resolves `target` keyframes with live drag overlays (`bar_shift` / `key_moves`).
 DocKeys resolved_target_keys(Doc& d, int camera) {
   DocKeys k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return k;
@@ -140,7 +134,6 @@ DocKeys resolved_target_keys(Doc& d, int camera) {
       }
     }
   }
-  // Keep keys sorted by time after overlay edits.
   std::vector<size_t> idx(k.at.size());
   for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
   std::stable_sort(idx.begin(), idx.end(),
@@ -236,10 +229,7 @@ bool camera_has_numeric(Doc& d, int camera, const char* name) {
   return p && p->hasNumeric;
 }
 
-// New composite camera layers use orthogonal `size` (distance) + `perspective`
-// (0% ortho -> 50% standard -> 100% ultra-wide dolly-zoom). Legacy projects
-// that explicitly authored `focal_length` or `projection` without `perspective`
-// keep their exact legacy math.
+// Legacy projects using focal_length/projection without perspective keep legacy math.
 bool camera_uses_perspective(Doc& d, int camera) {
   if (camera <= 0) return true;
   if (camera_has_numeric(d, camera, "perspective")) return true;
@@ -259,8 +249,7 @@ void fill_frame_corners(DocCameraFrame& f, int w, int h) {
   const double wide = high * aspect;
   f.rightVec = (f.round * math::double4{wide, 0, 0, 0}).xyz;
   f.upVec = (f.round * math::double4{0, high, 0, 0}).xyz;
-  // Filament Camera::setShift shifts clip space by 2*shift, so the visible
-  // frame center shifts by -2*shift in camera local X/Y.
+  // Filament setShift shifts clip space by 2*shift.
   f.frameCenter = f.look - (2.0 * f.shift.x) * f.rightVec -
                   (2.0 * f.shift.y) * f.upVec;
   f.corners[0] = f.frameCenter - f.rightVec + f.upVec;
@@ -275,8 +264,7 @@ math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
   math::mat4 parentRot;
   if (camera <= 0) return parentRot;
   const math::mat4 above = doc_above(d, camera, now);
-  // Gram-Schmidt orthonormalization forced right-handed (det = +1) so negative
-  // or sheared parent scales never flip the camera frame inside out.
+  // Force right-handed orthonormal basis so negative/sheared parents do not flip the camera.
   math::double3 e0 = above[0].xyz;
   const double l0 = length(e0);
   e0 = l0 > 1e-9 ? (e0 / l0) : math::double3{1.0, 0.0, 0.0};
@@ -294,7 +282,6 @@ math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
   parentRot[0] = math::double4{e0, 0.0};
   parentRot[1] = math::double4{e1, 0.0};
   parentRot[2] = math::double4{e2, 0.0};
-  // Include Each-group rotations matching place.cpp.
   const auto eachGroups = doc_each_groups_for(d, camera);
   if (!eachGroups.empty()) {
     math::mat4 eachRot;
@@ -318,23 +305,17 @@ math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
   return parentRot;
 }
 
-// Resolves a camera's Z-target look-at anchor at `now`, smoothly interpolating
-// world positions across valid target layer transitions using each segment's easing.
 math::double3 doc_camera_target_anchor(Doc& d, int camera, double now) {
   const TargetSegmentEval seg = eval_target_segment(d, camera, now);
   const math::double3 pa = target_layer_center(d, camera, seg.a_id, now);
   if (!seg.transitioning || seg.a_id == seg.b_id) return pa;
-  // When either endpoint is Free (0), `doc_view_camera_of` interpolates world
-  // endpoints directly; return `pa` here so release/anchor reads never drift to origin.
+  // Free (0) endpoints are interpolated in world space by doc_view_camera_of.
   if (seg.a_id == 0 || seg.b_id == 0) return pa;
   const math::double3 pb = target_layer_center(d, camera, seg.b_id, now);
   return pa + (pb - pa) * seg.eased;
 }
 
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
-  // Frame-centered camera (Boxcam + Z-target + Google Maps tilt):
-  // `look` is the frame center (target layer center + camera x/y/z offset).
-  // `eye` pulls back along +Z by kStageBack * distance, orbited by rotate_y/x.
   const auto turned = [&](const char* name, math::double3 about) {
     return camera ? math::mat4::rotation(doc_number(d, camera, name, now, 0) *
                                              (double)TAU / 360.0,
@@ -349,8 +330,7 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
     const TargetSegmentEval seg = eval_target_segment(d, camera, now);
     if (seg.transitioning && seg.a_id != seg.b_id &&
         (seg.a_id == 0 || seg.b_id == 0)) {
-      // Smooth Free <-> Track transition: interpolate world-space look endpoints
-      // directly so coordinate-frame switches never double-add or bow.
+      // Interpolate Free <-> Track in world space so frame switches do not bow.
       const math::double3 worldA =
           target_layer_center(d, camera, seg.a_id, now) +
           camera_own_world_pos(d, camera, seg.t_a);
@@ -427,7 +407,6 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
     f.depthBlur = std::clamp(doc_number(d, camera, "depth_blur", now, 0.0), 0.0,
                              100.0);
     if (f.depthBlur > 1e-4) {
-      // Linear CoC strength (0..100%) mapped cleanly to Filament's aperture stop.
       const double invF = (f.depthBlur / 100.0) * 1.4;
       f.aperture = 1.0 / std::max(invF, 1e-4);
       f.blurLevel = 1.0;
@@ -458,7 +437,6 @@ DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
       anyApplied = true;
       continue;
     }
-    // Cinemachine-style weighted blend from `cur` to `next`.
     const double invFA =
         cur.aperture > 0.0 ? (1.0 / std::max(cur.aperture, 0.5)) : 0.0;
     const double invFB =
@@ -530,8 +508,6 @@ double doc_env_number(Doc& d, const char* name, double now, double def) {
 
 void doc_look(Doc& d) {
   Stage& s = *d.stage;
-  // Resolve the active timeline `environment` object (last visible in-range
-  // environment layer in stacking order), falling back to stage layer 0.
   const int envLayer = doc_active_environment(d, s.now);
   const auto envWord = [&](const char* name) {
     const std::string w = doc_word(d, envLayer, name);
@@ -544,10 +520,6 @@ void doc_look(Doc& d) {
     }
     return doc_number(d, 0, name, s.now, def);
   };
-  // Filament viewer settings files (JSON) with the parameter values of their
-  // effects filled in, see stage/effects/viewer_settings.h. Stage-wide viewer
-  // settings live on the canvas (layer 0) and active `environment` layers;
-  // color grading placed on regular object layers runs per-object in moment_fx.
   std::vector<std::string> told;
   if (!d.look.jsonHoldersValid) {
     d.look.jsonHolders.clear();
@@ -579,15 +551,12 @@ void doc_look(Doc& d) {
                             sc->parameters[k].usual);
         }));
   }
-  // True when a settings file sets color grading.
   const bool theirs =
       std::any_of(told.begin(), told.end(), [](const std::string& t) {
         return t.find("\"colorGrading\"") != std::string::npos;
       });
   std::string tmWord = envWord("tone_mapping");
   if (tmWord.empty()) tmWord = "pbr_neutral";
-  // The key that detects a change, so the color grading is rebuilt only when
-  // this differs from the last one.
   std::string key = "tm:" + tmWord;
   if (theirs) {
     key = "json:";
@@ -603,7 +572,6 @@ void doc_look(Doc& d) {
     d.look.viewApplied = told;
     d.look.viewInit = true;
   }
-  // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f)
     d.look.roomLight = stage_indirect_light_intensity(s);
   const auto resolveFile = [&](const std::string& raw) -> std::string {
@@ -624,13 +592,11 @@ void doc_look(Doc& d) {
     roomKey = "hdr:" + hdrFile + "@" +
               std::to_string(cached_file_mtime(hdrFile));
   }
-  // Another room or custom .hdr file: built once (GPU-prefiltered for .hdr)
-  // and cached. Every lit layer and glass reflection uses it.
   if (roomKey != d.look.roomIs) {
     auto& made = d.look.rooms;
     if (!d.look.roomIs.empty() || made.empty())
       made.emplace(d.look.roomIs.empty() ? "lightroom" : d.look.roomIs,
-                   s.scene->getIndirectLight());
+                   stage_scene_get_ibl(s.scene));
     if (!hdrFile.empty()) {
       auto it = d.look.hdrRooms.find(roomKey);
       if (it == d.look.hdrRooms.end()) {
@@ -643,23 +609,22 @@ void doc_look(Doc& d) {
         }
       }
       if (it != d.look.hdrRooms.end() && it->second.light)
-        s.scene->setIndirectLight(it->second.light);
+        stage_scene_set_ibl(s.scene, it->second.light);
     } else {
       const auto found = made.find(roomKey);
       if (found != made.end())
-        s.scene->setIndirectLight(found->second);
+        stage_scene_set_ibl(s.scene, found->second);
       else if (room(s, ("out/" + which + "/" + which + "_ibl.ktx").c_str(),
                     d.look.roomLight))
-        made[roomKey] = s.scene->getIndirectLight();
+        made[roomKey] = stage_scene_get_ibl(s.scene);
     }
     d.look.roomIs = roomKey;
   }
-  if (s.scene->getIndirectLight()) {
+  if (stage_scene_get_ibl(s.scene)) {
     stage_set_indirect_light_params(
         s, d.look.roomLight * 0.48f * (float)envNumber("environment", 1.0),
         (float)(envNumber("environment_rotate", 0.0) * (double)TAU / 360.0));
   }
-  // Gives the canvas effects access to the analysis of a sound file.
   d.effects.screen.sounds = [&d](const std::string& file,
                                  const std::string& name, bool fft, int wide) {
     return doc_sound_now(d, 0, file, name, fft, wide);
@@ -674,17 +639,11 @@ void doc_look(Doc& d) {
     if (doc_word_stored(d, 0, key.c_str(), stored)) return stored;
     return def;
   };
-  // Supplies the parameter values of the canvas effects.
   stage_effects(
       s, d.effects.screen, doc_word(d, 0, "script"),
       [&d](const std::string& file, const std::string& name, double usual) {
-        // Called while the frame is drawn, when the render thread does not hold
-        // the lock.
+        // Runs mid-draw without d.lock held.
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-        // Parameters of a mouse: when the followed layer is on the canvas, the
-        // value is that layer's position. `pointer` is as on the web, from -1
-        // to 1 with y up. The others are from 0 to 1 from the top left, as the
-        // uv of the effects.
         static const char* const mice[] = {"pointer", "center", "mouse",
                                            "point"};
         if (const int t = (int)doc_number(d, 0, "follow", 0, 0);
@@ -702,7 +661,6 @@ void doc_look(Doc& d) {
                          ? (across ? 2.0 * at - 1.0 : 1.0 - 2.0 * at)
                          : at;
             }
-        // The canvas's own time and length are the project's.
         if (name == "clip_time") return d.stage->now;
         if (name == "clip_length") return doc_seconds(d);
         const std::string srcPath = fx_entry_path(file);
@@ -736,8 +694,6 @@ void doc_look(Doc& d) {
             d.stage->now, 0));
         return doc_layer_picture_texture(d, ref);
       });
-  // The background mode, colors/gradient, image, or HDR skybox come from the
-  // active environment layer (or layer 0 when none is active).
   const std::string behindMode = envWord("behind");
   const bool behindHdr = behindMode == "hdr";
   const bool behindImage = behindMode == "image";
@@ -747,8 +703,6 @@ void doc_look(Doc& d) {
   const double bgAngle = envNumber("background_angle", 0.0);
   const std::string bgMedia = resolveFile(envWord("background_media"));
 
-  // HDR skybox behind everything (supports both built-in studio KTX rooms and
-  // user-supplied .hdr files). Hidden while transparent stage preview is on.
   if (!s.transparentStage && behindHdr) {
     auto& shown = d.look.skies;
     Skybox*& sky = shown[d.look.roomIs];
@@ -764,9 +718,6 @@ void doc_look(Doc& d) {
   } else
     stage_set_scene_skybox(s, nullptr);
 
-  // Stage backdrop (solid color, multi-stop gradient, or image): drawn first
-  // with depth write/test off and matched to the active camera projection each
-  // frame so it never clips or penetrates 2D/2.5D/3D layers.
   const bool wantBackdrop =
       !s.transparentStage && !behindHdr &&
       (behindImage ? !bgMedia.empty() : !behind.empty());
@@ -782,9 +733,6 @@ void doc_look(Doc& d) {
                     std::to_string(std::llround(stageAspect * 1000.0));
     }
   }
-  // `d.camera.rig` already places the 2D screen plane at -kStageBack and scales
-  // it for the active camera's FOV / orthographic distance, so the viewport
-  // height in rig-local units is always constant regardless of camera motion.
   constexpr float kRigBackdropHigh =
       (float)(2.0 * kStageBack * (12.0 / 45.0) * 1.002);
   auto dropShaderBackdrop = [&]() {
@@ -811,8 +759,7 @@ void doc_look(Doc& d) {
                flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                     float3{0.f}, "opaque", float4{0.f}, fx))) {
         stage_set_backdrop_order(s, d.look.backdrop->sheet);
-        d.look.backdrop->look->setDepthWrite(false),
-            d.look.backdrop->look->setDepthCulling(false);
+        stage_mi_set_depth(d.look.backdrop->look, false, false);
         d.look.backdropHigh = kRigBackdropHigh;
       }
     } else {
@@ -851,8 +798,7 @@ void doc_look(Doc& d) {
           if (auto* look = add(s, m, "backdrop.filamat", {mat4f{}}, 1, false, 1,
                                4, false)) {
             stage_set_backdrop_order(s, m);
-            look->setDepthWrite(false);
-            look->setDepthCulling(false);
+            stage_mi_set_depth(look, false, false);
             d.look.backdropMesh = m;
             d.look.backdropLook = look;
             d.look.backdropAspect = stageAspect;
@@ -880,11 +826,12 @@ void doc_look(Doc& d) {
                                   : bgBlend == "steps" ? 3.f
                                                        : 0.f;
           const float angleRad = (float)(bgAngle * (TAU / 360.0));
-          d.look.backdropLook->setParameter("stops", stops, 8);
-          d.look.backdropLook->setParameter(
-              "info", float4{(float)ramp.size(), bgGrad == "radial" ? 1.f : 0.f,
-                             angleRad, stageAspect});
-          d.look.backdropLook->setParameter("blend", blendMode);
+          stage_param_float4s(d.look.backdropLook, "stops", stops, 8);
+          stage_param_float4(
+              d.look.backdropLook, "info",
+              float4{(float)ramp.size(), bgGrad == "radial" ? 1.f : 0.f,
+                     angleRad, stageAspect});
+          stage_param_float(d.look.backdropLook, "blend", blendMode);
         }
       } else if (ramp.size() > 8) {
         dropShaderBackdrop();
@@ -912,8 +859,7 @@ void doc_look(Doc& d) {
                  flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                       baseColor, "opaque", float4{0.f}, fx))) {
           stage_set_backdrop_order(s, d.look.backdrop->sheet);
-          d.look.backdrop->look->setDepthWrite(false),
-              d.look.backdrop->look->setDepthCulling(false);
+          stage_mi_set_depth(d.look.backdrop->look, false, false);
           d.look.backdropHigh = kRigBackdropHigh;
         }
       } else {
@@ -938,11 +884,8 @@ void doc_look(Doc& d) {
   }
 }
 
-// -- evaluate_camera: the camera phases of doc_evaluate. --
-
 namespace {
 
-// Returns the topmost active camera layer with opacity > 0, or 0 when none.
 int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
   int camera = 0;
   for (int layer : lie) {
@@ -954,37 +897,24 @@ int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
   return camera;
 }
 
-// Depth of field uses Filament's own lens model: sharp at the focus
-// distance and blurred away from it as the f-number says. The shutter speed
-// follows the f-number, so the image keeps the brightness of the stage's
-// default of f/16 at 1/125 s.
+// Scale shutter with f-number to keep exposure constant at f/16 1/125s.
 void lens_at(Doc& d, const DocCameraFrame& frame, math::double3 eye,
              math::double3 look) {
   Stage& s = *d.stage;
   const double said = frame.aperture;
   const double focus = frame.focus;
   d.camera.blurred = !d.working_camera.on && said > 0.0;
-  // Filament's widest aperture is f/0.5.
   const double stop = std::max(said, 0.5);
-  View::DepthOfFieldOptions lens = s.view->getDepthOfFieldOptions();
-  // Update the circle of confusion scale only when it changed.
-  if (lens.cocScale != (float)frame.blurLevel)
-    lens.cocScale = (float)frame.blurLevel,
-    s.view->setDepthOfFieldOptions(lens);
-  s.film->setExposure(d.camera.blurred ? (float)stop : 16.f,
-                      d.camera.blurred
-                          ? (float)(stop * stop / (16.0 * 16.0 * 125.0))
-                          : 1.f / 125.f,
-                      100.f);
-  // The focus distance is the focus property, or the distance to the look-at
-  // point when it is 0.
-  s.film->setFocusDistance((float)(focus > 0.0 ? focus : length(eye - look)));
+  stage_view_set_dof_coc_scale(s.view, (float)frame.blurLevel);
+  stage_cam_set_exposure(s.film, d.camera.blurred ? (float)stop : 16.f,
+                         d.camera.blurred
+                             ? (float)(stop * stop / (16.0 * 16.0 * 125.0))
+                             : 1.f / 125.f,
+                         100.f);
+  stage_cam_set_focus(s.film,
+                      (float)(focus > 0.0 ? focus : length(eye - look)));
 }
 
-// In the working view the Stage's overview camera orbits the world centre so
-// dragging a Boxcam frame moves the frame across the canvas while the scene
-// stays anchored. The Stage view uses `s.camera`; the Camera View tab always
-// uses `s.film`. Billboards and 2D layers face whichever camera draws the view.
 void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
@@ -993,17 +923,17 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
                            math::double3{0, 1, 0}) *
       math::mat4::rotation(d.working_camera.position[1] * (double)TAU / 360.0,
                            math::double3{1, 0, 0});
-  s.camera->lookAt(
+  stage_cam_look_at(
+      s.camera,
       focus +
           (about *
            math::double4{0, 0, kStageBack * d.working_camera.position[2], 0})
               .xyz,
       focus, (about * math::double4{0, 1, 0, 0}).xyz);
-  // Match the default 45 mm lens vertical FOV (~29.86°) so entering Edit View
-  // at distance 1.0 keeps the Stage at exact 1:1 scale with zero size jump.
+  // Match default 45mm vertical FOV so entering Edit View has no scale jump.
   const double workingFovDeg = 2.0 * std::atan(12.0 / 45.0) * 360.0 / (double)TAU;
-  s.camera->setProjection(
-      workingFovDeg, double(s.w) / double(s.h), kStageNear,
+  stage_cam_set_perspective(
+      s.camera, workingFovDeg, double(s.w) / double(s.h), kStageNear,
       std::max(60.0 * std::max(1.0, d.working_camera.position[2]),
                length(focus) + 200.0));
 }
@@ -1016,25 +946,18 @@ int doc_active_camera(Doc& d, double now) {
 
 double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
                             bool working_view) {
-  // Default 45 mm lens on 24 mm sensor height: tan(fov0/2) = 12 / 45.
   constexpr double baseTanHalf = 12.0 / 45.0;
   if (working_view) return 1.0;
   const bool ortho = camera > 0 && seen.ortho;
   return (ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) / baseTanHalf;
 }
 
-// The camera is the last camera layer in stacking order that is active now.
-// With none, the stage's own camera is used.
 void evaluate_camera(Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
-  // The working view shows the user's overview camera instead of the document
-  // camera whenever requested outside video export (works with or without a
-  // camera layer so scroll/emaki layouts can always be inspected freely).
   d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
-  // Mark every contributing active camera layer as evaluated for build tracking.
   if (!isolating) {
     for (int layer : evaluation.lie) {
       if (const auto it = d.on_stage.shown.find(layer);
@@ -1061,8 +984,7 @@ void evaluate_camera(Evaluation& evaluation) {
   double far = frame.far, fov = frame.fov;
   const double halfH = kStageBack * far * std::tan(0.5 * fov);
   const double aspect = double(s.w) / std::max(1.0, double(s.h));
-  // Perspective <-> Orthographic blend: narrow FOV while dollying back so
-  // frame height at `look` stays invariant across the entire transition.
+  // Narrow FOV while dollying back so ortho/perspective blend holds frame height.
   const bool pureOrtho = frame.orthoMix >= 0.999;
   if (!pureOrtho && frame.orthoMix > 0.001) {
     constexpr double kNearOrthoFov = 0.02;  // ~1.15 deg telephoto limit
@@ -1071,46 +993,40 @@ void evaluate_camera(Evaluation& evaluation) {
     far = effDist / kStageBack;
     eye = look + (frame.round * math::double4{0, 0, effDist, 0}).xyz;
   }
-  s.film->lookAt(eye, look, up);
+  stage_cam_look_at(s.film, eye, look, up);
   const double farClip =
       std::max(60.0 * std::max(1.0, far), length(eye) + 200.0);
   if (pureOrtho) {
     const double wide = halfH * aspect;
-    s.film->setProjection(Camera::Projection::ORTHO, -wide, wide, -halfH, halfH,
-                          kStageNear, farClip);
+    stage_cam_set_ortho(s.film, -wide, wide, -halfH, halfH, kStageNear,
+                        farClip);
   } else {
-    s.film->setProjection(fov * 360.0 / (double)TAU, aspect, kStageNear,
-                          farClip);
+    stage_cam_set_perspective(s.film, fov * 360.0 / (double)TAU, aspect,
+                              kStageNear, farClip);
   }
-  s.film->setShift({0.0, 0.0});
+  stage_cam_set_shift(s.film, {0.0, 0.0});
   if (frame.shift.x != 0.0 || frame.shift.y != 0.0) {
-    // Bake clip-space lens shift (2 * shift, matching Filament FCamera) into
-    // the projection matrix so getProjectionMatrix(), desk_lay(), doc_seen(),
-    // hit-testing, and worker FX all share one SSOT.
+    // Bake 2*shift into projection matrix so all projection consumers stay consistent.
     math::mat4 shiftMat;
     shiftMat[3][0] = frame.shift.x * 2.0;
     shiftMat[3][1] = frame.shift.y * 2.0;
-    s.film->setCustomProjection(shiftMat * s.film->getProjectionMatrix(),
-                                shiftMat * s.film->getCullingProjectionMatrix(),
-                                kStageNear, farClip);
+    stage_cam_set_custom_proj(s.film, shiftMat * stage_cam_proj(s.film),
+                              shiftMat * stage_cam_culling_proj(s.film),
+                              kStageNear, farClip);
   }
   lens_at(d, frame, eye, look);
-  // Switch Stage views between the overview camera (`s.god`) and `s.film`.
   god_view(s, d.working_camera.on);
   if (d.working_camera.on) {
     working_view_shown(evaluation, math::double3{d.working_camera.focus[0],
                                                  d.working_camera.focus[1],
                                                  d.working_camera.focus[2]});
   }
-  // In Boxcam overview (`working_camera.on`), keep the stage backdrop and 2D
-  // world plane flat at world Z=0 (identity) so tilting a camera only tilts its
-  // Boxcam frame and never warps the stage canvas itself. In Preview / export,
-  // anchor the 2D screen rig to `s.film` so the backdrop always fills the frame.
+  // Keep 2D rig at identity in overview mode so camera tilt does not warp the stage.
   if (d.working_camera.on) {
     d.camera.facing = math::mat4{};
     d.camera.rig = math::mat4{};
   } else {
-    const math::mat4 filmModel = s.film->getModelMatrix();
+    const math::mat4 filmModel = stage_cam_model(s.film);
     constexpr double baseTanHalf = 12.0 / 45.0;
     const double rigScale =
         (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
@@ -1126,9 +1042,6 @@ void evaluate_camera(Evaluation& evaluation) {
   }
 }
 
-// The camera's lens is enabled on the stage's own view when solid layers are
-// in it. Also toggles default GTAO off on pure 2D frames so flat scenes skip
-// Filament's SSAO pass while 3D frames keep contact shading enabled.
 void evaluate_depth_of_field(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
@@ -1155,19 +1068,13 @@ void evaluate_depth_of_field(const Evaluation& evaluation) {
         }
       }
     }
-    View::AmbientOcclusionOptions ao = s.view->getAmbientOcclusionOptions();
-    if (ao.enabled != has3d) {
-      ao.enabled = has3d;
-      s.view->setAmbientOcclusionOptions(ao);
-    }
+    stage_view_set_ao_flag(s.view, has3d);
   }
   if (s.viewerDofOverride) return;
   const std::vector<int>& sorts = evaluation.sorts;
   const bool hasDepthLayer =
       std::any_of(sorts.begin(), sorts.end(), [](int v) { return v != 0; });
-  View::DepthOfFieldOptions lens = s.view->getDepthOfFieldOptions();
-  if (lens.enabled != (d.camera.blurred && hasDepthLayer))
-    lens.enabled = !lens.enabled, s.view->setDepthOfFieldOptions(lens);
+  stage_view_set_dof_enabled(s.view, d.camera.blurred && hasDepthLayer);
 }
 
 }  // namespace motolii

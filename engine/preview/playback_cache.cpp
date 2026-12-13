@@ -34,7 +34,6 @@ namespace motolii {
 
 using filament::RenderTarget;
 using filament::Texture;
-using filament::View;
 
 namespace {
 
@@ -445,30 +444,29 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   // so cached .zst frames match export pixel-for-pixel.
   const uint32_t wasDeskW = s.desk.w;
   const bool wasByClock = s.by_clock;
-  const View::DynamicResolutionOptions wasDynRes =
-      s.view->getDynamicResolutionOptions();
-  const View::BlendMode wasBlend = s.view->getBlendMode();
+  const StageDynResState wasDynRes = stage_view_get_dyn_res(s.view);
+  const bool wasTranslucent = stage_view_translucent(s.view);
   struct CacheRenderGuard {
     Stage& s;
     uint32_t deskW;
     bool byClock;
-    View::DynamicResolutionOptions dynRes;
-    View::BlendMode blend;
+    StageDynResState dynRes;
+    bool translucent;
     ~CacheRenderGuard() {
       s.desk.w = deskW;
       s.by_clock = byClock;
-      s.view->setDynamicResolutionOptions(dynRes);
-      s.view->setBlendMode(blend);
+      stage_view_set_dyn_res(s.view, dynRes);
+      stage_set_view_translucent(s.view, translucent);
     }
-  } renderGuard{s, wasDeskW, wasByClock, wasDynRes, wasBlend};
+  } renderGuard{s, wasDeskW, wasByClock, wasDynRes, wasTranslucent};
   s.desk.w = 0;
   s.by_clock = false;
   if (wasDynRes.enabled) {
-    View::DynamicResolutionOptions full{};
+    StageDynResState full{};
     full.enabled = false;
-    s.view->setDynamicResolutionOptions(full);
+    stage_view_set_dyn_res(s.view, full);
   }
-  s.view->setBlendMode(View::BlendMode::OPAQUE);
+  stage_set_view_translucent(s.view, false);
   {
     std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
     const DocExact exact(d);
@@ -486,17 +484,17 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   s.outShared = nullptr;
   if (!hasOver) {
     s.drawTarget = k.into;
-    s.view->setRenderTarget(k.target);
+    stage_view_set_rt(s.view, k.target);
   }
   std::vector<uint8_t> pixels((size_t)s.w * s.h * 4);
   if (!begins(s)) {
-    if (!hasOver) s.view->setRenderTarget(nullptr);
+    if (!hasOver) stage_view_set_rt(s.view, nullptr);
     s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
     s.now = playhead;
     return false;
   }
   textures_of(s);
-  s.renderer->endFrame();
+  stage_renderer_end_frame(s);
   s.inFilamentFrame = false;
   bool readOk = false;
   if (s.vizOver) {
@@ -515,16 +513,12 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
                                       pixels.data(), /*flip_y=*/false);
     }
   }
-  double gpu = 0.0;
-  for (const auto& f : s.renderer->getFrameInfoHistory(2))
-    if (f.gpuFrameComplete > 0 && f.backendBeginFrame > 0)
-      gpu = std::max(gpu,
-                     (double)(f.gpuFrameComplete - f.backendBeginFrame) / 1e6);
+  const double gpu = stage_renderer_last_gpu_ms(s, 2);
   if (std::getenv("MOTOLII_KEEP_LOG"))
     std::fprintf(stderr, "CACHED %d moment %.1f gpu %.1f ms\n", at, moment,
                  gpu);
   if (!hasOver) {
-    s.view->setRenderTarget(nullptr);
+    stage_view_set_rt(s.view, nullptr);
   }
   s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
   s.now = playhead;

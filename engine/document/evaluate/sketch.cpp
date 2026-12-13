@@ -45,9 +45,7 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::Material;
 using filament::MaterialInstance;
-using filament::RenderableManager;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -62,12 +60,6 @@ bool valid_count(float v, size_t max_val, size_t& out) {
   return true;
 }
 
-// Returns shape number `i` of the sketch, fetching shapes from the script up to
-// that number the first time they are needed. Fetched shapes are kept in
-// `shapes`. The script returns a float array: the point, face and edge counts,
-// then the positions, normals and texture coordinates of the points, then the
-// face indices and the edge indices. A shape whose array is too short is left
-// empty.
 const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
                                     Script& run, size_t i) {
   constexpr size_t kMaxShapes = 65536;
@@ -115,8 +107,7 @@ const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
   }
   return &shapes[i];
 }
-// Parses uniform metadata for a sketch shader. Runtime Filament matc shell
-// compilation is disabled in shipped binaries; shaders fall back to flat fills.
+// Runtime matc compilation is disabled in shipped binaries; shaders fall back to flat fills.
 SketchPaint doc_sketch_paint(Stage&, const std::string&,
                              const std::string& names) {
   SketchPaint paint;
@@ -128,35 +119,32 @@ SketchPaint doc_sketch_paint(Stage&, const std::string&,
   }
   return paint;
 }
-// Sets the shader uniform described by `one` on `look` from the floats at `v`.
-// `one.count` is the array length of the uniform. Sampler uniforms are not set
-// here.
 void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
                      const float* v) {
   if (one.count <= 0) return;
   const char* name = one.name.c_str();
   if (one.type == "int" || one.type == "bool") {
-    std::vector<int32_t> whole(v, v + one.count);
+    std::vector<int> whole(v, v + one.count);
     if (one.type == "bool")
-      look->setParameter(name, (bool)whole[0]);
+      stage_param_bool(look, name, (bool)whole[0]);
     else
-      look->setParameter(name, whole.data(), (size_t)one.count);
+      stage_param_ints(look, name, whole.data(), (size_t)one.count);
   } else if (one.type == "float")
-    look->setParameter(name, v, (size_t)one.count);
+    stage_param_floats(look, name, v, (size_t)one.count);
   else if (one.type == "vec2")
-    look->setParameter(name, (const float2*)v, (size_t)one.count);
+    stage_param_float2s(look, name, (const float2*)v, (size_t)one.count);
   else if (one.type == "vec3")
-    look->setParameter(name, (const float3*)v, (size_t)one.count);
+    stage_param_float3s(look, name, (const float3*)v, (size_t)one.count);
   else if (one.type == "vec4")
-    look->setParameter(name, (const float4*)v, (size_t)one.count);
+    stage_param_float4s(look, name, (const float4*)v, (size_t)one.count);
   else if (one.type == "mat3" && one.size >= 9)
-    look->setParameter(name,
-                       mat3f{float3{v[0], v[1], v[2]}, float3{v[3], v[4], v[5]},
-                             float3{v[6], v[7], v[8]}});
+    stage_param_mat3(look, name,
+                     mat3f{float3{v[0], v[1], v[2]}, float3{v[3], v[4], v[5]},
+                           float3{v[6], v[7], v[8]}});
   else if (one.type == "mat4" && one.size >= 16) {
     mat4f m;
     std::memcpy(&m, v, sizeof m);
-    look->setParameter(name, m);
+    stage_param_mat4(look, name, m);
   }
 }
 
@@ -179,36 +167,12 @@ std::unordered_map<const Mesh*, SketchMetaCache>& sketch_meta_map() {
 }  // namespace
 
 void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
-  // Layout of the float array returned by __mesh_at(frame) in p5_mesh.h:
-  // - Header, HEAD floats: the number of draws, of triangle corners and of line
-  // segments; the
-  //   scale U from sketch units to world units; the sketch's width and height;
-  //   the background color (4 floats); the number of images; the number of rows
-  //   of the light table; the number of shader uses; the number of floats of
-  //   shader-use data; the number of shaders.
-  // - Draws, RET floats each: the shape number; a 4x4 matrix (16 floats); the
-  // fill color (4); the
-  //   fill mode, where -1 means no fill and 1000 or more selects a shader use;
-  //   a line number; the stroke color (4); the stroke weight; the image number.
-  // - Triangle corners, TRI floats each: position (3); normal (3); color (4);
-  // fill mode; line
-  //   number; image coordinates (2); image number.
-  // - Line segments, SEG floats each: the two end points (6); color (4);
-  // weight; line number.
-  // - The light table, 4 floats per row, passed to sketch.mat as the parameter
-  // `told`.
-  // - The shader uses: the shader number, 4 floats for s_scale, then the values
-  // of that shader's
-  //   uniforms.
-  // Limits: past MOST vertices the rest are dropped. Past PICTURES images the
-  // rest draw as white. Past WAYS shader uses the rest are drawn flat. Record
-  // sizes in floats, and the limits named above.
+  // Unpacks __mesh_at(frame) float buffer (layout in p5_mesh.h).
   constexpr size_t HEAD = 15, RET = 29, TRI = 15, SEG = 12, TOLD = 720,
                    MOST = 3000000, PICTURES = 9, WAYS = 4096;
   Stage& s = *d.stage;
   DocScript* sc = doc_script_of(d, doc_literal_word(d, layer, "script"));
   if (!sc || !sc->run || !sc->run->ok()) return;
-  // The sketch's own frame number, counted at the project's frame rate.
   const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0),
                fps = raw_fps > 0.0 ? raw_fps : 60.0;
   const double gone = doc_literal(d, layer, "begin", 0, 0),
@@ -216,24 +180,17 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   const int frame =
       (int)std::lround(doc_own_time(d, layer, now, now - begins) * fps);
   const auto shown = doc_shown_at(d, layer, now);
-  // Lighting is computed where the layer stands now, so give the material the
-  // camera position in the layer's space and the layer's rotation.
   const math::double4 from =
-      inverse(shown) * math::double4{s.camera->getPosition(), 1.0};
+      inverse(shown) * math::double4{stage_cam_pos(s.camera), 1.0};
   const float3 eye = float3{(float)(from.x / from.w), (float)(from.y / from.w),
                             (float)(from.z / from.w)};
-  t.look->setParameter("eye", eye),
-      t.look->setParameter("fromSketch", math::mat3f(shown.upperLeft()));
-  // Strength of each line group, from the parameters named line_N, where N is
-  // the line number. A group without a parameter has strength 1.
+  stage_param_float3(t.look, "eye", eye);
+  stage_param_mat3(t.look, "fromSketch", math::mat3f(shown.upperLeft()));
   std::map<int, float> strong;
   for (size_t i = 0; i < sc->parameters.size(); ++i)
     if (const std::string& k = sc->parameters[i].name; k.rfind("line_", 0) == 0)
       strong[std::atoi(k.c_str() + 5)] = (float)doc_number(
           d, layer, sc->names[i].c_str(), now, sc->parameters[i].usual);
-  // Nothing to rebuild if the frame, the scripts, the strengths, and (when the
-  // previous build emitted camera-facing line bands) the camera position are
-  // all unchanged.
   bool prevHasBillboard = true;
   if (t.sketchFrame == frame && t.sketchMade == doc_scripts_made(d) &&
       t.sketchStrong == strong) {
@@ -246,7 +203,6 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     }
     if (!prevHasBillboard || length(t.sketchEye - eye) < 1e-4f) return;
   }
-  // If the scripts were reloaded, destroy and drop everything cached from old ones.
   if (t.sketchMade != doc_scripts_made(d)) {
     {
       std::lock_guard<std::mutex> lock(sketch_meta_mutex());
@@ -258,10 +214,10 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     t.sketchPics.clear();
     for (SketchPaint& paint : t.sketchPaints) {
       for (MaterialInstance* mi : paint.looks)
-        if (mi) s.engine->destroy(mi);
+        if (mi) stage_destroy_material_instance(s, mi);
       paint.looks.clear();
       if (paint.material)
-        s.engine->destroy(paint.material), paint.material = nullptr;
+        stage_destroy_material(s, paint.material), paint.material = nullptr;
     }
     t.sketchPaints.clear();
   }
@@ -284,7 +240,6 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       !valid_count(f[14], WAYS, shaders))
     return;
   const float U = f[3], wide = f[4], high = f[5];
-  // Give up if the array is shorter than its own counts say (overflow-safe).
   size_t rem = totalFloats - HEAD;
   if (draws > rem / RET) return;
   rem -= draws * RET;
@@ -295,22 +250,17 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   if (told > rem / 4) return;
   rem -= told * 4;
   if (said > rem) return;
-  // Pointers to the sections of the array: background color, draws, light table
-  // and shader uses.
   const float *back = f + 6, *all = f + HEAD,
               *table = all + draws * RET + tris * TRI + segs * SEG,
               *way = table + told * 4, *const wayEnd = way + said;
   if (told)
-    t.look->setParameter("told", (const float4*)table, std::min(told, TOLD));
-  // Compile the shaders that the sketch has added since the last frame.
+    stage_param_float4s(t.look, "told", (const float4*)table,
+                        std::min(told, TOLD));
   for (size_t i = t.sketchPaints.size(); i < shaders; ++i)
     t.sketchPaints.push_back(doc_sketch_paint(
         s, sc->run->said("__mesh_shader(" + std::to_string(i) + ")"),
         sc->run->said("__mesh_shader_names(" + std::to_string(i) + ")")));
-  // Load the images the sketch draws with, up to PICTURES. Each has a width, a
-  // height and wrap modes for S and T as in p5's textureWrap: 0 clamp, 1
-  // repeat, 2 mirror. These are loaded before shader uniforms are set below so
-  // that a sampler uniform can bind a texture of this same frame.
+  // Load sketch textures before binding shader sampler uniforms below.
   for (size_t i = t.sketchPics.size(); i < std::min(picCount, PICTURES); ++i) {
     const std::vector<uint8_t> said =
         sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
@@ -328,12 +278,9 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
                      pic->texture, true, std::clamp((int)p[2], 0, 2),
                      std::clamp((int)p[3], 0, 2));
   }
-  // Draw each image for this frame's time.
   for (Canvas2D* pic : t.sketchPics)
     if (pic) canvas_at(s, pic, (float)frame / 60.f);
-  // Cache each loaded image's wrap modes per mesh/script generation so we
-  // avoid re-querying QuickJS `__mesh_pic` on every frame (and skip entirely
-  // when no custom shader uses exist).
+  // Cache wrap modes per generation to avoid per-frame QuickJS queries.
   std::vector<std::pair<int, int>> picWraps;
   if (ways > 0 && !t.sketchPics.empty()) {
     {
@@ -364,12 +311,8 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       entry.wraps = picWraps;
     }
   }
-  // The material instance for each shader use, or null if it has none.
   std::vector<MaterialInstance*> worn(std::min(ways, WAYS), nullptr);
   std::map<size_t, size_t> used;
-  // For each shader use: find its shader, give it a material instance, then set
-  // s_scale and the uniform values. The cursor `way` then moves on to the next
-  // use.
   for (size_t i = 0; i < ways; ++i) {
     if (wayEnd - way < 5) break;
     size_t paintIdx = 0;
@@ -380,22 +323,19 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     SketchPaint& paint = t.sketchPaints[paintIdx];
     if (paint.size < 0 || (size_t)(wayEnd - way) < 5 + (size_t)paint.size) break;
     if (i < WAYS && paint.material) {
-      // `n` is the number of uses of this shader so far this frame. Each use
-      // gets its own material instance because the uniform values differ.
-      // Instances are kept and reused across frames.
       size_t& n = used[paintIdx];
       if (paint.looks.size() <= n) {
-        paint.looks.push_back(paint.material->createInstance());
-        // Image uniforms start as a white texture.
+        paint.looks.push_back(stage_mat_create_instance(paint.material));
         for (const SketchTold& one : paint.told)
           if (one.type == "sampler2D")
             doc_bind_texture(paint.looks.back(), one.name.c_str(),
                              white_point(s));
       }
       worn[i] = paint.looks[n++];
-      worn[i]->setParameter("s_scale", float4{way[1], way[2], way[3], way[4]});
-      if (paint.material->hasParameter("toneKeep"))
-        worn[i]->setParameter("toneKeep", t.scene ? 0.f : s.toneKeep);
+      stage_param_float4(worn[i], "s_scale",
+                         float4{way[1], way[2], way[3], way[4]});
+      if (stage_mat_has_param(paint.material, "toneKeep"))
+        stage_param_float(worn[i], "toneKeep", t.scene ? 0.f : s.toneKeep);
       const float* v = way + 5;
       for (const SketchTold& one : paint.told) {
         if (one.type == "sampler2D") {
@@ -415,7 +355,6 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     }
     way += 5 + paint.size;
   }
-  // Start the mesh again from empty.
   Mesh& m = *t.shape;
   m.pos.clear(), m.nrm.clear(), m.uv.clear(), m.uv1.clear(), m.color.clear(),
       m.idx.clear();
@@ -440,15 +379,10 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       m.color.reserve(estVerts);
     }
   }
-  // Index lists, one per material. Part 0 uses sketch.mat's material. Part i +
-  // 1 uses the instance of shader use i, so that each use draws with its own
-  // uniform values.
   std::vector<std::vector<uint32_t>> parts(worn.size() + 1);
   if (size_t estIdx = (back[3] > 0.f ? 6u : 0u) + tris + segs * 6u; estIdx > 0)
     parts[0].reserve(std::min(estIdx, MOST * 3u));
   bool hadBand = false;
-  // Returns the index list for a fill mode. Modes of 1000 or more name a shader
-  // use. A use without a material falls back to part 0.
   const auto part = [&](float flatly) -> std::vector<uint32_t>& {
     size_t i = worn.size();
     if (std::isfinite(flatly) && flatly >= 1000.f &&
@@ -456,21 +390,15 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       i = (size_t)(flatly - 1000.f);
     return parts[i < worn.size() && worn[i] ? i + 1 : 0];
   };
-  // Strength of a line group, 1 if none was set.
   const auto power = [&](int line) {
     const auto k = strong.find(line);
     return k == strong.end() ? 1.f : k->second;
   };
-  // Appends a vertex. The texture coordinate `uv` carries the fill mode and the
-  // image number, and `uv1` carries the image coordinates.
   const auto point = [&](float3 p, float3 n, float4 c, float flatly,
                          float2 at = {}, float pic = 0.f) {
     m.pos.push_back(p), m.nrm.push_back(n), m.uv.push_back(float2{flatly, pic}),
         m.uv1.push_back(at), m.color.push_back(c);
   };
-  // Appends a line from `a` to `b` of width `w` as a band made of two triangles
-  // that faces the camera. If the two ends coincide the band is a small square,
-  // which is how a point is drawn.
   const auto band = [&](float3 a, float3 b, float4 c, float w) {
     if (m.pos.size() + 4 > MOST) return;
     hadBand = true;
@@ -487,10 +415,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
         point(b + side + along, n, c, 1.f), point(b - side + along, n, c, 1.f);
     parts[0].insert(parts[0].end(), {o, o + 1, o + 2, o, o + 2, o + 3});
   };
-  // If the sketch clears with a background color, draw it as a wall at z = -40,
-  // near the far end of what the world's camera sees. The camera is 6 units
-  // back and the far plane is 60 units on from there (evaluate.h). The wall is
-  // scaled to be as wide from that camera as the sketch is.
+  // Draw sketch clear color as a far wall at z=-40 scaled to the default camera.
   if (back[3] > 0.f) {
     const float z = -40.f, grow = (6.f - z) / 12.f, x = grow * U * wide,
                 y = grow * U * high;
@@ -501,8 +426,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
         point(float3{x, y, z}, n, c, 1.f), point(float3{-x, y, z}, n, c, 1.f);
     parts[0].insert(parts[0].end(), {o, o + 1, o + 2, o, o + 2, o + 3});
   }
-  // p5's y axis points down and the world's points up. The triangle order is
-  // reversed too, so that each face keeps facing the same way.
+  // Flip p5 y-down to world y-up and reverse triangle winding.
   const float3 flip{U, -U, U};
   for (size_t i = 0; i < draws; ++i) {
     const float* r = all + i * RET;
@@ -517,13 +441,10 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     std::memcpy(&e, r + 1, 16 * sizeof(float));
     e = e * mat4f::scaling(float3{k});
     const mat3f turn = transpose(inverse(e.upperLeft()));
-    // Maps a point of the shape to the world by the draw's matrix, as __w in
-    // p5_mesh.h does after its __view step.
     const auto seen = [&](float3 p) {
       const float4 q = e * float4{p, 1.f};
       return q.xyz / std::max(q.w, 0.1f) * flip;
     };
-    // Fill the shape's faces unless it has no fill or the mesh is full.
     if (r[21] >= 0.f && m.pos.size() + shape->pos.size() <= MOST) {
       const uint32_t o = (uint32_t)m.pos.size();
       std::vector<uint32_t>& into = part(r[21]);
@@ -541,15 +462,12 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
         into.insert(into.end(), {o + shape->idx[v], o + shape->idx[v + 2],
                                  o + shape->idx[v + 1]});
     }
-    // Stroke the shape's edges as bands.
     if (r[27] > 0.f)
       for (size_t v = 0; v + 1 < shape->edges.size(); v += 2)
         band(seen(shape->pos[shape->edges[v]]),
              seen(shape->pos[shape->edges[v + 1]]),
              float4{r[23], r[24], r[25], r[26]}, r[27] * U);
   }
-  // Free triangles. The corners are taken in the order i, i + 2, i + 1 to
-  // reverse the winding after the flip.
   for (size_t i = 0; i + 2 < tris && m.pos.size() + 3 <= MOST; i += 3) {
     const uint32_t o = (uint32_t)m.pos.size();
     for (const size_t v : {i, i + 2, i + 1}) {
@@ -563,19 +481,17 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     std::vector<uint32_t>& into = part(all[draws * RET + i * TRI + 10]);
     into.insert(into.end(), {o, o + 1, o + 2});
   }
-  // Free line segments.
   for (size_t i = 0; i < segs; ++i) {
     const float* r = all + draws * RET + tris * TRI + i * SEG;
     band(float3{r[0], r[1], r[2]} * flip, float3{r[3], r[4], r[5]} * flip,
          float4{r[6], r[7], r[8], r[9] * power((int)r[11])}, r[10] * U);
   }
-  // A mesh cannot be empty, so draw one invisible degenerate triangle.
+  // Filament rejects empty meshes; emit one degenerate triangle.
   if (m.pos.empty())
     point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         parts[0] = {0, 1, 2};
-  // Join the index lists. `ends` holds where each part ends.
   size_t totalIdx = 0;
   for (const std::vector<uint32_t>& one : parts) totalIdx += one.size();
   m.idx.reserve(totalIdx);
@@ -590,23 +506,15 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     entry.made = t.sketchMade;
     entry.hasBillboard = hadBand;
   }
-  // If there are more parts than the renderable has primitives, add primitives,
-  // with half as many again to spare.
   if (ends.size() > t.sketchParts)
     more_parts(s, &m, t.sketchParts = ends.size() + ends.size() / 2, t.look);
-  // Upload the new geometry.
   reshape(s, &m, ends);
-  // Give each renderable of this mesh the material instances for parts 1 and
-  // up, and empty the primitives it no longer uses.
-  auto& faces = s.engine->getRenderableManager();
   for (const Stage::Renderable& made : s.renderables) {
     if (made.of != &m) continue;
-    const auto at = faces.getInstance(made.thing);
     for (size_t i = 0; i < worn.size(); ++i)
-      if (worn[i]) faces.setMaterialInstanceAt(at, i + 1, worn[i]);
+      if (worn[i]) stage_entity_set_material_at(s, made.thing, i + 1, worn[i]);
     for (size_t k = ends.size(); k < t.sketchParts; ++k)
-      faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
-                          m.vb, m.ib, 0, 0);
+      stage_entity_set_geometry(s, made.thing, k, &m, 0, 0);
   }
 }
 

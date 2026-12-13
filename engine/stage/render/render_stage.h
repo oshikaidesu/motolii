@@ -2,11 +2,13 @@
 #define MOTOLII_STAGE_RENDER_RENDER_STAGE_H_
 // Mesh and Stage types, Filament engine lifecycle, and mesh management.
 #include <backend/BufferDescriptor.h>
+#include <filament/Box.h>
 #include <filament/BufferObject.h>
 #include <filament/Camera.h>
 #include <filament/ColorGrading.h>
 #include <filament/Engine.h>
 #include <filament/IndexBuffer.h>
+#include <filament/IndirectLight.h>
 #include <filament/InstanceBuffer.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
@@ -14,6 +16,7 @@
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
+#include <filament/Skybox.h>
 #include <filament/SwapChain.h>
 #include <filament/Texture.h>
 #include <filament/VertexBuffer.h>
@@ -44,6 +47,10 @@
 #include "gpu/skia_graphite.h"
 #include "gpu/dawn_pass.h"
 #include "gpu/shared_image.h"
+
+namespace filament::backend {
+class Platform;
+}
 
 namespace motolii {
 
@@ -125,6 +132,8 @@ struct StageOpaquePtr {
   }
   operator T*() const { return ptr; }
   explicit operator bool() const { return ptr != nullptr; }
+  bool operator==(std::nullptr_t) const { return ptr == nullptr; }
+  bool operator!=(std::nullptr_t) const { return ptr != nullptr; }
   template <typename U, std::enable_if_t<std::is_void_v<T> &&
                                              !std::is_void_v<U>,
                                          int> = 0>
@@ -199,7 +208,8 @@ struct Stage {
   std::shared_ptr<DawnHost> dawn;
   std::shared_ptr<AngleHost> angle;
   std::shared_ptr<SkiaGraphiteHost> skia;
-  filament::Engine* engine = nullptr;
+  StageOpaquePtr<filament::backend::Platform> filamentPlatform;
+  StageOpaquePtr<filament::Engine> engine;
   WGPUDevice dawn_device() const { return dawn ? dawn->device() : nullptr; }
   WGPUInstance dawn_instance() const {
     return dawn ? dawn->instance() : nullptr;
@@ -652,5 +662,7 @@ void stage_destroy_entity(Stage& s, utils::Entity e);
 void stage_destroy_material_instance(Stage& s, filament::MaterialInstance* mi);
 
 }  // namespace motolii
+
+#include "stage/render/render_facade.h"
 
 #endif  // MOTOLII_STAGE_RENDER_RENDER_STAGE_H_

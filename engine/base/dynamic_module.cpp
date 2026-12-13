@@ -86,7 +86,7 @@ void* open_module_handle(const char* name, std::string* error) {
   }
   const std::string fname = std::string("mod_") + name + module_ext();
   std::vector<std::filesystem::path> dirs;
-#ifndef NDEBUG
+#ifdef MOTOLII_ENABLE_MODULES_DIR_ENV
   if (const char* env = std::getenv("MOTOLII_MODULES_DIR"); env && *env)
     dirs.emplace_back(env);
 #endif

@@ -1,8 +1,6 @@
 #ifndef MOTOLII_STAGE_RENDER_GLTF_MODEL_H_
 #define MOTOLII_STAGE_RENDER_GLTF_MODEL_H_
 // glTF 3D model (.glb/.gltf) loader and animation handle on Stage.
-#include <filament/MaterialInstance.h>
-#include <gltfio/FilamentAsset.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <utils/Entity.h>
@@ -12,6 +10,10 @@
 #include <vector>
 
 #include "stage/render/render_stage.h"
+
+namespace filament::gltfio {
+class FilamentAsset;
+}
 
 namespace motolii {
 

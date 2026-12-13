@@ -1,8 +1,6 @@
 #include "stage/layer_effects/layer_fx.h"
 #include <algorithm>
 
-#include <utils/EntityManager.h>
-
 #include "base/hash.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/effects/angle_plugin.h"
@@ -259,18 +257,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
                  h = (uint32_t)std::max(1, vp.y + (int)vp.height);
   const auto renderLayer = [&](RenderTarget* target) {
-    if (s.continuousRasterize && v && v->getScene())
-      stage_render_continuous_vectors(s, v->getScene(), v->getCamera(), v);
-    RenderTarget* const was = v->getRenderTarget();
-    const Renderer::ClearOptions clearWas = s.renderer->getClearOptions();
-    Renderer::ClearOptions clear = clearWas;
-    clear.clearColor = {0, 0, 0, 0}, clear.clear = true, clear.discard = true;
-    s.renderer->setClearOptions(clear);
-    v->setRenderTarget(target);
-    filament_render_offscreen(s, v);
-    filament_sync_submit(s);
-    v->setRenderTarget(was);
-    s.renderer->setClearOptions(clearWas);
+    if (s.continuousRasterize && v) {
+      Scene* const sc = stage_view_get_scene(v);
+      filament::Camera* const cam = stage_view_get_camera(v);
+      if (sc && cam) stage_render_continuous_vectors(s, sc, *cam, v);
+    }
+    RenderTarget* const was = stage_view_get_rt(v);
+    stage_view_set_rt(v, target);
+    stage_renderer_render_offscreen_clear(s, v);
+    stage_view_set_rt(v, was);
   };
 
   if (st.rack.empty()) {
@@ -732,7 +727,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
               if (maskSlot &&
                   screen_render_mesh_mask(s, comp.externalMaskMesh,
                                           comp.externalMaskPlace,
-                                          &v->getCamera(),
+                                          stage_view_get_camera(v),
                                           maskSlot->colorTarget, w, h)) {
                 maskTex = maskSlot->tex;
               }
@@ -811,17 +806,18 @@ namespace {
 // stage's, and post-processing off, since the stage's own view applies it once
 // over everything.
 View* thing_fx_view(Stage& s, ThingFx& e) {
-  View* v = s.engine->createView();
-  v->setScene(s.engine->createScene());
-  v->getScene()->setIndirectLight(s.scene->getIndirectLight());
-  e.eye = utils::EntityManager::get().create();
-  e.camera = s.engine->createCamera(e.eye);
-  v->setCamera(e.camera);
+  View* v = stage_view_create(s);
+  Scene* sc = stage_scene_create(s);
+  stage_view_set_scene(v, sc);
+  stage_scene_set_ibl(sc, stage_scene_get_ibl(s.scene));
+  e.eye = stage_entity_create();
+  e.camera = stage_camera_create(s, e.eye);
+  stage_view_set_camera(v, e.camera);
   stage_copy_view_viewport(v, s.view);
-  v->setPostProcessingEnabled(false);
+  stage_view_set_post_process(v, false);
   // Both layer groups of the stage are visible, as in the stage's own view.
-  v->setVisibleLayers(0x03, 0x03);
-  v->setBlendMode(View::BlendMode::TRANSLUCENT);
+  stage_view_set_layers(v, 0x03, 0x03);
+  stage_set_view_translucent(v, true);
   return v;
 }
 }  // namespace
@@ -833,10 +829,10 @@ void thing_fx_into(Stage& s, ThingFx& e, Scene* into) {
     if (!m) return;
     for (size_t idx : stage_renderables_for(s, m)) {
       const Stage::Renderable& built = s.renderables[idx];
-      if (!to->hasEntity(built.thing)) {
-        (e.in ? e.in : s.scene)->remove(built.thing);
-        s.scene->remove(built.thing);
-        to->addEntity(built.thing);
+      if (!stage_scene_has(to, built.thing)) {
+        stage_scene_remove(e.in ? e.in : s.scene, built.thing);
+        stage_scene_remove(s.scene, built.thing);
+        stage_scene_add(to, built.thing);
       }
     }
   };
@@ -873,7 +869,7 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay,
   // own view is drawn first.
   stage_bind_texture(e.look, "image", white_point(s));
   // The place covers the whole stage until the layer is aimed.
-  if (!world && !shell) e.look->setParameter("place", math::mat4f{});
+  if (!world && !shell) stage_param_mat4(e.look, "place", math::mat4f{});
   return e;
 }
 
@@ -885,14 +881,18 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   release_wgpu_texture(s.dawn.get(), e.coverWgpu);
   points_fx_free(e.points);
   if (e.grading) {
-    if (e.view) e.view->setColorGrading(nullptr);
-    s.engine->destroy(e.grading);
+    if (e.view) stage_view_set_grading(e.view, nullptr);
+    stage_destroy_grading(s, e.grading);
     e.grading = nullptr;
   }
-  if (e.view) s.engine->destroy(e.view->getScene()), s.engine->destroy(e.view);
-  if (e.camera)
-    s.engine->destroyCameraComponent(e.eye),
-        utils::EntityManager::get().destroy(e.eye);
+  if (e.view) {
+    stage_scene_destroy(s, stage_view_get_scene(e.view));
+    stage_view_destroy(s, e.view);
+  }
+  if (e.camera) {
+    stage_camera_destroy(s, e.eye);
+    stage_entity_destroy_id(e.eye);
+  }
   e = ThingFx{};
   stage_set_tone_keep(s, s.toneKeep, /*force=*/true);
 }
@@ -903,37 +903,27 @@ void stage_render_depth_prepass(Stage& s, ScreenStack& st) {
   if (!st.needsDepth() || !st.depth) return;
   const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
   if (st.depthView &&
-      (!st.depthColor || st.depthColor->getWidth() != w ||
-       st.depthColor->getHeight() != h)) {
-    s.engine->destroy(st.depthView), st.depthView = nullptr;
-    if (st.depthTarget)
-      s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
-    if (st.depthColor)
-      s.engine->destroy(st.depthColor), st.depthColor = nullptr;
+      (!st.depthColor || stage_tex_width(st.depthColor) != w ||
+       stage_tex_height(st.depthColor) != h)) {
+    stage_view_destroy(s, st.depthView), st.depthView = nullptr;
+    stage_destroy_rt(s, st.depthTarget);
+    stage_destroy_texture(s, st.depthColor);
   }
   if (!st.depthView) {
-    st.depthColor = Texture::Builder()
-                        .width(w)
-                        .height(h)
-                        .levels(1)
-                        .usage(Texture::Usage::COLOR_ATTACHMENT)
-                        .format(Texture::InternalFormat::RGBA8)
-                        .build(*s.engine);
-    st.depthTarget =
-        RenderTarget::Builder()
-            .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
-            .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-            .build(*s.engine);
-    st.depthView = s.engine->createView();
-    st.depthView->setScene(s.scene);
-    st.depthView->setPostProcessingEnabled(false);
-    st.depthView->setShadowingEnabled(false);
-    st.depthView->setVisibleLayers(0xFF, 0xFF);
-    st.depthView->setRenderTarget(st.depthTarget);
+    st.depthColor = stage_tex_create_2d(
+        s, w, h, 1, StageTexFormat::Rgba8,
+        static_cast<uint32_t>(StageTexUsage::ColorAttachment));
+    st.depthTarget = stage_make_rt(s, st.depthColor, st.depth);
+    st.depthView = stage_view_create(s);
+    stage_view_set_scene(st.depthView, s.scene);
+    stage_view_set_post_process(st.depthView, false);
+    stage_view_set_shadowing(st.depthView, false);
+    stage_view_set_layers(st.depthView, 0xFF, 0xFF);
+    stage_view_set_rt(st.depthView, st.depthTarget);
   }
-  st.depthView->setCamera(&s.view->getCamera());
+  stage_view_set_camera(st.depthView, stage_view_get_camera(s.view));
   stage_copy_view_viewport(st.depthView, s.view);
-  s.renderer->render(st.depthView);
+  stage_renderer_render(s, st.depthView);
 }
 
 bool stage_ensure_shot_slot(Stage& s, ScreenStack& st, uint32_t w, uint32_t h,
@@ -953,7 +943,7 @@ bool stage_ensure_shot_slot(Stage& s, ScreenStack& st, uint32_t w, uint32_t h,
   st.depth = screen_pool_depth(s, w, h);
   st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
                                        : st.shotSlot->colorTarget;
-  s.view->setRenderTarget(st.target);
+  stage_view_set_rt(s.view, st.target);
   s.drawTarget = st.shot;
   return true;
 }
@@ -971,7 +961,7 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
   s.over = nullptr;
   s.vizOver = nullptr;
   s.drawTarget = nullptr;
-  s.view->setRenderTarget(nullptr);
+  stage_view_set_rt(s.view, nullptr);
   thing_effects(s, st, files);
   if (st.rack.empty()) return;
   if (!stage_ensure_shot_slot(s, st, initW, initH, !st.hasExternalSteps()))
@@ -1118,6 +1108,10 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
     }
     if (scratch) screen_pool_release_layer(s, scratch);
   };
+}
+
+void thing_fx_points(Stage& s, ThingFx& e) {
+  mesh_points_deform(s, e.solid, e.pointsSteps, e.points);
 }
 
 }  // namespace motolii

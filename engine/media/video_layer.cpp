@@ -467,14 +467,14 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     return video_trouble.store("flat.filamat", std::memory_order_relaxed),
            nullptr;
   }
-  if (lit) v->look->setParameter("surface", float3{0.f, 0.35f, 0.5f});
-  v->look->setParameter("filmed", v->hasAlpha ? 0.f : 1.f);
-  v->look->setParameter("filmRule", rule);
+  if (lit) stage_param_float3(v->look, "surface", float3{0.f, 0.35f, 0.5f});
+  stage_param_float(v->look, "filmed", v->hasAlpha ? 0.f : 1.f);
+  stage_param_mat4(v->look, "filmRule", rule);
   v->rule = rule;
   // Placeholder white is fully keyed out until the first frame arrives.
   video_bind_placeholder(s, v);
-  v->look->setParameter("key", float4{1.f, 0.5f, 1.f, 9.f});
-  v->look->setParameter("keySoft", float2{1.f, 1.f});
+  stage_param_float4(v->look, "key", float4{1.f, 0.5f, 1.f, 9.f});
+  stage_param_float2(v->look, "keySoft", float2{1.f, 1.f});
   v->heldAt = video_due(v->held);
   v->recent.push_back({v->heldAt, gst_sample_ref(v->held)});
   video_put(s, v);
@@ -498,7 +498,7 @@ void video_off(Stage& s, Video* v) {
   stage_destroy_texture(s, v->cpuColour);
   if (v->stagingPool) v->stagingPool->close();
   // Drain GPU before releasing IOSurface/Dawn shares and GStreamer.
-  s.engine->flushAndWait();
+  stage_flush_and_wait(s);
   if (s.dawn) s.dawn->wait_idle();
   std::vector<Video::Planes*> release;
   release.reserve(v->seen.size());
@@ -525,7 +525,7 @@ void video_off(Stage& s, Video* v) {
   if (v->held && v->held != v->on) gst_sample_unref(v->held);
   if (v->on) gst_sample_unref(v->on);
   gst_object_unref(v->reader);
-  s.engine->flush();
+  stage_engine_flush(s);
   delete v;
 }
 
@@ -533,8 +533,8 @@ void key_own(Video* v, bool always) {
   v->own = always ? 2 : 1;
   if (!v->on) return;
   video_own_key(v, v->on);
-  v->look->setParameter("key", v->key);
-  v->look->setParameter("keySoft", v->keySoft);
+  stage_param_float4(v->look, "key", v->key);
+  stage_param_float2(v->look, "keySoft", v->keySoft);
 }
 
 void video_at(Stage& s, Video* v, float seconds) {

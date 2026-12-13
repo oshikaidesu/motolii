@@ -1,22 +1,4 @@
-// skia_path_operations.cpp: Path operations on 2D shapes, implemented with
-// Skia.
-// Cavalry draws its shape paths with the same Skia code. The functions here
-// provide:
-//   - Boolean operations on two paths: union, difference, intersection and
-//   exclusion
-//     (SkPathOps).
-//   - Reading SVG path data (SkParsePath) and editing it like a pen tool:
-//   moving points and
-//     handles, adding and removing points.
-//   - Roughening a path (SkDiscretePathEffect), morphing between two paths,
-//   resampling,
-//     trimming, placing points along a path, and voxelizing.
-//   - Hit testing against a path.
-// Editing SVG path data like a pen tool (anchors, handles, adding and removing
-// points) is in skia_svg_edit.cpp.
-// This file is separate from the rest of the canvas code because Skia's headers
-// declare many names that would clash with ours. Only the functions declared in
-// path_operations.h are visible to the rest of the engine. Built by skia.sh.
+// 2D vector path operations backed by Skia (isolated TU to avoid Skia header clashes).
 #include <thorvg.h>
 
 #include <algorithm>
@@ -73,14 +55,11 @@ static SkPath sk_of(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return b.detach();
 }
 
-// Appends the Skia path to `cmds` and `pts` as ThorVG commands. ThorVG has only
-// cubic curves, so quads and conics are converted to cubics. Returns false if
-// nothing was appended.
+// ThorVG supports only cubic curves, so quads and conics are promoted.
 static bool tvg_of(const SkPath& built, std::vector<tvg::PathCommand>& cmds,
                    std::vector<tvg::Point>& pts) {
   cmds.reserve(cmds.size() + (size_t)built.countVerbs());
   pts.reserve(pts.size() + (size_t)built.countPoints());
-  // Appends the quad a, q, e as the cubic with the same shape.
   const auto cubic = [&](SkPoint a, SkPoint q, SkPoint e) {
     cmds.push_back(tvg::PathCommand::CubicTo);
     pts.push_back(
@@ -123,10 +102,6 @@ static bool tvg_of(const SkPath& built, std::vector<tvg::PathCommand>& cmds,
   return !cmds.empty();
 }
 
-// Combines path A (ac, ap) with path B (bc, bp) and writes the result to `cmds`
-// and `pts`. `op` is an SkPathOp value: 0 is A minus B, 1 is the intersection,
-// 2 is the union and 3 is the exclusion (either path but not both). Returns
-// false if the result is empty.
 bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
            const tvg::Point* ap, uint32_t apn, const tvg::PathCommand* bc,
            uint32_t bcn, const tvg::Point* bp, uint32_t bpn,
@@ -135,19 +110,16 @@ bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
   cmds.clear(), pts.clear();
   if (op < 0 || op > (int)kReverseDifference_SkPathOp) return false;
   const SkPath b = sk_of(bc, bcn, bp, bpn);
-  // Simplify B first so that overlapping pieces of B become one shape.
+  // Simplify B so self-overlapping contours behave as one shape.
   const std::optional<SkPath> one = bSimplified ? std::nullopt : Simplify(b);
   std::optional<SkPath> built =
       Op(sk_of(ac, acn, ap, apn), one ? *one : b, (SkPathOp)op);
-  // Shapes are filled by winding rule, so convert a result that uses another
-  // fill type.
+  // Normalize fill type to winding for downstream ThorVG rendering.
   if (built && built->getFillType() != SkPathFillType::kWinding)
     built = AsWinding(*built);
   return built && !built->isEmpty() && tvg_of(*built, cmds, pts);
 }
 
-// Parses SVG path data such as "M0 0 L1 1 C... Z" into `cmds` and `pts`.
-// Returns false if the data cannot be parsed or is empty.
 bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
             std::vector<tvg::Point>& pts) {
   cmds.clear(), pts.clear();
@@ -156,10 +128,6 @@ bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
   return built && !built->isEmpty() && tvg_of(*built, cmds, pts);
 }
 
-// Roughens a path with Skia's discrete path effect. The path is cut into pieces
-// about `apart` long, and each end is moved by a random offset of up to `far`.
-// `seed` makes the result repeatable. Returns false if the effect fails or the
-// result is empty.
 bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
               const tvg::Point* pts, uint32_t ptsCnt, float apart, float far,
               uint32_t seed, std::vector<tvg::PathCommand>& outCmds,
@@ -232,7 +200,6 @@ PreparedMorph sk_morph_prepare(const tvg::PathCommand* ac, uint32_t acn,
     const std::array<SkPoint, N>& p = a[k].pts;
     std::array<SkPoint, N> q = b[k].pts;
     int shift = 0;
-    // Two closed outlines: match the direction and the start point.
     if (a[k].closed && b[k].closed) {
       if ((area(p) < 0) != (area(q) < 0)) std::reverse(q.begin(), q.end());
       double best = 1e300;
@@ -297,13 +264,6 @@ bool sk_morph_eval(const PreparedMorph& prep, float t,
   return !cmds.empty();
 }
 
-// Finds the two ends of each open outline after trimming. `from` and `to` are
-// fractions of each outline's own length, as ThorVG trims each outline. Writes
-// 8 numbers per outline to `out`: the position and direction of its end as x,
-// y, dx, dy, followed by the position and direction of its start as x, y, dx,
-// dy. The start direction points away from the outline. Closed outlines and
-// outlines trimmed to nothing are skipped. Returns the number of outlines
-// written.
 int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
             const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
             std::vector<float>& out) {
@@ -325,10 +285,6 @@ int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return (int)out.size() / 8;
 }
 
-// Resamples a path into straight lines
-// outline is walked at `n` evenly spaced points with Skia's contour measure, so
-// curves become polygons and every outline has the same number of points.
-// Returns false if the result is empty.
 bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                  const tvg::Point* pts, uint32_t ptsCnt, int n,
                  std::vector<tvg::PathCommand>& outCmds,
@@ -355,9 +311,6 @@ bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return !outCmds.empty();
 }
 
-// Smooths each contour by sampling it evenly and applying iterative Laplacian
-// relaxation weighted by `amount` (0..1) so hand-drawn paths can be softened
-// non-destructively from the Inspector.
 bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                const tvg::Point* pts, uint32_t ptsCnt, float amount,
                std::vector<tvg::PathCommand>& outCmds,
@@ -382,8 +335,7 @@ bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
         ring.push_back(p);
     }
     if (ring.size() < 3) continue;
-    // Scale iteration count quadratically so small values gently polish jitter
-    // while high values yield broad, organic curves.
+    // Quadratic pass scaling polishes jitter at low values and smooths broadly at high values.
     const int passes = std::max(1, (int)std::lround(1.f + 48.f * a * a));
     const float blend = std::min(0.5f, 0.25f + 0.25f * a);
     std::vector<SkPoint> next(ring.size());
@@ -418,12 +370,6 @@ bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return !outCmds.empty();
 }
 
-// Converts the part of each outline between `from` and `to` into short straight
-// pieces and closes it with a straight line across. `from` and `to` are
-// fractions of the outline length. On a closed outline, values outside 0 to 1
-// wrap around. This is the filled area of a trimmed shape, which is how After
-// Effects' Trim Paths and Skottie trim a fill. Returns false if the result is
-// empty.
 bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
              const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
              std::vector<tvg::PathCommand>& outCmds,
@@ -459,13 +405,6 @@ bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return !outCmds.empty();
 }
 
-// Finds `n` places along a path, evenly spaced by length
-// Duplicator does on a shape's outline. All outlines are treated as one path,
-// one after another. On a closed path the last place does not coincide with the
-// first. The places are shifted along the path by `from`, a fraction of the
-// total length that wraps around on a closed path. Writes three numbers per
-// place to `out`: x, y and the direction of the path there in radians. Returns
-// the number of places.
 int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
              const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
              std::vector<float>& out) {
@@ -507,11 +446,6 @@ int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return (int)out.size() / 3;
 }
 
-// Replaces a path with squares of side `cell`
-// square is included when the middle of its grid cell lies inside the path. The
-// path is scan-converted onto the grid with SkRegion, where a pixel is inside
-// if its center is. The grid has at most 256 cells on a side, so `cell` is
-// raised if needed. Returns false if the path or `cell` is empty.
 bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
               const tvg::Point* pts, uint32_t ptsCnt, float cell,
               std::vector<tvg::PathCommand>& outCmds,
@@ -524,7 +458,6 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   cell = std::max(cell, std::max(box.width(), box.height()) / 256.f);
   const float x0 = std::floor(box.fLeft / cell) * cell,
               y0 = std::floor(box.fTop / cell) * cell;
-  // Scale the path so that one grid cell is one pixel.
   const SkPath grid = path.makeTransform(
       SkMatrix::Translate(-x0, -y0).postScale(1.f / cell, 1.f / cell));
   SkRegion in;
@@ -555,10 +488,6 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return !outCmds.empty();
 }
 
-// Returns whether the point x, y lies inside the path, using Skia's contains
-// with the winding rule. If `far` is not null, it receives the distance from
-// the point to the outline in the path's own units. Curves are approximated by
-// 16 straight pieces for this distance.
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                const tvg::Point* pts, uint32_t ptsCnt, float x, float y,
                float* far) {

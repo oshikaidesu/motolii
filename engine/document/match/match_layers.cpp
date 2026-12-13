@@ -1,7 +1,6 @@
 #include "document/match/match_layers.h"
 
 #include <utils/Entity.h>
-#include <utils/EntityManager.h>
 
 #include <cmath>
 #include <algorithm>
@@ -38,8 +37,6 @@
 
 namespace motolii {
 
-using filament::RenderableManager;
-
 namespace {
 
 // Takes one layer off the stage: out of its scene, with its copies' materials,
@@ -74,7 +71,7 @@ void take_layer_off(Doc& d, Stage& s,
       if ((size_t)cut->second.matte < s.mattes.size()) {
         if (filament::Scene* sc = s.mattes[(size_t)cut->second.matte].scene) {
           doc_unshape(s, [sc](const Stage::Renderable& made) {
-            return sc->hasEntity(made.thing);
+            return stage_scene_has(sc, made.thing);
           });
         }
       }
@@ -114,7 +111,7 @@ void take_layer_off(Doc& d, Stage& s,
       if ((size_t)cit->second.matte < s.mattes.size()) {
         if (filament::Scene* sc = s.mattes[(size_t)cit->second.matte].scene) {
           doc_unshape(s, [sc](const Stage::Renderable& made) {
-            return sc->hasEntity(made.thing);
+            return stage_scene_has(sc, made.thing);
           });
         }
       }
@@ -126,14 +123,14 @@ void take_layer_off(Doc& d, Stage& s,
   // takes layers only out of the stage's own scene.
   if (it->second.scene && it->second.scene != s.scene)
     doc_entities(s, it->second,
-                 [&](utils::Entity e) { it->second.scene->remove(e); });
+                 [&](utils::Entity e) { stage_scene_remove(it->second.scene, e); });
   if (const auto fxIt = d.effects.layerFx.find(it->first);
-      fxIt != d.effects.layerFx.end() && fxIt->second.view &&
-      fxIt->second.view->getScene() &&
-      fxIt->second.view->getScene() != it->second.scene)
-    doc_entities(s, it->second, [&](utils::Entity e) {
-      fxIt->second.view->getScene()->remove(e);
-    });
+      fxIt != d.effects.layerFx.end() && fxIt->second.view) {
+    if (filament::Scene* fxScene = stage_view_get_scene(fxIt->second.view);
+        fxScene && fxScene != it->second.scene)
+      doc_entities(s, it->second,
+                   [&](utils::Entity e) { stage_scene_remove(fxScene, e); });
+  }
   // Give the copies back their own materials first, while the copies are
   // still known.
   if (const Mesh* m = it->second.video   ? it->second.video->sheet
@@ -155,13 +152,12 @@ void take_layer_off(Doc& d, Stage& s,
   // Remove the light from the main scene and every offscreen effect scene
   // before destroying its component and entity.
   if (!it->second.light.isNull()) {
-    s.scene->remove(it->second.light);
+    stage_scene_remove(s.scene, it->second.light);
     for (const auto& [fxLayer, fx] : d.effects.layerFx) {
-      if (fx.view && fx.view->getScene())
-        fx.view->getScene()->remove(it->second.light);
+      if (filament::Scene* fxScene = stage_view_get_scene(fx.view))
+        stage_scene_remove(fxScene, it->second.light);
     }
-    s.engine->destroy(it->second.light);
-    utils::EntityManager::get().destroy(it->second.light);
+    stage_entity_destroy_full(s, it->second.light);
   }
   // The sorting of a point cloud is dropped with it.
   points_fx_free(it->second.pointsFx);
@@ -192,14 +188,14 @@ void take_layer_off(Doc& d, Stage& s,
   it->second.sketchPics.clear();
   for (SketchPaint& paint : it->second.sketchPaints) {
     for (filament::MaterialInstance* mi : paint.looks)
-      if (mi) s.engine->destroy(mi);
+      stage_destroy_material_instance(s, mi);
     paint.looks.clear();
     if (paint.material)
-      s.engine->destroy(paint.material), paint.material = nullptr;
+      stage_destroy_material(s, paint.material), paint.material = nullptr;
   }
   it->second.sketchPaints.clear();
   if (it->second.splatPlain) {
-    s.engine->destroy(it->second.splatPlain);
+    stage_destroy_material_instance(s, it->second.splatPlain);
     it->second.splatPlain = nullptr;
   }
 }
@@ -357,16 +353,14 @@ void layer_shadows(LayerBuild& build) {
   if ((made.solid || made.shape) && !made.grains) {
     const int group =
         std::clamp((int)std::lround(build.number("light_group", 0)), 0, 7);
-    doc_parts(
-        s, d.on_stage.shown[layer],
-        [group](RenderableManager& faces, RenderableManager::Instance one) {
-          // Filament draws contact shadows only where the light asks for them
-          // as well.
-          faces.setCastShadows(one, true), faces.setReceiveShadows(one, true),
-              faces.setScreenSpaceContactShadows(one, true);
-          for (unsigned ch = 1; ch <= 7; ++ch)
-            faces.setLightChannel(one, ch, (int)ch == group);
-        });
+    doc_entities(s, d.on_stage.shown[layer], [&](utils::Entity e) {
+      // Filament draws contact shadows only where the light asks for them
+      // as well.
+      stage_entity_set_shadows(s, e, true, true);
+      stage_entity_set_contact_shadows(s, e, true);
+      for (unsigned ch = 1; ch <= 7; ++ch)
+        stage_entity_set_light_channel(s, e, ch, (int)ch == group);
+    });
   }
 }
 
@@ -498,7 +492,7 @@ void doc_teardown(Doc& d) {
   for (auto& [id, r] : d.effects.reads) {
     stage_destroy_rt(s, r.into);
     if (r.seen) stage_destroy_texture(s, r.seen), anyReadTex = true;
-    if (r.deep) s.engine->destroy(r.deep);
+    stage_destroy_texture(s, r.deep);
   }
   if (anyReadTex) filament_sync_submit(s);
   for (auto& [id, r] : d.effects.reads)
@@ -517,10 +511,10 @@ void doc_teardown(Doc& d) {
     d.look.backdropLook = nullptr;
     d.look.backdropAspect = 0.f;
   }
-  s.scene->setSkybox(nullptr);
+  stage_scene_set_skybox_raw(s.scene, nullptr);
   for (auto& [k, hr] : d.look.hdrRooms) {
-    if (s.scene->getIndirectLight() == hr.light)
-      s.scene->setIndirectLight(nullptr);
+    if (stage_scene_get_ibl(s.scene) == hr.light)
+      stage_scene_set_ibl(s.scene, nullptr);
     hdr_room_off(s, hr);
   }
   d.look.hdrRooms.clear();
@@ -530,17 +524,18 @@ void doc_teardown(Doc& d) {
   std::vector<filament::MaterialInstance*> extras;
   for (const Stage::Renderable& r : s.renderables) {
     stage_entity_for_each_material(s, r.thing, [&](filament::MaterialInstance* mi) {
-      if (!mi || mi == mi->getMaterial()->getDefaultInstance()) return;
+      if (!mi || stage_mi_is_default(mi)) return;
       if (std::find(extras.begin(), extras.end(), mi) == extras.end())
         extras.push_back(mi);
     });
-    s.scene->remove(r.thing);
-    s.engine->destroy(r.thing);
-    if (r.many) s.engine->destroy(r.many);
+    stage_scene_remove(s.scene, r.thing);
+    stage_destroy_entity(s, r.thing);
+    if (r.many) stage_destroy_instance_buffer(s, r.many);
   }
   s.renderables.clear();
   s.cuts.clear();
-  for (filament::MaterialInstance* mi : extras) s.engine->destroy(mi);
+  for (filament::MaterialInstance* mi : extras)
+    stage_destroy_material_instance(s, mi);
 }
 
 }  // namespace motolii

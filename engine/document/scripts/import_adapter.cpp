@@ -38,13 +38,6 @@ namespace motolii {
 
 namespace {
 
-// Creates or updates one part of a three.js scene as a solid layer. The mesh is
-// written as a .glb file beside the script, the material comes from the scene,
-// and the layer is placed where the scene places the part. The layer's js_part
-// property holds `p`, so that the script can find its part again (see
-// __three_each in community/p5js/p5_stand.h). Passing `solid` as 0 creates a
-// new layer; otherwise that layer is updated. Returns the layer, or 0 on
-// failure.
 int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
                    int p, int solid) {
   const std::vector<uint8_t> shape =
@@ -55,8 +48,6 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
   std::ofstream out(glb, std::ios::binary);
   out.write((const char*)shape.data(), (std::streamsize)shape.size());
   out.close();
-  // The scene reports the number of copies, the fill color, the metallic and
-  // roughness of its material, and whether the mesh has a look of its own.
   std::istringstream says(run.said("__three_says(" + std::to_string(p) + ")"));
   int most = 1, ownLook = 0;
   double metal = 0, rough = 1;
@@ -79,19 +70,12 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
   return solid;
 }
 
-// Called when the code of a three.js scene is saved. Rebuilds its parts so that
-// there is one solid layer for each mesh in the scene as it is now. Existing
-// layers stay in their groups, new parts are added, and layers whose part no
-// longer exists are removed. Returns the reason the code cannot run, or an
-// empty string.
 std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
   Script run(file.generic_string(),
              (doc_engine("third_party/js/p5") / "p5.min.js").generic_string());
   const int parts = std::atoi(run.said("__three_parts()").c_str());
   if (!run.ok()) return run.trouble();
   if (!parts) return "this three.js scene drew no meshes";
-  // The layers made from this script, grouped by their parent layer; 0 means no
-  // parent.
   std::map<int, std::vector<int>> stood;
   std::vector<int> gone;
   for (const int t : doc_laid(d))
@@ -122,7 +106,6 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
 int doc_door(Doc& d, const std::string& said, int picked) {
   std::string word = said, why;
   std::error_code wrong;
-  // A link to an OpenProcessing sketch or direct raw/GitHub code URL is downloaded first.
   if (const std::string work = adapter_site_work(said);
       !work.empty() &&
       (word =
@@ -149,8 +132,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       return d.error = "could not download " + raw_url, 0;
     word = dst.generic_string();
   }
-  // Direct worker files (.blend, .blend.py, .tsl.js, .webgpu.js, .webgl.js, .py, .ts)
-  // attach straight onto the selected layer (or a new full-frame rect) without rewriting.
   if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong)) {
     std::string low = word;
     for (char& c : low) c = (char)std::tolower((unsigned char)c);
@@ -174,25 +155,17 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     }
   }
   std::string text = word;
-  // If `word` is a short path of an existing file, read the code from it.
-  // Otherwise `word` is the code.
   if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong))
     text = read_text(word);
   const std::filesystem::path folder = doc_folders("programs").back();
-  // True when the code is already a file in the programs/ folder. It is
-  // then used where it is and not stored again.
   const bool kept = std::filesystem::path(word).parent_path() == folder;
-  // Libraries that the page loads: each file's name and the place it was
-  // downloaded to.
   std::vector<std::pair<std::string, std::filesystem::path>> libraries;
   const std::filesystem::path brought = doc_folders("libraries").back();
   text = adapter_page(text,
                       text != word ? std::filesystem::path(word).parent_path()
                                    : std::filesystem::path{},
                       [&](const std::string& url) {
-                        // A web address is not a usable file name, so the name
-                        // is the FNV-1a hash of the address. Each address is
-                        // downloaded once.
+                        // Hash URL to a deterministic filename and cache once.
                         const uint64_t mark = fnv1a64(url);
                         const std::string name =
                             std::to_string(mark & 0xffffff) + ".js";
@@ -206,13 +179,8 @@ int doc_door(Doc& d, const std::string& said, int picked) {
   if (text != word)
     text =
         adapter_shader_files(text, std::filesystem::path(word).parent_path());
-  // `came` keeps the text as it arrived. `told` is its JavaScript form.
   const std::string came = text, form = adapter_form(text),
                     told = adapter_js(text, form);
-  // Text kept in programs/ as a file of its own: named by its form and
-  // the FNV-1a hash of the text (its last four hex digits), so different code
-  // gets a different file, written once. Code already a file in the shelf is
-  // used as it is when `as_is`.
   const auto stored = [&](const char* ext, bool as_is = true) {
     const uint64_t mark = fnv1a64(text);
     char tail[16];
@@ -225,11 +193,7 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     if (!std::filesystem::exists(file, wrong)) std::ofstream(file) << text;
     return file;
   };
-  // An SVG comes in as editable path shapes by default, so its points can be
-  // moved and an expression can drive them (doc_svg_paths makes its own
-  // change). A drawing that cannot be turned into shapes faithfully is placed
-  // as a picture instead, which plays its CSS animations if it has any
-  // (image_canvas).
+  // Prefer editable SVG shapes; fall back to image layer (preserves CSS animations).
   if (form == "svg") {
     const std::filesystem::path file = stored(".svg");
     if (const int on = doc_svg_paths(d, file.generic_string().c_str()))
@@ -239,10 +203,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     if (!on) d.act.ok = false;
     return doc_acted(d) && on ? on : 0;
   }
-  // A pen's CSS moves the letters of the text layer picked, or of a new text
-  // when no text is picked (community/css). It is kept in programs/ as
-  // a .css file and put on the layer's effect list as an expression; a text
-  // not split yet is split into letters.
   if (form == "css") {
     const std::filesystem::path file = stored(".css");
     doc_act(d);
@@ -255,9 +215,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, on, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? on : 0;
   }
-  // An After Effects expression goes on the selected layer as one of its
-  // expressions, the text kept as it was posted (community/sites/adapter.cpp
-  // runs it). With no layer selected there is nothing for it to be on.
   if (form == "after_effects") {
     if (!picked)
       return d.error = "select the layer this expression is for, then paste", 0;
@@ -266,8 +223,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, picked, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? picked : 0;
   }
-  // Native WebGPU / Three.js WebGPU / TSL / Blender / Python scripts run directly
-  // on their upstream workers (runners.json) with zero static translation.
   if (form == "webgpu" || form == "tsl" || form == "blender" ||
       form == "python") {
     const char* ext =
@@ -292,16 +247,12 @@ int doc_door(Doc& d, const std::string& said, int picked) {
                       form == "twigl" || form == "bonzomatic";
   if (!shader && !script_is_sketch(told))
     return d.error = "this is not code that Motolii can read", 0;
-  // All GLSL formats pass unmodified to Google ANGLE (Shadertoy as .glsl,
-  // sandbox/twigl/bonzomatic as .fs).
+  // Pass GLSL unmodified to ANGLE (Shadertoy as .glsl, others as .fs).
   const std::filesystem::path file =
       stored(form == "shadertoy" ? ".glsl" : (shader ? ".fs" : ".js"));
   const std::string name = adapter_name(form);
-  // The pictures and data that the code loads are copied from the place it came
-  // from to beside the stored file.
   if (word != came && !kept)
     adapter_files(text, std::filesystem::path(word).parent_path(), file);
-  // The code needs its libraries beside it, as it needs its images.
   for (const auto& [name, from] : libraries) {
     const std::filesystem::path to = file.parent_path() / file.stem();
     std::filesystem::create_directories(to, wrong);
@@ -310,24 +261,17 @@ int doc_door(Doc& d, const std::string& said, int picked) {
   }
   const std::string fx = file.generic_string();
   const bool effect = shader;
-  // Begin the undo step.
   doc_act(d);
   int layer = 0;
-  // An effect that reads an input image goes on the selected layer.
   if (effect &&
       (adapter_has(text, "inputImage") || adapter_has(text, "iChannel0")) &&
       picked) {
     if (doc_fx_file(d, picked, fx.c_str(), d.stage->now)) layer = picked;
-    // An effect that makes its own pixels becomes a rectangle layer stretched
-    // over the canvas.
   } else if (effect) {
     if ((layer = doc_add(d, "shape", "rect")) &&
         doc_say(d, layer, "name", name.c_str()) &&
         doc_fx_file(d, layer, fx.c_str(), d.stage->now))
       doc_fit(d, layer, "stretch");
-    // Each pair of a mesh and a material becomes a solid layer of its own,
-    // under a group layer when there is more than one. The layers are placed in
-    // the 3D world and are not a picture of it.
   } else if (form == "three") {
     Script run(
         file.generic_string(),
@@ -339,8 +283,7 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       return d.error = "this three.js scene drew no meshes", d.act.ok = false,
              doc_acted(d), 0;
     const bool together = d.act.together;
-    // Rebuild the canvas (doc_match) once at the end. Otherwise each part is an
-    // undo step of its own and each one rebuilds all the parts.
+    // Defer doc_match until all parts are added.
     d.act.together = true;
     if (parts > 1 && (layer = doc_add(d, "shape", "null")))
       doc_say(d, layer, "name", name.c_str());
@@ -352,18 +295,14 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       if (parts > 1) doc_set(d, solid, "parent", layer);
     }
     d.act.together = together;
-    // A p5.js sketch in WEBGL mode becomes a cube solid that runs the script.
   } else if (told.find("WEBGL") != std::string::npos) {
     if ((layer = doc_add(d, "solid", "cube")))
       doc_say(d, layer, "name", name.c_str()),
           doc_say(d, layer, "script", file.generic_string().c_str());
-    // If the script failed on its first run, report that. A white box is not
-    // what the sketch drew.
     if (DocScript* sc =
             layer ? doc_script_of(d, file.generic_string()) : nullptr;
         sc && sc->run && !sc->run->ok())
       return d.error = sc->run->trouble(), d.act.ok = false, doc_acted(d), 0;
-    // Any other p5.js sketch becomes an image layer fitted to the canvas.
   } else if ((layer = doc_add(d, "image", file.generic_string().c_str())))
     doc_say(d, layer, "name", name.c_str()), doc_fit(d, layer, "fit");
   return doc_acted(d) ? layer : 0;
@@ -389,10 +328,7 @@ std::string doc_code_saved(Doc& d, const std::string& file) {
   doc_files_moved(d);
   if (ext == ".js" && !three) doc_sketch_written(d, file);
   doc_match(d);
-  // An ISF effect that is half typed keeps being drawn as it was last built,
-  // and the reason is reported (see community/isf/isf.cpp). The reason is
-  // stored here and not in `why`, because doc_match may have erased `why`. See
-  // doc_script_of.
+  // Re-populate ISF error after doc_match, which may clear `why`.
   if (isf_is(file))
     isf_file(file), doc_scripts_kept(d).why[file] = isf_trouble(file);
   return doc_scripts_kept(d).why[file];

@@ -1,17 +1,13 @@
 #ifndef MOTOLII_GPU_DAWN_HOST_H_
 #define MOTOLII_GPU_DAWN_HOST_H_
-// Motolii-owned Google Dawn host (WGPUInstance/Adapter/Device/Queue) that acts
-// as the primary GPU foundation; Filament attaches as a child via platform().
+// Motolii-owned Google Dawn host (WGPUInstance/Adapter/Device/Queue) acting as
+// the primary GPU foundation for Dawn passes, Skia Graphite, ANGLE, and modules.
 
 #include <webgpu/webgpu.h>
 
 #include <cstdint>
 #include <memory>
 #include <string>
-
-namespace filament::backend {
-class Platform;
-}  // namespace filament::backend
 
 namespace motolii {
 
@@ -21,13 +17,9 @@ class DawnHost {
   DawnHost(const DawnHost&) = delete;
   DawnHost& operator=(const DawnHost&) = delete;
 
-  // Creates the shared Dawn instance, adapter, device, and Filament platform
-  // bridge with all features required by Filament, ThorVG, and shared surfaces.
+  // Creates the shared Dawn instance, adapter, and device with all features
+  // required by Dawn passes, Skia Graphite, ThorVG, and shared surfaces.
   static std::shared_ptr<DawnHost> create(std::string* error = nullptr);
-
-  // Returns a non-owning Filament Platform that injects this host's Dawn
-  // instance, adapter, and device into filament::Engine::Builder::platform().
-  filament::backend::Platform* filament_platform();
 
   WGPUInstance instance() const;
   WGPUAdapter adapter() const;
@@ -149,6 +141,10 @@ struct OwnedTexture {
   WGPUTexture tex_ = nullptr;
   const DawnHost* host_ = nullptr;
 };
+
+// Returns Dawn's native C proc table so dynamic modules bind to the single core
+// Dawn runtime via libdawn_proc instead of linking a second copy of webgpu_dawn.
+const void* motolii_dawn_proc_table();
 
 }  // namespace motolii
 

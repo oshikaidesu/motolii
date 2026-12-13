@@ -47,12 +47,6 @@ void doc_material_instances(
 // renderables.
 void doc_entities(Stage& s, const DocShownLayer& t,
                   const std::function<void(utils::Entity)>& each);
-// Calls `each` with the renderable manager and the instance of each drawn part
-// of a layer.
-void doc_parts(
-    Stage& s, const DocShownLayer& t,
-    const std::function<void(filament::RenderableManager&,
-                             filament::RenderableManager::Instance)>& each);
 // Binds `tex` to `look`'s sampler `name` (wrap: 0=clamp, 1=repeat, 2=mirror).
 void doc_bind_texture(filament::MaterialInstance* look, const char* name,
                       filament::Texture* tex, bool linear = false,

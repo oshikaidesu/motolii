@@ -18,6 +18,7 @@ constexpr uint32_t kMotoliiVisionOpsAbiVersion = 1;
 struct MotoliiVisionOps {
   uint32_t abi_version;
   size_t abi_size;
+  void (*bind_dawn_procs)(const void* proc_table);
   void (*register_fx)();
   bool (*speech_transcribe_file)(const std::string&, const std::string&,
                                  std::vector<SpeechWord>&, std::string&);

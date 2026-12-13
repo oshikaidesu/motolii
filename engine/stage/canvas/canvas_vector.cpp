@@ -604,7 +604,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                             Viewport vp) {
   if (!scene || s.continuousVectors.empty() || vp.width == 0 || vp.height == 0)
     return;
-  const mat4f viewProj = mat4f(cam.getProjectionMatrix() * cam.getViewMatrix());
+  const mat4f viewProj = mat4f(stage_cam_proj(&cam) * stage_cam_view(&cam));
   const float vpW = (float)vp.width;
   const float vpH = (float)vp.height;
 
@@ -620,7 +620,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     // Find entity belonging to `d->sheet` inside `scene`.
     std::vector<mat4f> worlds;
     for (const Stage::Renderable& r : s.renderables) {
-      if (r.of != d->sheet || !scene->hasEntity(r.thing)) continue;
+      if (r.of != d->sheet || !stage_scene_has(scene, r.thing)) continue;
       worlds.push_back(stage_entity_world_transform(s, r.thing));
     }
     if (worlds.empty()) continue;
@@ -636,7 +636,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         // Completely off-screen: hide via empty screenBox, 0 GPU work.
         if (v.screenBoxActive) {
           for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-            mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
+            stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
           });
           v.screenBoxActive = false;
         }
@@ -746,8 +746,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         const float4 sb{cropX / vpW, cropY / vpH, vpW / (float)v.allocW,
                         vpH / (float)v.allocH};
         for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
-          mi->setParameter("screenBox", sb);
-          mi->setParameter("screenEye", viewProj);
+          stage_param_float4(mi, "screenBox", sb);
+          stage_param_mat4(mi, "screenEye", viewProj);
         });
         v.screenBoxActive = true;
         continue;
@@ -758,7 +758,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     // bevelled layers, or near-plane-crossing Lottie).
     if (v.screenBoxActive) {
       for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-        mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
+        stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
       });
       v.screenBoxActive = false;
     }

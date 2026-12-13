@@ -18,7 +18,6 @@
 #include "stage/render/render_layers.h"
 namespace motolii {
 
-using filament::Camera;
 using filament::Texture;
 using filament::math::float2;
 using filament::math::float4;
@@ -58,13 +57,14 @@ void thing_fx_aim(Stage& s, ThingFx& e, const double* said) {
   math::mat4 crop;
   crop[0][0] = 2 / (x1 - x0), crop[1][1] = 2 / (y1 - y0),
   crop[3][0] = -(x0 + x1) / (x1 - x0), crop[3][1] = -(y0 + y1) / (y1 - y0);
-  const Camera& c = *s.camera;
-  e.camera->setCustomProjection(crop * c.getProjectionMatrix(),
-                                crop * c.getCullingProjectionMatrix(),
-                                c.getNear(), c.getCullingFar());
-  e.camera->setModelMatrix(c.getModelMatrix());
-  e.camera->setExposure(c.getAperture(), c.getShutterSpeed(),
-                        c.getSensitivity());
+  stage_cam_set_custom_proj(e.camera, crop * stage_cam_proj(s.camera),
+                            crop * stage_cam_culling_proj(s.camera),
+                            stage_cam_near(s.camera),
+                            stage_cam_far(s.camera));
+  stage_cam_set_model(e.camera, stage_cam_model(s.camera));
+  float ap = 16.f, sh = 1.f / 125.f, iso = 100.f;
+  stage_cam_exposure(s.camera, &ap, &sh, &iso);
+  stage_cam_set_exposure(e.camera, ap, sh, iso);
   stage_set_view_viewport(
       e.view,
       {0, 0, (uint32_t)std::max(1L, std::lround((box[2] - box[0]) * ppp)),
@@ -73,12 +73,12 @@ void thing_fx_aim(Stage& s, ThingFx& e, const double* said) {
   place[0][0] = (float)((x1 - x0) / 2), place[1][1] = (float)((y1 - y0) / 2),
   place[3][0] = (float)((x0 + x1) / 2), place[3][1] = (float)((y0 + y1) / 2);
   if (e.shell)
-    e.look->setParameter("box",
-                         float4{(float)(box[0] / s.w), (float)(box[1] / s.h),
-                                (float)((box[2] - box[0]) / s.w),
-                                (float)((box[3] - box[1]) / s.h)});
+    stage_param_float4(e.look, "box",
+                       float4{(float)(box[0] / s.w), (float)(box[1] / s.h),
+                              (float)((box[2] - box[0]) / s.w),
+                              (float)((box[3] - box[1]) / s.h)});
   else
-    e.look->setParameter("place", place);
+    stage_param_mat4(e.look, "place", place);
 }
 
 void thing_fx_face(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
@@ -94,12 +94,13 @@ void thing_fx_face(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   const math::double3 z = cross(x, y);
   e.square = math::mat4(math::double4{x, 0}, math::double4{y, 0},
                         math::double4{z, 0}, place[3]);
-  e.camera->setModelMatrix(
+  stage_cam_set_model(
+      e.camera,
       e.square * math::mat4::translation(math::double3{0, 0, 0.5 * far}));
-  e.camera->setProjection(Camera::Projection::ORTHO, -l, r, -b, t, 0.0, far);
-  const Camera& c = *s.camera;
-  e.camera->setExposure(c.getAperture(), c.getShutterSpeed(),
-                        c.getSensitivity());
+  stage_cam_set_ortho(e.camera, -l, r, -b, t, 0.0, far);
+  float ap = 16.f, sh = 1.f / 125.f, iso = 100.f;
+  stage_cam_exposure(s.camera, &ap, &sh, &iso);
+  stage_cam_set_exposure(e.camera, ap, sh, iso);
   const double k = dense > 0.0 ? dense : 2048.0 / std::max(l + r, b + t);
   stage_set_view_viewport(
       e.view, {0, 0, (uint32_t)std::max(1L, std::lround(k * (l + r))),
@@ -237,10 +238,10 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
     if (!flat && e.solidLook) {
       const auto r = e.parameters.find("roughness");
       const auto m = e.parameters.find("metallic");
-      e.solidLook->setParameter("roughness",
-                                r != e.parameters.end() ? (float)r->second : 0.5f);
-      e.solidLook->setParameter("metallic",
-                                m != e.parameters.end() ? (float)m->second : 0.f);
+      stage_param_float(e.solidLook, "roughness",
+                        r != e.parameters.end() ? (float)r->second : 0.5f);
+      stage_param_float(e.solidLook, "metallic",
+                        m != e.parameters.end() ? (float)m->second : 0.f);
     }
   };
   const bool cacheHit = e.solidSaid.size() == key.size() &&

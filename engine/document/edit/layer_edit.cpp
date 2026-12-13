@@ -471,7 +471,7 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
       const bool ortho =
           cam && doc_word(d, cam, "projection") == "orthographic";
       const double rigScale = doc_camera_rig_scale(d, cam, seen, false);
-      const math::mat4 filmModel = d.stage->film->getModelMatrix();
+      const math::mat4 filmModel = stage_cam_model(d.stage->film);
       const math::mat4 above = doc_above(d, layer, now);
       const math::mat4 aboveInv = inverse(above);
       const double x = doc_number(d, layer, "x", now, 0);

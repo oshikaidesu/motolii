@@ -25,7 +25,7 @@ roots = ['base', 'community', 'core', 'deps', 'document', 'entry', 'gpu', 'mater
          'third_party/stylo_src']
 singles = ['CMakeLists.txt', 'build.sh', 'out/deps.stamp', 'out/cmake/build.ninja']
 ext = '.dll' if sys.platform in ('win32', 'msys', 'cygwin') else '.dylib'
-mods = [f'out/modules/mod_{m}{ext}' for m in ('aviutl', 'vision', 'media')] if sys.platform == 'darwin' else []
+mods = [f'out/modules/mod_{m}{ext}' for m in ('aviutl', 'vision', 'media', 'render_filament')] if sys.platform == 'darwin' else []
 outputs = [f'out/libmotolii{ext}'] + mods + (['out/edit_wgpu' + ('.exe' if ext == '.dll' else '')] if mode == 'edit' else [])
 for p in singles + outputs:
     if not os.path.exists(p):

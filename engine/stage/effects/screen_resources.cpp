@@ -167,26 +167,23 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         v[0] = (float)fx.historyFrames;
         break;
       case K::CameraNear:
-        v[0] = s.camera ? (float)s.camera->getNear() : 0.1f;
+        v[0] = s.camera ? (float)stage_cam_near(s.camera) : 0.1f;
         break;
       case K::CameraFar:
-        v[0] = s.camera ? (float)s.camera->getCullingFar() : 100.f;
+        v[0] = s.camera ? (float)stage_cam_far(s.camera) : 100.f;
         break;
       case K::CameraFov:
-        v[0] = s.camera
-                   ? (float)s.camera->getFieldOfViewInDegrees(
-                         filament::Camera::Fov::VERTICAL)
-                   : 45.f;
+        v[0] = s.camera ? (float)stage_cam_fov_deg(s.camera) : 45.f;
         break;
       case K::CameraPos:
         if (s.camera) {
-          const math::double3 p = s.camera->getPosition();
+          const math::double3 p = stage_cam_pos(s.camera);
           v[0] = (float)p.x, v[1] = (float)p.y, v[2] = (float)p.z;
         }
         break;
       case K::CameraForward:
         if (s.camera) {
-          const math::double3 d = s.camera->getForwardVector();
+          const math::double3 d = stage_cam_forward(s.camera);
           v[0] = (float)d.x, v[1] = (float)d.y, v[2] = (float)d.z;
         }
         break;

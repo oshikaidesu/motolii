@@ -60,8 +60,6 @@ namespace backend = filament::backend;
 namespace math = filament::math;
 
 namespace {
-// Wraps floats in a pixel buffer for a texture upload. Filament frees the
-// vector when it has finished with the data.
 backend::PixelBufferDescriptor points_pixels(std::vector<float>&& from,
                                              backend::PixelDataFormat format) {
   auto* held = new std::vector<float>(std::move(from));
@@ -100,7 +98,6 @@ Mesh* points(Stage& s, const char* file, std::string& why,
            : t == "short" || t == "ushort" || t == "int16" || t == "uint16" ? 2
                                                                             : 1;
   };
-  // Read the header: which properties a point has, in order.
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     std::istringstream w(line);
@@ -205,8 +202,6 @@ Mesh* points(Stage& s, const char* file, std::string& why,
              *r2 = find("rot_2"), *r3 = find("rot_3");
   if (!x || !y || !z)
     return why = "a point cloud's points have x, y and z", nullptr;
-  // Indices of the points to draw. A splat that is nearly clear (opacity below
-  // 0.05) is left out.
   std::vector<uint32_t> visible;
   visible.reserve(n);
   for (size_t i = 0; i < n; ++i)
@@ -214,15 +209,12 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       visible.push_back((uint32_t)i);
   if (visible.empty())
     return why = "the point cloud has no points to see", nullptr;
-  // Bounding box of the middle 98% of the points: the lowest and highest 1%
-  // along each axis are ignored. A few far-off specks, such as the sky and
-  // floaters of a capture, would otherwise shrink the rest. Those points are
-  // still drawn where they are.
+  // Trim outer 1% per axis so distant sky/floater specks do not shrink the fit.
   float3 lo, hi;
   for (int a = 0; a < 3; ++a) {
     const Prop* along = a == 0 ? x : a == 1 ? y : z;
     std::vector<float> v(visible.size());
-    // The scan's y points down, as in COLMAP, so negate it to make y point up.
+    // Negate y to convert COLMAP y-down scans to y-up.
     for (size_t k = 0; k < visible.size(); ++k)
       v[k] = (float)(a == 1 ? -get(along, visible[k]) : get(along, visible[k]));
     std::nth_element(v.begin(), v.begin() + (long)(v.size() / 100), v.end());
@@ -231,27 +223,16 @@ Mesh* points(Stage& s, const char* file, std::string& why,
         v.begin(), v.begin() + (long)(v.size() - 1 - v.size() / 100), v.end());
     hi[a] = v[v.size() - 1 - v.size() / 100];
   }
-  // Scale so that the largest of the height, half the width and half the depth
-  // becomes 1. For a scan of a room or a street, that is its height.
   const float3 mid = 0.5f * (lo + hi);
   const float tall = std::max(
       1e-6f,
       std::max({hi.y - lo.y, 0.5f * (hi.x - lo.x), 0.5f * (hi.z - lo.z)}));
-  // Point size of a plain scan, relative to `tall`: 1.2 times the cube root of
-  // the box volume per point, which approximates the distance to the neighbors.
   const float plain = 1.2f *
                       std::cbrt((hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z) /
                                 (float)visible.size()) /
                       tall;
   const size_t m = visible.size();
-  // Each splat takes four RGBA32F texels, the layout PlayCanvas uses, so that
-  // its effects read them unchanged (see points.mat).
-  //   - Texel 0: center in the file's units with y up, and opacity.
-  //   - Texel 1: rotation quaternion x, y, z, w.
-  //   - Texel 2: size along each axis, and red.
-  //   - Texel 3: green and blue.
-  // The fit to 1 tall is applied only when drawing, through the `fit` parameter
-  // of the material.
+  // 4 RGBA32F texels/splat (PlayCanvas layout for points.mat): pos+a, quat, scale+r, g+b.
   const uint32_t wide = 4096, rows = (uint32_t)((m * 4 + wide - 1) / wide);
   std::vector<float> data((size_t)wide * rows * 4, 0.f);
   std::vector<float3> middles(m);
@@ -262,26 +243,20 @@ Mesh* points(Stage& s, const char* file, std::string& why,
     if (r && g && b)
       colour =
           float3{(float)get(r, i), (float)get(g, i), (float)get(b, i)} / 255.f;
-    // 3DGS stores color as the zero-order spherical harmonic: color = 0.5 +
-    // 0.2820948 * f_dc.
     else if (d0 && d1 && d2)
       colour =
           clamp(0.5f + 0.2820948f * float3{(float)get(d0, i), (float)get(d1, i),
                                            (float)get(d2, i)},
                 0.f, 1.f);
-    // Rotation quaternion, x y z w.
     float4 turn{0, 0, 0, 1};
-    // A plain scan point is round, with a radius of half the gap to its
-    // neighbors.
     float3 size{0.5f * plain * tall};
     if (s0 && s1 && s2) {
-      // 3DGS writes the quaternion with w first.
+      // 3DGS stores quaternion as w,x,y,z; flip signs for y-up.
       float4 q = r0 && r1 && r2 && r3
                      ? float4{(float)get(r1, i), (float)get(r2, i),
                               (float)get(r3, i), (float)get(r0, i)}
                      : float4{0, 0, 0, 1};
       q = length(q) > 1e-12f ? normalize(q) : float4{0, 0, 0, 1};
-      // The same rotation seen with the y axis flipped.
       turn = float4{-q.x, q.y, -q.z, q.w};
       size = float3{std::exp((float)get(s0, i)), std::exp((float)get(s1, i)),
                     std::exp((float)get(s2, i))};
@@ -295,11 +270,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   }
   const mat4f fit =
       mat4f::scaling(float3{1.f / tall}) * mat4f::translation(-mid);
-  // Report the trimmed box in the file's units, y up, for the caller to hand to
-  // effects.
   if (bounds) bounds[0] = lo, bounds[1] = hi;
-  // Use the given material, which has an effect compiled in (see
-  // points_effect), or the plain one.
   Material* mat = with ? with : material(s, "points.filamat");
   if (!mat) return why = "points.filamat is not built", nullptr;
   Texture* splats = Texture::Builder()
@@ -320,7 +291,6 @@ Mesh* points(Stage& s, const char* file, std::string& why,
                        .format(Texture::InternalFormat::R32F)
                        .sampler(Texture::Sampler::SAMPLER_2D)
                        .build(*s.engine);
-  // Until the first sort arrives, the slots hold the splats in file order.
   {
     std::vector<float> first((size_t)wide * slotRows, 0.f);
     for (size_t k = 0; k < m; ++k) first[k] = (float)k;
@@ -328,11 +298,8 @@ Mesh* points(Stage& s, const char* file, std::string& why,
         *s.engine, 0,
         points_pixels(std::move(first), backend::PixelDataFormat::R));
   }
-  // Four corners and six indices per splat. They never change after this.
   std::vector<float3> corners(m * 4);
   std::vector<uint32_t> idx(m * 6);
-  // The corners are two spreads away from the center in each direction. Beyond
-  // that the splat has all but faded out.
   static const float2 c4[4] = {{-2, -2}, {2, -2}, {2, 2}, {-2, 2}};
   for (size_t k = 0; k < m; ++k) {
     for (int c = 0; c < 4; ++c)
@@ -379,37 +346,18 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   s.scene->addEntity(e);
   s.renderables.push_back({e, name, 0, mat4f{}});
 
-  // The depth sort, after antimatter15/splat. The depth of each splat along the
-  // viewing direction is quantized to 16 bits between the nearest and the
-  // farthest splat and ordered with one counting pass. It runs on a separate
-  // thread and is requested again whenever the camera has moved. The resulting
-  // order is farthest first. State shared between the render thread and the
-  // sorting thread.
+  // 16-bit counting depth sort on a worker thread (back-to-front).
   struct Sorter {
-    // Splat centers in the file's units.
     std::vector<float3> middles;
-    // Guards the fields below.
     std::mutex lock;
-    // Signalled when a sort is requested or the thread must stop.
     std::condition_variable told;
-    // Signalled when a sort pass finishes so frame-accurate export (`!by_clock`)
-    // can wait synchronously for deterministic index upload.
     std::condition_variable finished;
-    // `asked` is the depth row of the latest request. `done` is the row of the
-    // latest finished sort.
     float4 asked{0.f}, done{1e9f};
-    // Monotonic request/completion counters for exact synchronous waiting.
     uint64_t askedSeq = 0, doneSeq = 0;
-    // `fresh`: a request is waiting. `ready`: a finished sort is waiting to be
-    // uploaded. `stop`: the thread must exit.
     bool fresh = false, ready = false, stop = false;
-    // The finished slot table: splat indices ordered back to front.
     std::vector<float> slots;
     std::thread worker;
   };
-  // Owns the sorter. The deleter stops and joins the thread before freeing the
-  // state. The last owner is the callback registered in s.playing, so the
-  // sorter ends when that is erased.
   std::shared_ptr<Sorter> sort(new Sorter, [](Sorter* p) {
     {
       std::lock_guard<std::mutex> hold(p->lock);
@@ -476,10 +424,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       sort->finished.notify_all();
     }
   });
-  // Called on every update. Computes the depth row of the camera relative to
-  // the cloud, requests a new sort if the row has changed, and uploads a
-  // finished sort. During offline export / frame-accurate stepping (`!by_clock`),
-  // waits synchronously for the current frame's sort so output is deterministic.
+  // Wait synchronously when !by_clock so offline export is deterministic.
   s.playing[name] = [&s, sort, e, order, wide, slotRows, fit](double) {
     const auto& places = s.engine->getTransformManager();
     const math::mat4 eye =
@@ -520,8 +465,6 @@ Mesh* points(Stage& s, const char* file, std::string& why,
     }
   };
   if (looks) *looks = look;
-  // With an effect, also build the plain material instance over the same
-  // textures, for use once the effect has finished.
   if (plainLook && with)
     if (Material* plain = material(s, "points.filamat")) {
       MaterialInstance* p = plain->createInstance();

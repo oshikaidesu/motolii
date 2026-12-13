@@ -1,9 +1,17 @@
 // Dynamic module entry point compiled only into mod_media.dylib.
+#include <dawn/dawn_proc.h>
+#include <dawn/dawn_proc_table.h>
+
 #include "base/dynamic_module.h"
 #include "media/media_module_abi.h"
 
 namespace motolii {
 namespace {
+
+void bind_dawn_procs_impl(const void* proc_table) {
+  if (proc_table)
+    dawnProcSetProcs(static_cast<const DawnProcTable*>(proc_table));
+}
 
 void tr_film_read_close(FilmRead* fr) { film_read_close_impl(fr); }
 bool tr_film_read_open(FilmRead* fr, const std::string& file, int wide) {
@@ -38,6 +46,7 @@ motolii_mod_media_ops() {
   static const motolii::MotoliiMediaOps kOps = {
       .abi_version = motolii::kMotoliiMediaAbiVersion,
       .abi_size = sizeof(motolii::MotoliiMediaOps),
+      .bind_dawn_procs = &motolii::bind_dawn_procs_impl,
       .video_prewarm_probes = &motolii::video_prewarm_probes,
       .video_probe_duration = &motolii::video_probe_duration,
       .video = &motolii::video,

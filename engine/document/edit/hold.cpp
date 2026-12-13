@@ -90,8 +90,7 @@ namespace {
 thread_local bool g_defer_carry_eval = false;
 thread_local bool g_carry_eval_deferred = false;
 
-// True when any ancestor (parent or Each group link) of `id` is already held in
-// the same multi-layer drag so transforms are never double-applied.
+// Skip descendants when an ancestor is held to avoid double-applying deltas.
 bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
   int up = (int)doc_number(d, id, "parent", 0, 0);
   for (int hop = 0; up > 0 && hop < 64; ++hop) {
@@ -104,8 +103,6 @@ bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
   return false;
 }
 
-// Properties inherited along the parent transform/opacity chain; applying a
-// delta to both an ancestor and its descendant would double-apply it.
 bool is_inherited_prop(const char* name) {
   return !strcmp(name, "x") || !strcmp(name, "y") || !strcmp(name, "z") ||
          !strcmp(name, "scale_x") || !strcmp(name, "scale_y") ||
@@ -161,7 +158,6 @@ bool doc_carry_keys(Doc& d, const std::string& spec) {
     std::istringstream in(spec);
     std::string tok;
     while (in >> tok) {
-      // Token format: "<layer>|<prop>|<from>:<to>"
       const size_t p1 = tok.find('|');
       if (p1 == std::string::npos) continue;
       const size_t p2 = tok.find('|', p1 + 1);
@@ -196,7 +192,6 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
     std::istringstream in(spec);
     std::string tok;
     while (in >> tok) {
-      // Token format: "<layer>:<start>:<duration>[:g]"
       const size_t c1 = tok.find(':');
       if (c1 == std::string::npos) continue;
       const size_t c2 = tok.find(':', c1 + 1);
@@ -238,8 +233,6 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
         sp.duration = nextDur;
         sp.hasBegin = (on != 0.0);
         sp.begin = std::max(0.0, origBegin + on);
-        // Only update `element_length` for groups that are already retimed
-        // elements so bulk-trimming a plain group never turns it into one.
         sp.updateElementLength = isGroup && origElemLen > 0.0;
         d.held.bar_spans[lid] = sp;
       } catch (...) {
@@ -259,8 +252,7 @@ double doc_own_clock(Doc& d, int t, double by) {
   if (!doc_knows(d, t, "begin")) return 0.0;
   const std::string kind = doc_word(d, t, "kind");
   if (kind == "video") {
-    // Reversed clips play backward from `from + length * |speed|` down to `from`,
-    // so trimming the head shortens the top end without advancing `begin`.
+    // Reversed clips trim from the top end without advancing begin.
     const double spd = doc_number(d, t, "speed", doc_stage_now(d), 1);
     return spd > 0.0 ? by * spd : 0.0;
   }
@@ -276,17 +268,8 @@ double doc_own_clock_tail(Doc& d, int t, double cut_tail) {
 
 bool doc_carry(Doc& d, const char* by, double a, double b) {
   DocHeld& h = d.held;
-  // The "even_" modes keep the ratio of width to height, or turn in steps of 15
-  // degrees, as Shift does in Figma: it "temporarily locks" the aspect ratio
-  // and will "snap rotation values to increments of 15". A corner follows the
-  // pointer's travel along the diagonal, so pulling a corner through the
-  // opposite one flips the layer.
   const bool even = !strncmp(by, "even_", 5);
   if (even) by += 5;
-  // Makes the two scale factors equal. With both axes active, the shared factor
-  // is the projection of the new position n on the grip position g. With one
-  // axis active, which is the middle of a side, the other axis gets the same
-  // factor.
   const auto alike = [](double& k0, double& k1, bool& on0, bool& on1, double g0,
                         double g1, double n0, double n1) {
     if (on0 && on1) {
@@ -307,12 +290,10 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   const math::mat3 cameraWays =
       (is2d || !d.stage || !d.stage->camera)
           ? math::mat3{}
-          : d.stage->camera->getModelMatrix().upperLeft();
+          : stage_cam_model(d.stage->camera).upperLeft();
   const bool moveZ =
       !is2d && (d.working_camera.on || std::fabs(cameraWays[0].z) > 1e-6 ||
                 std::fabs(cameraWays[1].z) > 1e-6);
-  // Returns the value a property had when the drag first read it. The first
-  // read is saved in h.from.
   const auto was = [&](const char* name) {
     auto found = h.from.find(name);
     if (found == h.from.end())
@@ -322,12 +303,9 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                   .first;
     return found->second;
   };
-  // Sets the dragged value of a property, `is`. Returns false if the property
-  // is unknown or rejects the value.
   const auto tries = [&](const char* name, double is) {
     return doc_knows(d, h.layer, name, &is) && (h.tried[name] = is, true);
   };
-  // Peer helpers: lazily capture initial values and write live overrides.
   const auto peer_was = [&](DocHeld::Peer& p, const char* name) {
     auto found = p.from.find(name);
     if (found == p.from.end())
@@ -340,8 +318,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   const auto peer_tries = [&](DocHeld::Peer& p, const char* name, double is) {
     return doc_knows(d, p.layer, name, &is) && (p.tried[name] = is, true);
   };
-  // Pre-signal Base(t) capture for multi-layer property drags so signal-driven
-  // leads/peers exchange Base deltas without double-applying signal offsets.
+  // Capture pre-signal Base(t) so multi-layer drags do not double-apply signal offsets.
   const auto was_base = [&](const char* name) {
     const std::string key = std::string(" base:") + name;
     auto found = h.from.find(key);
@@ -373,15 +350,11 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   bool ok = true;
   bool matched = false;
   if (!strcmp(by, "place")) {
-    // Saved with the drag: how many canvas points one stage unit is where the
-    // layer stood, measured along the active camera's right vector.
     if (!h.from.count(" point"))
       h.from[" point"] = doc_point(d, h.layer, now);
     const double x = was_base("x"), y = was_base("y"),
                  z = moveZ ? was_base("z") : 0.0,
                  point = std::max(1e-3, h.from[" point"]);
-    // The pointer's travel is in stage space. A layer that moves with another
-    // layer, its parent, is moved in the parent's rotated and scaled space.
     const math::double3 delta =
         inverse(doc_above(d, h.layer, now).upperLeft()) *
         (cameraWays * math::double3{a / point, -b / point, 0.0});
@@ -401,7 +374,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         const math::mat3 pCamWays =
             (p2d || !d.stage || !d.stage->camera)
                 ? math::mat3{}
-                : d.stage->camera->getModelMatrix().upperLeft();
+                : stage_cam_model(d.stage->camera).upperLeft();
         const bool pMoveZ =
             !p2d &&
             (d.working_camera.on || std::fabs(pCamWays[0].z) > 1e-6 ||
@@ -418,10 +391,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       }
     }
   } else if (!strcmp(by, "grip")) {
-    // Records where on the canvas the pointer took hold, in points from the top
-    // left. Scale, turn and pivot measure from it. frame[] is the layer's box
-    // on the canvas: the middle x and y, the width, the height, the rotation,
-    // and the pivot x and y.
     double frame[8];
     if (!doc_frame(d, h.layer, now, frame))
       return d.error = "it has no frame on the picture", false;
@@ -430,8 +399,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     h.from[" middle x"] = frame[0], h.from[" middle y"] = frame[1],
     h.from[" wide"] = frame[2], h.from[" high"] = frame[3];
     h.from[" point"] = doc_point(d, h.layer, now);
-    // 3D solids and 3D-tilted layers show an upright screen bounding box whose
-    // axes do not match local X/Y, so handle drags scale uniformly across X/Y/Z.
+    // 3D/tilted screen bounds do not match local X/Y; scale uniformly across X/Y/Z.
     const bool uniform3d =
         (shown != d.on_stage.shown.end() &&
          (shown->second.solid != nullptr || shown->second.shape != nullptr)) ||
@@ -446,20 +414,14 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (moveZ) was("z");
   } else if (!strcmp(by, "scale") || !strcmp(by, "turn") ||
              !strcmp(by, "pivot")) {
-    // Here a, b are how far the pointer has moved since it took hold.
     if (!h.from.count(" grip x"))
       return d.error = "the hand has not said where it took hold (grip)", false;
     const double px = h.from[" pivot x"], py = h.from[" pivot y"],
                  gx = h.from[" grip x"] - px, gy = h.from[" grip y"] - py,
                  hx = gx + a, hy = gy + b;
-    // c and s rotate canvas vectors into the layer's own upright axes. The
-    // canvas counts angles clockwise.
     const double turned = h.from[" turned"] * (double)TAU / 360.0,
                  c = std::cos(-turned), s = std::sin(-turned);
     if (!strcmp(by, "scale")) {
-      // Each axis is scaled by the ratio of the pointer's distance from the
-      // pivot now to its distance when it took hold. An axis where the grip
-      // lies within 2 points of the pivot is not scaled.
       const double g0 = c * gx - s * gy, g1 = s * gx + c * gy,
                    n0 = c * hx - s * hy, n1 = s * hx + c * hy;
       bool on0 = std::fabs(g0) >= 2.0, on1 = std::fabs(g1) >= 2.0;
@@ -500,9 +462,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         }
       }
     } else if (!strcmp(by, "turn")) {
-      // Rotates by the angle the pointer has swept round the pivot. The canvas
-      // counts angles clockwise and the stage counts them the other way, hence
-      // the minus sign.
       const double sweep = std::atan2(hy, hx) - std::atan2(gy, gx),
                    rawTo = was_base("rotate") - sweep * 360.0 / (double)TAU,
                    to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
@@ -515,10 +474,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         }
       }
     } else {
-      // Moves the pivot under the pointer while the layer stays where it
-      // appears, like the Pan Behind tool of After Effects. Uses the full 3D
-      // rotation matrix and doc_anchor_half (matching doc_place / doc_pivot) so
-      // 3D-tilted and vertex-edited paths stay pinned in place.
       float2 half{0.5f};
       float deep = 0.f;
       doc_anchor_half(d, h.layer, &half, &deep);
@@ -548,8 +503,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       ok = tries("anchor_x", was("anchor_x") + dax) &&
            tries("anchor_y", was("anchor_y") + day) &&
            (!useZ || tries("anchor_z", was("anchor_z") + daz));
-      // Shift position by the exact world offset introduced by anchor change so
-      // the layer itself stays visually pinned.
       const math::double3 applied{
           dax * std::max(half.x, 1e-6f) * size * (sx == 0.0 ? 1.0 : sx),
           day * std::max(half.y, 1e-6f) * size * (sy == 0.0 ? 1.0 : sy),
@@ -561,15 +514,10 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
             tries("z", was("z") + shift.z));
     }
   } else if (!strcmp(by, "side")) {
-    // Resizes the layer while the side or corner opposite the grip stays where
-    // it is, like the handles of Figma and Keynote. "scale" resizes about the
-    // pivot instead, as with Alt.
     if (!h.from.count(" grip x"))
       return d.error = "the hand has not said where it took hold (grip)", false;
     const double turned = h.from[" turned"] * (double)TAU / 360.0,
                  c = std::cos(-turned), s = std::sin(-turned);
-    // Converts a canvas vector, taken from the layer's middle, into the layer's
-    // own upright axes.
     const auto own = [&](double x, double y) {
       return math::double2{c * x - s * y, s * x + c * y};
     };
@@ -577,9 +525,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                  w = h.from[" wide"], hi = h.from[" high"];
     const math::double2 grip =
         own(h.from[" grip x"] - mx, h.from[" grip y"] - my);
-    // o is the opposite side or corner, relative to the middle. When the grip
-    // is in the middle of an edge, o is 0 along that axis, so that axis is not
-    // resized.
     const math::double2 o{
         std::fabs(grip.x) > w / 4.0 ? -std::copysign(w / 2.0, grip.x) : 0.0,
         std::fabs(grip.y) > hi / 4.0 ? -std::copysign(hi / 2.0, grip.y) : 0.0};
@@ -594,9 +539,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     double k0 = on0 ? n.x / g.x : 1.0, k1 = on1 ? n.y / g.y : 1.0;
     const bool uniform3d = h.from.count(" uniform3d") &&
                            h.from[" uniform3d"] > 0.5;
-    // Held by the middle of a side, the other axis is scaled as much, about the
-    // middle. 3D solids and tilted layers always scale uniformly across X/Y/Z
-    // so the upright bounding box matches the rendered mesh.
     if (even || uniform3d) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
     double kApplied0 = k0, kApplied1 = k1;
     if (!leadHasAncestor) {
@@ -610,8 +552,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         ok = tries("scale_z", uniform3d && (on0 || on1)
                                   ? was_base("scale_z") * k0
                                   : was_base("scale_z"));
-      // Scaling about the pivot moves the opposite side. `back` is how far to
-      // move the layer to put that side back, in the layer's upright axes.
       const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
                                (1.0 - k1) * (o.y - pivot.y)};
       const double dx = c * back.x + s * back.y, dy = -s * back.x + c * back.y,
@@ -623,9 +563,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
              posZ = moveZ ? was_base("z") + move.z : 0.0;
       ok = ok && tries("x", posX) && tries("y", posY) &&
            (!moveZ || tries("z", posZ));
-      // Under perspective or non-uniform parent transforms, scaling shifts AABB
-      // corners nonlinearly; refine scale and position against doc_frame so the
-      // opposite corner stays pinned and the grabbed corner tracks drag.
+      // Refine scale/position against doc_frame for nonlinear perspective/parent AABBs.
       const bool hasParent = doc_number(d, h.layer, "parent", 0, 0) != 0.0;
       if (ok && (uniform3d || hasParent) && d.stage && d.stage->camera &&
           (on0 || on1) && std::fabs(k0) > 1e-4 && std::fabs(k1) > 1e-4) {
@@ -723,17 +661,11 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       }
     }
   } else if (!strcmp(by, "point")) {
-    // Moves the point of a path shape that is nearest the grip, as far as the
-    // pointer has moved. a, b are the pointer's travel.
     if (!h.from.count(" grip x"))
       return d.error = "the hand has not said where it took hold (grip)", false;
-    // On the first call, choose the point and save the path as it was. Both are
-    // kept with the drag.
     if (!h.said.count(" path")) {
       int nearest = -1;
       double near = 12.0;
-      // Points are searched first, then handles. A handle that lies on its
-      // point counts as the point.
       for (const bool handles : {false, true}) {
         std::vector<double> xy(2048);
         int n = doc_points(d, h.layer, now, xy.data(), (int)(xy.size() / 2),
@@ -771,9 +703,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (!didMove)
       return d.error = "its point could not be moved", false;
     h.said["path"] = moved;
-    // Update the shape's plain SVG path in place during interactive vertex
-    // drags so we avoid tearing down textures/GPU pipelines every pointer event;
-    // fall back to doc_match when gradients/media/raster padding require it.
+    // Update plain SVG in place during vertex drags to avoid GPU pipeline rebuilds.
     const auto shownIt =
         d.stage ? d.on_stage.shown.find(h.layer) : d.on_stage.shown.end();
     Canvas2D* drawn =
@@ -789,8 +719,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       matched = true;
     }
   } else if (!strcmp(by, "cam_pan")) {
-    // Camera View pan: drags the world under the pointer by moving the camera's
-    // look point opposite to pointer travel along the camera's own local XY.
     if (!d.stage || !d.stage->camera)
       return d.error = "no stage camera", false;
     if (!h.from.count(" point"))
@@ -808,9 +736,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     ok = tries("x", x0 + delta.x) && tries("y", y0 + delta.y) &&
          tries("z", z0 + delta.z);
   } else if (!strcmp(by, "cam_frame") || !strcmp(by, "cam_roll")) {
-    // Ray-plane intersection on the camera's Boxcam frame plane for exact
-    // foreshortening-proof distance resize (`cam_frame`) and continuous
-    // unwrapped roll (`cam_roll`) without behind-camera flips or 360 jumps.
     if (!d.stage || !d.stage->camera || d.stage->w == 0 || d.stage->h == 0)
       return d.error = "no stage camera", false;
     const Stage& st = *d.stage;
@@ -849,14 +774,12 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     const math::double3 uAxis{h.from[" cf_ux"], h.from[" cf_uy"],
                               h.from[" cf_uz"]};
     const double hw = h.from[" cf_hw"], hh = h.from[" cf_hh"];
-    // Unproject composition pixel (a, b) through the active stage camera.
-    // Use ndcZ = 0.0 (not +1.0) for the second point because Filament's
-    // perspective projection uses an infinite far plane where ndcZ = +1 has w = 0.
+    // Use ndcZ=0 (not +1) because Filament's infinite far plane has w=0 at +1.
     const double ndcX = (2.0 * a / double(st.w)) - 1.0;
     const double ndcY = 1.0 - (2.0 * b / double(st.h));
     const math::mat4 P =
-        st.desk.active ? st.desk.was : st.camera->getProjectionMatrix();
-    const math::mat4 invVP = inverse(P * st.camera->getViewMatrix());
+        st.desk.active ? st.desk.was : stage_cam_proj(st.camera);
+    const math::mat4 invVP = inverse(P * stage_cam_view(st.camera));
     const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
     const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 0.0, 1.0};
     if (std::fabs(pNear.w) > 1e-9 && std::fabs(pFar.w) > 1e-9) {
@@ -898,8 +821,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       }
     }
   } else if (!strcmp(by, "bar")) {
-    // Move the layer (plus any descendants or multi-selected bar members) and
-    // all their animated keyframes in memory; one undo step commits on release.
     h.from[" bar"] = 1.0;
     if (h.bar_from_start.empty()) {
       h.bar_from_start[h.layer] = was("start");
@@ -934,8 +855,6 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         ok && (tailOn != 0.0 || h.from.count("begin")))
       ok = tries("begin", std::max(0.0, was("begin") + tailOn));
   } else if (!strcmp(by, "span")) {
-    // Absolute (start, duration) from drag-start snapshot so Dart and C++ never drift.
-    // Clear any prior multi-bar `bar_spans` (e.g. releasing Option mid-trim).
     h.bar_spans.clear();
     const double start0 = was("start");
     const double lasts0 = std::max(core::kMinLayerDuration, was("duration"));
@@ -948,18 +867,13 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         ok && (on != 0.0 || h.from.count("begin")))
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else {
-    // `by` is the name of a property. Save its original Base(t) value first so
-    // cancellation restores cleanly and multi-layer peers receive Base deltas.
+    // Subtract macro/signal offsets so dragging edits Base(t) directly.
     const double beforeBase = was_base(by);
-    // `a` is the value the user sees. Subtract macro and signal pipe
-    // contributions so dragging edits Base(t) without double-applying them.
     const double nextVal = doc_signal_own(
         d, h.layer, by, now, doc_macro_own(d, h.layer, by, now, a));
     const bool inherited = is_inherited_prop(by);
     const bool skipLead = inherited && leadHasAncestor;
     ok = skipLead ? true : tries(by, nextVal);
-    // Rebuild automatically whenever the layer's recorded build dependencies
-    // read this property (or when a mesh shape toggles stroke_width 0 <-> >0).
     const auto needsStrokeToggle = [&](int lid, double prev, double next) {
       const auto it = d.on_stage.shown.find(lid);
       return doc_prop_base(by) == "stroke_width" &&
@@ -1000,7 +914,6 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
   const char* safe = word ? word : "";
   if (!doc_knows(d, h.layer, name, nullptr, safe)) return false;
   h.said[name] = safe;
-  // Match doc_say: setting a solid/gradient fill clears fill_media in preview.
   if (!strcmp(name, "fill") && !doc_word(d, h.layer, "fill_media").empty())
     h.said["fill_media"] = "";
   for (auto& p : h.peers) {
@@ -1010,7 +923,6 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
       p.said["fill_media"] = "";
   }
   if (d.stage) {
-    // Fast path: solid 6-hex fill/stroke on a cut flat_mesh only updates the GPU wash uniform.
     const bool isFill = !strcmp(name, "fill"), isStroke = !strcmp(name, "stroke");
     float rgba[4];
     const bool isHex6 =
@@ -1043,14 +955,12 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
 bool doc_carry_effect(Doc& d, const char* file) {
   DocHeld& h = d.held;
   if (h.layer < 0) return d.error = "nothing is held", false;
-  // Same rule as doc_fx_say.
   if (doc_word(d, h.layer, "kind") == "camera" &&
       std::filesystem::path(file).extension() != ".am")
     return d.error =
                "a camera takes motions only (it has no picture of its own)",
            false;
-  // The leading space marks a key that belongs to the drag itself. Such keys
-  // are never written to the document when the drag ends.
+  // Leading space marks drag-internal keys excluded from document commits.
   h.said[" effect"] = file;
   return doc_match(d), true;
 }

@@ -173,8 +173,8 @@ int motolii_export(Motolii* m, const char* mp4) {
           int isolatedGroup;
           bool workCamAsked;
           bool workCamOn;
-          filament::View::DynamicResolutionOptions dynRes;
-          filament::View::BlendMode blend;
+          StageDynResState dynRes;
+          bool translucent;
           ~ExportRenderGuard() {
             s.desk.w = deskW;
             s.by_clock = byClock;
@@ -184,8 +184,8 @@ int motolii_export(Motolii* m, const char* mp4) {
             d.working_camera.on = workCamOn;
             god_view(s, workCamOn);
             if (s.view) {
-              s.view->setDynamicResolutionOptions(dynRes);
-              s.view->setBlendMode(blend);
+              stage_view_set_dyn_res(s.view, dynRes);
+              stage_set_view_translucent(s.view, translucent);
             }
           }
         } renderGuard{
@@ -197,10 +197,8 @@ int motolii_export(Motolii* m, const char* mp4) {
             m->d->isolated_group,
             m->d->working_camera.asked,
             m->d->working_camera.on,
-            m->s->view ? m->s->view->getDynamicResolutionOptions()
-                       : filament::View::DynamicResolutionOptions{},
-            m->s->view ? m->s->view->getBlendMode()
-                       : filament::View::BlendMode::OPAQUE,
+            stage_view_get_dyn_res(m->s->view),
+            stage_view_translucent(m->s->view),
         };
         m->s->desk.w = 0;
         m->s->by_clock = false;
@@ -210,12 +208,10 @@ int motolii_export(Motolii* m, const char* mp4) {
         m->d->working_camera.on = false;
         god_view(*m->s, false);
         if (m->s->view) {
-          filament::View::DynamicResolutionOptions full{};
+          StageDynResState full{};
           full.enabled = false;
-          m->s->view->setDynamicResolutionOptions(full);
-          m->s->view->setBlendMode(way.alpha
-                                       ? filament::View::BlendMode::TRANSLUCENT
-                                       : filament::View::BlendMode::OPAQUE);
+          stage_view_set_dyn_res(m->s->view, full);
+          stage_set_view_translucent(m->s->view, way.alpha);
         }
         // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
         struct UnlockGuard {

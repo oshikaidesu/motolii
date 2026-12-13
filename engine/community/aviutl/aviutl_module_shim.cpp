@@ -8,6 +8,7 @@
 #include "base/dynamic_module.h"
 #include "base/runtime_errors.h"
 #include "community/aviutl/aviutl.h"
+#include "gpu/dawn_host.h"
 
 namespace motolii {
 namespace {
@@ -15,6 +16,7 @@ namespace {
 struct MotoliiAviutlOps {
   uint32_t abi_version;
   size_t abi_size;
+  void (*bind_dawn_procs)(const void* proc_table);
   void (*register_fx)();
 };
 
@@ -47,10 +49,12 @@ void register_aviutl_fx_runtime() {
   const auto* ops = static_cast<const MotoliiAviutlOps*>(
       reinterpret_cast<AviutlOpsFn>(sym)());
   if (!ops || ops->abi_version != 1u ||
-      ops->abi_size != sizeof(MotoliiAviutlOps) || !ops->register_fx) {
+      ops->abi_size != sizeof(MotoliiAviutlOps) || !ops->bind_dawn_procs ||
+      !ops->register_fx) {
     report_once("aviutl: incompatible mod_aviutl ABI table");
     return;
   }
+  ops->bind_dawn_procs(motolii_dawn_proc_table());
   ops->register_fx();
   registered.store(true, std::memory_order_release);
 }

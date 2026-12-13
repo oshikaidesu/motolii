@@ -30,11 +30,6 @@ namespace motolii {
 
 namespace {
 
-// Records what an undo step changed, so that the app can be told. Each property
-// (layer, name) that the changeset touches goes in d.changes.changed, and each
-// touched layer goes in d.changes.touched. d.changes.layers_changed is set when
-// a layer came or went, that is when its kind was written or removed. The
-// changeset is SQLite's own record of the step, so no change is missed.
 void doc_note(Doc& d, int size, void* changeset) {
   sqlite3_changeset_iter* it = nullptr;
   if (sqlite3changeset_start(&it, size, changeset) != SQLITE_OK) return;
@@ -43,16 +38,12 @@ void doc_note(Doc& d, int size, void* changeset) {
     const char* table = nullptr;
     int columns = 0, op = 0, indirect = 0;
     sqlite3changeset_op(it, &table, &columns, &op, &indirect);
-    // A change to any table other than keyframe sets layers_changed. A change
-    // to the easing table can alter any layer, so -1 is recorded, which means
-    // every layer.
+    // Easing table edits can affect any layer, so record sentinel -1.
     if (!table || strcmp(table, "keyframe")) {
       d.changes.layers_changed = true;
       if (table && !strcmp(table, "easing")) d.changes.touched.push_back(-1);
       continue;
     }
-    // Columns 0 and 1 of a keyframe row are the layer and the name. An insert
-    // has them in the new row and any other change in the old row.
     sqlite3_value *layer = nullptr, *name = nullptr;
     (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 0,
                                                                         &layer);
@@ -63,7 +54,6 @@ void doc_note(Doc& d, int size, void* changeset) {
     if (!nameTxt) continue;
     const std::string n = nameTxt;
     d.changes.changed.insert({sqlite3_value_int(layer), n});
-    // Column 3 is the value; it is in the new row only when it changed.
     sqlite3_value* value = nullptr;
     if (op != SQLITE_UPDATE ||
         (sqlite3changeset_new(it, 3, &value) == SQLITE_OK && value &&
@@ -71,22 +61,17 @@ void doc_note(Doc& d, int size, void* changeset) {
       d.changes.reshaped.insert(sqlite3_value_int(layer));
     if (sqlite3_value_int(layer) != last)
       d.changes.touched.push_back(last = sqlite3_value_int(layer));
-    // A kind written or removed means that a layer came or went.
     if (n == "kind" && op != SQLITE_UPDATE) d.changes.layers_changed = true;
   }
   sqlite3changeset_finalize(it);
 }
 
-// Structural properties that alter scene hierarchy, depth/bevel mode, or mattes.
 bool is_structural_property(std::string_view name) {
   return name == "kind" || name == "scale_z" || name == "clip" ||
          name == "parent" || name == "cel" || name == "order" ||
          name == "duration";
 }
 
-// Returns true when every row in `changeset` is a numeric keyframe edit on
-// already-built layers whose properties are not recorded in any layer's
-// DocBuildDeps, collecting touched layers for doc_forget_keys + doc_evaluate.
 bool changeset_is_eval_only(Doc& d, int size, void* changeset,
                             std::vector<int>& touched_layers) {
   if (size <= 0 || !changeset || !d.stage) return false;
@@ -178,8 +163,6 @@ void ensure_history_table(sqlite3* file) {
       nullptr, nullptr, nullptr);
 }
 
-// Extracts human- & spreadsheet-readable structured diffs from a SQLite
-// changeset so edit history persists cleanly across restarts.
 void build_history_record(int size, void* changeset, std::string& summary,
                           std::string& json) {
   summary.clear();
@@ -291,7 +274,6 @@ bool doc_upgrade(sqlite3* file, const std::string& schema, std::string& why) {
                  std::to_string(version) + ")",
            false;
   if (version == 1) return true;
-  // Fresh project: stamp schema version 1 directly (no legacy table shims).
   const std::string stamp = "pragma " + schema + ".user_version = 1;";
   if (sqlite3_exec(file, stamp.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK)
     return true;
@@ -325,32 +307,23 @@ Doc* doc_open(Stage& s, const char* path) {
     delete d;
     return nullptr;
   };
-  // Enable URI filenames so read-only preset ATTACH (`file:...?mode=ro`) works
-  // on SQLite builds without -DSQLITE_USE_URI=1 (e.g. Windows vcpkg / Linux).
+  // Enable URI filenames so read-only preset ATTACH works without -DSQLITE_USE_URI=1.
   if (sqlite3_open_v2(
           path, &d->file,
           SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI,
           nullptr) != SQLITE_OK)
     return fail();
-  // Keep temporary sorts, a 16 MiB page cache, and 64 MiB mmap in RAM so
-  // project reads avoid disk syscalls.
   sqlite3_exec(d->file,
                "pragma temp_store = memory;"
                "pragma cache_size = -16000;"
                "pragma mmap_size = 67108864;",
                nullptr, nullptr, nullptr);
-  // Wait up to 2 seconds if another program has the project file locked.
   sqlite3_busy_timeout(d->file, 2000);
   if (std::string why; !doc_upgrade(d->file, "main", why)) {
     std::fprintf(stderr, "%s: %s\n", path, why.c_str());
     return fail();
   }
-  // In the keyframe table, `easing` is the easing used from that keyframe to
-  // the next. The easing table holds the easings defined in this project. The
-  // layer table only hands out layer numbers. Because it is autoincrement, a
-  // number is never given again. The last statement fills it from the highest
-  // layer number in a file that has none. The setting table holds the app's
-  // choices for this project. They are not undo steps (see doc_setting).
+  // `setting` is excluded from undo sessions; final insert seeds layer autoincrement.
   if (sqlite3_exec(
           d->file,
           "create table if not exists keyframe(layer integer, name text, at "
@@ -371,11 +344,8 @@ Doc* doc_open(Stage& s, const char* path) {
           nullptr, nullptr, nullptr) != SQLITE_OK)
     return fail();
   d->stage = &s;
-  // Evaluate the project on every frame while it plays.
   s.playing[d] = [d](double now) { doc_evaluate(*d, now); };
-  // Causal timeline roll-up for explicit NEEDS_FEEDBACK effects: guarantees
-  // discrete jumps (`at 2.0; still`) and seeks match sequential playback
-  // pixel-for-pixel while skipping roll-up completely on GPU cache hits.
+  // Causal roll-up for NEEDS_FEEDBACK effects so seeks match sequential playback.
   s.causalRollup = [d]() {
     if (!d || !d->stage || d->stage->rollingUp) return;
     Stage& st = *d->stage;
@@ -431,8 +401,7 @@ Doc* doc_open(Stage& s, const char* path) {
 
     if (!need_rollup || min_start >= target_frame) return;
 
-    // Guard interactive previews against unbounded roll-up stalls while
-    // keeping exports / stills / DocExact 100% exact.
+    // Cap interactive preview roll-up while keeping exports and exact mode unbounded.
     int max_steps = 1800;
     if (const char* env = std::getenv("MOTOLII_FEEDBACK_MAX_ROLLUP");
         env && *env) {
@@ -450,16 +419,13 @@ Doc* doc_open(Stage& s, const char* path) {
     stage_render_causal_rollup(st, min_start, target_frame, fps,
                                need_stage_viz);
   };
-  // Build the stage from the project. A failure is printed but the project
-  // opens.
   if (!doc_match(*d)) std::printf("%s\n", d->error.c_str());
   return d;
 }
 
 void doc_act(Doc& d) {
   if (d.act.depth++) return;
-  // "main." because without it SQLite changes the attached presets' files too.
-  // Refused while a statement is still reading: it is asked again next step.
+  // Scope pragma to main so attached read-only presets are untouched.
   if (!d.act.write_ahead) {
     sqlite3_stmt* mode = nullptr;
     if (sqlite3_prepare_v2(d.file, "pragma main.journal_mode = wal", -1, &mode,
@@ -469,9 +435,7 @@ void doc_act(Doc& d) {
       d.act.write_ahead = jm && !strcmp(jm, "wal");
     }
     sqlite3_finalize(mode);
-    // NORMAL cannot corrupt a file that has the log
-    // (sqlite.org/pragma.html#pragma_synchronous): a power cut may lose the
-    // steps since doc_settle, not the project.
+    // NORMAL is crash-safe in WAL mode.
     if (d.act.write_ahead)
       sqlite3_exec(d.file, "pragma main.synchronous = normal", nullptr, nullptr,
                    nullptr);
@@ -506,12 +470,8 @@ bool doc_acted(Doc& d) {
     sqlite3session_delete(d.act.session);
     d.act.session = nullptr;
   }
-  // Record the touched properties before evaluation so solver caches see them
-  // immediately, and even on rollback so the app refreshes restored state.
+  // Record touched properties before evaluation and even on rollback so UI refreshes.
   if (size) doc_note(d, size, changed);
-  // Show the changes that were put off on the stage once, all together. Pure
-  // numeric value/keyframe edits invalidate only the touched layers and skip
-  // doc_match; structural edits fall back to full doc_forget + doc_match.
   bool fast_eval = false;
   if (d.act.unmatched) {
     d.act.unmatched = false;
@@ -528,8 +488,6 @@ bool doc_acted(Doc& d) {
     }
   }
   --d.act.depth;
-  // A new step discards the steps that were undone and not redone, so history
-  // stays a single line.
   if (d.act.ok && size) {
     ensure_history_table(d.file);
     sqlite3_exec(
@@ -539,8 +497,6 @@ bool doc_acted(Doc& d) {
         "delete from undo_step where undone;",
         nullptr, nullptr, nullptr);
     sqlite3_stmt* keep = nullptr;
-    // Store the step with the time it was made, in seconds since 1970.
-    // doc_edited reads it.
     const bool kept =
         sqlite3_prepare_v2(d.file,
                            "insert into undo_step(change, made) values(?, "
@@ -583,12 +539,9 @@ bool doc_acted(Doc& d) {
   } else {
     sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
   }
-  // Keep CoreDocument's SQLite generation in sync past undo_step/history_step
-  // inserts so fast per-layer commits never trigger a redundant full scan.
+  // Advance sqlite_changes past undo/history inserts so fast commits skip full rescan.
   if (fast_eval && d.act.ok && d.dag_state.sqlite_changes >= 0)
     d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
-  // After a rollback, rebuild the stage from the restored project and keep the
-  // error.
   if (!d.act.ok) {
     doc_forget(d);
     const std::string why = d.error;
@@ -599,9 +552,7 @@ bool doc_acted(Doc& d) {
 }
 bool doc_change(Doc& d, char* change, bool later) {
   doc_act(d);
-  // If an earlier change in this step was refused, d.error still says why.
   bool ok = d.act.ok;
-  // The project cannot be changed while it is being exported.
   if (ok && d.video_export.writing)
     ok = false, d.error =
                     "the document is being written as a film: it is not "
@@ -610,10 +561,7 @@ bool doc_change(Doc& d, char* change, bool later) {
                    SQLITE_OK))
     d.error = sqlite3_errmsg(d.file);
   sqlite3_free(change);
-  // Defer stage rebuild (doc_match) to outermost doc_acted so nested compound
-  // edits (explode, SVG/PSD import, relate) rebuild the stage once instead of
-  // once per property write. Flush cheap in-memory value caches on nested writes
-  // so subsequent reads within the same transaction see the new SQLite rows.
+  // Defer doc_match to outermost doc_acted; flush value caches on nested writes.
   if (ok && (later || d.act.together || d.act.depth == 1))
     d.act.unmatched = true;
   else if (ok) {
@@ -661,7 +609,6 @@ bool doc_undo_step(Doc& d, bool back) {
   int size = (int)change.size();
   void* apply = change.data();
   void* inverted = nullptr;
-  // Undo applies the inverse of the changeset. Redo applies it as stored.
   if (back) {
     if (sqlite3changeset_invert((int)change.size(), change.data(), &size,
                                 &inverted) != SQLITE_OK) {
@@ -670,8 +617,6 @@ bool doc_undo_step(Doc& d, bool back) {
     }
     apply = inverted;
   }
-  // Apply the changeset and mark the undo_step row atomically in one
-  // transaction so a crash or failure never leaves history desynced.
   bool ok =
       sqlite3_exec(d.file, "begin", nullptr, nullptr, nullptr) == SQLITE_OK;
   if (ok) {

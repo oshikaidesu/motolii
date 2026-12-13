@@ -493,8 +493,4 @@ void points_programs_drop(filament::Engine* engine) {
   }
 }
 
-void thing_fx_points(Stage& s, ThingFx& e) {
-  mesh_points_deform(s, e.solid, e.pointsSteps, e.points);
-}
-
 }  // namespace motolii

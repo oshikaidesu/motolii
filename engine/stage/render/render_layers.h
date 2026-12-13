@@ -2,9 +2,6 @@
 #define MOTOLII_STAGE_RENDER_RENDER_LAYERS_H_
 // Layer helpers for the stage: glass and other materials, mattes, drawing a
 // frame, and removing meshes.
-#include <filament/Camera.h>
-#include <filament/MaterialInstance.h>
-#include <filament/Texture.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 

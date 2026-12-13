@@ -8,6 +8,7 @@
 #include "base/runtime_errors.h"
 #include "community/vision/vision_likeness.h"
 #include "community/vision/vision_module_abi.h"
+#include "gpu/dawn_host.h"
 
 namespace motolii {
 
@@ -46,12 +47,13 @@ const MotoliiVisionOps* load_vision_ops() {
   auto fn = reinterpret_cast<VisionOpsFn>(sym);
   const MotoliiVisionOps* ops = fn();
   if (!ops || ops->abi_version != kMotoliiVisionOpsAbiVersion ||
-      ops->abi_size != sizeof(MotoliiVisionOps) || !ops->register_fx ||
-      !ops->speech_transcribe_file || !ops->vision_detect ||
-      !ops->vision_likeness) {
+      ops->abi_size != sizeof(MotoliiVisionOps) || !ops->bind_dawn_procs ||
+      !ops->register_fx || !ops->speech_transcribe_file ||
+      !ops->vision_detect || !ops->vision_likeness) {
     report_once("vision: incompatible mod_vision ABI table");
     return nullptr;
   }
+  ops->bind_dawn_procs(motolii_dawn_proc_table());
   cached.store(ops, std::memory_order_release);
   return ops;
 }

@@ -182,12 +182,13 @@ ModelSurface model_surface(LayerBuild& build) {
 // when they are not set.
 void glassy(Doc& d, int layer, MaterialInstance* look) {
   const double at = doc_stage_now(d);
-  look->setParameter("ior", (float)doc_number(d, layer, "ior", at, 1.5)),
-      look->setParameter("split",
-                         (float)doc_number(d, layer, "dispersion", at, 0.1));
-  look->setParameter("swim", (float)doc_number(d, layer, "swim", at, 0.5)),
-      look->setParameter("dark", (float)doc_number(d, layer, "dark", at, 4));
-  look->setParameter("vivid", (float)doc_number(d, layer, "vivid", at, 1.3));
+  stage_param_float(look, "ior", (float)doc_number(d, layer, "ior", at, 1.5));
+  stage_param_float(look, "split",
+                    (float)doc_number(d, layer, "dispersion", at, 0.1));
+  stage_param_float(look, "swim", (float)doc_number(d, layer, "swim", at, 0.5));
+  stage_param_float(look, "dark", (float)doc_number(d, layer, "dark", at, 4));
+  stage_param_float(look, "vivid",
+                    (float)doc_number(d, layer, "vivid", at, 1.3));
 }
 
 // Puts the mesh on the stage in `copies` copies, wearing the built-in material
@@ -338,15 +339,8 @@ void match_model(LayerBuild& build) {
       const std::string key = "mat:" + src + "@" + std::to_string(stamp);
       if (!s.materials.count(key)) {
         std::string matWhy;
-        const std::vector<uint8_t> pkg =
-            custom_material_compile(src, s.engine->getJobSystem(), matWhy);
-        if (!pkg.empty()) {
-          if (Material* mat = Material::Builder()
-                                  .package(pkg.data(), pkg.size())
-                                  .build(*s.engine)) {
-            mat->compile(Material::CompilerPriorityQueue::HIGH);
-            s.materials[key] = mat;
-          }
+        if (Material* mat = stage_mat_compile_custom(s, src, matWhy)) {
+          s.materials[key] = mat;
         } else if (!matWhy.empty()) {
           std::fprintf(stderr, "custom .mat %s: %s\n", src.c_str(),
                        matWhy.c_str());

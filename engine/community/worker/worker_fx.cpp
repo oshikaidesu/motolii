@@ -990,9 +990,9 @@ WorkerCamera camera_of(Stage& s) {
   // active so viewport pan/zoom never corrupts worker FOV/aspect or busts cache.
   auto* cam = s.camera ? s.camera : s.film;
   if (!cam) return out;
-  const filament::math::mat4 view = cam->getViewMatrix();
+  const filament::math::mat4 view = stage_cam_view(cam);
   const filament::math::mat4 proj =
-      s.desk.active ? s.desk.was : cam->getProjectionMatrix();
+      s.desk.active ? s.desk.was : stage_cam_proj(cam);
   for (int c = 0; c < 4; ++c) {
     for (int r = 0; r < 4; ++r) {
       out.view[c * 4 + r] = view[c][r];
@@ -1009,8 +1009,8 @@ WorkerCamera camera_of(Stage& s) {
   out.position[0] = -(rx * tx + ux * ty + bx * tz);
   out.position[1] = -(ry * tx + uy * ty + by * tz);
   out.position[2] = -(rz * tx + uz * ty + bz * tz);
-  out.near_plane = (double)cam->getNear();
-  out.far_plane = (double)cam->getCullingFar();
+  out.near_plane = stage_cam_near(cam);
+  out.far_plane = stage_cam_far(cam);
   out.orthographic =
       std::fabs(proj[2][3]) < 1e-6 && std::fabs(proj[3][3] - 1.0) < 1e-4;
   out.shift[0] = out.orthographic ? -proj[3][0] : -proj[2][0];

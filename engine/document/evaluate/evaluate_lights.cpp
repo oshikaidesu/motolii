@@ -101,15 +101,15 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
     ibl = room_light(s, ktx.c_str(), baseLight, cacheKey.c_str());
   }
   if (ibl) {
-    IndirectLight* prev = s.scene->getIndirectLight();
-    s.scene->setIndirectLight(ibl);
+    IndirectLight* prev = stage_scene_get_ibl(s.scene);
+    stage_scene_set_ibl(s.scene, ibl);
     stage_set_indirect_light_params(
         s,
         baseLight * 0.48f *
             (float)doc_number(d, layer, "environment", now, 1.0),
         (float)(doc_number(d, layer, "environment_rotate", now, 0.0) *
                 (double)TAU / 360.0));
-    s.scene->setIndirectLight(prev);
+    stage_scene_set_ibl(s.scene, prev);
   }
   return ibl;
 }
@@ -128,7 +128,7 @@ void evaluate_shadow_type(const Evaluation& evaluation) {
     soft = soft || (one.on && !one.shown->light.isNull() &&
                     doc_number(d, one.layer, "shadow_softness", evaluation.now,
                                0) > 0.0);
-  s.view->setShadowType(soft ? View::ShadowType::PCSS : View::ShadowType::PCF);
+  stage_view_set_shadow_pcss(s.view, soft);
 }
 
 // The lights. Each is in every scene of the stage while it is on, where it
@@ -144,8 +144,11 @@ void evaluate_lights(const Evaluation& evaluation) {
   for (const EvaluatedLayer& one : lies) {
     const utils::Entity e = one.shown->light;
     if (e.isNull()) continue;
-    one.on ? (s.scene->hasEntity(e) ? void() : s.scene->addEntity(e))
-           : s.scene->remove(e);
+    if (one.on) {
+      if (!stage_scene_has(s.scene, e)) stage_scene_add(s.scene, e);
+    } else {
+      stage_scene_remove(s.scene, e);
+    }
     if (!one.on) continue;
     const std::string lfile = doc_word(d, one.layer, "file");
     const bool isSun = lfile == "sun";
@@ -186,11 +189,12 @@ void evaluate_lights(const Evaluation& evaluation) {
   // Then synchronize the up-to-date stage lights and per-layer IBL into every
   // offscreen layerFx scene once (eliminating the previous 2-pass stale sync).
   for (const auto& [layer, fx] : d.effects.layerFx) {
-    if (!fx.view || !fx.view->getScene()) continue;
+    Scene* fxScene = stage_view_get_scene(fx.view);
+    if (!fxScene) continue;
     IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
     const bool share =
         doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
-    stage_sync_scene_lights(s, fx.view->getScene(), ownIbl, share);
+    stage_sync_scene_lights(s, fxScene, ownIbl, share);
   }
 }
 

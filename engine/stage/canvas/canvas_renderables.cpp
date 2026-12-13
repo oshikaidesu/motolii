@@ -53,8 +53,8 @@ float lottie_in(const char* file) {
 }  // namespace
 
 void canvas_refresh_mips(Stage& s, Canvas2D* d) {
-  if (d && d->texture && d->texture->getLevels() > 1)
-    d->texture->generateMipmaps(*s.engine);
+  if (d && d->texture && stage_tex_levels(d->texture) > 1)
+    stage_tex_gen_mips(s, d->texture);
 }
 
 bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
@@ -110,8 +110,8 @@ bool canvas_attach_sheet(Stage& s, Canvas2D* d, const mat4f& place,
           : StageSamplerMode::LinearClamp;
   stage_bind_texture(d->look, "picture", d->texture, mode);
   if (fx.thick) {
-    d->look->setParameter("deep", float4{d->boxed, 0.f});
-    d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
+    stage_param_float4(d->look, "deep", float4{d->boxed, 0.f});
+    stage_param_float4(d->look, "deepTurn", float4{1.f, 0.f, 0.f, 1.f});
   }
   if (fx.bevel) {
     edge_make(s, d, edgeW, edgeH);
@@ -136,10 +136,10 @@ bool canvas_attach_cut_mesh(Stage& s, Canvas2D* d, const mat4f& place,
   d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
   for (filament::MaterialInstance* look : looks)
     stage_bind_texture(look, "picture", white_point(s));
-  d->look->setParameter("wash", d->wash);
+  stage_param_float4(d->look, "wash", d->wash);
   if (d->edgeLook)
-    d->edgeLook->setParameter("wash",
-                              float4{canvas_srgb_to_linear(edge.xyz), 1.f});
+    stage_param_float4(d->edgeLook, "wash",
+                       float4{canvas_srgb_to_linear(edge.xyz), 1.f});
   return true;
 }
 
@@ -147,12 +147,12 @@ bool canvas_recolor_cut_mesh(Canvas2D* d, bool edge, float3 colour) {
   const float4 wash{canvas_srgb_to_linear(colour), 1.f};
   if (edge) {
     if (!d->edgeLook) return false;
-    d->edgeLook->setParameter("wash", wash);
+    stage_param_float4(d->edgeLook, "wash", wash);
     return true;
   }
   if (d->hollow || !d->look) return false;
   d->wash = wash;
-  d->look->setParameter("wash", d->wash);
+  stage_param_float4(d->look, "wash", d->wash);
   return true;
 }
 

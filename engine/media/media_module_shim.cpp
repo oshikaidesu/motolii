@@ -9,6 +9,7 @@
 
 #include "base/dynamic_module.h"
 #include "base/runtime_errors.h"
+#include "gpu/dawn_host.h"
 #include "media/media_module_abi.h"
 
 namespace motolii {
@@ -16,6 +17,7 @@ namespace {
 
 bool all_media_ops_present(const MotoliiMediaOps& o) {
   const bool ok[] = {
+      o.bind_dawn_procs != nullptr,
       o.video_prewarm_probes != nullptr,
       o.video_probe_duration != nullptr,
       o.video != nullptr,
@@ -68,7 +70,7 @@ bool all_media_ops_present(const MotoliiMediaOps& o) {
   };
   constexpr size_t kOpSlots =
       (sizeof(MotoliiMediaOps) -
-       offsetof(MotoliiMediaOps, video_prewarm_probes)) /
+       offsetof(MotoliiMediaOps, bind_dawn_procs)) /
       sizeof(void (*)());
   static_assert(std::size(ok) == kOpSlots,
                 "all_media_ops_present must cover every MotoliiMediaOps slot");
@@ -98,6 +100,7 @@ const MotoliiMediaOps* media_ops() {
     report_runtime_error("mod_media", "ABI version or table mismatch");
     return nullptr;
   }
+  loaded->bind_dawn_procs(motolii_dawn_proc_table());
   cached.store(loaded, std::memory_order_release);
   return loaded;
 }

@@ -1,6 +1,5 @@
 #include "document/evaluate/shown.h"
 
-#include <gltfio/FilamentAsset.h>
 #include <math/vec4.h>
 #include <sqlite3.h>
 
@@ -37,10 +36,11 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
   if (shown == d.on_stage.shown.end()) return false;
   const DocShownLayer& t = shown->second;
   if (t.solid) {
-    const auto box = t.solid->asset->getBoundingBox();
-    const float tall = std::max(box.max.y - box.min.y, 1e-6f);
-    if (deep) *deep = 0.5f * (box.max.z - box.min.z) / tall;
-    return *half = float2{0.5f * (box.max.x - box.min.x) / tall, 0.5f}, true;
+    float3 ext{0.f};
+    stage_solid_bounds(t.solid, nullptr, &ext);
+    const float tall = std::max(2.f * ext.y, 1e-6f);
+    if (deep) *deep = ext.z / tall;
+    return *half = float2{ext.x / tall, 0.5f}, true;
   }
   const Mesh* m = t.video ? t.video->sheet : t.drawn ? t.drawn->sheet : t.shape;
   if (!m || m->pos.empty()) return false;
@@ -165,9 +165,9 @@ bool doc_anchor_half(Doc& d, int layer, float2* half, float* deep) {
 math::double2 doc_seen(Doc& d, math::double3 p) {
   Stage& s = *d.stage;
   const math::mat4 P =
-      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
+      s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
   const math::double4 c =
-      P * s.camera->getViewMatrix() * math::double4{p, 1.0};
+      P * stage_cam_view(s.camera) * math::double4{p, 1.0};
   // A point at or behind the camera, such as the far corners of a floor, lands
   // far away on that side and not at an undefined number.
   const double w = std::max(c.w, 1e-6);
@@ -185,11 +185,11 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
       doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h);
   std::string said;
   const math::mat4 P =
-      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
+      s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
   for (const math::double3 p : {f.corners[0], f.corners[1], f.corners[2],
                                 f.corners[3], f.frameCenter, f.eye}) {
     const math::double4 c =
-        P * s.camera->getViewMatrix() * math::double4{p, 1.0};
+        P * stage_cam_view(s.camera) * math::double4{p, 1.0};
     const math::double2 at = doc_seen(d, p);
     said += c.w <= 0.0
                 ? "x x "
@@ -213,7 +213,7 @@ double doc_point(Doc& d, int layer, double now) {
     const DocCameraFrame f = doc_camera_frame_world(
         d, layer, now, (int)d.stage->w, (int)d.stage->h);
     at = f.frameCenter;
-    right = d.stage->camera->getModelMatrix().upperLeft()[0];
+    right = stage_cam_model(d.stage->camera).upperLeft()[0];
   } else {
     at = (doc_above(d, layer, now) *
           math::double4{doc_number(d, layer, "x", now, 0),
@@ -228,7 +228,7 @@ double doc_point(Doc& d, int layer, double now) {
       at = (d.camera.rig * math::double4{at, 1.0}).xyz;
       right = d.camera.rig[0].xyz;
     } else {
-      right = d.stage->camera->getModelMatrix().upperLeft()[0];
+      right = stage_cam_model(d.stage->camera).upperLeft()[0];
     }
   }
   const math::double2 p0 = doc_seen(d, at), p1 = doc_seen(d, at + right);
@@ -392,9 +392,9 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
   if (!d.stage || !d.stage->camera || !out || room <= 0) return 0;
   Stage& s = *d.stage;
   if (s.w <= 0 || s.h <= 0) return 0;
-  const math::mat4 V = s.camera->getViewMatrix();
+  const math::mat4 V = stage_cam_view(s.camera);
   const math::mat4 P =
-      s.desk.active ? s.desk.was : s.camera->getProjectionMatrix();
+      s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
   const double sw = (double)s.w, sh = (double)s.h;
 
   auto projectVerts = [&](const float3* verts, size_t n, const math::mat4& MV,

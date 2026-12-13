@@ -21,7 +21,6 @@
 namespace motolii {
 
 using filament::MaterialInstance;
-using filament::RenderableManager;
 using filament::Scene;
 
 namespace {
@@ -59,7 +58,7 @@ Scene* scene_holding(const Evaluation& evaluation, int layer) {
         std::find_if(lies.begin(), lies.end(),
                      [&](const EvaluatedLayer& l) { return l.layer == up; });
     if (at != lies.end() && runOf[(size_t)(at - lies.begin())] >= 0)
-      return layer_fx_built(d, up, false).view->getScene();
+      return stage_view_get_scene(layer_fx_built(d, up, false).view);
   }
   return s.scene;
 }
@@ -72,23 +71,17 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
   // Channel 0 is reserved exclusively for the stage backdrop (`d.look.backdrop`),
   // so every scene layer starts at channel 1 and can never be overwritten by it.
   if (const int channel = std::min(run + 1, 7); channel != t.channel) {
-    doc_parts(s, t,
-              [&](RenderableManager& faces, RenderableManager::Instance one) {
-                faces.setChannel(one, (uint8_t)channel);
-              });
+    doc_entities(s, t, [&](utils::Entity e) {
+      stage_entity_set_channel(s, e, (uint8_t)channel);
+    });
     t.channel = channel;
   }
   // Keep depth test/write and global blend order strictly in sync whenever a
   // layer starts or switches between 2D (timeline order only) and 2.5D/3D.
   if (t.run < 0 || t.wasSolid != solid) {
     doc_material_instances(s, t, [solid](MaterialInstance* look) {
-      look->setDepthCulling(solid);
       // Preserve depthWrite=false on transparent/fade glTF primitives (glTF 2.0 alphaMode BLEND).
-      const auto bm = look->getMaterial()->getBlendingMode();
-      const bool keepNoWrite =
-          bm == filament::BlendingMode::TRANSPARENT ||
-          bm == filament::BlendingMode::FADE;
-      look->setDepthWrite(solid && !keepNoWrite);
+      stage_mi_set_depth(look, solid && !stage_mi_is_transparent(look), solid);
     });
     if (solid)
       doc_entities(s, t, [&](utils::Entity e) {
@@ -118,26 +111,23 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
 void fx_sheet_laid(Doc& d, int layer, Scene* above, int run, size_t i,
                    bool solid, uint16_t stride) {
   Stage& s = *d.stage;
-  auto& faces = s.engine->getRenderableManager();
   thing_fx_into(s, d.effects.layerFx[layer], above);
   // `stood` means the sheet stands in the 3D world. A solid layer's sheet
   // is then depth sorted by distance like any solid. A 2D layer's sheet is
   // ordered by stacking order.
   const bool stood = d.effects.layerFx[layer].world, deep = stood && solid;
-  if (stood)
-    d.effects.layerFx[layer].look->setDepthCulling(deep),
-        d.effects.layerFx[layer].look->setDepthWrite(deep);
+  if (stood) stage_mi_set_depth(d.effects.layerFx[layer].look, deep, deep);
   const uint16_t order = (uint16_t)std::min<size_t>(32767, i * (size_t)stride);
+  const uint8_t ch = (uint8_t)std::min(run + 1, 7);
   for (const Stage::Renderable& made : s.renderables)
     if (made.of == d.effects.layerFx[layer].sheet ||
         (d.effects.layerFx[layer].solid &&
          made.of == d.effects.layerFx[layer].solid)) {
-      const auto one = faces.getInstance(made.thing);
       // The sheet's vertices are the screen corners, so it is never culled.
-      faces.setCulling(one, false),
-          faces.setChannel(one, (uint8_t)std::min(run + 1, 7)),
-          faces.setBlendOrderAt(one, 0, order),
-          faces.setGlobalBlendOrderEnabledAt(one, 0, !deep);
+      stage_entity_set_culling(s, made.thing, false);
+      stage_entity_set_channel(s, made.thing, ch);
+      stage_entity_set_blend_order(s, made.thing, 0, order);
+      stage_entity_set_global_blend_order(s, made.thing, 0, !deep);
     }
 }
 
@@ -159,7 +149,8 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
                                             d.effects.layerFx[lies[i].layer]);
   Scene* const above = scene_holding(evaluation, lies[i].layer);
   Scene* into =
-      own ? layer_fx_built(d, lies[i].layer, shows).view->getScene() : above;
+      own ? stage_view_get_scene(layer_fx_built(d, lies[i].layer, shows).view)
+          : above;
   // Copy the stage's lights and this layer's entities into the effects view,
   // then continue with the enclosing scene.
   if (shows) {
@@ -167,7 +158,8 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
         doc_number(d, lies[i].layer, "use_scene_lights", d.stage->now, 1.0) >=
         0.5;
     if (useLights) doc_copy_stage_lights(s, into);
-    doc_entities(s, t, [film = into](utils::Entity e) { film->addEntity(e); });
+    doc_entities(s, t,
+                 [film = into](utils::Entity e) { stage_scene_add(film, e); });
     into = above;
   }
   // Every other run lives in the stage's own scene and is kept in order by
@@ -177,8 +169,10 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   // shown yet is added when it becomes shown.
   if (was != into) {
     if (t.in)
-      doc_entities(
-          s, t, [&](utils::Entity e) { was->remove(e), into->addEntity(e); });
+      doc_entities(s, t, [&](utils::Entity e) {
+        stage_scene_remove(was, e);
+        stage_scene_add(into, e);
+      });
     t.scene = into;
   }
   // Keep self depth-testing on for 3D solids / extruded layers rendered inside
@@ -200,14 +194,11 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
         behindWorld ||
         doc_number(d, lies[i].layer, "post_process", d.stage->now, defPost) >
             0.5;
-    auto& faces = s.engine->getRenderableManager();
     const auto setLayerOverlay = [&](utils::Entity ent, bool isOverlay) {
-      const auto inst = faces.getInstance(ent);
-      if (!inst) return;
       if (isOverlay) {
-        faces.setLayerMask(inst, 0xFF, 0x04);
-      } else if (faces.getLayerMask(inst) == 0x04) {
-        faces.setLayerMask(inst, 0xFF, 0x01);
+        stage_entity_set_layer_mask(s, ent, 0xFF, 0x04);
+      } else if (stage_entity_layer_mask(s, ent) == 0x04) {
+        stage_entity_set_layer_mask(s, ent, 0xFF, 0x01);
       }
     };
     if (!wantPost) s.hasOverlay = true;
@@ -216,16 +207,15 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
       for (const Stage::Renderable& made : s.renderables)
         if (made.of == fx.sheet || (fx.solid && made.of == fx.solid))
           setLayerOverlay(made.thing, !wantPost);
-      if (!wantPost && fx.look &&
-          fx.look->getMaterial()->hasParameter("toneKeep"))
-        fx.look->setParameter("toneKeep", 0.f);
+      if (!wantPost && stage_mi_has_param(fx.look, "toneKeep"))
+        stage_param_float(fx.look, "toneKeep", 0.f);
     } else {
       doc_entities(s, t,
                    [&](utils::Entity ent) { setLayerOverlay(ent, !wantPost); });
       if (!wantPost)
         doc_material_instances(s, t, [](MaterialInstance* mi) {
-          if (mi && mi->getMaterial()->hasParameter("toneKeep"))
-            mi->setParameter("toneKeep", 0.f);
+          if (stage_mi_has_param(mi, "toneKeep"))
+            stage_param_float(mi, "toneKeep", 0.f);
         });
     }
   }
@@ -298,11 +288,12 @@ void evaluate_effects_released(const Evaluation& evaluation) {
       // allow a destroyed scene to be touched. A group's effects scene also
       // holds every layer the group contained and every sheet laid in it, so
       // those are detached too.
-      Scene* const gone = e->second.view ? e->second.view->getScene() : nullptr;
+      Scene* const gone = stage_view_get_scene(e->second.view);
       for (auto& [layer, t] : d.on_stage.shown)
         if (gone && t.scene == gone) {
           if (t.in)
-            doc_entities(s, t, [&](utils::Entity x) { gone->remove(x); });
+            doc_entities(s, t,
+                         [&](utils::Entity x) { stage_scene_remove(gone, x); });
           t.scene = nullptr, t.in = false;
         }
       for (auto& [layer, other] : d.effects.layerFx)

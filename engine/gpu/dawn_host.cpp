@@ -1,17 +1,8 @@
-// Implements DawnHost: owns the process's primary Google Dawn device and
-// exposes a thin Filament WebGPUPlatform bridge so Filament attaches as a child.
+// Implements DawnHost: owns the process's primary Google Dawn device.
 #include "gpu/dawn_host.h"
 
-#include <backend/DriverEnums.h>
+#include <dawn/native/DawnNative.h>
 #include <webgpu/webgpu_cpp.h>
-
-#if defined(__APPLE__)
-#include <backend/platforms/WebGPUPlatformApple.h>
-#elif defined(_WIN32)
-#include <backend/platforms/WebGPUPlatformWindows.h>
-#else
-#include <backend/platforms/WebGPUPlatformLinux.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -38,41 +29,6 @@
 namespace motolii {
 
 namespace {
-
-#if defined(__APPLE__)
-using BaseWebGPUPlatform = filament::backend::WebGPUPlatformApple;
-#elif defined(_WIN32)
-using BaseWebGPUPlatform = filament::backend::WebGPUPlatformWindows;
-#else
-using BaseWebGPUPlatform = filament::backend::WebGPUPlatformLinux;
-#endif
-
-// Bridges Motolii's DawnHost into Filament's WebGPU backend without creating a
-// second Dawn device.
-class HostWebGPUPlatform final : public BaseWebGPUPlatform {
- public:
-  HostWebGPUPlatform(wgpu::Instance inst, wgpu::Adapter adapter,
-                     wgpu::Device device)
-      : adapter_(std::move(adapter)), host_device_(std::move(device)) {
-    // Replace the temporary default instance created by WebGPUPlatform() so
-    // surfaces and WaitAny inside Filament share Motolii's instance.
-    mInstance = std::move(inst);
-    mDevice = host_device_;
-  }
-
-  wgpu::Adapter requestAdapter(wgpu::Surface const& /*surface*/) override {
-    return adapter_;
-  }
-
-  wgpu::Device requestDevice(wgpu::Adapter const& /*adapter*/) override {
-    mDevice = host_device_;
-    return host_device_;
-  }
-
- private:
-  wgpu::Adapter adapter_;
-  wgpu::Device host_device_;
-};
 
 constexpr std::array kRequiredFeatures = {
     wgpu::FeatureName::RG11B10UfloatRenderable,
@@ -439,7 +395,6 @@ struct DawnHost::Impl {
   wgpu::Adapter adapter;
   wgpu::Device device;
   wgpu::Queue queue;
-  std::unique_ptr<HostWebGPUPlatform> platform;
   WGPUShaderModule fullscreen_vs = nullptr;
   WGPUShaderModule mesh_vs = nullptr;
   WGPUSampler samplers[4] = {};
@@ -456,8 +411,6 @@ DawnHost::~DawnHost() {
     if (s) wgpuSamplerRelease(s);
   if (impl_->mesh_vs) wgpuShaderModuleRelease(impl_->mesh_vs);
   if (impl_->fullscreen_vs) wgpuShaderModuleRelease(impl_->fullscreen_vs);
-  // Release the Filament platform bridge first, then queue/device/adapter/inst.
-  impl_->platform.reset();
   impl_->queue = nullptr;
   impl_->device = nullptr;
   impl_->adapter = nullptr;
@@ -498,12 +451,12 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
   }
 
   wgpu::Limits required{};
-  required.maxBindGroups = filament::backend::MAX_DESCRIPTOR_SET_COUNT;
-  required.maxBindingsPerBindGroup = 2 * filament::backend::MAX_DESCRIPTOR_COUNT;
+  required.maxBindGroups = 4;
+  required.maxBindingsPerBindGroup = 128;
   required.maxSamplersPerShaderStage = 16;
-  required.maxStorageBuffersPerShaderStage = filament::backend::MAX_SSBO_COUNT;
+  required.maxStorageBuffersPerShaderStage = 4;
   required.maxVertexBuffers = 8;
-  required.maxVertexAttributes = filament::backend::MAX_VERTEX_ATTRIBUTE_COUNT;
+  required.maxVertexAttributes = 16;
   required.maxStorageTexturesPerShaderStage =
       std::min(kMaxMipmapStorageTextures,
                supported.maxStorageTexturesPerShaderStage);
@@ -576,13 +529,7 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
   for (int m = 0; m < 4; ++m)
     impl->samplers[m] = create_standard_sampler_raw(raw_dev, m, false);
   impl->depth_sampler = create_standard_sampler_raw(raw_dev, 1, true);
-  impl->platform = std::make_unique<HostWebGPUPlatform>(
-      impl->instance, impl->adapter, impl->device);
   return std::shared_ptr<DawnHost>(new DawnHost(std::move(impl)));
-}
-
-filament::backend::Platform* DawnHost::filament_platform() {
-  return impl_ ? impl_->platform.get() : nullptr;
 }
 
 WGPUInstance DawnHost::instance() const {
@@ -844,6 +791,10 @@ bool DawnHost::readback_rgba32f(WGPUTexture texture, uint32_t w, uint32_t h,
           }
         }
       });
+}
+
+const void* motolii_dawn_proc_table() {
+  return &dawn::native::GetProcs();
 }
 
 }  // namespace motolii

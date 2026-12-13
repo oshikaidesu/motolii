@@ -738,7 +738,7 @@ void live_draw(Stage& s, Live* l) {
     // `s.view` never collides with itself), then place `vizOut` into the exact
     // composition sub-rect with UV cropping so zoom/pan never distorts it.
     s.vizLastly = [&s, desk, j, rx, ry, rw, rh] {
-      auto* savedRt = s.view->getRenderTarget();
+      auto* savedRt = stage_view_get_rt(s.view);
       const bool savedTranslucent = stage_view_translucent(s.view);
       desk_lay(s, true);
       stage_fit_backdrop(s, s.camera);
@@ -749,22 +749,16 @@ void live_draw(Stage& s, Live* l) {
         stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);
       }
       stage_set_view_translucent(s.view, true);
-      s.view->setRenderTarget(desk->target[j]);
-      s.renderer->renderStandaloneView(s.view);
+      stage_view_set_rt(s.view, desk->target[j]);
+      stage_renderer_render_standalone(s, s.view);
       if (s.hasOverlay && s.view_overlay) {
-        const auto clearWas = s.renderer->getClearOptions();
-        auto overlayClear = clearWas;
-        overlayClear.clear = false;
-        overlayClear.discard = false;
-        s.renderer->setClearOptions(overlayClear);
-        s.view_overlay->setRenderTarget(desk->target[j]);
+        stage_view_set_rt(s.view_overlay, desk->target[j]);
         stage_copy_view_viewport(s.view_overlay, s.view);
-        s.view_overlay->setCamera(&s.view->getCamera());
-        s.renderer->renderStandaloneView(s.view_overlay);
-        s.renderer->setClearOptions(clearWas);
+        stage_view_set_camera(s.view_overlay, stage_view_get_camera(s.view));
+        stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
       }
       filament_sync_submit(s);
-      s.view->setRenderTarget(savedRt);
+      stage_view_set_rt(s.view, savedRt);
       stage_set_view_translucent(s.view, savedTranslucent);
       desk_lay(s, false);
       if (s.vizOut && desk->sharedImg[j]) {
@@ -775,7 +769,7 @@ void live_draw(Stage& s, Live* l) {
     };
   }
   if (!hasOver) {
-    s.view->setRenderTarget(s.out);
+    stage_view_set_rt(s.view, s.out);
   }
   // When drawing directly into the desk pasteboard (`desk && !placed`), keep
   // the surround transparent so Flutter's StageTokens.surround / checkerboard
@@ -787,7 +781,7 @@ void live_draw(Stage& s, Live* l) {
   s.drawTarget = wasInto;
   if (!drew) {
     if (desk && !placed) desk_lay(s, false);
-    if (!hasOver) s.view->setRenderTarget(nullptr);
+    if (!hasOver) stage_view_set_rt(s.view, nullptr);
     s.out = nullptr;
     s.outShared = nullptr;
     return;
@@ -807,7 +801,7 @@ void live_draw(Stage& s, Live* l) {
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
   live_submit_flight(s, l, mainSlot, deskSlot, !desk && !hasOver);
   if (!hasOver) {
-    s.view->setRenderTarget(nullptr);
+    stage_view_set_rt(s.view, nullptr);
   }
   s.out = nullptr;
   s.outShared = nullptr;

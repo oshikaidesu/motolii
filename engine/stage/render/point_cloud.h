@@ -1,8 +1,6 @@
 #ifndef MOTOLII_STAGE_RENDER_POINT_CLOUD_H_
 #define MOTOLII_STAGE_RENDER_POINT_CLOUD_H_
 // Loads plain or 3D Gaussian Splatting .ply point clouds (antimatter15/splat layout).
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
 #include <math/vec3.h>
 
 #include <memory>

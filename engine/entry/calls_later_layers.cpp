@@ -387,8 +387,7 @@ int handle_stage_alpha(LaterContext& ctx) {
   const bool on = ctx.number != 0.0;
   if (ctx.m->s) {
     ctx.m->s->transparentStage = on;
-    ctx.m->s->view->setBlendMode(on ? filament::View::BlendMode::TRANSLUCENT
-                                    : filament::View::BlendMode::OPAQUE);
+    stage_set_view_translucent(ctx.m->s->view, on);
     doc_evaluate(*ctx.m->d, ctx.m->s->now);
   }
   ctx.m->render_thread.changed = true;

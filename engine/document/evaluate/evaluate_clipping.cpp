@@ -64,7 +64,7 @@ void drop_matte_shapes(Stage& s, int matte) {
   Scene* sc = s.mattes[(size_t)matte].scene;
   if (!sc) return;
   doc_unshape(s, [sc](const Stage::Renderable& made) {
-    return sc->hasEntity(made.thing);
+    return stage_scene_has(sc, made.thing);
   });
 }
 
@@ -153,7 +153,7 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
     Scene* sc = s.mattes[(size_t)cut.matte].scene;
     const mat4f placeBy = mat4f(doc_place(d, by, now));
     for (Stage::Renderable& r : s.renderables) {
-      if (r.matte && sc->hasEntity(r.thing)) {
+      if (r.matte && stage_scene_has(sc, r.thing)) {
         r.place = placeBy;
         doc_set_entity_transform(s, r.thing, placeBy);
       }
@@ -217,7 +217,7 @@ void layer_scissored(Stage& s, DocShownLayer& t, bool shaped, bool clipped,
     std::erase_if(
         s.scissors,
         [look](const Stage::Scissor& sc) { return sc.look == look; });
-    look->unsetScissor();
+    stage_mi_unset_scissor(look);
   };
   if (shaped) {
     if (t.clipped)
@@ -276,9 +276,9 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
     if (MaterialInstance* look = t.video   ? t.video->look
                                  : t.drawn ? t.drawn->look
                                            : nullptr)
-      look->setParameter("opacity", 0.f);
+      stage_param_float(look, "opacity", 0.f);
     if (t.drawn && t.drawn->edgeLook)
-      t.drawn->edgeLook->setParameter("opacity", 0.f);
+      stage_param_float(t.drawn->edgeLook, "opacity", 0.f);
   }
   const int by = grouped ? maskTop : before;
   const double invert =

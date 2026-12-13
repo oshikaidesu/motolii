@@ -1,8 +1,6 @@
 // Crash report: writes a backtrace and the reason to a file on panic or signal.
 #include "entry/crash_report.h"
 
-#include <utils/Panic.h>
-
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -14,6 +12,7 @@
 #include <string>
 
 #include "base/cache_folder.h"
+#include "stage/render/render_facade.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -125,8 +124,9 @@ static void signal_handler(int sig) {
   raise(sig);
 }
 
-static void panic_handler(void*, utils::Panic const& p) {
-  fprintf(stderr, "Filament panic: %s\n", p.what());
+static void panic_handler(void*, const char* reason, const char*, int) {
+  const char* msg = reason ? reason : "unknown";
+  fprintf(stderr, "Filament panic: %s\n", msg);
   if (!report_path[0]) return;
   FILE* f = fopen(report_path, "w");
   if (!f) return;
@@ -135,7 +135,7 @@ static void panic_handler(void*, utils::Panic const& p) {
   format_local_time(time(nullptr), timebuf, sizeof timebuf);
 
   fprintf(f, "Filament panic\ntime: %s\nreason: %s\nbreadcrumb: %s\n\n",
-          timebuf, p.what(), last_breadcrumb());
+          timebuf, msg, last_breadcrumb());
 
   write_backtrace(f);
   fclose(f);
@@ -172,7 +172,7 @@ static std::atomic<int> crumb_idx{0};
 void install_crash_handlers() {
   if (installed.exchange(true, std::memory_order_acq_rel)) return;
   make_dir();
-  utils::Panic::setPanicHandler(panic_handler, nullptr);
+  stage_set_panic_handler(panic_handler, nullptr);
   std::set_terminate(terminate_handler);
 #ifdef _WIN32
   std::signal(SIGABRT, signal_handler);

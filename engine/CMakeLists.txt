@@ -133,8 +133,25 @@ endforeach()
 
 # ---- Other projects' libraries, each named once and linked by the module that uses it.
 
+# Core Dawn + utility libraries for libmotolii.dylib (zero Filament static libs).
+add_library(dawn_core_libraries INTERFACE)
+if(APPLE)
+  target_link_directories(dawn_core_libraries INTERFACE ${FILAMENT_SDK}/lib/arm64)
+  target_link_libraries(dawn_core_libraries INTERFACE
+    webgpu_dawn stb zstd abseil z
+    "-framework Cocoa" "-framework Metal" "-framework CoreVideo"
+    "-framework QuartzCore" "-framework IOSurface" "-framework IOKit"
+    "-framework CoreGraphics" "-framework Accelerate")
+else()
+  target_link_directories(dawn_core_libraries INTERFACE ${FILAMENT_SDK}/lib/x86_64)
+  target_link_libraries(dawn_core_libraries INTERFACE
+    webgpu_dawn stb zstd abseil
+    d3d12 d3d11 dxgi dxguid onecore_apiset user32 gdi32 shlwapi ws2_32 winmm ole32 opengl32 dwrite)
+endif()
+
 # Filament with its WebGPU backend, and our interop built inside Filament's own build (gpu/CMakeLists.txt).
 add_library(filament_libraries INTERFACE)
+add_library(filament_module_libraries INTERFACE)
 if(APPLE)
   target_link_directories(filament_libraries INTERFACE ${FILAMENT_SDK}/lib/arm64)
   target_link_libraries(filament_libraries INTERFACE
@@ -142,6 +159,23 @@ if(APPLE)
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl bluevk filabridge filaflat utils geometry smol-v
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer z
+    "-framework Cocoa" "-framework Metal" "-framework CoreVideo"
+    "-framework QuartzCore" "-framework IOSurface" "-framework IOKit"
+    "-framework CoreGraphics" "-framework Accelerate")
+  # For dynamic modules: bind to core's single Dawn via libdawn_proc.a (no duplicate webgpu_dawn).
+  file(GLOB TINT_LIBRARIES CONFIGURE_DEPENDS ${FILAMENT}/out/wgpu/third_party/dawn/src/tint/libtint_*.a)
+  set(DAWN_PROC_LIBS
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/libdawn_proc.a
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/common/libdawn_common.a
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/utils/libdawn_shared_utils.a)
+  target_link_directories(filament_module_libraries INTERFACE ${FILAMENT_SDK}/lib/arm64)
+  target_link_libraries(filament_module_libraries INTERFACE
+    ${FILAMENT}/out/wgpu/filament/motolii_probe/libmotolii_interop.a
+    gltfio gltfio_core dracodec matp filament backend bluegl bluevk filabridge filaflat utils geometry smol-v
+    ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
+    matdbg filamat civetweb viewer z
+    ${TINT_LIBRARIES}
+    ${DAWN_PROC_LIBS}
     "-framework Cocoa" "-framework Metal" "-framework CoreVideo"
     "-framework QuartzCore" "-framework IOSurface" "-framework IOKit"
     "-framework CoreGraphics" "-framework Accelerate")
@@ -155,6 +189,7 @@ else()
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer
     d3d12 d3d11 dxgi dxguid onecore_apiset user32 gdi32 shlwapi ws2_32 winmm ole32 opengl32 dwrite)
+  target_link_libraries(filament_module_libraries INTERFACE filament_libraries)
 endif()
 add_library(skia_libraries INTERFACE)
 target_include_directories(skia_libraries INTERFACE
@@ -351,11 +386,7 @@ add_library(motolii_gpu STATIC
   gpu/dawn_pass.cpp
   gpu/shared_image.cpp
   gpu/skia_graphite.cpp)
-# Filament's backend libraries are built with -fno-rtti; match it for the
-# WebGPUPlatform subclass in dawn_host.cpp.
-set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
-  COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
-target_link_libraries(motolii_gpu PUBLIC motolii_flags motolii_base filament_libraries skia_libraries)
+target_link_libraries(motolii_gpu PUBLIC motolii_flags motolii_base dawn_core_libraries skia_libraries)
 if(APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib)
   # Load ANGLE with RTLD_LOCAL via angle_loader.h so ANGLE's libGLESv2.dylib
   # never shadows macOS OpenGL.framework symbols (e.g. glGetString in GStreamer).
@@ -382,23 +413,46 @@ target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base 
 
 # Adapter: native ANGLE ISF/GLSL validation + Tint WGSL reflection.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_gpu motolii_community_quickjs ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC dawn_core_libraries motolii_base motolii_gpu motolii_community_quickjs ${SQLITE_LIBRARY})
 
-# Adapter: playcanvas code run as it is.
+# Adapter: playcanvas code run as it is (QuickJS runtime in core; Filament .mat compile in mod_render_filament).
 add_library(motolii_community_playcanvas STATIC
   community/playcanvas/splatfx.cpp)
-target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_quickjs)
+target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs)
+add_library(motolii_splatfx_compile_objs OBJECT community/playcanvas/splatfx_compile.cpp)
+target_link_libraries(motolii_splatfx_compile_objs PRIVATE motolii_flags)
 
-# Filament: the scene, cameras, lights, 3D files.
-add_library(motolii_stage_render STATIC
+# Filament render backend: scene, cameras, lights, 3D files. Loaded via mod_render_filament.dylib when dynamic.
+add_library(motolii_render_objs OBJECT
+  stage/render/filament_platform.cpp
   stage/render/gltf_model.cpp
   stage/render/point_cloud.cpp
   stage/render/render_draw.cpp
   $<IF:$<BOOL:${APPLE}>,stage/render/render_draw.mm,stage/render/render_draw_png.cpp>
+  stage/render/render_facade.cpp
   stage/render/render_layers.cpp
   stage/render/render_stage.cpp)
-target_link_libraries(motolii_stage_render PUBLIC motolii_flags motolii_base motolii_gpu motolii_community_playcanvas)
-target_link_libraries(motolii_stage_render PUBLIC filament_libraries)
+# Filament's backend libraries are built with -fno-rtti; match it for the
+# WebGPUPlatform subclass in filament_platform.cpp.
+set_source_files_properties(stage/render/filament_platform.cpp PROPERTIES
+  COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
+target_link_libraries(motolii_render_objs PRIVATE motolii_flags)
+add_library(motolii_layer_points_objs OBJECT stage/layer_effects/layer_points.cpp)
+target_link_libraries(motolii_layer_points_objs PRIVATE motolii_flags)
+add_library(motolii_stage_render_impl STATIC
+  $<TARGET_OBJECTS:motolii_render_objs>
+  $<TARGET_OBJECTS:motolii_splatfx_compile_objs>
+  $<TARGET_OBJECTS:glsl_frontend>
+  $<TARGET_OBJECTS:motolii_layer_points_objs>)
+target_link_libraries(motolii_stage_render_impl PUBLIC motolii_flags motolii_base motolii_gpu motolii_shelf motolii_community_playcanvas filament_libraries)
+add_library(motolii_stage_render INTERFACE)
+target_link_libraries(motolii_stage_render INTERFACE motolii_flags motolii_base motolii_gpu motolii_community_playcanvas)
+if(MOTOLII_DYNAMIC_MODULES)
+  add_library(motolii_render_shim STATIC stage/render/render_module_shim.cpp)
+  target_link_libraries(motolii_render_shim PUBLIC motolii_flags motolii_base motolii_gpu)
+else()
+  target_link_libraries(motolii_stage_render INTERFACE motolii_stage_render_impl)
+endif()
 
 # Screen effects.
 add_library(motolii_stage_effects STATIC
@@ -442,13 +496,12 @@ if(APPLE)
 else()
   target_link_libraries(motolii_community_aviutl_impl PUBLIC ${LUAJIT_LIBRARY})
 endif()
+add_library(motolii_community_aviutl INTERFACE)
+target_link_libraries(motolii_community_aviutl INTERFACE motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
 if(MOTOLII_DYNAMIC_MODULES)
-  add_library(motolii_community_aviutl INTERFACE)
-  target_link_libraries(motolii_community_aviutl INTERFACE motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
   add_library(motolii_aviutl_shim STATIC community/aviutl/aviutl_module_shim.cpp)
-  target_link_libraries(motolii_aviutl_shim PUBLIC motolii_flags motolii_base)
+  target_link_libraries(motolii_aviutl_shim PUBLIC motolii_flags motolii_base motolii_gpu)
 else()
-  add_library(motolii_community_aviutl INTERFACE)
   target_link_libraries(motolii_community_aviutl INTERFACE motolii_community_aviutl_impl)
 endif()
 
@@ -587,22 +640,20 @@ if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
     target_link_options(motolii_community_vision_impl PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
   endif()
 endif()
+add_library(motolii_community_vision INTERFACE)
+target_link_libraries(motolii_community_vision INTERFACE motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
 if(MOTOLII_DYNAMIC_MODULES)
-  add_library(motolii_community_vision INTERFACE)
-  target_link_libraries(motolii_community_vision INTERFACE motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
   add_library(motolii_vision_shim STATIC community/vision/vision_module_shim.cpp)
-  target_link_libraries(motolii_vision_shim PUBLIC motolii_flags motolii_base)
+  target_link_libraries(motolii_vision_shim PUBLIC motolii_flags motolii_base motolii_gpu)
 else()
-  add_library(motolii_community_vision INTERFACE)
   target_link_libraries(motolii_community_vision INTERFACE motolii_community_vision_impl)
 endif()
 
-# A layer's own effect stack.
+# A layer's own effect stack (GPU vertex deformer layer_points.cpp lives in mod_render_filament).
 add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/fx_kind.cpp
   stage/layer_effects/layer_fx.cpp
-  stage/layer_effects/layer_fx_place.cpp
-  stage/layer_effects/layer_points.cpp)
+  stage/layer_effects/layer_fx_place.cpp)
 target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_stage_effects motolii_stage_canvas)
 
 # The project (SQLite): its values, edits, evaluation at a time.
@@ -706,7 +757,7 @@ target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_co
 set(VIEWS ${CMAKE_BINARY_DIR}/views)
 get_property(modules DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 list(FILTER modules INCLUDE REGEX "^motolii_")
-list(REMOVE_ITEM modules motolii_flags motolii_subtitles_objs motolii_aviutl_objs motolii_media_objs motolii_vision_objs motolii_community_subtitles_impl motolii_community_aviutl_impl motolii_community_vision_impl motolii_media_impl motolii_aviutl_shim motolii_vision_shim motolii_media_shim)
+list(REMOVE_ITEM modules motolii_flags motolii_subtitles_objs motolii_aviutl_objs motolii_media_objs motolii_vision_objs motolii_render_objs motolii_splatfx_compile_objs motolii_layer_points_objs motolii_community_subtitles_impl motolii_community_aviutl_impl motolii_community_vision_impl motolii_media_impl motolii_stage_render_impl motolii_aviutl_shim motolii_vision_shim motolii_media_shim motolii_render_shim)
 
 # motolii_stage_render -> stage/render, motolii_community_isf -> community/isf, motolii_document -> document
 function(motolii_module_dir out module)
@@ -802,16 +853,20 @@ foreach(pair thorvg_path_operators:motolii_stage_canvas skia_path_operations:mot
     absent_motion:motolii_community_absent_motion video_flash_check:motolii_media video_cv:motolii_media
     glsl_frontend:motolii_community_glsl isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl
     motolii_subtitles_objs:motolii_community_subtitles motolii_aviutl_objs:motolii_community_aviutl
-    motolii_vision_objs:motolii_community_vision motolii_media_objs:motolii_media)
+    motolii_vision_objs:motolii_community_vision motolii_media_objs:motolii_media
+    motolii_render_objs:motolii_stage_render motolii_layer_points_objs:motolii_stage_layer_effects)
   string(REPLACE ":" ";" pair ${pair})
   list(GET pair 0 objects)
   list(GET pair 1 owner)
   target_include_directories(${objects} PRIVATE ${VIEWS}/${owner})
 endforeach()
+target_include_directories(motolii_splatfx_compile_objs PRIVATE ${VIEWS}/motolii_community_playcanvas ${VIEWS}/motolii_community_glsl)
+target_include_directories(motolii_render_objs PRIVATE ${VIEWS}/motolii_shelf)
 if(MOTOLII_DYNAMIC_MODULES)
   target_include_directories(motolii_aviutl_shim PRIVATE ${VIEWS}/motolii_community_aviutl)
   target_include_directories(motolii_vision_shim PRIVATE ${VIEWS}/motolii_community_vision)
   target_include_directories(motolii_media_shim PRIVATE ${VIEWS}/motolii_media)
+  target_include_directories(motolii_render_shim PRIVATE ${VIEWS}/motolii_stage_render)
 endif()
 
 # ---- The library the app loads: the entry module's objects (the C API). Every other module is a static library
@@ -821,7 +876,7 @@ add_library(motolii SHARED
   third_party/thermion_frame/FrameScheduler.cpp)
 target_link_libraries(motolii PRIVATE motolii_entry)
 if(MOTOLII_DYNAMIC_MODULES)
-  target_link_libraries(motolii PRIVATE motolii_aviutl_shim motolii_vision_shim motolii_media_shim)
+  target_link_libraries(motolii PRIVATE motolii_aviutl_shim motolii_vision_shim motolii_media_shim motolii_render_shim)
 endif()
 set_target_properties(motolii PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON
   RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out PREFIX lib)   # (libmotolii.dll beside libmotolii.dylib's place: a DLL is a runtime file)
@@ -831,6 +886,7 @@ set_target_properties(motolii PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out 
 if(MOTOLII_DYNAMIC_MODULES)
   set_target_properties(
     motolii_aviutl_objs motolii_vision_objs motolii_media_objs motolii_subtitles_objs
+    motolii_render_objs motolii_splatfx_compile_objs motolii_layer_points_objs glsl_frontend
     aviutl_translation video_flash_check video_cv
     PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   function(motolii_add_dynamic_module name entry_src view_owner)
@@ -858,7 +914,8 @@ if(MOTOLII_DYNAMIC_MODULES)
   if(APPLE)
     target_link_directories(mod_aviutl PRIVATE ${HOMEBREW}/opt/luajit/lib ${FILAMENT_SDK}/lib/arm64)
     target_link_libraries(mod_aviutl PRIVATE luajit-5.1 iconv
-      ${THORVG}/build_dawn/src/libthorvg-1.a filamat filabridge filaflat utils smol-v webgpu_dawn shaders abseil
+      ${THORVG}/build_dawn/src/libthorvg-1.a filamat filabridge filaflat utils smol-v shaders abseil
+      ${TINT_LIBRARIES} ${DAWN_PROC_LIBS}
       "-framework CoreFoundation" "-framework CoreText" "-framework CoreGraphics" "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework Foundation")
     target_link_options(mod_aviutl PRIVATE -Wl,-rpath,${HOMEBREW}/opt/luajit/lib)
   endif()
@@ -867,7 +924,7 @@ if(MOTOLII_DYNAMIC_MODULES)
     $<TARGET_OBJECTS:motolii_vision_objs>)
   if(APPLE)
     target_link_directories(mod_vision PRIVATE ${FILAMENT_SDK}/lib/arm64)
-    target_link_libraries(mod_vision PRIVATE webgpu_dawn
+    target_link_libraries(mod_vision PRIVATE ${DAWN_PROC_LIBS}
       "-framework Vision" "-framework Speech" "-framework Foundation" "-framework CoreGraphics" "-framework CoreVideo" "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework IOKit")
   endif()
   if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
@@ -882,13 +939,19 @@ if(MOTOLII_DYNAMIC_MODULES)
     $<TARGET_OBJECTS:motolii_media_objs> $<TARGET_OBJECTS:motolii_subtitles_objs> $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
   if(APPLE)
     target_link_directories(mod_media PRIVATE ${HOMEBREW}/opt/libass/lib ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty ${FILAMENT_SDK}/lib/arm64)
-    target_link_libraries(mod_media PRIVATE PkgConfig::GSTREAMER PkgConfig::FFMPEG ass ${IRIS}/lib/libiris.a webgpu_dawn z
+    target_link_libraries(mod_media PRIVATE PkgConfig::GSTREAMER PkgConfig::FFMPEG ass ${IRIS}/lib/libiris.a z
       opencv_features2d opencv_videoio opencv_imgcodecs opencv_imgproc opencv_core tegra_hal
+      ${DAWN_PROC_LIBS}
       "-framework CoreMIDI" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework CoreGraphics" "-framework IOSurface" "-framework Metal" "-framework QuartzCore" "-framework IOKit")
     target_link_options(mod_media PRIVATE -Wl,-rpath,${HOMEBREW}/opt/libass/lib)
   endif()
 
-  add_custom_target(motolii_modules ALL DEPENDS mod_aviutl mod_vision mod_media)
+  motolii_add_dynamic_module(render_filament stage/render/render_module_entry.cpp motolii_stage_layer_effects
+    $<TARGET_OBJECTS:motolii_render_objs> $<TARGET_OBJECTS:motolii_splatfx_compile_objs>
+    $<TARGET_OBJECTS:glsl_frontend> $<TARGET_OBJECTS:motolii_layer_points_objs>)
+  target_link_libraries(mod_render_filament PRIVATE filament_module_libraries)
+
+  add_custom_target(motolii_modules ALL DEPENDS mod_aviutl mod_vision mod_media mod_render_filament)
 endif()
 
 # ---- The shell: a project edited by one call a line (edit.sh).
@@ -1125,6 +1188,17 @@ if(BUILD_TESTING)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)
   endforeach()
   motolii_module_tests(motolii_document document/*_test.cpp document/*/*_test.cpp)
+  if(MOTOLII_DYNAMIC_MODULES)
+    foreach(t motolii_stage_render_test motolii_stage_canvas_test motolii_stage_effects_test
+        motolii_stage_layer_effects_test motolii_stage_test motolii_preview_test motolii_document_test
+        motolii_entry_test motolii_media_test motolii_community_playcanvas_test motolii_community_aviutl_test
+        motolii_community_after_effects_plugin_test motolii_community_script_runner_test
+        motolii_community_three_test motolii_community_worker_test)
+      if(TARGET ${t})
+        target_link_libraries(${t} PRIVATE motolii_stage_render_impl)
+      endif()
+    endforeach()
+  endif()
   if(TARGET motolii_document_test)
     target_sources(motolii_document_test PRIVATE entry/register_fx_runtimes.cpp)
     if(MOTOLII_DYNAMIC_MODULES)

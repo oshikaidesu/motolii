@@ -993,7 +993,7 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
   // Filament's getProjectionMatrix() already maps to inverted [0, w] clip Z,
   // matching WebGPU NDC directly.
   const filament::math::mat4 mvp =
-      cam->getProjectionMatrix() * cam->getViewMatrix() *
+      stage_cam_proj(cam) * stage_cam_view(cam) *
       filament::math::mat4(place);
   std::vector<float> corners;
   corners.reserve(mesh->idx.size() * DawnPass::kMeshCornerFloats);

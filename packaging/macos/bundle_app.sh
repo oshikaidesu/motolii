@@ -68,6 +68,9 @@ while IFS= read -r aux_bin; do
     mkdir -p "$(dirname "$RESOURCES/engine/out/$aux_bin")"
     cp -f "$REPO_ROOT/engine/out/$aux_bin" "$RESOURCES/engine/out/$aux_bin"
     chmod 755 "$RESOURCES/engine/out/$aux_bin"
+  elif [[ "$aux_bin" == modules/mod_*.dylib ]]; then
+    echo "ERROR: Missing required dynamic module: $REPO_ROOT/engine/out/$aux_bin" >&2
+    exit 1
   fi
 done <<< "$AUX_BINS"
 

@@ -94,7 +94,8 @@
       {"name": "angle.node", "is_dylib": true},
       {"name": "modules/mod_aviutl.dylib", "is_dylib": true},
       {"name": "modules/mod_vision.dylib", "is_dylib": true},
-      {"name": "modules/mod_media.dylib", "is_dylib": true}
+      {"name": "modules/mod_media.dylib", "is_dylib": true},
+      {"name": "modules/mod_render_filament.dylib", "is_dylib": true}
     ],
     "windows": [
       "motolii_ae_worker.exe",

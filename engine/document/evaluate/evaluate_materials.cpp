@@ -45,19 +45,18 @@ void evaluate_box(Doc& d, DocShownLayer& t, bool open, bool solid) {
     const float4 box = t.drawn->cut
                            ? float4{0.f, 0.f, 0.f, open ? 2.f : 0.f}
                            : float4{t.drawn->boxed, open ? 1.f : 0.f};
-    t.drawn->look->setParameter("deep", box),
-        t.drawn->look->setDepthCulling(solid),
-        t.drawn->look->setDepthWrite(solid);
-    if (t.drawn->edgeLook)
-      t.drawn->edgeLook->setParameter("deep", box),
-          t.drawn->edgeLook->setDepthCulling(solid),
-          t.drawn->edgeLook->setDepthWrite(solid);
+    stage_param_float4(t.drawn->look, "deep", box);
+    stage_mi_set_depth(t.drawn->look, solid, solid);
+    if (t.drawn->edgeLook) {
+      stage_param_float4(t.drawn->edgeLook, "deep", box);
+      stage_mi_set_depth(t.drawn->edgeLook, solid, solid);
+    }
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
-          made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
-        own->second->setParameter("deep", box),
-            own->second->setDepthCulling(solid),
-            own->second->setDepthWrite(solid);
+          made.of == t.drawn->sheet && own != d.copy_materials.looks.end()) {
+        stage_param_float4(own->second, "deep", box);
+        stage_mi_set_depth(own->second, solid, solid);
+      }
   }
 }
 
@@ -88,13 +87,14 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
         banded ? float4{drawn.bands.x / most, drawn.bands.y / most,
                         drawn.bands.z / most, drawn.bands.w}
                : float4{0.f};
-    drawn.look->setParameter("deepBevel", cut),
-        drawn.look->setParameter("deepSteps", stairs);
+    stage_param_float4(drawn.look, "deepBevel", cut);
+    stage_param_float4(drawn.look, "deepSteps", stairs);
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
-          made.of == drawn.sheet && own != d.copy_materials.looks.end())
-        own->second->setParameter("deepBevel", cut),
-            own->second->setParameter("deepSteps", stairs);
+          made.of == drawn.sheet && own != d.copy_materials.looks.end()) {
+        stage_param_float4(own->second, "deepBevel", cut);
+        stage_param_float4(own->second, "deepSteps", stairs);
+      }
     const int reach =
         (int)std::ceil(across * (float)drawn.edgeW / (2.f * drawn.boxed.x));
     if (drawn.stale || reach > drawn.edgeReach)
@@ -110,12 +110,13 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
     const float3 surface{(float)doc_number(d, layer, "metallic", now, 0.0),
                          (float)doc_number(d, layer, "roughness", now, 0.35),
                          (float)doc_number(d, layer, "reflectance", now, 0.5)};
-    t.drawn->look->setParameter("surface", surface);
-    if (t.drawn->edgeLook) t.drawn->edgeLook->setParameter("surface", surface);
+    stage_param_float3(t.drawn->look, "surface", surface);
+    if (t.drawn->edgeLook)
+      stage_param_float3(t.drawn->edgeLook, "surface", surface);
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
           made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
-        own->second->setParameter("surface", surface);
+        stage_param_float3(own->second, "surface", surface);
   }
   if (!t.drawn && !t.video && (t.look || t.solid)) {
     // Preserve native glTF ubershader parameters (e.g. per-primitive IOR /
@@ -125,33 +126,34 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
       return (float)doc_number(d, layer, name, now, usual);
     };
     const auto apply = [&](MaterialInstance* look) {
-      const auto* mat = look->getMaterial();
+      const auto* mat = stage_mi_material(look);
       const auto set_if = [&](const char* param, const char* prop, double def) {
-        if (!mat->hasParameter(param)) return;
+        if (!stage_mat_has_param(mat, param)) return;
         if (preserveGltf) {
           const double v = doc_number(d, layer, prop, now,
                                       std::numeric_limits<double>::quiet_NaN());
           if (!std::isfinite(v)) return;
-          look->setParameter(param, (float)v);
+          stage_param_float(look, param, (float)v);
           return;
         }
-        look->setParameter(param, at(prop, def));
+        stage_param_float(look, param, at(prop, def));
       };
       set_if("metallic", "metallic", 0.0);
       set_if("metal", "metallic", 0.0);
-      if (mat->hasParameter("metalOff")) {
+      if (stage_mat_has_param(mat, "metalOff")) {
         if (!preserveGltf ||
             std::isfinite(doc_number(d, layer, "metallic", now,
                                      std::numeric_limits<double>::quiet_NaN())))
-          look->setParameter("metalOff", at("metallic", 0.0) - 0.08f);
+          stage_param_float(look, "metalOff", at("metallic", 0.0) - 0.08f);
       }
       set_if("roughness", "roughness", 0.35);
       set_if("reflectance", "reflectance", 0.5);
-      if (mat->hasParameter("reflectanceOff")) {
+      if (stage_mat_has_param(mat, "reflectanceOff")) {
         if (!preserveGltf ||
             std::isfinite(doc_number(d, layer, "reflectance", now,
                                      std::numeric_limits<double>::quiet_NaN())))
-          look->setParameter("reflectanceOff", at("reflectance", 0.5) - 0.5f);
+          stage_param_float(look, "reflectanceOff",
+                            at("reflectance", 0.5) - 0.5f);
       }
       set_if("clearCoat", "clear_coat", 0.0);
       set_if("clearCoatRoughness", "clear_coat_roughness", 0.0);
@@ -165,15 +167,16 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
       set_if("vivid", "vivid", 1.3);
       set_if("opacity", "opacity", 1.0);
       if (!t.customMatFile.empty()) {
-        if (mat->hasParameter("time")) look->setParameter("time", (float)now);
+        if (stage_mat_has_param(mat, "time"))
+          stage_param_float(look, "time", (float)now);
         if (DocScript* sc = doc_script_of(d, t.customMatFile, false)) {
           for (size_t i = 0; i < sc->parameters.size() && i < sc->names.size();
                ++i) {
             const ScriptParameter& p = sc->parameters[i];
-            if (!mat->hasParameter(p.name.c_str())) continue;
+            if (!stage_mat_has_param(mat, p.name.c_str())) continue;
             const float val = (float)doc_number(d, layer, sc->names[i].c_str(),
                                                 now, p.usual);
-            look->setParameter(p.name.c_str(), val);
+            stage_param_float(look, p.name.c_str(), val);
           }
         }
       }
@@ -193,7 +196,7 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
         anyMorph = true;
     }
     if (anyMorph) {
-      const size_t instCount = t.solid->asset->getAssetInstanceCount();
+      const size_t instCount = stage_solid_instance_count(t.solid);
       for (size_t nth = 0; nth < instCount; ++nth)
         solid_morph(s, t.solid, weights, nth);
     }
@@ -221,13 +224,13 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
                          at("reflectance", 0.5)};
     doc_entities(s, t, [&](utils::Entity e) {
       stage_entity_for_each_material(s, e, [&](MaterialInstance* look) {
-        if (look->getMaterial()->hasParameter("wearGlass")) {
-          look->setParameter("wear", coat),
-              look->setParameter("wearGlass", glass),
-              look->setParameter("wearDark", dark);
+        if (stage_mi_has_param(look, "wearGlass")) {
+          stage_param_float4(look, "wear", coat);
+          stage_param_float4(look, "wearGlass", glass);
+          stage_param_float(look, "wearDark", dark);
           // For a video layer the surface values are set here, as for a
           // drawn sheet above.
-          if (t.video) look->setParameter("surface", surface);
+          if (t.video) stage_param_float3(look, "surface", surface);
         }
       });
     });
@@ -260,26 +263,29 @@ void evaluate_part_colours(Doc& d, int layer, DocShownLayer& t, double now) {
                                    front.y),
                  front.z, 0.f};
     }
-    t.drawn->look->setParameter("partColour", colour, 3),
-        t.drawn->look->setParameter("partSurface", surface, 3);
-    if (t.drawn->edgeLook)
-      t.drawn->edgeLook->setParameter("partColour", colour, 3),
-          t.drawn->edgeLook->setParameter("partSurface", surface, 3);
+    stage_param_float4s(t.drawn->look, "partColour", colour, 3);
+    stage_param_float4s(t.drawn->look, "partSurface", surface, 3);
+    if (t.drawn->edgeLook) {
+      stage_param_float4s(t.drawn->edgeLook, "partColour", colour, 3);
+      stage_param_float4s(t.drawn->edgeLook, "partSurface", surface, 3);
+    }
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
-          made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
-        own->second->setParameter("partColour", colour, 3),
-            own->second->setParameter("partSurface", surface, 3);
+          made.of == t.drawn->sheet && own != d.copy_materials.looks.end()) {
+        stage_param_float4s(own->second, "partColour", colour, 3);
+        stage_param_float4s(own->second, "partSurface", surface, 3);
+      }
   }
 }
 
 void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
-  if (t.grains && t.look)
-    t.look->setParameter("dissolve",
-                         (float)doc_number(d, layer, "dissolve", now, 0)),
-        t.look->setParameter("grain",
-                             (float)doc_number(d, layer, "grain", now, 1));
+  if (t.grains && t.look) {
+    stage_param_float(t.look, "dissolve",
+                      (float)doc_number(d, layer, "dissolve", now, 0));
+    stage_param_float(t.look, "grain",
+                      (float)doc_number(d, layer, "grain", now, 1));
+  }
   // The effect of a splat layer: its uniforms are evaluated at the layer's
   // own time. The parameters come from the document, then the effect's own
   // updateEffect runs.
@@ -294,13 +300,13 @@ void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
         });
     for (const auto& [n, f] : said) {
       if (f.size() == 1)
-        t.look->setParameter(n.c_str(), f[0]);
+        stage_param_float(t.look, n.c_str(), f[0]);
       else if (f.size() == 2)
-        t.look->setParameter(n.c_str(), float2{f[0], f[1]});
+        stage_param_float2(t.look, n.c_str(), float2{f[0], f[1]});
       else if (f.size() == 3)
-        t.look->setParameter(n.c_str(), float3{f[0], f[1], f[2]});
+        stage_param_float3(t.look, n.c_str(), float3{f[0], f[1], f[2]});
       else if (f.size() >= 4)
-        t.look->setParameter(n.c_str(), float4{f[0], f[1], f[2], f[3]});
+        stage_param_float4(t.look, n.c_str(), float4{f[0], f[1], f[2], f[3]});
     }
     // When the effect finishes, switch to the plain material, as PlayCanvas
     // takes the shader off. If time goes back before the end, switch back to
@@ -326,21 +332,21 @@ LayerOpacity evaluate_opacity(Doc& d, int layer, DocShownLayer& t, double now) {
   // effects sheet.
   // transform in that order.
   const bool sheetClear =
-      fxOf != d.effects.layerFx.end() && fxOf->second.look &&
-      fxOf->second.look->getMaterial()->hasParameter("opacity");
-  if (sheetClear) fxOf->second.look->setParameter("opacity", (float)whole);
+      fxOf != d.effects.layerFx.end() &&
+      stage_mi_has_param(fxOf->second.look, "opacity");
+  if (sheetClear) stage_param_float(fxOf->second.look, "opacity", (float)whole);
   const double ownClear = sheetClear ? 1.0 : whole;
   if (MaterialInstance* look = t.video   ? t.video->look
                                : t.drawn ? t.drawn->look
                                          : nullptr)
-    look->setParameter("opacity", (float)ownClear);
+    stage_param_float(look, "opacity", (float)ownClear);
   if (t.drawn && t.drawn->edgeLook)
-    t.drawn->edgeLook->setParameter("opacity", (float)ownClear);
+    stage_param_float(t.drawn->edgeLook, "opacity", (float)ownClear);
   if (t.solid) {
     Stage& s = *d.stage;
     doc_material_instances(s, t, [ownClear](MaterialInstance* look) {
-      if (look->getMaterial()->hasParameter("opacity"))
-        look->setParameter("opacity", (float)ownClear);
+      if (stage_mi_has_param(look, "opacity"))
+        stage_param_float(look, "opacity", (float)ownClear);
     });
   }
   return {sheetClear, ownClear, groupFactor};
@@ -353,13 +359,13 @@ void evaluate_glow(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   bool has_glow = false;
   doc_material_instances(s, t, [&](MaterialInstance* look) {
-    if (look->getMaterial()->hasParameter("glowing")) has_glow = true;
+    if (stage_mi_has_param(look, "glowing")) has_glow = true;
   });
   if (!has_glow) return;
   const float shine = (float)doc_number(d, layer, "emissive", now, 0);
   doc_material_instances(s, t, [&](MaterialInstance* look) {
-    if (look->getMaterial()->hasParameter("glowing"))
-      look->setParameter("glowing", shine);
+    if (stage_mi_has_param(look, "glowing"))
+      stage_param_float(look, "glowing", shine);
   });
 }
 

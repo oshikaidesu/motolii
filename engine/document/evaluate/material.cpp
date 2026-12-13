@@ -23,7 +23,6 @@
 namespace motolii {
 
 using filament::MaterialInstance;
-using filament::RenderableManager;
 
 std::string doc_material(Doc& d, int layer) {
   return doc_word(d, layer, "shading");
@@ -99,14 +98,6 @@ void doc_entities(Stage& s, const DocShownLayer& t,
     for (const utils::Entity e : t.solid->parts) each(e);
 }
 
-void doc_parts(Stage& s, const DocShownLayer& t,
-               const std::function<void(RenderableManager&,
-                                        RenderableManager::Instance)>& each) {
-  auto& faces = s.engine->getRenderableManager();
-  doc_entities(s, t,
-               [&](utils::Entity e) { each(faces, faces.getInstance(e)); });
-}
-
 void doc_bind_texture(MaterialInstance* look, const char* name,
                       filament::Texture* tex, bool linear, int wrapS,
                       int wrapT) {
@@ -129,7 +120,7 @@ void doc_unshape(Stage& s,
     const utils::Entity e = s.renderables[i].thing;
     MaterialInstance* look = stage_entity_material_at(s, e, 0);
     for (Stage::Matte& mt : s.mattes)
-      if (mt.scene) mt.scene->remove(e);
+      if (mt.scene) stage_scene_remove(mt.scene, e);
     stage_destroy_entity(s, e);
     stage_destroy_material_instance(s, look);
     s.renderables.erase(s.renderables.begin() + (long)i);

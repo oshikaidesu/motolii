@@ -400,8 +400,8 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.built.clear();
   st.fx.clear();
   st.rack.clear();
-  if (s.engine && st.depthView)
-    s.engine->destroy(st.depthView), st.depthView = nullptr;
+  if (st.depthView)
+    stage_view_destroy(s, st.depthView), st.depthView = nullptr;
   stage_destroy_rt(s, st.depthTarget);
   stage_destroy_texture(s, st.depthColor);
   if (st.shotSlot) {

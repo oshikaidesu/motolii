@@ -10,7 +10,6 @@
 
 namespace motolii {
 
-using filament::Texture;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -259,12 +258,9 @@ bool video_show_copied(Stage& s, Video* v) {
   const int cw = (w + 1) / 2, ch = (h + 1) / 2;
   // Uploads one plane, packed without the decoder's row padding, reusing a
   // small per-video staging pool to avoid multi-MB mmap/munmap churn per frame.
-  struct StagingReturn {
-    std::shared_ptr<Video::StagingPool> pool;
-    size_t capacity = 0;
-  };
-  const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
-                      Texture::Format as, bool premulRgba = false) -> bool {
+  const auto up = [&](filament::Texture* t, int plane, int pw, int ph,
+                      int bytes, bool premulRgba = false) -> bool {
+    if (!t) return false;
     const uint8_t* from =
         (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&frame, plane);
     const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, plane);
@@ -301,69 +297,64 @@ bool video_show_copied(Stage& s, Video* v) {
         std::memcpy(dst, src, (size_t)pw * (size_t)bytes);
       }
     }
-    auto* token = new StagingReturn{v->stagingPool, capacity};
-    t->setImage(
-        *s.engine, 0,
-        Texture::PixelBufferDescriptor(
-            copy, totalBytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
-            [](void* buffer, size_t, void* user) {
-              auto* ret = static_cast<StagingReturn*>(user);
-              ret->pool->release(buffer, ret->capacity);
-              delete ret;
-            },
-            token));
+    struct StagingReturn {
+      std::shared_ptr<Video::StagingPool> pool;
+      size_t cap;
+    };
+    auto* ret = new StagingReturn{v->stagingPool, capacity};
+    const bool ok = stage_tex_upload_2d_owned(
+        s, t, (uint32_t)pw, (uint32_t)ph, bytes, copy, totalBytes,
+        [](void* b, size_t, void* user) {
+          auto* r = static_cast<StagingReturn*>(user);
+          if (r && r->pool) r->pool->release(b, r->cap);
+          delete r;
+        },
+        ret);
+    if (!ok) {
+      v->stagingPool->release(copy, capacity);
+      delete ret;
+      return false;
+    }
     return true;
   };
+  constexpr uint32_t kCpuUsage =
+      (uint32_t)StageTexUsage::Sampleable | (uint32_t)StageTexUsage::Uploadable;
   if (fmt == GST_VIDEO_FORMAT_RGBA) {
     if (v->cpuLight &&
-        (v->cpuLight->getWidth() != (uint32_t)w ||
-         v->cpuLight->getHeight() != (uint32_t)h)) {
+        (stage_tex_width(v->cpuLight) != (uint32_t)w ||
+         stage_tex_height(v->cpuLight) != (uint32_t)h)) {
       stage_destroy_texture(s, v->cpuLight);
     }
     if (!v->cpuLight) {
-      v->cpuLight = Texture::Builder()
-                        .width((uint32_t)w)
-                        .height((uint32_t)h)
-                        .levels(1)
-                        .format(Texture::InternalFormat::RGBA8)
-                        .build(*s.engine);
+      v->cpuLight = stage_tex_create_2d(s, (uint32_t)w, (uint32_t)h, 1,
+                                        StageTexFormat::Rgba8, kCpuUsage);
     }
-    if (!up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA,
-            /*premulRgba=*/true)) {
+    if (!up(v->cpuLight, 0, w, h, 4, /*premulRgba=*/true)) {
       gst_video_frame_unmap(&frame);
       return false;
     }
     gst_video_frame_unmap(&frame);
-    v->look->setParameter("filmed", 0.f);
+    stage_param_float(v->look, "filmed", 0.f);
     stage_bind_texture(v->look, "picture", v->cpuLight,
                        StageSamplerMode::LinearClamp);
     if (!v->on) {
-      v->look->setParameter("key", v->key);
-      v->look->setParameter("keySoft", v->keySoft);
+      stage_param_float4(v->look, "key", v->key);
+      stage_param_float2(v->look, "keySoft", v->keySoft);
     }
   } else {
     if (v->cpuLight &&
-        (v->cpuLight->getWidth() != (uint32_t)w ||
-         v->cpuLight->getHeight() != (uint32_t)h)) {
+        (stage_tex_width(v->cpuLight) != (uint32_t)w ||
+         stage_tex_height(v->cpuLight) != (uint32_t)h)) {
       stage_destroy_texture(s, v->cpuLight);
       stage_destroy_texture(s, v->cpuColour);
     }
     if (!v->cpuLight) {
-      v->cpuLight = Texture::Builder()
-                        .width((uint32_t)w)
-                        .height((uint32_t)h)
-                        .levels(1)
-                        .format(Texture::InternalFormat::R8)
-                        .build(*s.engine);
-      v->cpuColour = Texture::Builder()
-                         .width((uint32_t)cw)
-                         .height((uint32_t)ch)
-                         .levels(1)
-                         .format(Texture::InternalFormat::RG8)
-                         .build(*s.engine);
+      v->cpuLight = stage_tex_create_2d(s, (uint32_t)w, (uint32_t)h, 1,
+                                        StageTexFormat::R8, kCpuUsage);
+      v->cpuColour = stage_tex_create_2d(s, (uint32_t)cw, (uint32_t)ch, 1,
+                                         StageTexFormat::Rg8, kCpuUsage);
     }
-    if (!up(v->cpuLight, 0, w, h, 1, Texture::Format::R) ||
-        !up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG)) {
+    if (!up(v->cpuLight, 0, w, h, 1) || !up(v->cpuColour, 1, cw, ch, 2)) {
       gst_video_frame_unmap(&frame);
       return false;
     }
@@ -375,8 +366,8 @@ bool video_show_copied(Stage& s, Video* v) {
     // First frame: set the chroma key from now on.
     if (!v->on) {
       video_own_key(v, v->held);
-      v->look->setParameter("key", v->key);
-      v->look->setParameter("keySoft", v->keySoft);
+      stage_param_float4(v->look, "key", v->key);
+      stage_param_float2(v->look, "keySoft", v->keySoft);
     }
   }
   if (v->on && v->on != v->held) gst_sample_unref(v->on);
@@ -482,23 +473,16 @@ bool video_show(Stage& s, Video* v) {
   if (!shared) return false;
   if (!video_begin_access(planes)) return video_show_copied(s, v);
   if (!planes.light) {
-    const auto plane = [&](Texture::InternalFormat as, int w, int h) {
-      Texture* t = Texture::Builder()
-                       .width((uint32_t)w)
-                       .height((uint32_t)h)
-                       .levels(1)
-                       .sampler(Texture::Sampler::SAMPLER_2D)
-                       .format(as)
-                       .usage(Texture::Usage::SAMPLEABLE)
-                       .import((intptr_t)shared)
-                       .build(*s.engine);
+    const auto plane = [&](StageTexFormat as, int w, int h) {
+      filament::Texture* t = stage_tex_import_native(
+          s, (uint32_t)w, (uint32_t)h, 1, as,
+          (uint32_t)StageTexUsage::Sampleable, (intptr_t)shared);
       if (t) stage_register_wgpu(s, t, shared);
       return t;
     };
-    planes.light = plane(Texture::InternalFormat::R8, std::max(1, v->w),
-                         std::max(1, v->h));
-    planes.colour = plane(Texture::InternalFormat::RG8,
-                          std::max(1, (v->w + 1) / 2),
+    planes.light =
+        plane(StageTexFormat::R8, std::max(1, v->w), std::max(1, v->h));
+    planes.colour = plane(StageTexFormat::Rg8, std::max(1, (v->w + 1) / 2),
                           std::max(1, (v->h + 1) / 2));
   }
   if (!planes.light || !planes.colour) {
@@ -547,8 +531,8 @@ bool video_show(Stage& s, Video* v) {
   // First frame: set the chroma key from now on.
   if (!v->on) {
     video_own_key(v, v->held);
-    v->look->setParameter("key", v->key);
-    v->look->setParameter("keySoft", v->keySoft);
+    stage_param_float4(v->look, "key", v->key);
+    stage_param_float2(v->look, "keySoft", v->keySoft);
   }
   if (v->on && v->on != v->held) gst_sample_unref(v->on);
   v->on = v->held;

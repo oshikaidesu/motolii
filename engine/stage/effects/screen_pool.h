@@ -1,8 +1,6 @@
 #ifndef MOTOLII_STAGE_EFFECTS_SCREEN_POOL_H_
 #define MOTOLII_STAGE_EFFECTS_SCREEN_POOL_H_
-// Stage-wide shared GPU nodes for effects: compiled WGSL/ISF shader cache,
-// automatically fused pointwise shader cache, transient RenderTarget / Texture
-// pool, and shared AudioLink bus. 詳細: docs/design/effect_pipeline.md
+// Stage-wide GPU shader caches, transient texture pools, and AudioLink bus. 詳細: docs/design/effect_pipeline.md
 #include <cstdint>
 #include <filesystem>
 #include <list>
@@ -27,8 +25,6 @@ namespace motolii {
 
 struct WgslAnalysis;
 
-// A single compiled shader program shared by all layers and stacked instances
-// that reference the same effect file.
 struct SharedScreen {
   std::string file;
   std::filesystem::file_time_type stamp{};
@@ -38,9 +34,6 @@ struct SharedScreen {
   ScreenFx proto;
 };
 
-// A compiled single-pass WGSL shader fusing a contiguous run of pointwise
-// effects (and optionally the leading linear->sRGB / trailing sRGB->linear
-// conversions).
 struct FusedScreen {
   std::unique_ptr<DawnPass> pass;
   bool failed = false;
@@ -51,7 +44,6 @@ struct FusedScreen {
   std::vector<std::filesystem::file_time_type> stamps;
 };
 
-// A transient BGRA8 or RGBA16F HDR SharedImage slot for layer shot / scratch.
 struct PooledLayerSlot {
   uint32_t w = 0, h = 0;
   bool withDepth = false;
@@ -64,7 +56,6 @@ struct PooledLayerSlot {
   filament::RenderTarget* depthTarget = nullptr;
 };
 
-// A transient RGBA8 or RGBA16F slot for non-persistent ISF intermediate passes.
 struct PooledTarget {
   uint32_t w = 0, h = 0;
   bool fine = false;
@@ -73,20 +64,13 @@ struct PooledTarget {
   WGPUTexture wgpu = nullptr;
 };
 
-// Stage-shared 1D sound texture (deduplicates identical FFT/wave uploads per
-// frame across all layers reading the same audio source).
 struct SharedSoundTex {
   uint64_t frame = 0;
   uint32_t w = 0;
   WGPUTexture tex = nullptr;
 };
 
-// VRChat AudioLink-style stage-wide 128x8 R16F audio bus texture shared by all
-// audio-reactive shaders (updated at most once per frame):
-//   Row 0..3: Bass / Low-Mid / High-Mid / Treble history (col 0 = now, right =
-//   past) Row 4:    128-bin live FFT spectrum (0..1) Row 5:    128-sample live
-//   waveform (0..1, centered at 0.5) Row 6:    Overall RMS energy history Row
-//   7:    Beat / onset pulse history (transient detector)
+// 128x8 R16F audio bus: rows 0..3 bands, 4 FFT, 5 wave, 6 RMS, 7 onset.
 struct SharedAudioLink {
   static constexpr uint32_t kCols = 128, kRows = 8;
   uint64_t frame = 0;
@@ -101,68 +85,42 @@ struct StageFxCache {
   uint64_t lastFrame = 0;
   std::map<std::string, SharedScreen> compiled;
   std::unordered_multimap<uint64_t, FusedScreen> fused;
-  // Shared DEPTH32F textures keyed by (w << 32) | h (Dawn-owned + imported).
   std::map<uint64_t, std::pair<filament::Texture*, WGPUTexture>> depths;
-  // Lists preserve pointer stability across push_back and middle erase while
-  // slots are lent to active layers.
+  // std::list keeps slot pointers stable while lent to active layers.
   std::list<PooledLayerSlot> layerSlots;
   std::list<PooledTarget> targets;
   std::map<std::string, SharedSoundTex> sounds;
   SharedAudioLink audioLink;
-  // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
-  // out) for bypassing Filament's 3D View render on simple flat layers.
   std::unique_ptr<DawnPass> flatBlit[2];
-  // Stage-shared per-step compositing & masking shader (`screen_composite`).
   std::unique_ptr<DawnPass> fxComposite;
-  // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
-  // transitions (`screen_project_backdrop`).
   std::unique_ptr<DawnPass> backdropProject;
-  // Pure Dawn mesh rasterizer for external shape/text effect masks.
   std::unique_ptr<DawnPass> meshMask;
-  // Stage-shared worker DawnPasses (premul, zmerge, depth_pack, direct WGSL).
   std::map<std::string, std::unique_ptr<DawnPass>> workerScreens;
-  // Stage-shared copy (adaptive box filter) and linear<->sRGB tone passes
-  // (`placeTone[0]` = sRGB->linear, `placeTone[1]` = linear->sRGB).
   std::unique_ptr<DawnPass> placeCopy;
   std::unique_ptr<DawnPass> placeRect;
   std::unique_ptr<DawnPass> placeTone[2];
 };
 
-// Returns (creating on first use) the Stage's shared GPU effect cache.
 StageFxCache& screen_cache(Stage& s);
-// Releases every GPU shader, fused program, and pooled texture on `s`.
 void screen_cache_off(Stage& s);
-// Marks frame start and trims stale pooled textures.
 void screen_frame_begin(Stage& s);
 
-// Returns the Stage-wide compiled shader for `file`, compiling once on first
-// use and hot-reloading automatically when the file's mtime changes.
 SharedScreen& screen_shared(Stage& s, const std::string& file);
-// Returns the Stage-wide copy pass (adaptive box filter), creating once on first use.
 DawnPass* screen_shared_copy(Stage& s);
-// Returns the Stage-wide linear<->sRGB tone pass, creating once on first use.
 DawnPass* screen_shared_tone(Stage& s, bool toSrgb);
 
-// Borrows a shared DEPTH24 texture of size `w` x `h`. Owned by StageFxCache.
 filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);
-// Borrows a transient BGRA8 or RGBA16F HDR layer slot. Return with
-// `screen_pool_release_layer`.
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                                            bool withDepth, bool hdr = false);
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
-// Looks up the backing SharedImage for a pooled Filament texture (or nullptr).
 SharedImage* screen_pool_find_shared(Stage& s, filament::Texture* tex);
-// Pure Dawn premultiplied linear<->sRGB tone conversion across SharedImages.
 bool screen_tone_shared(
     Stage& s, SharedImage& src, SharedImage& dst, bool toSrgb,
     SharedImageOrigin out_origin = SharedImageOrigin::TopLeft);
-// Pure Dawn copy across SharedImages (handles origin changes via vertex UV).
 bool screen_copy_shared(
     Stage& s, SharedImage& src, SharedImage& dst,
     SharedImageOrigin out_origin = SharedImageOrigin::TopLeft,
     const int viewport[4] = nullptr, bool clearDst = true);
-// Places `src` into arbitrary sub-rect `(x, y, w, h)` of `dst` (top-left px),
-// cropping UV cleanly when the rect extends outside `dst` instead of squashing.
 bool screen_place_texture(Stage& s, WGPUTexture src, WGPUTexture dst, float x,
                           float y, float w, float h, bool clearDst, bool flipY);
 bool screen_place_shared(
@@ -170,63 +128,39 @@ bool screen_place_shared(
     SharedImageOrigin out_origin, float x, float y, float w, float h,
     bool clearDst = true);
 
-// Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with
-// `screen_pool_release_target`.
 PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,
                                          bool fine);
 void screen_pool_release_target(Stage& s, PooledTarget* t);
 
-// Returns the Stage-wide 128x8 AudioLink bus texture, updating it at most once
-// per frame from `fft` (128 bins) and `wave` (128 samples).
 WGPUTexture screen_pool_audiolink(
     Stage& s,
     const std::function<std::vector<float>(bool fft, int wide)>& read);
-// Returns a Stage-shared 1D R16F sound texture updated at most once per frame
-// for `key`.
 WGPUTexture screen_pool_sound(
     Stage& s, const std::string& key, bool fft, int wide,
     const std::function<std::vector<float>()>& read);
 
-// Analyzes normalized WGSL produced by `screen_read` and sets `fx.pointwise`
-// and its fusion metadata when the shader strictly samples only its own pixel.
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
                               const WgslAnalysis* precomputed = nullptr);
 
-// Blits a straight-sRGB flat Canvas2D texture directly into `to` at normalized
-// rectangle `rect` = {u0, v0, 1/uw, 1/vh} with optional linear `wash`,
-// bypassing Filament's 3D Renderer::render(v). Outputs premultiplied sRGB when
-// `toLinear` is false, or premultiplied linear when `toLinear` is true.
 void screen_blit_flat(Stage& s, filament::Texture* from,
                       filament::RenderTarget* to, uint32_t w, uint32_t h,
                       const float rect[4], const float wash[4], bool toLinear);
 
-// Applies per-step compositing & masking (`StepComposite`) in premultiplied
-// sRGB space, combining `src` (before step), `fxOut` (after step), and an
-// optional external mask texture into `to`.
 void screen_composite(Stage& s, filament::Texture* src,
                       filament::Texture* fxOut, filament::Texture* extMask,
                       filament::RenderTarget* to, uint32_t w, uint32_t h,
                       const StepComposite& comp, bool autoSelf);
 
-// Projects the stage's linear backdrop behind a standing layer's local sheet
-// via 3x3 clip homography `hMat` (3 rows of 4 floats) into premultiplied sRGB
-// `to`. When `toneKeep > 0.5`, undoes `toneKeepLinear` from `view_behind` so
-// the sheet's own `toneKeep` does not apply twice.
+// When toneKeep > 0.5, undoes view_behind toneKeepLinear to avoid double application.
 void screen_project_backdrop(Stage& s, filament::Texture* backdrop,
                              filament::RenderTarget* to, uint32_t w, uint32_t h,
                              const float hMat[12], float toneKeep = 0.f);
 
-// Rasterizes a triangulated shape/text mesh (`Canvas2D::cut`) into `to` using
-// the consumer's camera so external effect masks match circles, stars, paths,
-// and text pixel-for-pixel.
 bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
                              const filament::math::mat4f& place,
                              filament::Camera* cam, filament::RenderTarget* to,
                              uint32_t w, uint32_t h);
 
-// Draws a contiguous run of pointwise effects (optionally folding linear->sRGB
-// or a direct flat-2D Canvas2D blit at entry, and sRGB->linear at exit) in a
-// single GPU pass. Returns false if the fused shader could not be compiled.
 bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
                        size_t count, bool foldToSrgb, bool foldToLinear,
                        filament::Texture* from, filament::RenderTarget* to,

@@ -34,21 +34,11 @@ namespace motolii {
 
 namespace {
 
-// AviUtl's built-in effects as remade by Sashimono Edit (MIT). Their ISF files
-// and the way their parameters are converted are listed in
-// effects/sources/sashimono_aviutl.json, which from_sashimono.py writes from
-// Sashimono's compat/aviutl/mapping.py. The list is read once. A remade effect:
-// the ISF file, and for each AviUtl parameter name three strings. The first is
-// the parameter's name in the ISF file. The second says how the number is
-// converted: flip, rest, quarter, byte_percent, or anything else for no
-// conversion. The third is a second ISF parameter that receives the same value,
-// or empty.
+// [isf_param, conversion_kind, secondary_isf_param] from sashimono_aviutl.json.
 struct AviutlRemade {
   std::string file;
   std::map<std::string, std::array<std::string, 3>> params;
 };
-// Returns the remade effects by AviUtl effect name, read on first use. The
-// table is empty if the JSON file is missing or invalid.
 const std::map<std::string, AviutlRemade>& aviutl_remakes() {
   static const std::map<std::string, AviutlRemade> all = [] {
     std::map<std::string, AviutlRemade> read;
@@ -59,8 +49,6 @@ const std::map<std::string, AviutlRemade>& aviutl_remakes() {
     if (d.Parse(text.c_str()).HasParseError() || !d.IsObject()) return read;
     for (const auto& e : d.GetObject()) {
       AviutlRemade& one = read[e.name.GetString()];
-      // The file is in a folder named for what it does, such as effects/blur/
-      // or effects/color/.
       one.file = script_shelf_file(
           (dir / e.value["file"].GetString()).generic_string());
       for (const auto& p : e.value["params"].GetObject())
@@ -72,14 +60,7 @@ const std::map<std::string, AviutlRemade>& aviutl_remakes() {
   }();
   return all;
 }
-// Applies one remade effect to the object, drawing it as a layer's ISF effect
-// is drawn (screen_draw in screen_fx.h). The ISF parameters come from `said`,
-// the parameters the script passed, converted as the table says: a check box
-// becomes its _on parameter and a colour becomes its components. The other
-// parameters take the values in the file. The object is converted to straight
-// alpha before the effect and back to premultiplied alpha after it, as a
-// layer's image is given to its effects. Returns 0 on success, or -1 if there
-// is no remade effect of that name.
+// Converts straight/premultiplied alpha around ANGLE ISF draw; returns -1 if unmapped.
 int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
                      const std::map<std::string, double>& said) {
   const auto found = aviutl_remakes().find(n);
@@ -161,17 +142,7 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
   screen_pool_release_layer(*r.s, outSlot);
   return 0;
 }
-// Calls a script defined in this same file by name (lua.txt, obj.effect). Each
-// script is an effect, and "name@file" names a part of an @ file. The
-// parameters are given by the labels they are shown with, as an alias file
-// gives them. The script runs on the object in this Lua state and on these
-// buffers, as AviUtl2's scripts share theirs. A parameter that is not given
-// takes its usual value, and after the call each variable gets back what it
-// held before. Scripts in use rely on this: the σ軸 scripts pass their "PI"
-// (the text of a part, made of Lua values), Stylize_K passes its Mosaic, the
-// 遅延 of どこでもバッファ by zopty passes its 入出力, and noiseTe's
-// フラクタルノイズ passes its パーリンノイズ. Returns -1 if there is no such
-// script in this file.
+// Runs a sibling script in the same "@" file, restoring Lua globals afterward; returns -1 if absent.
 int aviutl_called(lua_State* L, AviutlRun& r, const std::string& n) {
   const size_t at = n.rfind('@');
   const std::string part = at == std::string::npos ? "" : n.substr(0, at),
@@ -238,8 +209,6 @@ void aviutl_set(
     const std::function<std::string(const std::string&, const std::string&)>&
         word) {
   const size_t lead = v.expr.find_first_not_of(" \t");
-  // The first character of a --value's default gives its type: { is a table, "
-  // is a string, and a digit is a number.
   const char kind = lead == std::string::npos ? 0 : v.expr[lead];
   if (said && v.kind == "check" && v.truth)
     lua_pushboolean(L, aviutl_num(L, said) != 0);
@@ -247,21 +216,13 @@ void aviutl_set(
     lua_pushinteger(L, aviutl_num(L, said) != 0);
   else if (said && v.kind == "value" && lua_type(L, said) == LUA_TSTRING &&
            kind == '{') {
-    // An alias file writes a table value as the text inside its braces, passed
-    // as a string (lua.txt, obj.effect). Wrap it in braces and evaluate it so
-    // the script sees a table. A value written empty, as ペンツール writes "",
-    // works too. For example, σ軸 passes "sz = { W, H
-    // }, ..." to the PI parameter of リサイズσ.
-    // If the text is not valid table contents, pass it through unchanged.
+    // Alias files pass table contents without outer braces; fall back to raw string if invalid.
     if (luaL_dostring(
             L, ("return {" + std::string(lua_tostring(L, said)) + "}").c_str()))
       lua_pop(L, 1), lua_pushvalue(L, said);
   } else if (said && v.kind == "select" && lua_type(L, said) == LUA_TSTRING &&
              std::count(v.choices.begin(), v.choices.end(),
                         lua_tostring(L, said))) {
-    // A choice given by its name, as an alias file writes it, for example
-    // 進行モード=自動再生 in ペンツール or "単位", "Mired" in 色温度σ(Mired).
-    // It is converted to the choice's number.
     lua_pushnumber(
         L, v.values[(size_t)(std::find(v.choices.begin(), v.choices.end(),
                                        lua_tostring(L, said)) -
@@ -273,10 +234,7 @@ void aviutl_set(
     lua_pushnumber(L, lua_tonumber(L, said));
   else if (said)
     lua_pushvalue(L, said);
-  // Round to the track's step (移動単位), as AviUtl2 holds it; lua.txt says the
-  // value is an integer inside. For example, the 遅延 parameter of
-  // どこでもバッファ counts frames in whole numbers, so 2.5 must not index
-  // bufs[3.5].
+  // Quantize to track step so integer-indexed scripts never receive fractional frames.
   else if (v.kind == "track")
     lua_pushnumber(L, std::round(num(v.var) / v.step) * v.step);
   else if (v.kind == "check" && v.truth)
@@ -351,7 +309,6 @@ int aviutl_effect(lua_State* L) {
   if (const auto it = kEffectAliases.find(n); it != kEffectAliases.end())
     n = it->second;
   if (n == "アニメーション効果") {
-    // AviUtl1 nested animation-effect call: dispatch to named script if present.
     std::string subName;
     for (int i = 2; i + 1 <= lua_gettop(L); i += 2) {
       if (aviutl_str(L, i) == "name") subName = aviutl_str(L, i + 1);
@@ -374,15 +331,9 @@ int aviutl_effect(lua_State* L) {
   // Flush and invalidate CPU pixel cache before any effect mutates `object`.
   aviutl_pixel_flush(r);
   r.pixelRead = false;
-  // AviUtl's default blur radius is 5 when "範囲" is omitted.
   const double blurRadius = at("範囲", 5.0);
   if (n == "ぼかし" && blurRadius <= 0.0) return 0;
   if (n == "ぼかし" && at("縦横比", 0) == 0 && at("光の強さ", 0) == 0) {
-    // Blur, as in sashimono-edit's effects/builtin.py (_BLUR): a horizontal
-    // pass, then a vertical pass. With サイズ固定 (fixed size) the blur reads
-    // no further than the image edge, because the sampler clamps. Otherwise the
-    // image first grows by the radius on each side, as far as the blur reaches
-    // (pixel_reach in strokes.py).
     const double radius = std::min(blurRadius, 4096.0);
     if (!(radius > 0)) return 0;
     if (!r.blur) return aviutl_no(L, "obj.effect ぼかし: " + r.trouble);
@@ -410,7 +361,6 @@ int aviutl_effect(lua_State* L) {
       at("拡大率", 100) == 100 && at("X", 100) == 100 && at("Y", 100) == 100)
     return 0;
   if (n == "領域拡張" && !at("塗りつぶし", 0)) {
-    // Area expansion without a fill: add transparent margins around the object.
     const double t = at("上", 0), b = at("下", 0), l = at("左", 0),
                  rt = at("右", 0);
     aviutl_copy(r, "~expand", "object");
@@ -423,11 +373,6 @@ int aviutl_effect(lua_State* L) {
     return 0;
   }
   if (n == "リサイズ") {
-    // Resize, as in sashimono-edit objapi.py _resize. With
-    // "ドット数でサイズ指定" (set size in dots), X and Y are sizes in pixels.
-    // Otherwise the size is 拡大率 (scale) times X percent and Y percent.
-    // "補間なし" (no interpolation) selects the nearest pixel. Each side is at
-    // most MAX_FIGURE_SIZE, 4096.
     aviutl_copy(r, "~resize", "object");
     const AviutlBuf from = r.bufs["~resize"];
     const bool dots = at("ドット数でサイズ指定", 0) != 0;
@@ -447,11 +392,7 @@ int aviutl_effect(lua_State* L) {
     return 0;
   }
   if (n == "クリッピング") {
-    // Clipping, as in sashimono-edit objapi.py _clip. 上 下 左 右 (top, bottom,
-    // left, right) are cut off in pixels. If everything is cut off, one clear
-    // pixel remains. What is left stays where it was: ox, oy, cx and cy are
-    // moved back by half the cut, unless 中心の位置を変更 (change the centre
-    // position) is set.
+    // Keep remaining pixels in place unless 中心の位置を変更 is set.
     const double t = std::max(0.0, std::round(at("上", 0))),
                  b = std::max(0.0, std::round(at("下", 0))),
                  l = std::max(0.0, std::round(at("左", 0))),
@@ -484,7 +425,6 @@ int aviutl_effect(lua_State* L) {
     }
     return 0;
   }
-  // AviUtl 反転 supports 透明度反転 and 輝度反転 in addition to flip H/V.
   if (n == "反転") {
     const bool invA = at("透明度反転", 0) != 0;
     const bool invRgb = at("輝度反転", 0) != 0;
@@ -498,8 +438,7 @@ int aviutl_effect(lua_State* L) {
     const int t = (int)at("type", 1);
     said["type"] = (t == 1) ? 1.0 : 0.0;
   }
-  // AviUtl1 ルミナンスキー uses 0..4096 for 基準輝度/ぼかし, whereas Sashimono's
-  // Luminance Key ISF uses 0..100 for threshold/smoothness.
+  // Scale AviUtl1 0..4096 luma-key range into ISF 0..100.
   if (n == "ルミナンスキー") {
     if (said.count("基準輝度") && said["基準輝度"] > 100.0)
       said["基準輝度"] = said["基準輝度"] * 100.0 / 4096.0;
@@ -508,16 +447,11 @@ int aviutl_effect(lua_State* L) {
                              ? said["ぼかし"] * 100.0 / 4096.0
                              : said["ぼかし"];
   }
-  // An effect that Sashimono Edit remakes.
   if (const auto built = aviutl_sashimono(L, r, n, said); built >= 0)
     return built;
-  // Offscreen drawing (sashimono-edit objapi.py _offscreen) turns the effects
-  // queued so far into the image. Here each effect is applied at once, so
-  // nothing is waiting.
+  // Offscreen drawing is a no-op because each effect applies immediately.
   if (n == "オフスクリーン描画") return 0;
-  // No name: lua.txt says this means the filters after the script, which run
-  // after it here anyway. YMM4-LuaScript native/worker.lua and sashimono-edit
-  // objapi.py lua_effect do the same.
+  // Empty name means post-script filters, which run after this script anyway.
   if (n.empty()) return 0;
   if (const int ran = aviutl_called(L, r, n); ran >= 0) return ran;
   return aviutl_no(L, "obj.effect " + n);

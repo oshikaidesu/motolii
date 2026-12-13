@@ -49,10 +49,6 @@ using filament::math::mat4f;
 namespace backend = filament::backend;
 
 namespace {
-// Returns a typical thickness of the solid: four times its volume divided by
-// its surface area. That is two thirds of the width for a ball, the width for a
-// bar, and twice the thickness for a sheet. The glass materials below take
-// their depth from it, so the caller does not have to supply one.
 float usual_depth(const Mesh* m) {
   double volume = 0, surface = 0;
   for (size_t i = 0; i + 2 < m->idx.size(); i += 3) {
@@ -65,20 +61,11 @@ float usual_depth(const Mesh* m) {
   return (float)(4.0 * std::fabs(volume) / surface);
 }
 
-// Adds glass rendered with Filament's own refraction, absorption, dispersion
-// and reflection of the environment (own_glass.mat). Its depth comes from the
-// mesh itself. Returns the material instance, or nullptr if the material could
-// not be built. colour: the colour white light has after travelling a typical
-// depth of this glass. {1, 1, 1} is clear. crushed: how strongly the faces lean
-// in different directions. 0 is smooth. Thin, bent solids such as blades,
-// ribbons and sheets look good in it. Unlike thick_glass it does not show its
-// own far side.
 MaterialInstance* own_glass(Stage& s, Mesh* m, std::vector<mat4f> places,
                             float3 colour = float3{1.f}, float crushed = 0.f) {
   MaterialInstance* mi = add(s, m, "own_glass.filamat", places, 2);
   if (!mi) return nullptr;
-  // The depth is exaggerated eight times so that what is behind the glass swims
-  // in it; clamp positive so open sheets never divide by zero.
+  // Exaggerate thickness 8x for visible refraction; clamp positive for open sheets.
   const float scale = places.empty() ? 1.f : length(places[0][0].xyz);
   const float deep = std::max(1e-4f, 8.f * usual_depth(m) * scale);
   mi->setParameter("thickness", deep);
@@ -99,7 +86,6 @@ MaterialInstance* solid_wear(Stage& s, Mesh* m, std::vector<mat4f> places,
                              float metal) {
   MaterialInstance* mi = nullptr;
   if (wears == "filament_glass") {
-    // With dark at 4 the glass colour is exactly tone.
     const float3 left =
         float3{std::pow(tone.x, 0.25f * dark), std::pow(tone.y, 0.25f * dark),
                std::pow(tone.z, 0.25f * dark)};
@@ -149,7 +135,6 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
     s.view_through->setVisibleLayers(0xFF, 0x08);
   }
   MaterialInstance* back = add(s, m, "far_side.filamat", places, 8);
-  // Layer 16 is drawn only in the image of the scene without the glass.
   MaterialInstance* look = add(s, m, "far_look.filamat", places, 16);
   MaterialInstance* front = add(s, m, "thick_glass.filamat", places, 2);
   if (!back || !look || !front) {
@@ -169,45 +154,26 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   s.behindRead = true;
   front->setParameter("farSide", s.through, smooth);
   front->setParameter("farDepth", s.through_depth, exact);
-  // A typical thickness of the solid: four times its volume over its surface
-  // area. It is computed once here. A path through the glass much longer than
-  // this is the glass seen along itself, and goes dark.
+  // Increase long-path threshold for lump-like solids so gem centers stay clear.
   const float usual = usual_depth(m) * length(places[0][0].xyz);
-  // A bar or a sheet has places where it is seen along itself. A lump such as a
-  // ball or a gem has none: its longest path is straight through the middle,
-  // about 1.5 times `usual`. So the closer the solid is to a lump, measured as
-  // its typical depth against how far it reaches, the longer a path must be
-  // before it counts as long. This keeps the middle of a gem clear.
   float3 mid{0.f};
   for (float3 p : m->pos) mid += p;
   mid = mid / (float)m->pos.size();
   float reach = 0.f;
   for (float3 p : m->pos) reach = std::max(reach, length(p - mid));
-  // lump is about 0.67 for a ball, 0.38 for a cube and 0.1 for a ring of bar.
   const float lump = usual / (2.f * reach * length(places[0][0].xyz));
   const float longFrom =
       1.f + 0.7f * std::min(std::max((lump - 0.3f) / 0.25f, 0.f), 1.f);
   front->setParameter("ior", 1.5f);
   front->setParameter("thickness", 0.8f * usual);
-  // What is behind the glass swims in it, exaggerated. At 1 letters melt.
   front->setParameter("swim", 0.5f);
   front->setParameter("usual", usual);
   front->setParameter("longFrom", longFrom);
-  // How fast it darkens. At 7 a ring seen edge-on gets two navy bruises. At 3
-  // the dark areas are pale lilac.
   front->setParameter("dark", 4.f);
-  // At 14 a yellow haze appears far beside every dark area. At 20 an orange
-  // stain runs along every edge.
   front->setParameter("edgeFire", 13.f);
-  // At 0.2 the colours turn to blocks.
   front->setParameter("split", 0.10f);
-  // Each sample is one colour of the rainbow. 8 samples cost 0.6 ms more.
   front->setParameter("samples", 6.f);
-  // Applied after the darkening, so the rainbow at the edge is the most vivid
-  // part. From 1.35 up it looks neon.
   front->setParameter("vivid", 1.3f);
-  // The glass's own environment light from studio.glsl. It is the same wherever
-  // the glass is put.
   front->setParameter("roomGain", 1.f);
   return front;
 }
@@ -216,9 +182,7 @@ void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
   if (!m.scene) return;  // already free
-  // Rebind any surviving MaterialInstance referencing this slot's frameTexture
-  // back to white_point(s) before destroying the texture, preventing Filament
-  // descriptor-set PreconditionPanic / UAF on the next render pass.
+  // Rebind surviving materials to white_point before destroying frameTexture (avoids Filament UAF).
   static const char* const matteNames[] = {"matte0", "matte1", "matte2",
                                            "matte3"};
   Texture* wp = white_point(s);
@@ -241,8 +205,6 @@ void release_matte(Stage& s, int slot) {
   }
   if (m.frameTexture) s.engine->destroy(m.frameTexture);
   if (m.scene) s.engine->destroy(m.scene);
-  // The camera this matte made for itself (one riding on a mesh). The project
-  // camera (eye == s.film) is not the matte's to destroy.
   if (m.eye && m.eye != s.film && !m.eyeOwned.isNull()) {
     s.engine->destroyCameraComponent(m.eyeOwned);
     utils::EntityManager::get().destroy(m.eyeOwned);
@@ -274,16 +236,12 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
   const bool createdSlot = into < 0;
   if (createdSlot) {
     Stage::Matte built{};
-    // A matte in the project camera's image has twice the resolution of the
-    // screen.
     uint32_t w = 2 * (uint32_t)s.w, h = 2 * (uint32_t)s.h;
     built.eye = s.film;
     built.onPlace = mat4f{};
     for (const Stage::Renderable& d : s.renderables) {
       if (!on || d.of != on) continue;
       const auto [low, high] = pos_bounds(on->pos);
-      // A camera in front of the mesh, looking along its z axis at all of it,
-      // that moves with the mesh.
       utils::Entity e = utils::EntityManager::get().create();
       tm.create(e, tm.getInstance(d.thing),
                 mat4f::translation(float3{0.f, 0.f, high.z + 1.f}));
@@ -291,8 +249,6 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
       built.eyeOwned = e;
       built.eye->setProjection(Camera::Projection::ORTHO, low.x, high.x, low.y,
                                high.y, 0.1, double(high.z - low.z) + 2.0);
-      // Pixels per unit chosen so that the longer side has the screen's
-      // resolution.
       const float fine =
           (float)std::max(s.w, s.h) / std::max(high.x - low.x, high.y - low.y);
       w = 2 * (uint32_t)std::lround(0.5f * fine * (high.x - low.x));
@@ -322,9 +278,7 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
             .texture(RenderTarget::AttachmentPoint::COLOR, built.frameTexture)
             .build(*s.engine));
     built.view->setPostProcessingEnabled(false);
-    // Reuse the first free slot a release_matte left behind, else grow the
-    // vector. Existing cuts' matte indices past a free slot stay valid because
-    // the slot keeps its index, only its contents change.
+    // Reuse freed slots in place so existing Cut matte indices remain valid.
     int free = -1;
     for (int i = 0; i < (int)s.mattes.size(); ++i)
       if (!s.mattes[(size_t)i].scene) {
@@ -345,15 +299,12 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
     if (createdSlot) release_matte(s, into);
     return -1;
   }
-  // Move the shape into the matte's own scene so that it appears in no other
-  // image.
   for (size_t i = s.renderables.size() - places.size();
        i < s.renderables.size(); ++i) {
     s.scene->remove(s.renderables[i].thing);
     to.scene->addEntity(s.renderables[i].thing);
     s.renderables[i].matte = true;
     if (to.eye == s.film) continue;
-    // For a matte on a mesh, the place is relative to that mesh from now on.
     s.renderables[i].place = inverse(to.onPlace) * s.renderables[i].place;
     tm.setParent(tm.getInstance(s.renderables[i].thing), tm.getInstance(to.on));
     tm.setTransform(tm.getInstance(s.renderables[i].thing),
@@ -364,7 +315,6 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
                                      TextureSampler::MagFilter::LINEAR));
   shape->setParameter("byLight", byLight ? 1.f : 0.f);
   shape->setParameter("strength", strength);
-  // A solid draws its near faces only, so that it covers once.
   if (!frameTexture) shape->setCullingMode(backend::CullingMode::BACK);
   return into;
 }
@@ -385,7 +335,6 @@ void unmatte_look(Stage& s, MaterialInstance* look) {
 bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
             float soft) {
   static const char* const names[] = {"matte0", "matte1", "matte2", "matte3"};
-  // Collect what already cuts this material instance from the stage's list.
   float4 use{0.f}, softs{0.f};
   int n = 0;
   for (const Stage::Cut& c : s.cuts)
@@ -397,8 +346,6 @@ bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
                      TextureSampler::MagFilter::LINEAR,
                      TextureSampler::WrapMode::CLAMP_TO_EDGE));
   use[n] = inside ? 1.f : -1.f;
-  // A mip level of the matte's image. Each level is half the size of the one
-  // before.
   softs[n] = std::log2(1.f + 2.f * std::max(soft, 0.f));
   look->setParameter("matteUse", use);
   look->setParameter("matteSoft", softs);
@@ -422,15 +369,10 @@ Camera* god_view(Stage& s, bool on) {
 }
 
 void time_is(Stage& s, double seconds) {
-  // A project with a given frame rate is seen only at whole frames, as with the
-  // project frame rate in Alight Motion and the composition frame rate in After
-  // Effects.
   s.now = s.frames > 0.0 ? std::floor(seconds * s.frames + 1e-6) / s.frames
                          : seconds;
   seconds = s.now;
-  // Copy the keys first and look each one up again before calling it, because a
-  // callback can recreate or remove entries while this loop runs. See
-  // doc_evaluate.
+  // Snapshot keys first because callbacks may mutate s.playing.
   std::vector<const void*> all;
   for (const auto& [who, goes] : s.playing) all.push_back(who);
   for (const void* who : all)
@@ -449,16 +391,12 @@ void filament_render_offscreen(Stage& s, View* view) {
 
 void filament_sync_submit(Stage& s) {
   if (!s.engine) return;
-  // FFence::wait() only waits for FEngine::loop's CPU command queue to pass
-  // this point (after WebGPUDriver::flush/commit calls wgpuQueueSubmit),
-  // without stalling the CPU for GPU execution completion.
+  // Flushes Filament's CPU command queue to Dawn without stalling for GPU completion.
   filament::Fence::waitAndDestroy(s.engine->createFence(),
                                   filament::Fence::Mode::FLUSH);
 }
 
 void stage_run_pre_passes(Stage& s) {
-  // Continuously rasterize vector layers (Skia Graphite / ThorVG Lottie) on
-  // Dawn for the live camera & viewport before backdrop/FX/main Filament draws.
   if (s.continuousRasterize) {
     if (s.scene && s.camera && s.view)
       s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
@@ -472,8 +410,7 @@ void stage_run_pre_passes(Stage& s) {
         s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
     }
   }
-  // Render mattes before backdrop/FX pre-passes so group FX and view_behind
-  // sample the current frame's matte instead of a 1-frame-stale texture.
+  // Render mattes before backdrop/FX so they sample the current frame.
   if (!s.mattes.empty() &&
       (s.backdropRead || !s.once.empty() || !s.before.empty())) {
     for (Stage::Matte& m : s.mattes) {
@@ -482,9 +419,7 @@ void stage_run_pre_passes(Stage& s) {
       if (m.soft && m.frameTexture) m.frameTexture->generateMipmaps(*s.engine);
     }
   }
-  // Offscreen per-layer producers & effects run outside beginFrame/endFrame so
-  // Filament submits via renderStandaloneView() and Dawn/ANGLE passes consume
-  // SharedImages over MTLSharedEvent with zero GPU stalls.
+  // Run offscreen passes outside beginFrame so Filament/Dawn share SharedImages without stalls.
   if (s.backdropRead) {
     filament_render_offscreen(s, s.view_behind);
     filament_sync_submit(s);
@@ -503,15 +438,11 @@ void stage_run_viz(Stage& s) {
 }
 
 bool begins(Stage& s) {
-  // Causal timeline roll-up: if any active NEEDS_FEEDBACK effect missed its
-  // GPU frame history cache (e.g., cold discrete jump `at 2.0; still` or
-  // forward scrub), simulate the minimal required causal window offscreen
-  // BEFORE aiming and rendering the target frame.
+  // Simulate missed causal feedback frames offscreen before aiming the target frame.
   if (s.causalRollup && !s.rollingUp) s.causalRollup();
   ++s.frameCount;
   static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
                                      "matteEye3"};
-  // Aim offscreen views once per frame before pre-passes & beginFrame.
   for (const auto& one : s.aim) one();
   for (const Stage::Cut& c : s.cuts) {
     if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
@@ -539,20 +470,13 @@ void textures_of(Stage& s) {
     s.renderer->render(m.view);
     if (m.soft) m.frameTexture->generateMipmaps(*s.engine);
   }
-  // The image of what is behind is drawn only once glass or paper reads it,
-  // because it is a whole pass over the points of every entity.
   if (s.behindRead) {
     stage_fit_backdrop(s, s.film);
     s.renderer->render(s.view_behind);
   }
   if (s.view_through) s.renderer->render(s.view_through);
-  // Fit backdrop to the active view camera (widened desk `s.god` or `s.film`)
-  // so infinite canvas and Camera View both fill edge-to-edge without seams.
   stage_fit_backdrop(s, s.camera);
-  // A single view, because everything is in the stage's own scene.
   s.renderer->render(s.view);
-  // Composite post-processing-free overlay layers (`post_process == 0`) on top
-  // without clearing `view`'s color buffer.
   if (s.hasOverlay && s.view_overlay) {
     const auto clearWas = s.renderer->getClearOptions();
     auto overlayClear = clearWas;
@@ -718,11 +642,9 @@ void take_off(Stage& s, Mesh* m) {
     s.renderables.erase(s.renderables.begin() + (long)i);
   }
   for (MaterialInstance* look : owned) {
-    // No matte camera matrix or scissor is set on it any more.
     std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
     std::erase_if(s.scissors,
                   [look](const Stage::Scissor& sc) { return sc.look == look; });
-    // The material instance goes with its entities.
     s.engine->destroy(look);
   }
   destroy_mesh_gpu(s, m);

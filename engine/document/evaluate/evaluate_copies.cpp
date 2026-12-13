@@ -58,15 +58,14 @@ void copies_ordered_by_distance(Stage& s, const DocShownLayer& t, const Mesh* m,
   for (size_t k = 0; k < order.size(); ++k)
     place_of[order[k]] =
         (uint16_t)(k * subMax / std::max<size_t>(1, order.size() - 1));
-  auto& faces = s.engine->getRenderableManager();
   for (const Stage::Renderable& made : s.renderables) {
     if (made.of != m || made.nth < 0 || (size_t)made.nth >= place_of.size())
       continue;
-    const auto one = faces.getInstance(made.thing);
     const uint16_t ord = (uint16_t)std::min<size_t>(
         32767, (size_t)t.lies * stride + place_of[(size_t)made.nth]);
-    for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-      faces.setBlendOrderAt(one, part, ord);
+    const size_t parts = stage_entity_prim_count(s, made.thing);
+    for (size_t part = 0; part < parts; ++part)
+      stage_entity_set_blend_order(s, made.thing, part, ord);
   }
 }
 
@@ -130,19 +129,19 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
     float4 colours[8] = {};
     for (size_t k = 0; k < ramp.size() && k < 8; ++k)
       colours[k] = float4{ramp[k], 1.f};
-    own->setParameter("ramp", colours, 8);
-    own->setParameter(
-        "rampOf",
+    stage_param_float4s(own, "ramp", colours, 8);
+    stage_param_float4(
+        own, "rampOf",
         ramp.size() >= 2
             ? float4{(float)made.nth, (float)n,
                      (float)std::min<size_t>(ramp.size(), 8),
                      looks.fillCycle ? 1.f : 0.f}
             : float4{0.f});
     if (ramp.size() < 2)
-      own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
-    own->setParameter("copyFade",
-                      float4{(float)fadeTo, (float)n, (float)made.nth,
-                             fadeTo != 1 ? 1.f : 0.f});
+      stage_param_float4(own, "wash", t.drawn ? t.drawn->wash : float4{0.f});
+    stage_param_float4(own, "copyFade",
+                       float4{(float)fadeTo, (float)n, (float)made.nth,
+                              fadeTo != 1 ? 1.f : 0.f});
   }
   // Copies drawn one by one. With copy_fill_way set to cycle, each copy
   // takes the ramp colours in turn. Otherwise the colour is picked
@@ -151,14 +150,14 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
   // layer's own wash is used, which also fills a shape cut into
   // triangles.
   else if (ramp.size() >= 2 && looks.fillCycle)
-    own->setParameter("wash",
-                      float4{ramp[(size_t)made.nth % ramp.size()], 1.f});
+    stage_param_float4(own, "wash",
+                       float4{ramp[(size_t)made.nth % ramp.size()], 1.f});
   else if (ramp.size() >= 2) {
     const double pick = n > 1 ? (double)made.nth / (double)(n - 1) : 0.0;
     const float along = (float)pick * (float)(ramp.size() - 1);
     const size_t i = std::min((size_t)along, ramp.size() - 2);
-    own->setParameter("wash",
-                      float4{mix(ramp[i], ramp[i + 1], along - (float)i), 1.f});
+    stage_param_float4(own, "wash",
+                       float4{mix(ramp[i], ramp[i + 1], along - (float)i), 1.f});
   } else if (looks.hasSignals) {
     // Signal-driven per-copy `fill` (e.g. index/field/wave OKLab morph).
     const std::string fw = doc_word_at(d, looks.layer, "fill", now);
@@ -168,15 +167,15 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
                                 : std::string_view(fw).substr(0, sp);
     float rgba[4];
     if (parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true)) {
-      own->setParameter(
-          "wash",
+      stage_param_float4(
+          own, "wash",
           float4{canvas_srgb_to_linear(float3{rgba[0], rgba[1], rgba[2]}),
                  1.f});
     } else {
-      own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
+      stage_param_float4(own, "wash", t.drawn ? t.drawn->wash : float4{0.f});
     }
   } else
-    own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
+    stage_param_float4(own, "wash", t.drawn ? t.drawn->wash : float4{0.f});
 }
 
 // Returns the opacity of one copy before its own fade.
@@ -208,19 +207,19 @@ void copy_edge_looked(const CopyLooks& looks, const Stage::Renderable& made,
   Doc& d = looks.d;
   const DocShownLayer& t = looks.t;
   const std::vector<float3>& ramp = looks.ramp;
-  auto& faces = d.stage->engine->getRenderableManager();
+  Stage& s = *d.stage;
   if (t.drawn && t.drawn->edgeLook && !made.many) {
-    const auto one = faces.getInstance(made.thing);
-    if (faces.getPrimitiveCount(one) > 1) {
+    if (stage_entity_prim_count(s, made.thing) > 1) {
       MaterialInstance*& edge = d.copy_materials.edges[made.thing.getId()];
-      if (!edge)
-        edge = MaterialInstance::duplicate(t.drawn->edgeLook),
-        faces.setMaterialInstanceAt(one, 1, edge);
-      if (t.drawn->hollow && ramp.size() >= 2) {
-        edge->setParameter("wash", own->getParameter<float4>("wash"));
+      if (!edge) {
+        edge = stage_mi_duplicate(t.drawn->edgeLook);
+        stage_entity_set_material_at(s, made.thing, 1, edge);
       }
-      edge->setParameter("opacity",
-                         (float)(opacity * std::clamp(clear, 0.0, 1.0)));
+      if (t.drawn->hollow && ramp.size() >= 2) {
+        stage_param_float4(edge, "wash", stage_param_get_float4(own, "wash"));
+      }
+      stage_param_float(edge, "opacity",
+                        (float)(opacity * std::clamp(clear, 0.0, 1.0)));
     }
   }
 }
@@ -247,7 +246,7 @@ void evaluate_copies_placed(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
   const bool staggered = places.staggered;
   const std::vector<math::mat4>& joins = places.joins;
   if (t.solid)
-    for (size_t nth = 0; nth < t.solid->asset->getAssetInstanceCount(); ++nth)
+    for (size_t nth = 0; nth < stage_solid_instance_count(t.solid); ++nth)
       solid_to(s, t.solid,
                nth || staggered
                    ? mat4f(doc_place(d, layer, now, 0, (int)nth, staggered))
@@ -263,7 +262,7 @@ void evaluate_copies_placed(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     // first, within the layer's own place.
     std::vector<float> far;
     float minZ = 1e30f, maxZ = -1e30f;
-    const mat4f eye = mat4f(s.camera->getViewMatrix());
+    const mat4f eye = mat4f(stage_cam_view(s.camera));
     const std::string fills = doc_word_at(d, layer, "copy_fill", now);
     // Copies coloured along their order are drawn in that order and not
     // sorted by distance.
@@ -297,19 +296,19 @@ void evaluate_scripted_copy_colours(Doc& d, int layer, DocShownLayer& t,
   Stage& s = *d.stage;
   if (const auto told = d.place_cache.scripted.find(layer);
       told != d.place_cache.scripted.end() && t.look && !t.drawn && !t.video) {
-    auto& faces = s.engine->getRenderableManager();
     for (const Stage::Renderable& made : s.renderables) {
       if (made.of != m || made.matte || made.nth < 0 ||
           (size_t)made.nth >= told->second.copies.size() ||
           told->second.copies[(size_t)made.nth].colour < 0.0)
         continue;
       MaterialInstance*& own = d.copy_materials.looks[made.thing.getId()];
-      if (!own)
-        own = MaterialInstance::duplicate(t.look),
-        faces.setMaterialInstanceAt(faces.getInstance(made.thing), 0, own);
+      if (!own) {
+        own = stage_mi_duplicate(t.look);
+        stage_entity_set_material_at(s, made.thing, 0, own);
+      }
       const long hex = (long)told->second.copies[(size_t)made.nth].colour;
-      own->setParameter(
-          "color",
+      stage_param_float4(
+          own, "color",
           float4{canvas_srgb_to_linear(
                      float3{(float)((hex >> 16) & 255),
                             (float)((hex >> 8) & 255), (float)(hex & 255)} /
@@ -365,7 +364,6 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
         fadeTo == 1 && !clearLate && !hasSignals)
       doc_copy_looks_off(d, m, main);
     else {
-      auto& faces = s.engine->getRenderableManager();
       const int n = doc_members(d, layer);
       const double baseOpacity =
           clearLate ? doc_number(d, layer, "opacity", now, 1) : 1.0;
@@ -416,17 +414,18 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
             d, std::max(0, made.nth), n,
             math::double3{made.place[3].x, made.place[3].y, made.place[3].z});
         MaterialInstance*& own = d.copy_materials.looks[made.thing.getId()];
-        if (!own)
-          own = MaterialInstance::duplicate(main),
-          faces.setMaterialInstanceAt(faces.getInstance(made.thing), 0, own);
+        if (!own) {
+          own = stage_mi_duplicate(main);
+          stage_entity_set_material_at(s, made.thing, 0, own);
+        }
         copy_filled(looks, made, own);
         if (scripted != d.place_cache.scripted.end() && made.nth >= 0 &&
             (size_t)made.nth < scripted->second.copies.size() &&
             scripted->second.copies[(size_t)made.nth].colour >= 0.0) {
           const long hex =
               (long)scripted->second.copies[(size_t)made.nth].colour;
-          own->setParameter(
-              "wash",
+          stage_param_float4(
+              own, "wash",
               float4{canvas_srgb_to_linear(
                          float3{(float)((hex >> 16) & 255),
                                 (float)((hex >> 8) & 255), (float)(hex & 255)} /
@@ -435,8 +434,8 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
         }
         // The copy's own letter, or its own line.
         if ((size_t)made.nth < letters.size())
-          own->setParameter(
-              "window",
+          stage_param_float4(
+              own, "window",
               float4{letters[(size_t)made.nth].x, letters[(size_t)made.nth].y,
                      t.drawn->lettersDown ? 2.f : 1.f, 0.f});
         const double clear =
@@ -449,13 +448,13 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
         const double opacity = copy_opacity(looks, made);
         const double fade =
             n > 1 ? 1 + (fadeTo - 1) * (double)made.nth / (double)(n - 1) : 1.0;
-        own->setParameter(
-            "opacity", (float)(opacity * std::clamp(clear, 0.0, 1.0) * fade));
+        stage_param_float(
+            own, "opacity", (float)(opacity * std::clamp(clear, 0.0, 1.0) * fade));
         copy_edge_looked(looks, made, own, opacity, clear);
         const float copyGlow =
             hasSignals ? (float)doc_number(d, layer, "emissive", now, 0)
                        : glowing;
-        own->setParameter("glowing", copyGlow);
+        stage_param_float(own, "glowing", copyGlow);
       }
     }
   }

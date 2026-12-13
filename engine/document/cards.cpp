@@ -40,11 +40,7 @@ namespace motolii {
 
 namespace {
 
-// Returns the layer's script parameter called "name", or nullptr. Script
-// parameter names start with "js_".
 const DocValue* doc_script_value(Doc& d, int layer, const char* name) {
-  // One use's own value ("a1b2c3:js_blur_size") is what the file declares
-  // under the name without the ID.
   if (!fx_entry_id(name).empty()) name += 7;
   if (strncmp(name, "js_", 3) != 0) return nullptr;
   for (const DocScript* sc : doc_scripts_on(d, layer))
@@ -80,7 +76,6 @@ std::string doc_words_impl(Doc& d, int layer, const char* name, int depth) {
     return v->words ? v->words : "";
   const std::string kind = doc_word(d, layer, "kind");
   if (!strcmp(name, "animation") && kind == "solid") {
-    // The animations of the solid's file, as gltfio reads them.
     std::string all;
     if (const auto t = d.on_stage.shown.find(layer);
         t != d.on_stage.shown.end() && t->second.solid)
@@ -89,8 +84,6 @@ std::string doc_words_impl(Doc& d, int layer, const char* name, int depth) {
     return all;
   }
   if (!strcmp(name, "marker") && kind == "image") {
-    // The named segments of the image's file, as ThorVG reads them. "all" plays
-    // the whole file.
     std::string all = "all";
     if (const auto t = d.on_stage.shown.find(layer);
         t != d.on_stage.shown.end() && t->second.drawn)
@@ -100,7 +93,6 @@ std::string doc_words_impl(Doc& d, int layer, const char* name, int depth) {
   for (const DocValue& one : doc_values)
     if (!strcmp(one.name, name) && doc_among(one.kinds, kind))
       return one.words ? one.words : "";
-  // Per-instance names carry an "id:" prefix; fall back to the base name.
   if (const std::string base = fx_entry_path(name);
       base != name && !base.empty())
     return doc_words_impl(d, layer, base.c_str(), depth + 1);
@@ -119,7 +111,6 @@ std::string doc_name(Doc& d, int layer) {
   if (doc_word(d, layer, "kind") == "camera") return "Camera";
   std::string is = doc_word(d, layer, "text");
   if (is.empty()) is = doc_word(d, layer, "shape");
-  // A light is named by its file, such as Sun, as the tile in the app shows it.
   if (is.empty() && doc_word(d, layer, "kind") == "light")
     is = doc_word(d, layer, "file");
   if (is.empty())
@@ -128,7 +119,6 @@ std::string doc_name(Doc& d, int layer) {
         .generic_string();
   if (doc_word(d, layer, "kind") != "text")
     is[0] = (char)std::toupper((unsigned char)is[0]);
-  // A multi-line text is listed on one line.
   std::replace(is.begin(), is.end(), '\n', ' ');
   return is;
 }
@@ -177,7 +167,6 @@ std::string doc_moving_impl(Doc& d, int layer, int depth) {
     if (one.moves && doc_among(one.kinds, kind))
       names += std::string(names.empty() ? "" : " ") + one.name;
   if (core::layer_traits(lk).canScriptParams)
-    // Also the script parameters that take keyframes, as doc_has lists them.
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         if (one.moves)
@@ -215,23 +204,17 @@ std::string doc_has(Doc& d, int layer) {
 }
 
 std::string doc_fx_title(const std::string& name) {
-  // Strip instance-ID prefix before any path operations.
   const std::string path = fx_entry_path(name);
   if (path != name) return doc_fx_title(path);
   if (const std::string rt = fx_runtime_title(path); !rt.empty()) return rt;
   if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
-    // An effect duplicated from another (`Glow~2.fs`): title of source + number.
-    // A relocated path without `~N` keeps the source's own title.
     const std::string stem =
         std::filesystem::path(name).stem().generic_string();
     const size_t tilde = stem.rfind('~');
     if (tilde == std::string::npos) return doc_fx_title(source);
     return doc_fx_title(source) + " " + stem.substr(tilde + 1);
   }
-  // Title as the shelf names it: the name in the file's first comment line,
-  // written by the file's author (see doc_folder_names). Cached per effect and
-  // read again when files change.
   static std::mutex namedLock;
   static std::map<std::string, std::pair<int, std::string>> named;
   {
@@ -264,7 +247,6 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
       list.begin(), list.end(),
       [&](const std::string& w) { return doc_fx_title(w) == title; });
   if (at == list.end()) return d.error = "no effect of that name is on it", "";
-  // The file, and the ID its values are kept under (doc_fx_values_id).
   const std::string word = fx_entry_path(*at), own = doc_fx_values_id(d, *at);
   const std::filesystem::path source(fx_source(word));
   if (source.extension().empty() && !doc_expression(d, word))
@@ -288,8 +270,6 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
   bool ok = doc_say(d, layer, "fx", fx.c_str());
   if (script)
     for (size_t i = 0; i < script->parameters.size(); ++i) {
-      // The source parameters are looked up by name: an expression's first,
-      // then js_<knob>.
       const std::string dst =
           doc_screen_parameter(made, script->parameters[i].name);
       const std::string src =
@@ -309,9 +289,6 @@ std::string doc_fx_titles(Doc& d, int layer) {
 
 namespace {
 
-// Returns the property as a card reads it. A layer that is lit with no
-// material said (a solid, or a flat layer placed in depth) reads "lit" for
-// shading, Filament's lit surface; one that is not lit reads "".
 std::string card_word(Doc& d, int layer, const char* name) {
   if (strcmp(name, "shading")) return doc_word(d, layer, name);
   std::string m = doc_material(d, layer);
@@ -322,11 +299,6 @@ std::string card_word(Doc& d, int layer, const char* name) {
   return m;
 }
 
-// Returns true if the property a card is shown for reads one of the words of
-// `is`, space separated. A leading "!" is not part of the words; the caller
-// takes it as "none of them". With no word left, the property must be unset. A
-// number reads as the word of its value, and an unset number as 0, for example
-// a layer with no parent.
 bool card_reads(Doc& d, int layer, const DocCard& card) {
   const std::string w = card_word(d, layer, card.when);
   const char* at = card.is + (card.is[0] == '!');
@@ -349,19 +321,12 @@ bool card_reads(Doc& d, int layer, const DocCard& card) {
 
 std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   const std::string has = " " + doc_has(d, layer) + " ";
-  // The cards of the layer's effects come after the layer's own cards (Text,
-  // Fill, Transform, Blending and so on) and before the cards for optional
-  // features such as Copies. This matches Premiere Pro's Effect Controls, which
-  // lists applied effects under Motion and Opacity. Otherwise the effect cards
-  // sit below ten mostly unused cards.
   std::string all, besides;
   const std::string kind = doc_word(d, layer, "kind");
   const core::LayerKind lk = core::parse_layer_kind(kind);
   const bool isNullGroup =
       lk == core::LayerKind::Shape && doc_word(d, layer, "shape") == "null";
-  // Once the engine has built and evaluated this layer, only expose properties
-  // the renderer actually read (plus any already set/keyed on the layer), so
-  // inapplicable cards/properties hide automatically with no manual table.
+  // Hide unread properties once evaluated unless already set or keyed.
   const DocShownLayer* shown = nullptr;
   if (layer != 0) {
     if (const auto it = d.on_stage.shown.find(layer);
@@ -403,7 +368,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
                         shown->used.find(n) != shown->used.end();
       if (used) {
         said = said || has_value;
-        // A solid with no animation of its own has nothing to play.
         const bool still = (n == "animation" || n == "speed") &&
                            lk == core::LayerKind::Solid &&
                            doc_words(d, layer, "animation").empty();
@@ -412,8 +376,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       }
       at += len + (at[len] ? 1 : 0);
     }
-    // Expand per-instance path operators listed in `path_ops` ("id:kind") so
-    // duplicate operators carry independent parameters and keyframes.
     if (!strcmp(card.title, "Paths") && layer != 0) {
       std::istringstream ops(doc_word(d, layer, "path_ops"));
       for (std::string entry; ops >> entry;) {
@@ -441,24 +403,14 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     (past ? besides : all) += ((past ? besides : all).empty() ? "" : "; ") +
                               std::string(card.title) + ": " + names;
   }
-  // The number of copies goes on the card of the first expression, as After
-  // Effects' Repeater has Copies and Cavalry's Duplicator has Count. It is the
-  // n of each(i, n, t, k).
   bool copies = has.find(" copies ") == std::string::npos;
-  // The copies' own properties, appended at the end of the card, as doc_shown's
-  // "Copies" does.
   std::string copied;
   for (const char* n : {"stagger", "stagger_from", "copy_fill", "copy_fill_way",
                         "copy_opacity_end", "tall", "copy_tall"})
     if (has.find(" " + std::string(n) + " ") != std::string::npos)
       copied += std::string(" ") + n;
-  // One card per effect, in effect order. Effects that are turned off are
-  // included because their values are kept.
   if (layer != 0)
     for (const std::string& entry : doc_fx_entries(d, layer, true)) {
-      // A file effect, with or without parameters. Its card is where the user
-      // reaches its visibility toggle, its bin and its code. Its values are
-      // named as what draws it reads them (doc_fx_values_id).
       const std::string id = doc_fx_values_id(d, entry);
       const std::string w = fx_entry_path(entry);
       std::string card;
@@ -488,9 +440,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
           card = "copies" + std::string(card.empty() ? "" : " ") + card + copied,
           copies = true;
       }
-      // Pixel image effects get a shared Composite fold (mask, output mode,
-      // background colour, blend, opacity) so any shelf shader works cleanly on
-      // objects without modifying its source.
       const bool pixelFx = core::layer_traits(lk).isVisual &&
                            doc_fx_files({w}) && !doc_expression(d, w) &&
                            !solid_is(w) && !points_is(w);
@@ -518,8 +467,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       card = doc_fx_title(w) + ": " + card;
       all += (all.empty() ? "" : "; ") + card;
     }
-  // Per-instance Stroke cards: one for each entry in the "strokes" word
-  // property. Each card carries the colour and width keyed by the instance id.
   if (layer != 0)
     for (const std::string& entry : doc_stroke_list(d, layer)) {
       const std::string id = fx_entry_id(entry);
@@ -530,33 +477,24 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     }
   if (!besides.empty()) all += (all.empty() ? "" : "; ") + besides;
   if (core::kind_in_mask(lk, core::kMaskScriptCard))
-    // The script's own card, holding the parameters its header declares.
     if (const std::vector<DocScript*> scs = doc_scripts_on(d, layer);
         !scs.empty()) {
       std::string names = layer == 0 ? "script follow" : "script";
       bool script_copied = false;
-      // A script that lays copies, with each() or a Cavalry distribution or a
-      // name such as "Repeater", gets the copy count on its card. A sketch only
-      // paints and lays none.
       if (const DocScript* own = doc_script_of(d, doc_word(d, layer, "script"));
           !copies && own && own->run && !own->run->sketch())
         names += " copies", copies = true, script_copied = true;
       for (const DocScript* sc : scs)
-        // Effect files have cards of their own, above. The lines of a sketch
-        // that draw belong to its image.
         if (layer == 0 ||
             sc == doc_script_of(d, doc_word(d, layer, "script")) ||
             (std::filesystem::path(doc_word(d, layer, "file")).extension() ==
                  ".js" &&
              sc == doc_script_of(d, doc_word(d, layer, "file"), false)))
-          // A parameter shared by two effects is listed once.
           for (const DocValue& one : sc->values)
             if ((" " + names + " ").find(" " + std::string(one.name) + " ") ==
                 std::string::npos)
               names += std::string(" ") + one.name;
-      // The copies' properties come last, after the script's own parameters.
       if (script_copied) names += copied;
-      // No card if no script has parameters.
       if (names != "script")
         all += (all.empty() ? "" : "; ") + std::string("Script: ") + names;
     }
@@ -588,8 +526,6 @@ bool doc_range_impl(Doc& d, int layer, const char* name, double* low,
       return *low = one.low, *high = one.high, true;
   if (const DocValue* v = doc_script_value(d, layer, name); v && !v->words)
     return *low = v->low, *high = v->high, true;
-  // Per-instance names carry an "id:" prefix; all instances share the same
-  // range. See doc_shown_of for the same fall-through.
   if (const std::string base = fx_entry_path(name);
       base != name && !base.empty())
     return doc_range_impl(d, layer, base.c_str(), low, high, depth + 1);

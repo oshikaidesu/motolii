@@ -28,6 +28,7 @@ inline constexpr uint32_t kMotoliiMediaAbiVersion = 1;
 struct MotoliiMediaOps {
   uint32_t abi_version;
   size_t abi_size;
+  void (*bind_dawn_procs)(const void* proc_table);
 
   // Video layer
   void (*video_prewarm_probes)(const std::vector<std::string>& files);

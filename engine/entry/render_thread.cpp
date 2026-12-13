@@ -185,7 +185,7 @@ void sync_desk_marks(Motolii* m) {
   }
   if (d.working_camera.on) {
     const math::mat4 vp =
-        s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+        stage_cam_proj(s.camera) * stage_cam_view(s.camera);
     auto pushFrame = [&](const DocCameraFrame& e, bool pickedCam,
                          bool blendedCam, bool showHandles, bool ghostCam,
                          int camId, bool isOutputCam = false) {
@@ -299,7 +299,7 @@ void sync_desk_marks(Motolii* m) {
       const math::double3 anchor = doc_camera_target_anchor(d, activeCam, now);
       if (length(f.frameCenter - anchor) > 1e-4) {
         const math::mat4 vp =
-            s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+            stage_cam_proj(s.camera) * stage_cam_view(s.camera);
         const math::double4 ca = vp * math::double4{anchor, 1.0};
         if (ca.w > 0.0) {
           Stage::DeskCamera cam{};

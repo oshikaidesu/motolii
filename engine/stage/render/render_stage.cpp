@@ -26,6 +26,7 @@
 
 #include "base/file_read.h"
 #include "base/runtime_errors.h"
+#include "stage/render/filament_platform.h"
 #include "stage/render/render_layers.h"
 
 namespace motolii {
@@ -105,19 +106,25 @@ Stage open_stage(int w, int h) {
                                      dawn_err);
     return s;
   }
+  s.filamentPlatform = create_filament_webgpu_platform(*s.dawn);
+  if (!s.filamentPlatform) {
+    report_runtime_error("filament", "open_stage WebGPU platform bridge failed");
+    s.dawn.reset();
+    return s;
+  }
   s.engine = Engine::Builder()
                  .backend(Engine::Backend::WEBGPU)
-                 .platform(s.dawn->filament_platform())
+                 .platform(s.filamentPlatform)
                  .build();
   if (!s.engine) {
     report_runtime_error("filament", "open_stage Engine creation failed");
+    destroy_filament_webgpu_platform(s.filamentPlatform);
+    s.filamentPlatform = nullptr;
     s.dawn.reset();
     return s;
   }
   s.owned.active = true;
-  // An image that does nothing to its colours gets them through exactly.
-  // Filament may then use its one-dimensional lookup table instead of a coarse
-  // block of values. With the block a white of 255 comes out as 249.
+  // 1D LUT preserves exact 0..255 pass-through for identity color grading.
   s.engine->setFeatureFlag("engine.color_grading.use_1d_lut", true);
   s.renderer = s.engine->createRenderer();
   s.scene = s.engine->createScene();
@@ -143,9 +150,7 @@ Stage open_stage(int w, int h) {
   s.view->setTransparentPickingEnabled(true);
   s.view->setVisibleLayers(0xFF, 0x03);
   Renderer::ClearOptions clear{};
-  // Clear to transparent, not black. The stage's own view covers all of it
-  // anyway, and an image of one layer alone shows the card where the layer is
-  // not.
+  // Clear transparent so isolated single-layer renders keep alpha outside the layer.
   clear.clearColor = {0, 0, 0, 0};
   clear.clear = true;
   s.renderer->setClearOptions(clear);
@@ -172,24 +177,19 @@ Stage open_stage(int w, int h) {
   }
   s.view_behind = s.engine->createView();
   s.view_behind->setScene(s.scene);
-  // view_behind captures the scene through the project camera, not the orbital
-  // working camera, because glass and matte layers project relative to the
-  // project's own viewpoint.
+  // Captures through project camera (`film`), not orbital `god`.
   s.view_behind->setCamera(s.film);
   s.view_behind->setViewport({0, 0, (uint32_t)w, (uint32_t)h});
   s.view_behind->setRenderTarget(stage_make_rt(s, s.behind, depth));
   s.view_behind->setPostProcessingEnabled(false);
   s.view_behind->setScreenSpaceRefractionEnabled(false);
-  // Capture both main (0x01) and 2D/overlay (0x04) layers so backdrop reads
-  // (blends, glass, fill=behind) see 2D layers below; 0x02 stays excluded so
-  // moment_fx can mask out layers at or above the reader.
+  // Main (0x01) + overlay (0x04); 0x02 excluded so moment_fx masks layers above.
   s.view_behind->setVisibleLayers(0xFF, 0x05);
   s.view_overlay = s.engine->createView();
   s.view_overlay->setScene(s.scene);
   s.view_overlay->setCamera(s.camera);
   s.view_overlay->setViewport({0, 0, (uint32_t)w, (uint32_t)h});
-  // LinearToneMapper applies exact linear-to-sRGB OETF with zero tone-mapping,
-  // bloom, DOF, fog, AO, or vignette so `post_process == 0` layers stay crisp.
+  // LinearToneMapper keeps exact linear-to-sRGB OETF for post_process == 0 layers.
   LinearToneMapper linearTm;
   s.overlay_grading = ColorGrading::Builder()
                           .quality(ColorGrading::QualityLevel::ULTRA)
@@ -215,6 +215,8 @@ void close_stage(Stage& s) {
   s.owned.active = false;
   if (!s.engine) {
     s.release_caches();
+    destroy_filament_webgpu_platform(s.filamentPlatform);
+    s.filamentPlatform = nullptr;
     s.angle.reset();
     s.dawn.reset();
     return;
@@ -232,9 +234,7 @@ void close_stage(Stage& s) {
   }
   Engine* e = s.engine;
   e->flushAndWait();
-  // Engine::destroy releases every Filament object owned by this dedicated
-  // Engine in shutdown order without double-freeing default material instances
-  // or shared entities; disable the debug order assertion for teardown.
+  // Disable teardown order assertion; Engine::destroy releases owned objects.
   e->setFeatureFlag(
       "engine.debug.assert_destroy_material_before_material_instance", false);
   s.renderables.clear();
@@ -268,6 +268,8 @@ void close_stage(Stage& s) {
   s.behind = nullptr, s.behindDepth = nullptr, s.exportTex = nullptr, s.exportRt = nullptr;
   s.swap = nullptr, s.view = nullptr, s.scene = nullptr, s.renderer = nullptr, s.engine = nullptr;
   Engine::destroy(&e);
+  destroy_filament_webgpu_platform(s.filamentPlatform);
+  s.filamentPlatform = nullptr;
   release_wgpu_texture(s.dawn.get(), s.exportWgpu);
   release_wgpu_texture(s.dawn.get(), s.whiteWgpu);
   release_wgpu_texture(s.dawn.get(), s.behindWgpu);

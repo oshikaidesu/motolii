@@ -38,7 +38,6 @@ namespace motolii {
 namespace math = filament::math;
 using filament::Camera;
 using filament::MaterialInstance;
-using filament::RenderableManager;
 using filament::RenderTarget;
 using filament::Texture;
 using filament::math::float2;
@@ -46,8 +45,6 @@ using filament::math::float3;
 using filament::math::mat4f;
 
 namespace {
-// Parses a 6-digit hex colour prefix (ignoring optional gradient stop suffixes
-// like "@0") into [0, 1] sRGB floats.
 void parse_hex_rgb(const std::string& word, float out[3]) {
   out[0] = out[1] = out[2] = 0.f;
   const size_t sp = word.find_first_of(" @");
@@ -73,7 +70,6 @@ bool invert_3x3(const double h[3][3], float outH[12]) {
   const double c20 = h[0][1] * h[1][2] - h[0][2] * h[1][1];
   const double c21 = -(h[0][0] * h[1][2] - h[0][2] * h[1][0]);
   const double c22 = h[0][0] * h[1][1] - h[0][1] * h[1][0];
-  // Adjugate is transpose of cofactor matrix.
   outH[0] = (float)(c00 * inv);
   outH[1] = (float)(c10 * inv);
   outH[2] = (float)(c20 * inv);
@@ -89,7 +85,6 @@ bool invert_3x3(const double h[3][3], float outH[12]) {
   return true;
 }
 
-// Finds the nearest visible layer drawn directly below `layer` in stack order.
 int doc_layer_below(Doc& d, int layer) {
   const std::vector<int> laid = doc_laid(d);
   int prev = 0;
@@ -103,13 +98,11 @@ int doc_layer_below(Doc& d, int layer) {
   return 0;
 }
 
-// Per-frame cache computed once at the start of `s.aim` under `d.lock`.
 struct FrameAimCache {
   std::unordered_map<int, int> belowMap;
   std::unordered_set<int> maskSources;
 };
 
-// Resolves an effect step's external mask source layer ID (0 if none).
 int resolve_effect_mask_layer(
     Doc& d, int layer, const std::string& sid, double now,
     const std::unordered_map<int, int>* belowMap = nullptr) {
@@ -140,7 +133,6 @@ int resolve_effect_mask_layer(
   return 0;
 }
 
-// Builds the world-space model matrix for a standing ThingFx ortho plane.
 bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
   const double across = fx.ortho[0] + fx.ortho[1],
                tall = fx.ortho[2] + fx.ortho[3];
@@ -153,8 +145,6 @@ bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
   return true;
 }
 
-// Resolves `refLayer`'s picture texture and 3x3 inverse homography mapping
-// `dst`'s effect NDC (x, y, 1) to `refLayer`'s local [-1, 1]^2 plane.
 bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
                          Texture*& outTex, float outH[12]) {
   outTex = nullptr;
@@ -172,7 +162,6 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
         if (!thing_fx_ortho_model(refFx, refModel)) return false;
         haveModel = true;
       } else {
-        // Screen-space effect layer: map through stage NDC.
         const double rw = refFx.box[2] - refFx.box[0],
                      rh = refFx.box[3] - refFx.box[1];
         if (rw <= 1e-9 || rh <= 1e-9) return false;
@@ -197,7 +186,7 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
         math::mat4 dstModel;
         if (!s.camera || !thing_fx_ortho_model(dst, dstModel)) return false;
         const math::mat4 mStage =
-            s.camera->getProjectionMatrix() * s.camera->getViewMatrix() * dstModel;
+            stage_cam_proj(s.camera) * stage_cam_view(s.camera) * dstModel;
         const double ax = 2.0 / (rx1 - rx0), bx = -(rx0 + rx1) / (rx1 - rx0);
         const double ay = 2.0 / (ry1 - ry0), by = -(ry0 + ry1) / (ry1 - ry0);
         outH[0] = (float)(ax * mStage[0][0] + bx * mStage[0][3]);
@@ -220,8 +209,7 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
     const auto shIt = d.on_stage.shown.find(refLayer);
     if (shIt == d.on_stage.shown.end()) return false;
     outTex = doc_layer_picture_texture(d, refLayer);
-    // Solid-color rect shapes skip allocating a Canvas2D texture and shade
-    // their quad directly; white_point gives alpha=1 inside the quad's [0,1] UV.
+    // Solid-color rect shapes have no texture; use white_point for alpha=1.
     if (!outTex && shIt->second.drawn && shIt->second.drawn->sheet)
       outTex = white_point(*d.stage);
     if (!outTex) return false;
@@ -239,7 +227,7 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
                math::mat4::scaling(math::double3{shHalf.x, shHalf.y, 1.0});
   }
   const math::mat4 m =
-      dst.camera->getProjectionMatrix() * dst.camera->getViewMatrix() * refModel;
+      stage_cam_proj(dst.camera) * stage_cam_view(dst.camera) * refModel;
   const double h[3][3] = {
       {m[0][0], m[1][0], m[3][0]},
       {m[0][1], m[1][1], m[3][1]},
@@ -248,8 +236,6 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
   return invert_3x3(h, outH);
 }
 
-// Rebinds any clipping matte sampling `layer`'s post-effect image after
-// thing_fx_textures recreates its textures in s.aim (before render).
 void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
   if (!pic) return;
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
@@ -260,10 +246,7 @@ void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
     }
   }
 }
-// Returns true when a non-environment object layer defines its own tone mapping
-// (`tone_mapping` property) or carries a Filament viewer `.json` effect
-// (colorGrading, bloom, fog, vignette, ssao, ssr, taa, dof), so it renders
-// through its own ThingFx::view with post-processing on.
+
 bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
                           std::vector<std::string>& told) {
   tmWord.clear();
@@ -332,8 +315,7 @@ bool doc_own_fx(Doc& d, int layer) {
       shown->second.shape->objects;
   const std::vector<std::string> steps = doc_fx_steps(d, layer);
   if (has_direct_mesh) {
-    // Direct 3D meshes deform in-place via mesh_points_deform; only non-points
-    // effects (pixel shaders or solid_is overrides) need an offscreen pass.
+    // Direct 3D meshes deform in-place; only non-points FX need offscreen passes.
     for (const std::string& w : steps)
       if (!points_is(w) && doc_fx_files({w})) return true;
   } else if (doc_fx_any_screen(d, layer)) {
@@ -342,9 +324,7 @@ bool doc_own_fx(Doc& d, int layer) {
   for (const int g : doc_each_groups_for(d, layer)) {
     if (doc_fx_any_screen(d, g)) return true;
   }
-  // A 3D solid or extruded layer placed in `2d` space renders in its own
-  // depth-tested offscreen pass and composites in strict timeline order so
-  // spinning 3D overlays never penetrate the 3D scene behind.
+  // Render 2d-space 3D layers offscreen so they composite in timeline order.
   if (shown != d.on_stage.shown.end() && shown->second.space == 2) {
     if (shown->second.solid || shown->second.shape) return true;
     if (shown->second.drawn && shown->second.drawn->boxed.z > 0.f &&
@@ -383,9 +363,7 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   for (const int g : doc_each_groups_for(d, layer)) collectFrom(g);
   return out;
 }
-// Returns the effective FX step list string for `layer` at `now` (including
-// `Each`-mode ancestor groups), matching `doc_layers_fx` identically so
-// `doc_layer_stands`/`doc_layer_shows` never rebuild the rack twice per frame.
+// Must match doc_layers_fx step list so rack is not rebuilt twice per frame.
 static std::string doc_fx_active_files(Doc& d, int layer, double now) {
   const std::vector<int> eachGroups = doc_each_groups_for(d, layer);
   const auto appendEach = [&](std::vector<std::string>& out) {
@@ -466,9 +444,7 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
 
 namespace {
 
-// Orders layer FX passes by the Reactive DAG's topological dependency order
-// (producers before consumers, cycle-safe), breaking ties deepest-first so a
-// group's children render before the group itself.
+// Order by DAG topological rank, breaking ties deepest-first for nested groups.
 std::vector<std::pair<int, int>> sort_layer_fx_order(Doc& d) {
   std::vector<std::pair<int, int>> order;
   for (const auto& [layer, e] : d.effects.layerFx) {
@@ -478,8 +454,6 @@ std::vector<std::pair<int, int>> sort_layer_fx_order(Doc& d) {
       ++deep;
     order.emplace_back(-deep, layer);
   }
-  // Order layer FX passes by the Reactive DAG's topological dependency order
-  // (producers before consumers, cycle-safe), breaking ties by depth.
   std::map<int, size_t> dagRank;
   for (size_t i = 0; i < d.dag_state.layer_fx_order.size(); ++i)
     dagRank[d.dag_state.layer_fx_order[i]] = i;
@@ -496,9 +470,7 @@ std::vector<std::pair<int, int>> sort_layer_fx_order(Doc& d) {
   return order;
 }
 
-// Per-object ColorGrading / tone_mapping on e.view. Outputs linear Rec.709
-// into st.shot so downstream WGSL effects and effected.mat (with toneKeep)
-// composite onto the stage without double tone mapping.
+// Output linear Rec.709 into st.shot so effected.mat avoids double tone mapping.
 void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
   std::string tmWord;
   std::vector<std::string> told;
@@ -520,44 +492,25 @@ void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
     if (e.gradedKey != key || !e.grading) {
       filament::ColorGrading* next =
           stage_build_linear_grading(s, effTm, told, hasJsonGrade);
-      e.view->setColorGrading(next);
-      if (e.grading) s.engine->destroy(e.grading);
+      stage_view_set_grading(e.view, next);
+      if (e.grading) stage_destroy_grading(s, e.grading);
       e.grading = next;
       e.gradedKey = key;
     }
-    e.view->setPostProcessingEnabled(true);
-    e.view->setAntiAliasing(filament::View::AntiAliasing::NONE);
-    filament::View::MultiSampleAntiAliasingOptions msaa{};
-    msaa.enabled = true;
-    msaa.sampleCount = 4;
-    e.view->setMultiSampleAntiAliasingOptions(msaa);
-    e.view->setAmbientOcclusionOptions(
-        s.view->getAmbientOcclusionOptions());
-    e.view->setScreenSpaceReflectionsOptions(
-        s.view->getScreenSpaceReflectionsOptions());
-    e.view->setBloomOptions({});
-    e.view->setFogOptions({});
-    e.view->setVignetteOptions({});
-    e.view->setTemporalAntiAliasingOptions({});
-    e.view->setDepthOfFieldOptions({});
-    stage_apply_view_json(e.view, told);
+    stage_view_configure_layer_post(s, e.view, true, told);
   } else {
-    e.view->setPostProcessingEnabled(false);
-    e.view->setAmbientOcclusionOptions({});
-    e.view->setScreenSpaceReflectionsOptions({});
+    stage_view_configure_layer_post(s, e.view, false, {});
     if (e.grading) {
-      e.view->setColorGrading(nullptr);
-      s.engine->destroy(e.grading);
+      stage_view_set_grading(e.view, nullptr);
+      stage_destroy_grading(s, e.grading);
       e.grading = nullptr;
       e.gradedKey.clear();
     }
   }
 }
 
-// Resolves any Three.js solid shape and stacked points deformers in the layer's fx list.
 void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
   e.solidFile.clear();
-  // Last solid shape in the fx list wins.
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w)) e.solidFile = w;
   const auto shownIt = d.on_stage.shown.find(layer);
@@ -569,9 +522,7 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
         shownIt->second.drawn->sheet &&
         shownIt->second.drawn->sheet->objects));
   e.pointsSteps = doc_points_steps(d, layer);
-  // A flat layer with points deformers and no solid uses the shelf's Plane.
-  // A 3D solid layer (or extruded 3D vector shape) deforms its own mesh
-  // directly in evaluate_layers.
+  // Flat layers with points deformers use Plane.js; 3D meshes deform in-place.
   if (e.solidFile.empty() && !e.pointsSteps.empty() && !has_direct_mesh) {
     std::string plane;
     for (const std::filesystem::path& folder : doc_folders("solids"))
@@ -580,7 +531,6 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
         plane = (folder / "Plane.js").generic_string();
     e.solidFile = plane;
   }
-  // Build the solid with current parameters; remove it if no longer named.
   if (const DocScript* sc =
           e.solidFile.empty() ? nullptr : doc_script_of(d, e.solidFile)) {
     e.parameters.clear(), e.words.clear();
@@ -613,7 +563,6 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
   } else if (e.solid)
     take_off(s, e.solid), delete e.solid, e.solid = nullptr,
                                           e.solidSaid.clear();
-  // Run stacked points deformers on e.solid (flat layers / solid_is).
   if (e.solid && !e.pointsSteps.empty()) {
     thing_fx_points(s, e);
   } else if (e.solid && e.points) {
@@ -621,12 +570,10 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
   }
 }
 
-// Per-parameter numeric lookup callback for GPU effects (locks Doc only when needed).
 ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
   return [&d, layer = layer, &e = e](
                                   const std::string& file,
                                   const std::string& name, double usual) {
-  // Fast lock-free paths using values cached once per frame in `s.aim`.
   if (name == "clip_time") return e.cachedClipTime;
   if (name == "clip_length") return e.cachedClipLength;
   if (name.rfind("layerRect_", 0) == 0) {
@@ -634,7 +581,6 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
     const size_t i = std::string("xyzw").find(name.back());
     return i < 4 ? e.cachedLayerRect[i] : 0.0;
   }
-  // Layer's box on the stage as shares, by last letter (xyzw).
   if (name.rfind("backdropBox_", 0) == 0) {
     const Stage& s = *d.stage;
     double work[4];
@@ -646,7 +592,6 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
                     : (e.box[3] - e.box[1]) / (work[3] - work[1]);
   }
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-  // Time-sampled AviUtl2 track lookup: "aviutl.track.<var>@<clipSec>".
   if (name.rfind("aviutl.track.", 0) == 0) {
     const size_t atPos = name.find('@', 13);
     if (atPos != std::string::npos) {
@@ -663,10 +608,8 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
       return doc_number(d, paramLayer, paramKey.c_str(), ctx, usual);
     }
   }
-  // An AviUtl2 script asking about the other layers.
   if (name.rfind("aviutl.", 0) == 0)
     return doc_aviutl_asked(d, layer, e.box, name, usual);
-  // Position on image, rotation, extent — relative to the effect's box.
   if (name == "origin_x" || name == "origin_y" || name == "turn" ||
       name == "extent") {
     double frame[8];
@@ -680,8 +623,6 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
       file.ends_with("am_directionalblur.wgsl") &&
       doc_word(d, layer, "fx").find("am_directionalblur.wgsl") ==
           std::string::npos) {
-    // Motion Blur: length and angle from the layer's movement while the
-    // shutter is open. Only when the effect is from the setting, not fx.
     double open = 0.0, was[8], is[8];
     bool moves = false;
     const double now = d.stage->now;
@@ -693,26 +634,21 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
     const math::double3 way = (doc_shown_at(d, layer, now + 0.5 * open)[3] -
                                doc_shown_at(d, layer, now - 0.5 * open)[3])
                                   .xyz;
-    // Project movement onto the image's axes for a standing layer.
     const double dx = e.world ? dot(way, e.square[0].xyz) * e.own[4]
                               : is[0] - was[0],
                  dy = e.world ? -dot(way, e.square[1].xyz) * e.own[4]
                               : is[1] - was[1];
-    // Angle points opposite to travel so blur trails behind the layer.
+    // Point opposite to travel so blur trails behind the layer.
     return name == "blurLength" ? ppp * std::hypot(dx, dy)
                                 : std::atan2(-dy, -dx) * 180.0 / M_PI;
   }
-  // `file` is the numbers_key() — either "id:path" or just "path".
-  // Extract the instance ID so the parameter is looked up under the
-  // instance-keyed name ("a1b2c3:js_blur_intensity") when present.
   const auto ownerIt = e.fxOwnerByFile.find(file);
   const int paramLayer =
       ownerIt != e.fxOwnerByFile.end() ? ownerIt->second : layer;
   const std::string srcPath = fx_entry_path(file);
   const std::string paramKey =
       doc_screen_parameter(srcPath, name, fx_entry_id(file));
-  // Select parameters are stored as words via doc_say (store.words), not as
-  // numeric keyframes (store.keys); map the chosen word back to its index.
+  // Select parameters are stored as words, not numeric keys.
   if (const std::string chosen = doc_word(d, paramLayer, paramKey.c_str());
       !chosen.empty()) {
     if (const DocScript* sc = doc_script_of(d, srcPath)) {
@@ -735,17 +671,15 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
 };
 }
 
-// Projects standing-layer transitions onto the exact region behind the
-// object's gizmo rectangle in `view_behind` clip space.
 void aim_layer_fx_backdrop_homography(Stage& s, ThingFx& e) {
   e.st.hasBackdropHomography = false;
   if (e.world && e.st.readsBehind) {
     const filament::Camera* cam =
-        s.view_behind ? &s.view_behind->getCamera() : s.camera;
+        s.view_behind ? stage_view_get_camera(s.view_behind) : s.camera;
     math::mat4 dstModel;
     if (cam && thing_fx_ortho_model(e, dstModel)) {
       const math::mat4 m =
-          cam->getProjectionMatrix() * cam->getViewMatrix() * dstModel;
+          stage_cam_proj(cam) * stage_cam_view(cam) * dstModel;
       e.st.backdropHomography[0] = (float)m[0][0];
       e.st.backdropHomography[1] = (float)m[1][0];
       e.st.backdropHomography[2] = (float)m[3][0];
@@ -763,8 +697,6 @@ void aim_layer_fx_backdrop_homography(Stage& s, ThingFx& e) {
   }
 }
 
-// Populates cached layerRect, clip timing, external effect mask homographies,
-// and flat-bypass state once under lock (after `e.camera` is aimed).
 bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
                              const FrameAimCache& aimCache) {
   bool hasExternalEffectMask = false;
@@ -783,9 +715,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
       if (ref > 0 && ref != layer) {
         const auto shIt = d.on_stage.shown.find(ref);
         const bool refHasFx = d.effects.layerFx.count(ref) > 0;
-        // Triangulated vector shapes & text (`Canvas2D::cut` with no
-        // texture) are rasterized directly through `e.camera` so circles,
-        // stars, paths, and text mask pixel-for-pixel.
+        // Rasterize textureless cut shapes directly through e.camera for crisp masks.
         if (!refHasFx && shIt != d.on_stage.shown.end() &&
             shIt->second.drawn && shIt->second.drawn->cut &&
             !shIt->second.drawn->texture && shIt->second.drawn->sheet &&
@@ -822,11 +752,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
     e.st.layerText = doc_word(d, layer, "kind") == "text"
                          ? doc_word(d, layer, "text")
                          : std::string();
-    // Flat 2D single-layer renderLayer bypass: when a standing flat
-    // Canvas2D layer has no 3D/lit/wear/cut/copy/emissive/scissor/mask-top
-    // modifiers, feed its straight-sRGB Canvas2D::texture directly into
-    // the effect chain, skipping Filament's 3D Renderer::render(v) and
-    // per-layer st.shot allocation.
+    // Bypass Filament 3D render for simple standing Canvas2D layers.
     e.flatBypass = false;
     e.flatTex = nullptr;
     const auto shownIt = d.on_stage.shown.find(layer);
@@ -855,7 +781,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
         doc_sheet_material(d, layer).empty() &&
         doc_word(d, layer, "fill") != "behind" &&
         doc_number(d, layer, "emissive", d.stage->now, 0) == 0.0 &&
-        e.look && e.look->getMaterial()->hasParameter("opacity")) {
+        stage_mi_has_param(e.look, "opacity")) {
       const DocShownLayer& sh = shownIt->second;
       if (sh.drawn && sh.drawn->texture && sh.drawn->sheet &&
           sh.drawn->sheet->pos.size() >= 4 && !sh.video && !sh.sketch &&
@@ -900,12 +826,8 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
   return hasExternalEffectMask;
 }
 
-// Computes static-layer cache eligibility/fingerprint, updates matte/sheet
-// textures, and sets sheet toneKeep for the composited output.
 void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
                                   bool hasExternalEffectMask) {
-  // Compute static-layer cache eligibility and base fingerprint under lock
-  // so `thing_effects_draw` can skip re-rendering unchanged layers safely.
   {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const auto found = d.on_stage.shown.find(layer);
@@ -919,8 +841,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
             if (t.persistent) return false;
           return true;
         });
-    // When object-local (`e.world`) and DAG reports Source + Effect nodes
-    // clean, allow static caching even while the layer's x/y is dragged.
+    // Allow static caching during x/y drags when local-space and DAG nodes are clean.
     const bool dagFxClean = !d.dag_state.dirty_sources.count(layer) &&
                             !d.dag_state.dirty_fx.count(layer);
     bool layerCacheable =
@@ -951,8 +872,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       if (e.solid) {
         e.workerMesh = e.solid;
         meshLayer = layer;
-      } else if (e.view && e.view->getScene()) {
-        filament::Scene* ownScene = e.view->getScene();
+      } else if (filament::Scene* ownScene = stage_view_get_scene(e.view)) {
         for (const auto& [cid, cfx] : d.effects.layerFx) {
           if (cfx.in == ownScene && cfx.solid) {
             e.workerMesh = cfx.solid;
@@ -1019,7 +939,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       }
       const math::mat4 worldAt = doc_shown_at(d, layer, d.stage->now);
       const math::mat4 relModel =
-          e.world ? (e.camera->getViewMatrix() * worldAt) : worldAt;
+          e.world ? (stage_cam_view(e.camera) * worldAt) : worldAt;
       mix(&relModel, sizeof(relModel));
       const double opacity =
           doc_number(d, layer, "opacity", d.stage->now, 1) *
@@ -1027,25 +947,23 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       mix(&opacity, sizeof(opacity));
       const std::string col = doc_word(d, layer, "color");
       mix(col.data(), col.size());
-      const math::mat4 proj = e.camera->getProjectionMatrix();
+      const math::mat4 proj = stage_cam_proj(e.camera);
       mix(&proj, sizeof(proj));
       if (!e.world) {
-        const math::mat4 model = e.camera->getModelMatrix();
+        const math::mat4 model = stage_cam_model(e.camera);
         mix(&model, sizeof(model));
       }
-      const float ap = e.camera->getAperture(),
-                  shutter = e.camera->getShutterSpeed(),
-                  sens = e.camera->getSensitivity();
+      float ap = 0.f, shutter = 0.f, sens = 0.f;
+      stage_cam_exposure(e.camera, &ap, &shutter, &sens);
       mix(&ap, sizeof(ap));
       mix(&shutter, sizeof(shutter));
       mix(&sens, sizeof(sens));
-      const filament::Viewport vp = e.view->getViewport();
+      const StageViewport vp = stage_view_viewport(e.view);
       mix(&vp, sizeof(vp));
       mix(e.st.files.data(), e.st.files.size());
       mix(e.st.frame, sizeof(e.st.frame));
       mix(e.st.own, sizeof(e.st.own));
       mix(&e.st.ground, sizeof(e.st.ground));
-      // Animated Filament ColorGrading / tone_mapping must invalidate the cache.
       mix(&e.ownGrading, sizeof(e.ownGrading));
       mix(e.gradedKey.data(), e.gradedKey.size());
       e.cacheBaseKey = h;
@@ -1055,21 +973,19 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
   }
   refresh_matte_picture(d, layer, thing_fx_seen(e.st));
   if (e.look) doc_bind_texture(e.look, "image", thing_fx_seen(e.st), !e.shell);
-  // Feed emissive to bloom (see evaluate_glow), keep offscreen unlit
-  // renderables linear (toneKeep = 0) so RGBA8 st.shot never clips, and
-  // apply stage toneKeep once on the composited sheet when appropriate.
+  // Keep offscreen unlit renderables linear (toneKeep=0) and apply toneKeep once on sheet.
   if (e.look) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    e.look->setParameter("glowing", (float)doc_number(d, layer, "emissive",
-                                                      d.stage->now, 0));
+    stage_param_float(e.look, "glowing",
+                      (float)doc_number(d, layer, "emissive", d.stage->now, 0));
     const auto shIt = d.on_stage.shown.find(layer);
     if (shIt != d.on_stage.shown.end()) {
       doc_material_instances(s, shIt->second, [](MaterialInstance* mi) {
-        if (mi && mi->getMaterial()->hasParameter("toneKeep"))
-          mi->setParameter("toneKeep", 0.f);
+        if (stage_mi_has_param(mi, "toneKeep"))
+          stage_param_float(mi, "toneKeep", 0.f);
       });
     }
-    if (e.look->getMaterial()->hasParameter("toneKeep")) {
+    if (stage_mi_has_param(e.look, "toneKeep")) {
       const bool lit3d =
           shIt != d.on_stage.shown.end() &&
           (shIt->second.solid || shIt->second.shape ||
@@ -1079,29 +995,23 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
                                                                       : 1.0;
       const bool wantPost =
           doc_number(d, layer, "post_process", d.stage->now, defPost) > 0.5;
-      e.look->setParameter(
-          "toneKeep",
+      stage_param_float(
+          e.look, "toneKeep",
           (wantPost && (e.ownGrading || !lit3d)) ? s.toneKeep : 0.f);
     }
   }
 }
 
-// Pre-frame aim pass: computes work box, bounded effect spill margins, camera
-// aim, backdrop/mask homographies, cache fingerprint, and composited sheet.
 void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
                   const FrameAimCache& aimCache) {
-  // The effect image covers the work box (see thing_fx_work).
   double work[4], box[4], seen[4];
   thing_fx_work(s, work);
   std::copy(work, work + 4, box);
   {
     std::lock_guard<std::recursive_timed_mutex> hold(
         d.lock);  // (asked while the picture is drawn)
-    // A group's image is the whole stage.
     const bool found = !doc_holds_fx(d, layer) &&
                        doc_seen_box(d, layer, d.stage->now, seen);
-    // 128-pixel margin around the visible box for effects that draw
-    // outside.
     if (found) {
       const double m = 128.0 / thing_fx_ppp(s);
       box[0] = std::max(work[0], seen[0] - m),
@@ -1109,13 +1019,11 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
       box[2] = std::min(work[2], seen[2] + m),
       box[3] = std::min(work[3], seen[3] + m);
     }
-    // Fall back to the whole work box if nothing is visible.
     if (box[2] - box[0] < 1 || box[3] - box[1] < 1)
       std::copy(work, work + 4, box);
     e.st.frame[0] = 0, e.st.frame[1] = 0, e.st.frame[2] = 1,
     e.st.frame[3] = 1;
     const bool shown = found && !e.shell && !e.st.wide;
-    // Frame = layer's visible box as shares of the stage.
     if (!e.shell && !e.st.wide) {
       e.st.frame[0] = (box[0] - work[0]) / (work[2] - work[0]),
       e.st.frame[1] = (box[1] - work[1]) / (work[3] - work[1]),
@@ -1129,7 +1037,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
       e.st.own[1] = (seen[1] - work[1]) / (work[3] - work[1]),
       e.st.own[2] = (seen[2] - seen[0]) / (work[2] - work[0]),
       e.st.own[3] = (seen[3] - seen[1]) / (work[3] - work[1]);
-    // AviUtl2 scripts use the whole stage as their frame.
     if (e.st.wide) {
       std::copy(found ? seen : box, (found ? seen : box) + 4,
                 e.st.thingSeen);
@@ -1137,19 +1044,15 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     }
   }
   if (!e.solidFile.empty()) return doc_layer_solid_aim(d, layer, e);
-  // Hide the sheet from the backdrop image (same as glass self-exclusion).
+  // Exclude sheet from backdrop capture.
   if (e.st.readsBehind) {
     s.backdropRead = true;
     for (const Stage::Renderable& made : s.renderables)
       if (made.of == e.sheet)
         stage_entity_set_layer_mask(s, made.thing, 0xFF, 0x02);
   }
-  // Batch-evaluate all GPU effect user parameters under one `d.lock` using
-  // precomputed keys (avoiding per-parameter mutex + path stem parsing) and
-  // compute the stack's exact bounded spill margin before aiming the view.
   {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    // -1 when transparent; parse solid hex from "col:RRGGBB|...".
     e.st.ground = -1;
     if (d.look.backdropIs.rfind("col:", 0) == 0) {
       const size_t sep = d.look.backdropIs.find('|', 4);
@@ -1166,8 +1069,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     bool anyFrame = false;
     double totalPadPx = 0.0;
     e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
-    // Evaluate per-step Composite controls first so steps clipped to the
-    // object's own alpha stay bounded to the object's gizmo rectangle.
     e.st.stepComposites.assign(e.st.rack.size(), StepComposite{});
     for (size_t si = 0; si < e.st.rack.size(); ++si) {
       const int stepOwner =
@@ -1257,13 +1158,10 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
       const bool autoSelf =
           !e.st.isAdjustmentLayer && (c.bgOpacity > 1e-4f || fx->fillsAlpha);
       const StepComposite::MaskMode effMask = c.resolvedMask(autoSelf);
-      // Unmasked background fills paint outside the object's tight box.
       if (c.bgOpacity > 1e-4f && effMask == StepComposite::MaskNone) {
         bounded = false;
         continue;
       }
-      // Steps clipped to the object's own alpha or transitions confined to
-      // the object's gizmo rectangle do not spill past the box.
       const bool clippedToSelf =
           effMask == StepComposite::MaskSelf && !c.maskInvert;
       const bool isTransition =
@@ -1291,9 +1189,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
         bounded = false;
       }
     }
-    // Pure pointwise chains whose steps all preserve input alpha end in
-    // `toLinear` (which zeroes every `a <= 0` pixel), so tight bounds are
-    // exact even for straight-alpha ISF color shaders.
+    // Pure pointwise chains end in toLinear which zeroes a<=0 pixels.
     const bool purePointwiseAlpha =
         baseBounded && !e.st.fx.empty() && bounded &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
@@ -1303,10 +1199,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     if (purePointwiseAlpha) bounded = true, totalPadPx = 0.0;
     e.st.boundPadPx = bounded ? totalPadPx : -1.0;
     e.st.anyHasFrameRect = anyFrame;
-    // Domain culling: skip all offscreen rendering & effect passes when the
-    // layer is invisible (opacity <= 0) or its bounded effect footprint
-    // lies completely outside the visible stage work box (unless used as
-    // matte or external effect mask).
     const bool isMatteSource = aimCache.maskSources.count(layer) > 0;
     bool cull = false;
     if (!isMatteSource && !e.shell && e.solidFile.empty() &&
@@ -1328,8 +1220,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
       }
     }
     e.culled = cull;
-    // Compile the 3 Jump-Flood SDF shaders ahead of beginFrame whenever an
-    // effect in the stack declares `// --sdf`.
+    // Prepare Jump-Flood SDF shaders before beginFrame.
     const bool needsSdf = std::any_of(
         e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
           return fx && std::find(fx->others.begin(), fx->others.end(),
@@ -1338,13 +1229,11 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     if (needsSdf && !cull) edge_prepare(s);
   }
   if (e.culled) {
-    // Hide the layer's result sheet so culled layers draw nothing even
-    // before their first on-screen frame.
     if (e.world && e.sheet)
       move(s, e.sheet,
            [](int, const mat4f&) { return mat4f::scaling(float3{0.f}); });
     else if (!e.world && e.look)
-      e.look->setParameter("place", mat4f::scaling(float3{0.f}));
+      stage_param_mat4(e.look, "place", mat4f::scaling(float3{0.f}));
     return;
   }
   if (e.world)
@@ -1358,7 +1247,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
   aim_layer_fx_cache_and_sheet(d, s, layer, e, hasExternalEffectMask);
 }
 
-// Resolves `// --picture@<name>` and `// --sdf` inputs.
 ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
   return [&d, layer = layer, &e = e](
                                     const std::string& file,
@@ -1407,7 +1295,6 @@ void doc_layers_fx(Doc& d) {
   std::shared_ptr<FrameAimCache> aimCache;
   if (!order.empty()) {
     aimCache = std::make_shared<FrameAimCache>();
-    // Precompute layer-below lookup and matte/effect-mask sources once per frame.
     s.aim.push_back([&d, aimCache] {
       std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
       aimCache->belowMap.clear();
@@ -1534,9 +1421,6 @@ void doc_layers_read(Doc& d,
     pending.passes.clear();
     pending.doc = nullptr;
   }
-  // Glass, blend-mode layers, and effects reading what lies behind (e.g.
-  // transitions defaulting `endImage` to the live backdrop) capture the scene
-  // behind them in stack order.
   const auto reads = [&](int layer) {
     const auto fxIt = d.effects.layerFx.find(layer);
     const bool fxBehind =
@@ -1545,7 +1429,6 @@ void doc_layers_read(Doc& d,
            doc_word(d, layer, "fill") == "behind" ||
            doc_sheet_material(d, layer) == "glass";
   };
-  // Release backdrops of layers that stopped reading or were removed.
   for (auto r = d.effects.reads.begin(); r != d.effects.reads.end();) {
     if (d.on_stage.shown.count(r->first) && reads(r->first)) {
       ++r;
@@ -1563,10 +1446,9 @@ void doc_layers_read(Doc& d,
     stage_destroy_texture(s, r->second.seen);
     if (hadSeen && r->second.seenWgpu) filament_sync_submit(s);
     if (s.dawn) s.dawn->release_texture(r->second.seenWgpu);
-    if (r->second.deep) s.engine->destroy(r->second.deep);
+    stage_destroy_texture(s, r->second.deep);
     r = d.effects.reads.erase(r);
   }
-  // Fast path when no layer reads a backdrop: emit topologically sorted passes once.
   if (std::none_of(laid.begin(), laid.end(),
                    [&](const auto& l) { return reads(l.first); })) {
     s.before.reserve(s.before.size() + passes.size());
@@ -1614,11 +1496,12 @@ void doc_layers_read(Doc& d,
           cutIt != d.on_stage.cuts.end() && cutIt->second.from > 0)
         layerStack.push_back(cutIt->second.from);
       if (const auto eIt = d.effects.layerFx.find(lid);
-          eIt != d.effects.layerFx.end() && eIt->second.view &&
-          eIt->second.view->getScene()) {
-        filament::Scene* const ownScene = eIt->second.view->getScene();
-        for (const auto& [cid, cfx] : d.effects.layerFx)
-          if (cid != lid && cfx.in == ownScene) layerStack.push_back(cid);
+          eIt != d.effects.layerFx.end()) {
+        if (filament::Scene* const ownScene =
+                stage_view_get_scene(eIt->second.view)) {
+          for (const auto& [cid, cfx] : d.effects.layerFx)
+            if (cid != lid && cfx.in == ownScene) layerStack.push_back(cid);
+        }
       }
     }
     std::sort(needed.begin(), needed.end());
@@ -1645,8 +1528,6 @@ void doc_layers_read(Doc& d,
     const int layer = laid[i].first;
     if (reads(layer)) {
       DocEffects::Read& r = d.effects.reads[layer];
-      // Sized to the view (desk in editor, comp on export). Already aimed by
-      // desk_lay; see thing_fx_work and backdropBox_.
       const uint32_t rw = s.desk.w ? s.desk.w : (uint32_t)s.w,
                      rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
       if (!r.seen || r.w != rw || r.h != rh) {
@@ -1655,23 +1536,22 @@ void doc_layers_read(Doc& d,
         stage_destroy_texture(s, r.seen);
         if (hadSeen && r.seenWgpu) filament_sync_submit(s);
         if (s.dawn) s.dawn->release_texture(r.seenWgpu);
-        if (r.deep) s.engine->destroy(r.deep), r.deep = nullptr;
+        stage_destroy_texture(s, r.deep);
         r.w = rw, r.h = rh;
         r.seenWgpu = s.dawn->create_texture(
             rw, rh, WGPUTextureFormat_RGBA16Float,
             WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
                 WGPUTextureUsage_CopySrc,
             "layer_backdrop");
-        r.seen = stage_import_texture(
-            s, r.seenWgpu, Texture::InternalFormat::RGBA16F,
-            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-        r.deep = Texture::Builder()
-                     .width(rw)
-                     .height(rh)
-                     .levels(1)
-                     .usage(Texture::Usage::DEPTH_ATTACHMENT)
-                     .format(Texture::InternalFormat::DEPTH24)
-                     .build(*s.engine);
+        r.seen = stage_tex_import_native(
+            s, rw, rh, 1, StageTexFormat::Rgba16f,
+            (uint32_t)StageTexUsage::ColorAttachment |
+                (uint32_t)StageTexUsage::Sampleable,
+            (intptr_t)r.seenWgpu);
+        if (r.seen) stage_register_wgpu(s, r.seen, r.seenWgpu);
+        r.deep = stage_tex_create_2d(
+            s, rw, rh, 1, StageTexFormat::Depth24,
+            (uint32_t)StageTexUsage::DepthAttachment);
         r.into = stage_make_rt(s, r.seen, r.deep);
       }
       const float way = doc_blend_way_sample(d, layer, s.now);
@@ -1687,21 +1567,22 @@ void doc_layers_read(Doc& d,
                               parts.begin() + (long)from[i], parts.end()),
                           into = r.into, rw, rh] {
         if (!s.view_behind) return;
-        auto& faces = s.engine->getRenderableManager();
         std::vector<uint8_t> masks;
-        for (utils::Entity e : over)
-          masks.push_back(faces.getLayerMask(faces.getInstance(e))),
-              faces.setLayerMask(faces.getInstance(e), 0xFF, 0x02);
-        RenderTarget* const was = s.view_behind->getRenderTarget();
-        const filament::Viewport wasVp = s.view_behind->getViewport();
-        s.view_behind->setRenderTarget(into);
-        s.view_behind->setViewport({0, 0, rw, rh});
+        masks.reserve(over.size());
+        for (utils::Entity e : over) {
+          masks.push_back(stage_entity_layer_mask(s, e));
+          stage_entity_set_layer_mask(s, e, 0xFF, 0x02);
+        }
+        RenderTarget* const was = stage_view_get_rt(s.view_behind);
+        const StageViewport wasVp = stage_view_viewport(s.view_behind);
+        stage_view_set_rt(s.view_behind, into);
+        stage_set_view_viewport(s.view_behind, {0, 0, rw, rh});
         filament_render_offscreen(s, s.view_behind);
         filament_sync_submit(s);
-        s.view_behind->setRenderTarget(was);
-        s.view_behind->setViewport(wasVp);
+        stage_view_set_rt(s.view_behind, was);
+        stage_set_view_viewport(s.view_behind, wasVp);
         for (size_t k = 0; k < over.size(); ++k)
-          faces.setLayerMask(faces.getInstance(over[k]), 0xFF, masks[k]);
+          stage_entity_set_layer_mask(s, over[k], 0xFF, masks[k]);
       });
     }
     emit_fx_for(layer);
@@ -1712,16 +1593,11 @@ void doc_layers_read(Doc& d,
   }
 }
 
-// -- per-layer effect parts --
-
-// Prepares a solid layer: draws square to its face, runs effects, maps to
-// solid.
 void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
   Stage& s = *d.stage;
   math::mat4 place;
   float2 half{0.5f};
   {
-    // Render callback runs mid-draw; lock first.
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     place = doc_place(d, layer, d.stage->now), doc_half(d, layer, &half);
     const double start = doc_number(d, layer, "start", 0, 0);
@@ -1732,14 +1608,13 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
   thing_fx_face(s, e, place, half);
   thing_fx_textures(s, e.st, e.view);
   refresh_matte_picture(d, layer, thing_fx_seen(e.st));
-  // Hide the layer's own sheet.
-  if (e.look) e.look->setParameter("place", mat4f::scaling(float3{0.f}));
+  if (e.look) stage_param_mat4(e.look, "place", mat4f::scaling(float3{0.f}));
   if (!e.solid || !e.solidLook) return;
   move(s, e.solid, [&](int, const mat4f&) { return mat4f(place); });
   doc_bind_texture(e.solidLook, "image", thing_fx_seen(e.st), true,
                    e.solidRepeat ? 1 : 0);
 }
-// Swaps the faces' materials to/from the effect image. No-op if already set.
+
 void doc_layer_shell(Doc& d, int layer, ThingFx& e, bool on) {
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
   const auto t = d.on_stage.shown.find(layer);
@@ -1758,9 +1633,8 @@ void doc_layer_shell(Doc& d, int layer, ThingFx& e, bool on) {
   });
   if (!on) e.looks.clear();
 }
-// How far the stage extends from a standing layer along its face axes, in layer
-// units. Rounded to 256-point steps so the image is reused across small moves.
-// Capped at 3× the stage's longer side for edge-on faces.
+
+// Quantize to 256pt steps to reuse textures across small moves; cap at 3x stage.
 void doc_fx_sides(Doc& d, const math::mat4& place, double seen, double* sides) {
   const math::double3 x = normalize(place[0].xyz),
                       y = normalize(place[1].xyz - dot(place[1].xyz, x) * x);
@@ -1783,13 +1657,12 @@ void doc_fx_sides(Doc& d, const math::mat4& place, double seen, double* sides) {
   for (int i = 0; i < 4; ++i)
     sides[i] = std::ceil(std::min(sides[i], most) / step) * step;
 }
-// Prepares a standing layer: reads placement under lock, sets up effect image.
+
 void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
   math::mat4 place;
   float2 half{0.5f};
   double seen = 0.0;
   {
-    // Render callback runs mid-draw; lock first.
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     place = doc_shown_at(d, layer, d.stage->now), doc_half(d, layer, &half);
     const math::double2 a = doc_seen(d, place[3].xyz),
@@ -1802,8 +1675,7 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
       if (e.st.boundPadPx <= 0.0) {
         std::fill(e.sides, e.sides + 4, 0.0);
       } else {
-        // Quantize spill margin to 64px steps so smoothly animating blur/glow
-        // radii keep stable texture dimensions without reallocations.
+        // Quantize spill margin to 64px steps to avoid reallocations while animating.
         const double padPx = std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0;
         const double padWorld = padPx / std::max(seen, 1.0);
         const double hx = half.x * length(place[0].xyz),
@@ -1821,13 +1693,13 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
   }
   thing_fx_stand(*d.stage, e, place, half, seen);
 }
-// Where the layer lies on its effect image. false if no frame.
+
 bool doc_fx_frame(Doc& d, int layer, const ThingFx& e, double* frame) {
   if (!e.world) return doc_frame(d, layer, d.stage->now, frame);
   std::copy(e.own, e.own + 4, frame), frame[4] = 0;
   return true;
 }
-// Draws a solid layer's effects; updates the solid from the image if needed.
+
 void doc_layer_solid(Doc& d, int layer, ThingFx& e,
                      const ScreenNumbers& numbers,
                      const ScreenTextures& textures) {
@@ -1844,10 +1716,7 @@ void doc_layer_solid(Doc& d, int layer, ThingFx& e,
   else if (moves)
     thing_fx_solid(s, e, true);
 }
-// AviUtl2 script queries about other layers (see aviutl_fx.h). Layers are in
-// stacking order, 1 = furthest back (doc_laid). Returns NaN for missing layers.
-// Names: aviutl.layer, aviutl.layer_max, aviutl.layerN[.prop][@seconds],
-// aviutl.groupN.
+
 double doc_aviutl_asked(Doc& d, int layer, const double* box,
                         const std::string& name, double usual) {
   const std::vector<int>& laid = doc_laid(d);
@@ -1859,9 +1728,7 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
     return std::isnan(layerOf(layer)) ? usual : layerOf(layer);
   if (name == "aviutl.layer_max")
     return (double)std::max<size_t>(1, laid.size());
-  // Time-sampled self transform delta relative to current frame so Motolii's
-  // outer layer transform is not double-applied while velocity/delay scripts
-  // (e.g. Auto Elastic, @TA_mim#Delay) observe exact motion curves.
+  // Return delta relative to current frame so outer layer transform is not double-applied.
   if (name.rfind("aviutl.self.", 0) == 0) {
     const size_t atPos = name.find('@', 12);
     if (atPos != std::string::npos) {
@@ -1871,7 +1738,8 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
       const double target =
           start + std::strtod(name.c_str() + atPos + 1, nullptr);
       const double ppp =
-          (double)d.stage->view->getViewport().width / std::max(1, d.stage->w);
+          (double)stage_view_viewport(d.stage->view).width /
+          std::max(1, d.stage->w);
       if (what == "x" || what == "y") {
         double fNow[8], fAt[8];
         if (!doc_frame(d, layer, now, fNow) ||
@@ -1950,7 +1818,8 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
   double frame[8];
   if (!doc_frame(d, other, now, frame)) return NAN;
   const double ppp =
-      (double)d.stage->view->getViewport().width / std::max(1, d.stage->w);
+      (double)stage_view_viewport(d.stage->view).width /
+      std::max(1, d.stage->w);
   if (what == "x") return (frame[0] - (box[0] + box[2]) / 2) * ppp;
   if (what == "y") return (frame[1] - (box[1] + box[3]) / 2) * ppp;
   if (what == "z" || what == "rx" || what == "ry" || what == "cx" ||
@@ -1962,29 +1831,28 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
   return NAN;
 }
 
-// Sets backdrop reading on every material that has a blendWay parameter.
 void doc_reading(Stage& s, DocShownLayer& t, float way, float behind,
                  Texture* picture) {
-  const Camera& eye = s.view->getCamera();
-  const mat4f seen = mat4f(eye.getProjectionMatrix() * eye.getViewMatrix());
+  const Camera* eye = stage_view_get_camera(s.view);
+  const mat4f seen = mat4f(stage_cam_proj(eye) * stage_cam_view(eye));
   doc_entities(s, t, [&](utils::Entity ent) {
     stage_entity_for_each_material(s, ent, [&](MaterialInstance* look) {
-      if (look && look->getMaterial()->hasParameter("blendWay")) {
-        look->setParameter("blendWay", way);
-        look->setParameter("behind", behind);
-        look->setParameter("behindEye", seen);
+      if (stage_mi_has_param(look, "blendWay")) {
+        stage_param_float(look, "blendWay", way);
+        stage_param_float(look, "behind", behind);
+        stage_param_mat4(look, "behindEye", seen);
         doc_bind_texture(look, "backdrop", picture);
       }
     });
   });
 }
-// doc_reading for a layer with effects: blend mode is applied after effects.
+
 void doc_sheet_reads(Doc& d, int layer, float way, Texture* picture) {
   const auto own = d.effects.layerFx.find(layer);
-  if (own == d.effects.layerFx.end() || !own->second.look ||
-      !own->second.look->getMaterial()->hasParameter("blendWay"))
+  if (own == d.effects.layerFx.end() ||
+      !stage_mi_has_param(own->second.look, "blendWay"))
     return;
-  own->second.look->setParameter("blendWay", way);
+  stage_param_float(own->second.look, "blendWay", way);
   doc_bind_texture(own->second.look, "backdrop", picture);
 }
 
