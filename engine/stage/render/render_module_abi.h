@@ -104,6 +104,7 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(filament_render_offscreen)                                                 \
   M(filament_sync_submit)                                                      \
   M(stage_run_pre_passes)                                                      \
+  M(stage_update_mattes)                                                       \
   M(stage_run_viz)                                                             \
   M(begins)                                                                    \
   M(textures_of)                                                               \

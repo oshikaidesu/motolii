@@ -719,5 +719,51 @@ TEST(VectorContinuous, TextUsedAsMatteDoesNotPanicAndCutsTarget) {
   close_stage(s);
 }
 
+TEST(VectorContinuous, MatteWorksOutsideBoxcamWhenViewedFromWorkingCamera) {
+  EngineCwdGuard cwd;
+  const std::string font = find_roboto_font();
+  ASSERT_FALSE(font.empty()) << "No test font found";
+
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+  filament::Renderer::ClearOptions transparentClear{};
+  transparentClear.clearColor = {0.f, 0.f, 0.f, 0.f};
+  transparentClear.clear = true;
+  s.renderer->setClearOptions(transparentClear);
+
+  // Place both target and matte text at x = +3.5 (well outside s.film's view).
+  const mat4f offStage = mat4f::translation(float3{3.5f, 0.f, 0.f});
+  Canvas2DFx bgFx;
+  Canvas2D* bg = flat(s, "box", 2.f, offStage, 1.8f, float3{1.f, 0.1f, 0.1f},
+                      nullptr, float4{0.f}, bgFx);
+  ASSERT_NE(bg, nullptr);
+  Canvas2DFx txFx;
+  txFx.ramp = {float4{1.f, 1.f, 1.f, 1.f}, float4{0.9f, 0.95f, 1.f, 1.f}};
+  Canvas2D* tx = type(s, "OUT", font.c_str(), "", offStage, 0.9f, float3{1.f},
+                      nullptr, float4{0.f}, 0.f, txFx);
+  ASSERT_NE(tx, nullptr);
+  stage_param_float(tx->look, "opacity", 0.f);
+  const int slot = matte(s, tx->sheet, {offStage}, tx->texture, false, 1.f);
+  ASSERT_GE(slot, 0);
+  ASSERT_TRUE(matted(s, bg->look, slot, /*inside=*/true, 0.f));
+
+  // Pull back the working camera (god_view) to frame x = +3.5 outside Boxcam.
+  filament::Camera* god = god_view(s, true);
+  ASSERT_NE(god, nullptr);
+  stage_cam_set_perspective(god, 30.0, (double)s.w / (double)s.h, 0.05, 100.0);
+  stage_cam_look_at(god, {3.5, 0.0, 6.0}, {3.5, 0.0, 0.0}, {0.0, 1.0, 0.0});
+
+  const auto pic = render_rgba(s);
+  EXPECT_EQ(count_bright_pixels(pic, 0, 0, 80, 80, s.w), 0);
+  EXPECT_GT(count_bright_pixels(pic, 140, 80, 500, 280, s.w), 1000);
+
+  unmatte_look(s, bg->look);
+  release_matte(s, slot);
+  canvas_off(s, tx);
+  canvas_off(s, bg);
+  close_stage(s);
+}
+
 }  // namespace
 }  // namespace motolii

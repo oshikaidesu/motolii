@@ -61,7 +61,8 @@ class _BlendPreviewState extends State<BlendPreview> {
     final params = {for (final p in widget.card.params) p.id: p};
     final blend = params['blend'];
     final opts = blend?.options ?? const [];
-    if (opts.isEmpty) return const SizedBox.shrink();
+    final hasClip = params.containsKey('clip');
+    if (opts.isEmpty && !hasClip) return const SizedBox.shrink();
     final blendId = InspectorKey.value('blend');
     final clipId = InspectorKey.value('clip');
     final clipMatteId = InspectorKey.value('clip_matte');
@@ -83,148 +84,149 @@ class _BlendPreviewState extends State<BlendPreview> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, box) {
-                  final h = BlendPreview.height, w = box.maxWidth;
-                  final actualI = (doc.get(blendId) ?? 0).round().clamp(
-                    0,
-                    opts.length - 1,
-                  );
-                  // The schematic box ends here; the mode-name trigger starts.
-                  final textLeft = 8.0 + h * 1.6 + 12.0;
+              if (opts.isNotEmpty)
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final h = BlendPreview.height, w = box.maxWidth;
+                    final actualI = (doc.get(blendId) ?? 0).round().clamp(
+                      0,
+                      opts.length - 1,
+                    );
+                    // The schematic box ends here; the mode-name trigger starts.
+                    final textLeft = 8.0 + h * 1.6 + 12.0;
 
-                  void scrub(double x) {
-                    // Wraps around so every mode is reachable by dragging.
-                    final raw = _fromI + ((x - _fromX) / 20).round();
-                    final n = ((raw % opts.length) + opts.length) % opts.length;
-                    if (n != (doc.get(blendId) ?? 0).round()) {
-                      doc.set(blendId, n.toDouble());
+                    void scrub(double x) {
+                      // Wraps around so every mode is reachable by dragging.
+                      final raw = _fromI + ((x - _fromX) / 20).round();
+                      final n =
+                          ((raw % opts.length) + opts.length) % opts.length;
+                      if (n != (doc.get(blendId) ?? 0).round()) {
+                        doc.set(blendId, n.toDouble());
+                      }
                     }
-                  }
 
-                  return SizedBox(
-                    width: w,
-                    height: h,
-                    child: Stack(
-                      children: [
-                        // Layer 1: schematic canvas. Scrubbing cycles modes.
-                        ValueListenableBuilder<int?>(
-                          valueListenable: _pending,
-                          builder: (_, pending, _) => Focus(
-                            focusNode: _focus,
-                            skipTraversal: true,
-                            onKeyEvent: (_, e) {
-                              if (e is KeyDownEvent &&
-                                  e.logicalKey == LogicalKeyboardKey.escape &&
-                                  _held) {
-                                _let(cancel: true);
-                                return KeyEventResult.handled;
-                              }
-                              return KeyEventResult.ignored;
-                            },
-                            child: Listener(
-                              onPointerDown: (e) {
-                                if (e.buttons != kPrimaryButton) return;
-                                if (e.localPosition.dx >= textLeft) return;
-                                _focus.requestFocus();
-                                _fromX = e.localPosition.dx;
-                                _fromI = actualI;
-                                _moved = false;
-                                _dragDoc = doc;
-                                doc.beginGesture();
-                                setState(() => _held = true);
-                              },
-                              onPointerMove: (e) {
-                                if (!_held) return;
-                                if ((e.localPosition.dx - _fromX).abs() >=
-                                    Gestures.dragSlop) {
-                                  _moved = true;
+                    return SizedBox(
+                      width: w,
+                      height: h,
+                      child: Stack(
+                        children: [
+                          // Layer 1: schematic canvas. Scrubbing cycles modes.
+                          ValueListenableBuilder<int?>(
+                            valueListenable: _pending,
+                            builder: (_, pending, _) => Focus(
+                              focusNode: _focus,
+                              skipTraversal: true,
+                              onKeyEvent: (_, e) {
+                                if (e is KeyDownEvent &&
+                                    e.logicalKey == LogicalKeyboardKey.escape &&
+                                    _held) {
+                                  _let(cancel: true);
+                                  return KeyEventResult.handled;
                                 }
-                                if (_moved) scrub(e.localPosition.dx);
+                                return KeyEventResult.ignored;
                               },
-                              onPointerUp: (_) => _let(),
-                              onPointerCancel: (_) => _let(cancel: true),
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeLeftRight,
-                                child: CustomPaint(
-                                  key: const ValueKey('blend-preview'),
-                                  size: Size(w, h),
-                                  painter: _BlendPaint(
-                                    word: opts[pending ?? actualI],
-                                    lit: _held || pending != null,
+                              child: Listener(
+                                onPointerDown: (e) {
+                                  if (e.buttons != kPrimaryButton) return;
+                                  if (e.localPosition.dx >= textLeft) return;
+                                  _focus.requestFocus();
+                                  _fromX = e.localPosition.dx;
+                                  _fromI = actualI;
+                                  _moved = false;
+                                  _dragDoc = doc;
+                                  doc.beginGesture();
+                                  setState(() => _held = true);
+                                },
+                                onPointerMove: (e) {
+                                  if (!_held) return;
+                                  if ((e.localPosition.dx - _fromX).abs() >=
+                                      Gestures.dragSlop) {
+                                    _moved = true;
+                                  }
+                                  if (_moved) scrub(e.localPosition.dx);
+                                },
+                                onPointerUp: (_) => _let(),
+                                onPointerCancel: (_) => _let(cancel: true),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.resizeLeftRight,
+                                  child: CustomPaint(
+                                    key: const ValueKey('blend-preview'),
+                                    size: Size(w, h),
+                                    painter: _BlendPaint(
+                                      word: opts[pending ?? actualI],
+                                      lit: _held || pending != null,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        // Layer 2: mode-name trigger with hover preview.
-                        Positioned(
-                          left: textLeft,
-                          top: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: ListSelect<int>(
-                            value: actualI,
-                            options: [
-                              for (final (i, word) in opts.indexed)
-                                (i, word.replaceAll('_', ' ')),
-                            ],
-                            itemHeight: 22,
-                            maxItems: 10,
-                            minWidth: 160,
-                            wider: textLeft,
-                            hover: _pending,
-                            onChanged: (i) => doc.set(blendId, i.toDouble()),
-                            builder: (_, st, _) => ValueListenableBuilder<int?>(
-                              valueListenable: _pending,
-                              builder: (_, pending, _) => Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: Shape.s(8),
-                                ),
-                                decoration: BoxDecoration(
-                                  color: st.isOpen || st.isHovered
-                                      ? Grey.g10
-                                      : null,
-                                  borderRadius: BorderRadius.only(
-                                    topRight: Shape.r(8),
-                                    bottomRight: Shape.r(8),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        opts[pending ?? actualI].replaceAll(
-                                          '_',
-                                          ' ',
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyles.name(
-                                          _held || pending != null
-                                              ? Grey.g95
-                                              : st.isOpen || st.isHovered
-                                              ? Grey.g91
-                                              : Grey.g76,
+                          // Layer 2: mode-name trigger with hover preview.
+                          Positioned(
+                            left: textLeft,
+                            top: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: ListSelect<int>(
+                              value: actualI,
+                              options: [
+                                for (final (i, word) in opts.indexed)
+                                  (i, word.replaceAll('_', ' ')),
+                              ],
+                              itemHeight: 22,
+                              maxItems: 10,
+                              minWidth: 160,
+                              wider: textLeft,
+                              hover: _pending,
+                              onChanged: (i) => doc.set(blendId, i.toDouble()),
+                              builder: (_, st, _) =>
+                                  ValueListenableBuilder<int?>(
+                                    valueListenable: _pending,
+                                    builder: (_, pending, _) => Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: Shape.s(8),
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: st.isOpen || st.isHovered
+                                            ? Grey.g10
+                                            : null,
+                                        borderRadius: BorderRadius.only(
+                                          topRight: Shape.r(8),
+                                          bottomRight: Shape.r(8),
                                         ),
                                       ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              opts[pending ?? actualI]
+                                                  .replaceAll('_', ' '),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyles.name(
+                                                _held || pending != null
+                                                    ? Grey.g95
+                                                    : st.isOpen || st.isHovered
+                                                    ? Grey.g91
+                                                    : Grey.g76,
+                                              ),
+                                            ),
+                                          ),
+                                          DisclosureTriangle(
+                                            open: true,
+                                            hot: st.isOpen,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    DisclosureTriangle(
-                                      open: true,
-                                      hot: st.isOpen,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                                  ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               if (clipped) _matteControls(doc, params),
             ],
           ),

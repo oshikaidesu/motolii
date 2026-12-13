@@ -205,7 +205,7 @@ void release_matte(Stage& s, int slot) {
   }
   if (m.frameTexture) s.engine->destroy(m.frameTexture);
   if (m.scene) s.engine->destroy(m.scene);
-  if (m.eye && m.eye != s.film && !m.eyeOwned.isNull()) {
+  if (m.eye && !m.eyeOwned.isNull()) {
     s.engine->destroyCameraComponent(m.eyeOwned);
     utils::EntityManager::get().destroy(m.eyeOwned);
   }
@@ -237,7 +237,7 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
   if (createdSlot) {
     Stage::Matte built{};
     uint32_t w = 2 * (uint32_t)s.w, h = 2 * (uint32_t)s.h;
-    built.eye = s.film;
+    built.eye = s.camera ? s.camera : s.film;
     built.onPlace = mat4f{};
     for (const Stage::Renderable& d : s.renderables) {
       if (!on || d.of != on) continue;
@@ -304,7 +304,7 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
     s.scene->remove(s.renderables[i].thing);
     to.scene->addEntity(s.renderables[i].thing);
     s.renderables[i].matte = true;
-    if (to.eye == s.film) continue;
+    if (to.on.isNull()) continue;
     s.renderables[i].place = inverse(to.onPlace) * s.renderables[i].place;
     tm.setParent(tm.getInstance(s.renderables[i].thing), tm.getInstance(to.on));
     tm.setTransform(tm.getInstance(s.renderables[i].thing),
@@ -429,6 +429,50 @@ void stage_run_pre_passes(Stage& s) {
   for (const auto& one : s.before) one();
 }
 
+void render_matte_views(Stage& s, bool standalone) {
+  if (!s.renderer || s.mattes.empty()) return;
+  const auto clearWas = s.renderer->getClearOptions();
+  filament::Renderer::ClearOptions matteClear{};
+  matteClear.clearColor = {0.f, 0.f, 0.f, 0.f};
+  matteClear.clear = true;
+  matteClear.discard = true;
+  s.renderer->setClearOptions(matteClear);
+  for (Stage::Matte& m : s.mattes) {
+    if (!m.scene || !m.view || !m.eye) continue;
+    if (standalone) {
+      if (s.continuousRasterize)
+        s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
+      filament_render_offscreen(s, m.view);
+    } else {
+      s.renderer->render(m.view);
+    }
+    if (m.soft && m.frameTexture) m.frameTexture->generateMipmaps(*s.engine);
+  }
+  s.renderer->setClearOptions(clearWas);
+}
+
+void stage_update_mattes(Stage& s, bool renderStandalone) {
+  if (!s.engine || s.mattes.empty()) return;
+  static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
+                                     "matteEye3"};
+  Camera* const activeCam = s.camera ? s.camera : s.film;
+  for (Stage::Matte& m : s.mattes) {
+    if (!m.scene || !m.view) continue;
+    if (m.on.isNull() && activeCam && m.eye != activeCam) {
+      m.eye = activeCam;
+      m.view->setCamera(activeCam);
+    }
+  }
+  for (const Stage::Cut& c : s.cuts) {
+    if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
+    const Camera* eye = s.mattes[(size_t)c.matte].eye;
+    if (!eye || !c.look) continue;
+    c.look->setParameter(
+        eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
+  }
+  if (renderStandalone) render_matte_views(s, true);
+}
+
 void stage_run_viz(Stage& s) {
   s.vizOut = nullptr;
   if (!s.vizOver && !s.vizLastly) return;
@@ -441,16 +485,8 @@ bool begins(Stage& s) {
   // Simulate missed causal feedback frames offscreen before aiming the target frame.
   if (s.causalRollup && !s.rollingUp) s.causalRollup();
   ++s.frameCount;
-  static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
-                                     "matteEye3"};
   for (const auto& one : s.aim) one();
-  for (const Stage::Cut& c : s.cuts) {
-    if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
-    const Camera* eye = s.mattes[(size_t)c.matte].eye;
-    if (!eye || !c.look) continue;
-    c.look->setParameter(
-        eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
-  }
+  stage_update_mattes(s, false);
   stage_run_pre_passes(s);
   for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
     if (tries >= 400) {
@@ -465,11 +501,7 @@ bool begins(Stage& s) {
 }
 
 void textures_of(Stage& s) {
-  for (Stage::Matte& m : s.mattes) {
-    if (!m.view) continue;
-    s.renderer->render(m.view);
-    if (m.soft) m.frameTexture->generateMipmaps(*s.engine);
-  }
+  render_matte_views(s, false);
   if (s.behindRead) {
     stage_fit_backdrop(s, s.film);
     s.renderer->render(s.view_behind);

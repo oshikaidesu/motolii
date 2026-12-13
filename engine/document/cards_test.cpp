@@ -1111,9 +1111,10 @@ TEST(Cards, LinkedGroupEachAppliesLocalTransformsOpacityAndEffects) {
   doc.Say("kind", "shape", 3);
   doc.Say("shape", "circle", 3);
 
-  // Group card exposes group_apply ("composite each") and group_links.
-  EXPECT_NE(doc_cards_of(*doc.d, 1).find("Group: group_apply group_links"),
-            std::string::npos);
+  // Group card exposes group_apply, group_mask, and group_links.
+  EXPECT_NE(
+      doc_cards_of(*doc.d, 1).find("Group: group_apply group_mask group_links"),
+      std::string::npos);
   EXPECT_EQ(doc_words(*doc.d, 1, "group_apply"), "composite each");
 
   // Validation rejects self-link and non-existent layer IDs.

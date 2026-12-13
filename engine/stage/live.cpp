@@ -742,6 +742,7 @@ void live_draw(Stage& s, Live* l) {
       const bool savedTranslucent = stage_view_translucent(s.view);
       desk_lay(s, true);
       stage_fit_backdrop(s, s.camera);
+      stage_update_mattes(s, true);
       if (s.scene && s.camera) {
         // Re-rasterize screen-space vector shapes/text against the widened desk
         // camera & viewport so artwork extending onto the pasteboard is not

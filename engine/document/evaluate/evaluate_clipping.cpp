@@ -1,11 +1,10 @@
+// Evaluates layer and group clipping masks (clip-to-below, group_mask, and crop).
 #include "document/evaluate/evaluate_clipping.h"
 
 #include <math/mat4.h>
-#include <math/vec4.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -15,7 +14,6 @@
 #include "document/edit/arrange.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/material.h"
-#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
 #include "media/video_layer.h"
@@ -25,283 +23,252 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
+namespace {
 
 using filament::MaterialInstance;
 using filament::Scene;
-using filament::math::float4;
 using filament::math::mat4f;
 
-namespace {
+bool is_null_group(Doc& d, int layer) {
+  return layer > 0 && doc_word(d, layer, "shape") == "null";
+}
 
-// Returns the top layer of each group made to mask, by the group's Null.
+bool is_descendant_of(Doc& d, int layer, int ancestor) {
+  for (int cur = layer, depth = 0; cur > 0 && ancestor > 0 && depth < 16; ++depth) {
+    const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
+    if (p <= 0 || p == cur) return false;
+    if (p == ancestor) return true;
+    cur = p;
+  }
+  return false;
+}
+
+bool is_clip_candidate(Doc& d, int layer) {
+  const auto it = d.on_stage.shown.find(layer);
+  if (it == d.on_stage.shown.end()) return false;
+  const DocShownLayer& t = it->second;
+  return t.in && !t.camera && !t.environment && t.light.isNull();
+}
+
 std::map<int, int> mask_group_tops(Doc& d, const std::vector<int>& lie) {
   std::map<int, int> tops;
-  for (int layer : lie)
-    if (const int g = (int)std::lround(doc_number(d, layer, "parent", 0, 0));
-        g > 0)
-      // The last layer laid in the group is its top.
-      if (const std::string& how = doc_word(d, g, "group_mask");
-          how == "mask" || how == "exclude")
-        tops[g] = layer;
+  for (int layer : lie) {
+    const int g = (int)std::lround(doc_number(d, layer, "parent", 0, 0));
+    if (g <= 0) continue;
+    const std::string& how = doc_word(d, g, "group_mask");
+    if (how == "mask" || how == "exclude") tops[g] = layer;
+  }
   return tops;
 }
 
-// Stops a material from being cut. With `there` true the material still
-// exists, so it is also told to stop using its matte. A material that was
-// made again is gone.
+// Nearest preceding layer/group in `lie` that is not a descendant of `layer`.
+std::map<int, int> compute_before_map(Doc& d, const std::vector<int>& lie) {
+  std::map<int, int> beforeOf;
+  for (size_t i = 0; i < lie.size(); ++i) {
+    for (size_t j = i; j-- > 0;) {
+      if (is_clip_candidate(d, lie[j]) && !is_descendant_of(d, lie[j], lie[i])) {
+        beforeOf[lie[i]] = lie[j];
+        break;
+      }
+    }
+  }
+  return beforeOf;
+}
+
+struct MatteSource {
+  int layer = 0;
+  const Canvas2D* drawn = nullptr;
+  filament::Texture* tex = nullptr;
+};
+
+// Expands a single layer or a null group into all active matte-drawable shapes.
+std::vector<MatteSource> collect_matte_sources(Doc& d, Stage& s, int by,
+                                               const std::vector<int>& lie) {
+  std::vector<MatteSource> out;
+  if (by <= 0) return out;
+  auto pushIf = [&](int id) {
+    const auto it = d.on_stage.shown.find(id);
+    if (it == d.on_stage.shown.end() || !it->second.in || !it->second.drawn ||
+        !it->second.drawn->sheet)
+      return;
+    const auto fx = d.effects.layerFx.find(id);
+    filament::Texture* tex =
+        fx != d.effects.layerFx.end() ? thing_fx_seen(fx->second.st) : nullptr;
+    if (!tex) tex = it->second.drawn->texture ? it->second.drawn->texture : white_point(s);
+    out.push_back({id, it->second.drawn, tex});
+  };
+  if (!is_null_group(d, by)) {
+    pushIf(by);
+  } else {
+    for (int id : lie)
+      if (id != by && !is_null_group(d, id) && is_descendant_of(d, id, by)) pushIf(id);
+  }
+  return out;
+}
+
 void unmatte(Stage& s, MaterialInstance* look, bool there) {
   if (!look) return;
-  if (there)
-    unmatte_look(s, look);
-  else
-    std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
+  if (there) unmatte_look(s, look);
+  else std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
 }
 
-// Clears the shapes doc_unshape made that live in the matte's own scene, so a
-// new matte can take its place. The matte index must be >= 0.
-void drop_matte_shapes(Stage& s, int matte) {
-  if (matte < 0 || matte >= (int)s.mattes.size()) return;
-  Scene* sc = s.mattes[(size_t)matte].scene;
-  if (!sc) return;
-  doc_unshape(s, [sc](const Stage::Renderable& made) {
-    return stage_scene_has(sc, made.thing);
-  });
+void drop_matte_shapes(Stage& s, int slot) {
+  if (slot < 0 || slot >= (int)s.mattes.size()) return;
+  if (Scene* sc = s.mattes[(size_t)slot].scene)
+    doc_unshape(s, [sc](const Stage::Renderable& r) { return stage_scene_has(sc, r.thing); });
 }
 
-// Releases the matte of a layer that is no longer cut: clears the matte's own
-// shapes, frees the matte slot (scene, view, offscreen texture, and any camera
-// the matte made for itself), and leaves the cut record pointing at no slot.
-// A later re-cut allocates a fresh slot, reusing the one just freed.
-void matte_released(Stage& s, DocOnStage::Cut& cut, MaterialInstance* own) {
-  if (cut.look == own && own)
-    unmatte_look(s, own);
-  else
-    std::erase_if(s.cuts,
-                  [&](const Stage::Cut& c) { return c.look == cut.look; });
-  drop_matte_shapes(s, cut.matte);
-  release_matte(s, cut.matte);
-  cut.look = nullptr, cut.from = 0, cut.by = nullptr, cut.matte = -1;
+struct ClipSpec {
+  int by = 0;
+  double invert = 0.0, feather = 0.0;
+  std::string matteMode;
+  bool active = false, isMaskSelf = false;
+};
+
+// Walks self -> ancestors so `clip = 1` on a layer/group and `group_mask` share one path.
+ClipSpec resolve_clip(Doc& d, int layer, const std::map<int, int>& tops,
+                      const std::map<int, int>& beforeOf, double now) {
+  ClipSpec spec{};
+  for (int cur = layer, depth = 0; cur > 0 && depth < 16; ++depth) {
+    if (doc_number(d, cur, "clip", now, 0) > 0.5) {
+      if (const auto it = beforeOf.find(cur); it != beforeOf.end()) {
+        spec.by = it->second;
+        spec.invert = doc_number(d, cur, "clip_invert", now, 0);
+        spec.feather = doc_number(d, cur, "clip_feather", now, 0);
+        spec.matteMode = doc_word(d, cur, "clip_matte");
+        spec.active = spec.by > 0;
+        return spec;
+      }
+    }
+    const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
+    if (p <= 0 || p == cur) break;
+    if (const auto it = tops.find(p); it != tops.end()) {
+      if (it->second == cur) return spec.isMaskSelf = true, spec;
+      spec.by = it->second;
+      spec.invert = doc_word(d, p, "group_mask") == "exclude" ? 1.0 : 0.0;
+      const std::string ownMatte = doc_word(d, layer, "clip_matte");
+      spec.matteMode = !ownMatte.empty() ? ownMatte : doc_word(d, p, "clip_matte");
+      const double ownF = doc_number(d, layer, "clip_feather", now, 0);
+      spec.feather = ownF > 0.0 ? ownF : doc_number(d, p, "clip_feather", now, 0);
+      spec.active = spec.by > 0;
+      return spec;
+    }
+    cur = p;
+  }
+  return spec;
 }
 
-// Cuts a layer by the image of the layer `by` when that layer clips it and is a
-// flat layer, and stops cutting it that way when not. Returns true when the
-// layer is cut by that image, and false when a scissor rectangle is to clip it.
-bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
-                  double invert, const std::string& matteMode, double now) {
+bool layer_matted(Doc& d, int layer, DocShownLayer& t, const ClipSpec& spec,
+                  const std::vector<int>& lie, double now) {
   Stage& s = *d.stage;
-  // When the clipping layer is a flat layer drawn by ThorVG, the layer is cut
-  // by that layer's own image, like an After Effects alpha matte. Otherwise
-  // it is cut by the upright box of what the clipping layer covers.
-  const DocShownLayer* const a = clipped ? &d.on_stage.shown[by] : nullptr;
-  const bool shaped =
-      a && a->drawn && (t.drawn || t.video || t.look || t.solid);
+  const auto sources =
+      spec.active ? collect_matte_sources(d, s, spec.by, lie) : std::vector<MatteSource>{};
+  const bool shaped = !sources.empty() && (t.drawn || t.video || t.look || t.solid);
   DocOnStage::Cut& cut = d.on_stage.cuts[layer];
-  MaterialInstance* const base = t.video   ? t.video->look
-                                 : t.drawn ? t.drawn->look
-                                           : t.look;
-  // With effects of its own, the sheet they made is cut after them, as After
-  // Effects cuts a layer by its matte once its effects are applied.
+  MaterialInstance* const base = t.video ? t.video->look : t.drawn ? t.drawn->look : t.look;
   const auto fx = d.effects.layerFx.find(layer);
   MaterialInstance* const own =
-      fx != d.effects.layerFx.end() && fx->second.look && !fx->second.solid
-          ? fx->second.look
-          : base;
-  // A key describing how the layer is cut. It is set only for a layer that is
-  // cut.
-  const double feather = doc_number(d, layer, "clip_feather", now, 0);
-  const std::string how =
-      shaped
-          ? matteMode + " " + std::to_string(invert) + " " +
-                std::to_string(feather)
-          : std::string();
-  // The matte cuts by the post-effect image of the source layer when it has
-  // effects, so that blurs, glows and other effects on the matte shape are
-  // honoured. Without effects the base texture is used as before.
-  const auto fx_by = d.effects.layerFx.find(by);
-  // pic is only used when `shaped` is true (a && a->drawn), so guard here to
-  // avoid dereferencing null a when clipped is false. thing_fx_seen can also
-  // return null when the effect has not rendered yet, so fall back to the base
-  // texture in that case.
-  filament::Texture* const pic = [&]() -> filament::Texture* {
-    if (!a || !a->drawn) return nullptr;
-    if (fx_by != d.effects.layerFx.end()) {
-      filament::Texture* t = thing_fx_seen(fx_by->second.st);
-      return t ? t : (a->drawn->texture ? a->drawn->texture : white_point(s));
-    }
-    return a->drawn->texture ? a->drawn->texture : white_point(s);
-  }();
-  // When the clipping layer, the way of cutting, or the matte texture changed,
-  // the matte takes the shape of that layer's image, at that layer's place.
-  if (shaped && (cut.from != by || cut.by != a->drawn || cut.how != how ||
-                 cut.tex != pic)) {
-    // For solid, all material instances were matted; clear them all first.
+      fx != d.effects.layerFx.end() && fx->second.look && !fx->second.solid ? fx->second.look
+                                                                            : base;
+  std::string key;
+  if (shaped) {
+    key = spec.matteMode + "|" + std::to_string(spec.invert) + "|" + std::to_string(spec.feather);
+    for (const MatteSource& src : sources)
+      key += "|" + std::to_string(src.layer) + ":" +
+             std::to_string(reinterpret_cast<uintptr_t>(src.drawn)) + ":" +
+             std::to_string(reinterpret_cast<uintptr_t>(src.tex));
+  }
+  if (shaped && (cut.from != spec.by || cut.how != key || cut.matte < 0)) {
     if (t.solid && cut.look) {
-      doc_material_instances(
-          s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
+      doc_material_instances(s, t, [&](MaterialInstance* mi) { unmatte(s, mi, true); });
       cut.look = nullptr;
     }
-    // Release what cut the material before.
     unmatte(s, cut.look, cut.look == base || cut.look == own);
     if (cut.matte >= 0) drop_matte_shapes(s, cut.matte);
-    cut.matte = matte(s, a->drawn->sheet, {mat4f(doc_place(d, by, now))}, pic,
-                      matteMode == "luma", 1.f, cut.matte);
-    cut.from = by, cut.by = a->drawn, cut.tex = pic, cut.look = nullptr,
-    cut.how = how;
-  } else if (shaped && cut.matte >= 0 &&
-             cut.matte < (int)s.mattes.size() && s.mattes[(size_t)cut.matte].scene) {
-    // Keep animated mask/clipPath layers synchronized with the matte scene.
+    int slot = cut.matte;
+    for (const MatteSource& src : sources)
+      slot = matte(s, src.drawn->sheet, {mat4f(doc_place(d, src.layer, now))}, src.tex,
+                   spec.matteMode == "luma", 1.f, slot);
+    cut = {slot, spec.by, sources[0].drawn, sources[0].tex, nullptr, key};
+  } else if (shaped && cut.matte >= 0 && cut.matte < (int)s.mattes.size() &&
+             s.mattes[(size_t)cut.matte].scene) {
     Scene* sc = s.mattes[(size_t)cut.matte].scene;
-    const mat4f placeBy = mat4f(doc_place(d, by, now));
+    size_t k = 0;
     for (Stage::Renderable& r : s.renderables) {
-      if (r.matte && stage_scene_has(sc, r.thing)) {
-        r.place = placeBy;
-        doc_set_entity_transform(s, r.thing, placeBy);
-      }
+      if (!r.matte || !stage_scene_has(sc, r.thing) || k >= sources.size()) continue;
+      r.place = mat4f(doc_place(d, sources[k++].layer, now));
+      doc_set_entity_transform(s, r.thing, r.place);
     }
   }
-  if (shaped && cut.look != own && own && cut.matte >= 0) {
-    // The material was made again, or its effects came or went. Release what
-    // was cut before.
-    unmatte(s, cut.look, false);
-    unmatte(s, base, base && base != own),
-        unmatte(s, t.drawn ? t.drawn->edgeLook : nullptr, own != base);
-    matted(s, own, cut.matte, invert < 0.5, (float)feather),
-        cut.look = own;
-    // The edge material is cut too.
-    if (own == base && t.drawn && t.drawn->edgeLook)
-      matted(s, t.drawn->edgeLook, cut.matte, invert < 0.5, (float)feather);
-  }
-  if (shaped && t.solid && !own && cut.matte >= 0) {
-    // Find the first material instance as a tracking sentinel.
-    MaterialInstance* first = nullptr;
-    doc_material_instances(s, t, [&](MaterialInstance* mi) {
-      if (!first) first = mi;
-    });
-    if (cut.look != first) {
-      // Solid was (re)created since the matte was last applied; re-apply to
-      // all.
-      doc_material_instances(
-          s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
-      doc_material_instances(s, t, [&](MaterialInstance* look) {
-        matted(s, look, cut.matte, invert < 0.5, (float)feather);
-      });
-      cut.look = first;
-    }
-  }
-  if (!shaped && cut.look) {
-    if (t.solid && !own) {
-      doc_material_instances(
-          s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
-      if (cut.matte >= 0) {
-        drop_matte_shapes(s, cut.matte);
-        release_matte(s, cut.matte);
+  if (shaped && cut.matte >= 0) {
+    const bool inside = spec.invert < 0.5;
+    if (own && cut.look != own) {
+      unmatte(s, cut.look, false);
+      unmatte(s, base, base && base != own);
+      unmatte(s, t.drawn ? t.drawn->edgeLook : nullptr, own != base);
+      matted(s, own, cut.matte, inside, (float)spec.feather);
+      if (own == base && t.drawn && t.drawn->edgeLook)
+        matted(s, t.drawn->edgeLook, cut.matte, inside, (float)spec.feather);
+      cut.look = own;
+    } else if (t.solid && !own) {
+      MaterialInstance* first = nullptr;
+      doc_material_instances(s, t, [&](MaterialInstance* mi) { if (!first) first = mi; });
+      if (cut.look != first) {
+        doc_material_instances(s, t, [&](MaterialInstance* mi) { unmatte(s, mi, true); });
+        doc_material_instances(s, t, [&](MaterialInstance* mi) {
+          matted(s, mi, cut.matte, inside, (float)spec.feather);
+        });
+        cut.look = first;
       }
-      cut.look = nullptr, cut.from = 0, cut.by = nullptr, cut.matte = -1;
-    } else {
-      if (t.solid) {
-        doc_material_instances(
-            s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
-      }
-      matte_released(s, cut, own);
     }
+  } else if (!shaped && (cut.look || cut.matte >= 0)) {
+    if (t.solid) doc_material_instances(s, t, [&](MaterialInstance* mi) { unmatte(s, mi, true); });
+    unmatte(s, cut.look, cut.look == own && own);
+    drop_matte_shapes(s, cut.matte);
+    release_matte(s, cut.matte);
+    cut = DocOnStage::Cut{};
   }
   return shaped;
 }
 
-// Clips a layer to `box`, the upright rectangle its clipping layer covers, with
-// Filament's scissor, or stops clipping it. A layer cut by an image (`shaped`)
-// needs no scissor.
-void layer_scissored(Stage& s, DocShownLayer& t, bool shaped, bool clipped,
-                     const double* box) {
-  const auto drop_scissor = [&](MaterialInstance* look) {
-    std::erase_if(
-        s.scissors,
-        [look](const Stage::Scissor& sc) { return sc.look == look; });
-    stage_mi_unset_scissor(look);
+void layer_scissored(Stage& s, DocShownLayer& t, bool shaped, bool clipped, const double* box) {
+  auto drop = [&](MaterialInstance* mi) {
+    std::erase_if(s.scissors, [mi](const Stage::Scissor& sc) { return sc.look == mi; });
+    stage_mi_unset_scissor(mi);
   };
   if (shaped) {
-    if (t.clipped)
-      doc_material_instances(s, t, drop_scissor), t.clipped = false;
-  } else if (clipped || t.clipped) {
-    doc_material_instances(s, t, [&](MaterialInstance* look) {
-      if (clipped) {
-        auto it = std::find_if(
-            s.scissors.begin(), s.scissors.end(),
-            [look](const Stage::Scissor& sc) { return sc.look == look; });
-        if (it == s.scissors.end()) {
-          Stage::Scissor sc;
-          sc.look = look;
-          for (int i = 0; i < 4; ++i) sc.box[i] = box[i];
-          s.scissors.push_back(sc);
-        } else {
-          for (int i = 0; i < 4; ++i) it->box[i] = box[i];
-        }
-        apply_scissor(s, look, box, false);
-      } else {
-        drop_scissor(look);
-      }
-    });
-    t.clipped = clipped;
+    if (t.clipped) doc_material_instances(s, t, drop), t.clipped = false;
+    return;
   }
+  if (!clipped && !t.clipped) return;
+  doc_material_instances(s, t, [&](MaterialInstance* mi) {
+    if (!clipped) return drop(mi);
+    auto it = std::find_if(s.scissors.begin(), s.scissors.end(),
+                           [mi](const Stage::Scissor& sc) { return sc.look == mi; });
+    Stage::Scissor& sc = it == s.scissors.end() ? s.scissors.emplace_back() : *it;
+    sc.look = mi;
+    for (int i = 0; i < 4; ++i) sc.box[i] = box[i];
+    apply_scissor(s, mi, box, false);
+  });
+  t.clipped = clipped;
 }
 
-// Clips one layer by the top of its mask group, or by `before`, the layer
-// shown before it.
-void layer_clipped(Doc& d, int layer, DocShownLayer& t,
-                   const std::map<int, int>& tops, int before, double now) {
-  double box[4] = {0, 0, 0, 0};
-  // Walk up the parent chain so nested groups inside a mask group are also
-  // clipped by the mask group's top layer (without clipping the mask itself).
-  int maskGroup = 0;
-  int maskTop = 0;
-  bool isMaskSelf = false;
-  for (int cur = layer, depth = 0; cur > 0 && depth < 16; ++depth) {
-    const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
-    if (p <= 0 || p == cur) break;
-    const auto it = tops.find(p);
-    if (it != tops.end()) {
-      if (it->second == cur) {
-        isMaskSelf = (cur == layer);
-        break;
-      }
-      maskGroup = p;
-      maskTop = it->second;
-      break;
-    }
-    cur = p;
+void layer_clipped(Doc& d, int layer, DocShownLayer& t, const std::map<int, int>& tops,
+                   const std::map<int, int>& beforeOf, const std::vector<int>& lie, double now) {
+  if (t.in) {
+    for (const char* k : {"clip", "clip_matte", "clip_invert", "clip_feather"})
+      doc_note_used(d.build_track, layer, k);
   }
-  const bool grouped = maskGroup > 0 && maskTop > 0 && !isMaskSelf;
-  // The group's top is only a shape and is not seen
-  if (isMaskSelf) {
-    if (MaterialInstance* look = t.video   ? t.video->look
-                                 : t.drawn ? t.drawn->look
-                                           : nullptr)
+  if (is_null_group(d, layer)) return;
+  const ClipSpec spec = t.in ? resolve_clip(d, layer, tops, beforeOf, now) : ClipSpec{};
+  if (spec.isMaskSelf) {
+    if (MaterialInstance* look = t.video ? t.video->look : t.drawn ? t.drawn->look : nullptr)
       stage_param_float(look, "opacity", 0.f);
-    if (t.drawn && t.drawn->edgeLook)
-      stage_param_float(t.drawn->edgeLook, "opacity", 0.f);
+    if (t.drawn && t.drawn->edgeLook) stage_param_float(t.drawn->edgeLook, "opacity", 0.f);
   }
-  const int by = grouped ? maskTop : before;
-  const double invert =
-      grouped ? (doc_word(d, maskGroup, "group_mask") == "exclude" ? 1.0 : 0.0)
-              : doc_number(d, layer, "clip_invert", now, 0);
-  const std::string ownMatte = doc_word(d, layer, "clip_matte");
-  const std::string matteMode =
-      !ownMatte.empty()
-          ? ownMatte
-          : (grouped ? doc_word(d, maskGroup, "clip_matte") : std::string());
-  const bool clipped = t.in && by &&
-                       (grouped || doc_number(d, layer, "clip", now, 0) > 0.5) &&
-                       doc_covers(d, by, now, box);
-  // Keep clip_feather available on the Blending card alongside clip/matte.
-  if (t.in) doc_note_used(d.build_track, layer, "clip_feather");
-  const bool shaped =
-      layer_matted(d, layer, t, by, clipped, invert, matteMode, now);
-  // Crop: cut the layer in from each side, as a share of its own upright box.
-  // A photo bakes its crop into the rectangle its file fills (t.cropPath), so
-  // it is not cut again here. When both clipped and cropped, intersect unless
-  // an image/alpha matte (`shaped`) already handles the mask, in which case
-  // keep the crop scissor intact.
-  double crop[4];
+  const bool shaped = layer_matted(d, layer, t, spec, lie, now);
+  double box[4] = {0, 0, 0, 0}, crop[4] = {0, 0, 0, 0};
+  const bool scissored = spec.active && !shaped && doc_covers(d, spec.by, now, box);
   bool cropped = false;
   if (!t.cropPath) {
     const double cl = doc_number(d, layer, "crop_left", now, 0),
@@ -309,50 +276,36 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
                  cr = doc_number(d, layer, "crop_right", now, 0),
                  cb = doc_number(d, layer, "crop_bottom", now, 0);
     if (cl + ct + cr + cb > 0 && doc_covers(d, layer, now, crop)) {
-      crop[0] += cl * crop[2];
-      crop[1] += ct * crop[3];
+      crop[0] += cl * crop[2], crop[1] += ct * crop[3];
       crop[2] = std::max(0.0, crop[2] * (1 - cl - cr));
       crop[3] = std::max(0.0, crop[3] * (1 - ct - cb));
       cropped = true;
     }
   }
-  if (cropped && clipped && !shaped) {
-    const double right = std::min(box[0] + box[2], crop[0] + crop[2]),
-                 low = std::min(box[1] + box[3], crop[1] + crop[3]);
-    box[0] = std::max(box[0], crop[0]);
-    box[1] = std::max(box[1], crop[1]);
-    box[2] = std::max(0.0, right - box[0]);
-    box[3] = std::max(0.0, low - box[1]);
+  if (cropped && scissored) {
+    const double r = std::min(box[0] + box[2], crop[0] + crop[2]),
+                 b = std::min(box[1] + box[3], crop[1] + crop[3]);
+    box[0] = std::max(box[0], crop[0]), box[1] = std::max(box[1], crop[1]);
+    box[2] = std::max(0.0, r - box[0]), box[3] = std::max(0.0, b - box[1]);
   } else if (cropped) {
-    box[0] = crop[0], box[1] = crop[1], box[2] = crop[2], box[3] = crop[3];
+    for (int i = 0; i < 4; ++i) box[i] = crop[i];
   }
-  layer_scissored(*d.stage, t, shaped && !cropped, clipped || cropped, box);
+  layer_scissored(*d.stage, t, shaped && !cropped, scissored || cropped, box);
 }
 
 }  // namespace
 
-// A clipped layer is seen only inside the frame of the layer before it. This
-// uses Filament's scissor on the layer's materials, set to the rectangle that
-// the previous layer covers now. When that layer is turned or leaning, the
-// rectangle is the upright box around it.
-// A group made to mask, through its Null's group_mask
-// Group and Mask and Group and Exclude, works the same way. Its top layer is
-// the shape and is not seen itself. The other layers in the group are seen
-// inside it, or outside it to exclude.
 void evaluate_clipping(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
-  const double now = evaluation.now;
-  const std::vector<int>& lie = evaluation.lie;
-  const std::map<int, int> tops = mask_group_tops(d, lie);
-  int before = 0;
-  for (int layer : lie) {
+  const auto tops = mask_group_tops(d, evaluation.lie);
+  const auto beforeOf = compute_before_map(d, evaluation.lie);
+  for (int layer : evaluation.lie) {
     const auto found = d.on_stage.shown.find(layer);
     if (found == d.on_stage.shown.end()) continue;
     DocShownLayer& t = found->second;
     if (t.camera || t.environment || !t.light.isNull()) continue;
     DocBuildTrackScope used_track(d.build_track, layer, nullptr, &t.used);
-    layer_clipped(d, layer, t, tops, before, now);
-    if (t.in) before = layer;
+    layer_clipped(d, layer, t, tops, beforeOf, evaluation.lie, evaluation.now);
   }
 }
 

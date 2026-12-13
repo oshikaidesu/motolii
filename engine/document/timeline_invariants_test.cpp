@@ -32,6 +32,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/kinds.h"
 #include "document/marks.h"
+#include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 
@@ -1286,6 +1287,85 @@ TEST(TimelineInvariants, DynamicKindsSchemaContractAndActiveEnvironment) {
   EXPECT_EQ(doc_env_word(*mcEnv.d, "background", 2.0), "111111");
   ASSERT_TRUE(doc_set(*mcEnv.d, env, "visible", 1.0));
   EXPECT_EQ(doc_active_environment(*mcEnv.d, 2.0), env);
+}
+
+TEST(TimelineInvariants, GroupClipToBelowAndGroupAsMatteSource) {
+  const auto prevCwd = std::filesystem::current_path();
+  for (std::filesystem::path p = prevCwd; !p.empty(); p = p.parent_path()) {
+    if (std::filesystem::exists(p / "engine/out/filament_webgpu/flat.filamat")) {
+      std::filesystem::current_path(p / "engine/out/filament_webgpu");
+      break;
+    }
+    if (std::filesystem::exists(p / "out/filament_webgpu/flat.filamat")) {
+      std::filesystem::current_path(p / "out/filament_webgpu");
+      break;
+    }
+    if (!p.has_parent_path() || p == p.parent_path()) break;
+  }
+  Stage stage = open_stage(320, 180);
+  ASSERT_NE(stage.engine, nullptr);
+  Doc* d = doc_open(stage, ":memory:");
+  ASSERT_NE(d, nullptr);
+
+  // Case 1: Group (Null) with `clip = 1` clips all child layers to the layer
+  // directly below the group (skipping its own children in `lie`).
+  const int maskShape = doc_add(*d, "shape", "rect");
+  ASSERT_GT(maskShape, 0) << d->error;
+  const int childA = doc_add(*d, "shape", "rect");
+  ASSERT_GT(childA, 0) << d->error;
+  const int childB = doc_add(*d, "shape", "rect");
+  ASSERT_GT(childB, 0) << d->error;
+  const int grp = doc_add(*d, "shape", "null");
+  ASSERT_GT(grp, 0) << d->error;
+  ASSERT_TRUE(doc_set(*d, maskShape, "scale_x", 0.5)) << d->error;
+  ASSERT_TRUE(doc_set(*d, childA, "scale_x", 2.0)) << d->error;
+  ASSERT_TRUE(doc_set(*d, childB, "scale_x", 2.0)) << d->error;
+  ASSERT_TRUE(doc_say(*d, childA, "fill", "ff2222")) << d->error;
+  ASSERT_TRUE(doc_say(*d, childB, "fill", "22ff22")) << d->error;
+  ASSERT_TRUE(doc_parent(*d, childA, grp)) << d->error;
+  ASSERT_TRUE(doc_parent(*d, childB, grp)) << d->error;
+  ASSERT_TRUE(doc_set(*d, grp, "clip", 1.0)) << d->error;
+  ASSERT_TRUE(doc_match(*d)) << d->error;
+  doc_evaluate(*d, 0.0);
+  EXPECT_EQ(d->on_stage.cuts[childA].from, maskShape);
+  EXPECT_GE(d->on_stage.cuts[childA].matte, 0);
+  EXPECT_EQ(d->on_stage.cuts[childB].from, maskShape);
+  EXPECT_GE(d->on_stage.cuts[childB].matte, 0);
+
+  // Case 2: Group (Null) used as the matte source (`clip = 1` on layer above).
+  ASSERT_TRUE(doc_set(*d, grp, "clip", 0.0)) << d->error;
+  const int clippedAbove = doc_add(*d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*d, clippedAbove, "scale_x", 2.0)) << d->error;
+  ASSERT_TRUE(doc_set(*d, clippedAbove, "clip", 1.0)) << d->error;
+  ASSERT_TRUE(doc_match(*d)) << d->error;
+  doc_evaluate(*d, 0.0);
+  EXPECT_EQ(d->on_stage.cuts[clippedAbove].from, grp);
+  EXPECT_GE(d->on_stage.cuts[clippedAbove].matte, 0);
+  // Both children of `grp` must be added into the single matte slot's scene.
+  const int slot = d->on_stage.cuts[clippedAbove].matte;
+  ASSERT_LT(slot, (int)stage.mattes.size());
+  filament::Scene* msc = stage.mattes[(size_t)slot].scene;
+  ASSERT_NE(msc, nullptr);
+  int matteShapes = 0;
+  for (const Stage::Renderable& r : stage.renderables) {
+    if (r.matte && stage_scene_has(msc, r.thing)) ++matteShapes;
+  }
+  EXPECT_EQ(matteShapes, 2);
+
+  // Case 3: `group_mask = "mask"` uses the topmost child to mask the rest.
+  ASSERT_TRUE(doc_set(*d, clippedAbove, "clip", 0.0)) << d->error;
+  ASSERT_TRUE(doc_say(*d, grp, "group_mask", "mask")) << d->error;
+  doc_evaluate(*d, 0.0);
+  EXPECT_EQ(d->on_stage.cuts[childA].from, childB);
+  EXPECT_GE(d->on_stage.cuts[childA].matte, 0);
+  EXPECT_EQ(d->on_stage.cuts[childB].from, 0);
+
+  doc_teardown(*d);
+  doc_close_file(*d);
+  delete d;
+  close_stage(stage);
+  std::error_code ec;
+  std::filesystem::current_path(prevCwd, ec);
 }
 
 }  // namespace

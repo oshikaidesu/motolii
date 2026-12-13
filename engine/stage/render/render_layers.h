@@ -45,6 +45,7 @@ void time_is(Stage& s, double seconds);
 void filament_render_offscreen(Stage& s, filament::View* view);
 void filament_sync_submit(Stage& s);
 void stage_run_pre_passes(Stage& s);
+void stage_update_mattes(Stage& s, bool renderStandalone = false);
 void stage_run_viz(Stage& s);
 bool begins(Stage& s);
 void textures_of(Stage& s);

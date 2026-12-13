@@ -182,6 +182,7 @@ void time_is(Stage& s, double seconds) { if (auto* o = render_ops()) o->time_is(
 void filament_render_offscreen(Stage& s, View* view) { if (auto* o = render_ops()) o->filament_render_offscreen(s, view); }
 void filament_sync_submit(Stage& s) { if (auto* o = render_ops()) o->filament_sync_submit(s); }
 void stage_run_pre_passes(Stage& s) { if (auto* o = render_ops()) o->stage_run_pre_passes(s); }
+void stage_update_mattes(Stage& s, bool renderStandalone) { if (auto* o = render_ops()) o->stage_update_mattes(s, renderStandalone); }
 void stage_run_viz(Stage& s) { if (auto* o = render_ops()) o->stage_run_viz(s); }
 bool begins(Stage& s) { const auto* o = render_ops(); return o ? o->begins(s) : false; }
 void textures_of(Stage& s) { if (auto* o = render_ops()) o->textures_of(s); }
