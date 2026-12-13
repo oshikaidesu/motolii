@@ -13,3 +13,6 @@ if command -v ast-grep >/dev/null 2>&1; then
     (cd "$root/app" && ast-grep scan)
     (cd "$root/engine" && ast-grep scan)
 fi
+if [ -x "$root/tools/gate.sh" ]; then
+    "$root/tools/gate.sh" --quick
+fi

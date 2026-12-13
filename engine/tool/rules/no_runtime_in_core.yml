@@ -1,0 +1,19 @@
+# Core isolation rule: engine/core, engine/base, engine/gpu, and engine/shelf
+# must never include external expression runtimes (GStreamer, FFmpeg, LuaJIT,
+# QuickJS, ONNX, Vision, Filament).
+id: no-runtime-in-core
+language: cpp
+severity: error
+message: 'Core directories (core/base/gpu/shelf) must not include external runtime headers; isolate runtimes behind SharedImage / module boundaries.'
+files:
+  - core/**
+  - base/**
+  - gpu/**
+  - shelf/**
+rule:
+  kind: preproc_include
+  regex: '#include\s+[<"](gst/|libav|libsw|lua|quickjs|onnxruntime|Vision/|filament/)'
+ignores:
+  - '**/*_test.cpp'
+  # Ratchet baseline (1 file — remove when compute_interop drops Filament):
+  - gpu/compute_interop.cpp

@@ -1,0 +1,34 @@
+# Ratchet: GPU->CPU texture readback breaks Motolii's single SharedImage zero-copy pipe.
+# Only explicit export/still/analysis boundaries may read back pixels.
+# Delete a line from baseline as each call site moves to SharedImage; NEVER add one.
+id: no-cpu-readback
+language: cpp
+severity: error
+message: 'Do not add GPU->CPU pixel readback; pass SharedImage handles directly across Dawn/Skia/ANGLE/modules.'
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - {kind: identifier, regex: '^(wgpuBufferMapAsync|glReadPixels|CVPixelBufferLockBaseAddress)$'}
+      - kind: field_expression
+        has:
+          field: field
+          kind: field_identifier
+          regex: '^(readPixels|MapAsync)$'
+ignores:
+  - third_party/**
+  - deps/**
+  - out/**
+  - '**/*_test.cpp'
+  # Legitimate export/still/pixel-analysis boundary (host readback helper):
+  - gpu/dawn_host.cpp
+  # Ratchet baseline (remove each entry as Wave 1 eliminates its CPU copy):
+  - community/vision/vision_mac.mm
+  - community/worker/angle_node_module.cpp
+  - gpu/thorvg_on_dawn.cpp
+  - preview/playback_cache.cpp
+  - stage/canvas/canvas_sketch_graphite.cpp
+  - stage/effects/screen_pool.cpp
+  - stage/layer_effects/layer_fx_place.cpp
+  - stage/render/render_layers.cpp
