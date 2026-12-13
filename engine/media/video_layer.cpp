@@ -22,13 +22,8 @@ using filament::math::float3;
 using filament::math::float4;
 using filament::math::mat4f;
 
-const char* video_trouble = "";
-long video_late = 0;
-
 namespace {
 
-// Returns the time at which a frame is due, in seconds of running time,
-// including repeats. This is the frame's own timestamp.
 double video_due(GstSample* sample) {
   const GstClockTime at = gst_segment_to_running_time(
       gst_sample_get_segment(sample), GST_FORMAT_TIME,
@@ -36,14 +31,7 @@ double video_due(GstSample* sample) {
   return GST_CLOCK_TIME_IS_VALID(at) ? (double)at / (double)GST_SECOND : 0.0;
 }
 
-// Seeks the reader to `seconds` of the video as shown (into its cut, at its
-// speed). Playback continues from there and loops without a gap at the end of
-// the cut. This uses a GStreamer segment seek with a rate. At the end of the
-// segment it posts a segment-done message on the bus instead of ending the
-// stream. Played backwards, the segment runs from its end down to its start.
-// With `afresh` the pipeline is flushed and the seek is accurate.
 bool video_from(Video* v, float seconds, bool afresh) {
-  // How far into the cut, in seconds of the file. speed == 0 freezes at v->from.
   const double rate = v->speed == 0.f ? 1.0 : (double)v->speed;
   const double clamped = std::max(0.0, (double)seconds);
   const double at = clamped * std::fabs((double)v->speed);
@@ -60,26 +48,16 @@ bool video_from(Video* v, float seconds, bool afresh) {
              GST_SEEK_TYPE_SET, (gint64)(stop * (double)GST_SECOND)) != FALSE;
 }
 
-// Pad probe that records the end of the cut. The segment-done event arrives
-// down the frame stream. GStreamer also posts it on the bus, but only after
-// every stream of the file has ended, and when played backwards the audio
-// stream never ends.
+// Bus segment-done waits for audio too, which never ends in reverse playback.
 GstPadProbeReturn video_ending(GstPad*, GstPadProbeInfo* info, gpointer film) {
   if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_SEGMENT_DONE)
     ((Video*)film)->ended = true;
   return GST_PAD_PROBE_OK;
 }
 
-// Chooses which streams of the file the reader reads. GStreamer calls this once
-// per stream. Normally only the video stream is read and the audio stream is
-// not. Reading the audio and dropping it made 51 decoders do the work, and an
-// HEVC video that played slower than it was shot then produced no frame at all.
-// So GStreamer alone, 1.28.8, with only the wanted stream taken, is used. An
-// audio-only file takes its audio stream instead.
+// Select only video (or audio for audio-only) to avoid wasting decoders.
 gint video_wanted(GstElement*, GstStreamCollection*, GstStream* stream,
                   gpointer film) {
-  // Record that the file has audio, which is played when the project is
-  // exported (see render.h).
   if (gst_stream_get_stream_type(stream) & GST_STREAM_TYPE_AUDIO)
     ((Video*)film)->sound = true;
   return (gst_stream_get_stream_type(stream) &
@@ -89,8 +67,6 @@ gint video_wanted(GstElement*, GstStreamCollection*, GstStream* stream,
              : 0;
 }
 
-// Links the stream that the reader found in the file to the element that
-// receives the frames.
 void video_found(GstElement*, GstPad* stream, gpointer film) {
   auto* v = (Video*)film;
   if (GstCaps* caps = gst_pad_get_current_caps(stream);
@@ -144,8 +120,6 @@ VideoProbeKey video_probe_key(const char* file) {
 
 void video_ensure_gst() { ensure_gst_init(); }
 
-// Runs GStreamer's discoverer once per (file, mtime, size) to capture both
-// audio-only detection and fallback duration without re-probing repeated clips.
 VideoProbe video_probe(const char* file) {
   video_ensure_gst();
   const VideoProbeKey key = video_probe_key(file);
@@ -218,8 +192,6 @@ VideoProbe video_probe(const char* file) {
   return result;
 }
 
-// Returns the length of a file in nanoseconds as reported by GStreamer's
-// discoverer, reusing the cached probe result.
 gint64 video_discovered(const char* file) { return video_probe(file).duration; }
 
 }  // namespace
@@ -268,25 +240,23 @@ void video_prewarm_probes(const std::vector<std::string>& files) {
 Video* video(Stage& s, const char* file, const mat4f& place, float high,
              float from, float to, float speed, const char* lay, bool lit,
              const std::string& wear) {
-  // Another backend is in use.
   if (!s.dawn_device())
-    return video_trouble = "not the WebGPU backend", nullptr;
+    return video_trouble.store("not the WebGPU backend",
+                               std::memory_order_relaxed),
+           nullptr;
   video_ensure_gst();
   Video* v = new Video;
-  // Detect audio-only and alpha-channel video files via the cached probe.
   const VideoProbe probed = video_probe(file);
   v->heard = probed.heard;
   v->sound = probed.hasSound;
   v->hasAlpha = probed.hasAlpha;
-  // Try hardware NV12 first for opaque video; use CPU RGBA path for alpha
-  // video (ProRes 4444, WebM alpha, PNG/RLE MOV) or when hardware is full.
+  // Opaque tries HW NV12 first; alpha forces CPU RGBA.
   for (int cpu = v->hasAlpha ? 1 : 0; cpu < 2; ++cpu) {
     if (v->reader)
       gst_element_set_state(v->reader, GST_STATE_NULL),
           gst_object_unref(v->reader), v->reader = nullptr;
     v->reader = gst_pipeline_new(nullptr);
     GstElement* opens = gst_element_factory_make("filesrc", nullptr);
-    // Chooses the demuxers and decoders for whatever the file is.
     GstElement* reads =
         gst_element_factory_make(cpu ? "decodebin" : "decodebin3", nullptr);
     GstElement* turn = cpu && !v->heard
@@ -300,13 +270,12 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
       if (v->out) gst_object_unref(v->out);
       gst_object_unref(v->reader);
       delete v;
-      return video_trouble =
+      return video_trouble.store(
                  "GStreamer lacks a part (filesrc, decodebin3, decodebin, "
                  "videoconvert or appsink)",
+                 std::memory_order_relaxed),
              nullptr;
     }
-    // Preserve native alpha as RGBA8 when the video stream has alpha; otherwise
-    // use biplanar NV12 for zero-copy GPU sharing.
     GstCaps* wanted = gst_caps_from_string(
         v->hasAlpha ? "video/x-raw,format=RGBA" : "video/x-raw,format=NV12");
     g_object_set(opens, "location", file, nullptr);
@@ -322,8 +291,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
           gst_element_link(turn, GST_ELEMENT(v->out));
     v->into = turn ? turn : GST_ELEMENT(v->out);
     if (v->heard) {
-      // Draw the audio as a wave: audioconvert ! wavescope ! a 1280 by 720
-      // frame ! videoconvert, into `out`.
       GstElement *a = gst_element_factory_make("audioconvert", nullptr),
                  *scope = gst_element_factory_make("wavescope", nullptr),
                  *size = gst_element_factory_make("capsfilter", nullptr),
@@ -336,9 +303,10 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
         gst_element_set_state(v->reader, GST_STATE_NULL);
         gst_object_unref(v->reader);
         delete v;
-        return video_trouble =
+        return video_trouble.store(
                    "GStreamer lacks a part (audioconvert, wavescope, "
                    "capsfilter or videoconvert)",
+                   std::memory_order_relaxed),
                nullptr;
       }
       GstCaps* big = gst_caps_from_string(
@@ -353,9 +321,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
       g_signal_connect(reads, "autoplug-select",
                        G_CALLBACK(+[](GstElement*, GstPad*, GstCaps*,
                                       GstElementFactory* part, gpointer) {
-                         // Hardware decoders (vtdechw on a Mac, d3d11 / va / nv
-                         // on other systems) carry "Hardware" in their klass;
-                         // the CPU path wants the software ones.
                          return gst_element_factory_list_is_type(
                                     part, GST_ELEMENT_FACTORY_TYPE_HARDWARE)
                                     ? 2 /* GST_AUTOPLUG_SELECT_SKIP */
@@ -370,14 +335,11 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
                       nullptr);
     gst_object_unref(in);
     gst_element_set_state(v->reader, GST_STATE_PAUSED);
-    // Wait until the file is open and its first frame is there.
     if (gst_element_get_state(v->reader, nullptr, nullptr, 5 * GST_SECOND) ==
         GST_STATE_CHANGE_FAILURE)
       continue;
     gint64 length = 0;
-    // An .mp3 reports no length: its parser estimates one from the frames it
-    // has seen, and the appsink stopped it after the first. The discoverer is
-    // used instead.
+    // MP3 parsers omit duration after one frame; fall back to discoverer.
     if (!gst_element_query_duration(v->reader, GST_FORMAT_TIME, &length) ||
         length <= 0)
       length = video_discovered(file);
@@ -389,7 +351,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
         v->reader = nullptr;
       }
       delete v;
-      video_trouble = why;
+      video_trouble.store(why, std::memory_order_relaxed);
       return nullptr;
     };
     if (length <= 0)
@@ -404,7 +366,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     if (v->seconds <= 0.f) return bail("the cut is empty");
     video_from(v, 0.f, true);
     gst_element_set_state(v->reader, GST_STATE_PLAYING);
-    // The first frame tells how large the video is.
     if ((v->held =
              gst_app_sink_try_pull_sample(v->out, (cpu ? 5 : 2) * GST_SECOND)))
       break;
@@ -415,7 +376,9 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
       gst_object_unref(v->reader);
     }
     delete v;
-    return video_trouble = "no frame came within 5 seconds", nullptr;
+    return video_trouble.store("no frame came within 5 seconds",
+                               std::memory_order_relaxed),
+           nullptr;
   }
   const GstStructure* said =
       gst_caps_get_structure(gst_sample_get_caps(v->held), 0);
@@ -427,21 +390,17 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
       gst_object_unref(v->reader);
     }
     delete v;
-    return video_trouble = "the frame does not say its size", nullptr;
+    return video_trouble.store("the frame does not say its size",
+                               std::memory_order_relaxed),
+           nullptr;
   }
-  // Build the video's own color conversion, as GStreamer read it from the file.
-  // It consists of the two luma weights (Kr, Kb) of BT.601, BT.709 or BT.2020,
-  // and the positions of black, white and zero chroma in its sample values,
-  // which depend on the narrow or full range.
   GstVideoInfo told;
   gdouble kr = 0.2126, kb = 0.0722;
   gint zero[GST_VIDEO_MAX_COMPONENTS] = {16, 128, 128},
        span[GST_VIDEO_MAX_COMPONENTS] = {219, 224, 224};
   if (gst_video_info_from_caps(&told, gst_sample_get_caps(v->held))) {
     gst_video_color_matrix_get_Kr_Kb(told.colorimetry.matrix, &kr, &kb);
-    // The range is read from the pixel buffer itself where possible. The macOS
-    // decoder delivers the narrow range whatever the file used, and the caps
-    // keep naming the file's.
+    // macOS decoder delivers narrow range even when caps report full.
 #ifdef __APPLE__
     CVPixelBufferRef first = video_surface(v->held);
     const GstVideoColorRange range =
@@ -461,7 +420,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
                     255.f / (float)span[2]},
       base{-(float)zero[0] / (float)span[0], -(float)zero[1] / (float)span[1],
            -(float)zero[2] / (float)span[2]};
-  // What the two chroma values add to red, green and blue.
   const float3 byBlue{0.f, -blue * (float)kb / kg, blue},
       byRed{red, -red * (float)kr / kg, 0.f};
   const mat4f rule(
@@ -469,7 +427,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
       float4{gain.z * byRed, 0.f},
       float4{float3{base.x} + base.y * byBlue + base.z * byRed, 1.f});
   GstBus* bus = gst_element_get_bus(v->reader);
-  // A video shot in portrait carries a tag that says which way to rotate it.
   while (GstMessage* said = gst_bus_pop_filtered(bus, GST_MESSAGE_TAG)) {
     GstTagList* tags = nullptr;
     GstVideoOrientationMethod way = GST_VIDEO_ORIENTATION_IDENTITY;
@@ -482,11 +439,9 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     gst_tag_list_unref(tags);
     gst_message_unref(said);
   }
-  // Nothing more is read from the bus. Later messages are dropped instead of
-  // queued.
+  // Drop future bus messages so the queue doesn't grow unbounded.
   gst_bus_set_flushing(bus, TRUE);
   gst_object_unref(bus);
-  // Aspect ratio as shown, after the rotation.
   const float wide =
       v->turned % 2 ? (float)v->h / (float)v->w : (float)v->w / (float)v->h;
   v->sheet = new Mesh;
@@ -494,13 +449,10 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
        {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
     v->sheet->pos.push_back({0.5f * high * wide * c.x, 0.5f * high * c.y, 0.f});
     v->sheet->nrm.push_back({0, 0, 1});
-    // The point of the video at this corner: the corner rotated back the other
-    // way.
     const float2 of = v->turned == 1   ? float2{-c.y, c.x}
                       : v->turned == 2 ? float2{-c.x, -c.y}
                       : v->turned == 3 ? float2{c.y, -c.x}
                                        : c;
-    // The first row of a video is its top. Filament flips v for a quad itself.
     v->sheet->uv.push_back(of * 0.5f + 0.5f);
   }
   v->sheet->idx = {0, 1, 2, 0, 2, 3};
@@ -512,22 +464,20 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     gst_object_unref(v->reader);
     delete v->sheet;
     delete v;
-    return video_trouble = "flat.filamat", nullptr;
+    return video_trouble.store("flat.filamat", std::memory_order_relaxed),
+           nullptr;
   }
-  // A solid's default surface color.
   if (lit) v->look->setParameter("surface", float3{0.f, 0.35f, 0.5f});
   v->look->setParameter("filmed", v->hasAlpha ? 0.f : 1.f);
   v->look->setParameter("filmRule", rule);
   v->rule = rule;
-  // Until the first frame is shared, show a white that is keyed out completely,
-  // so the quad is not visible.
+  // Placeholder white is fully keyed out until the first frame arrives.
   video_bind_placeholder(s, v);
   v->look->setParameter("key", float4{1.f, 0.5f, 1.f, 9.f});
   v->look->setParameter("keySoft", float2{1.f, 1.f});
   v->heldAt = video_due(v->held);
   v->recent.push_back({v->heldAt, gst_sample_ref(v->held)});
   video_put(s, v);
-  // The video advances by itself as the stage time does.
   s.playing[v] = [&s, v](double now) {
     video_at(s, v, (float)now + v->starts);
   };
@@ -547,8 +497,7 @@ void video_off(Stage& s, Video* v) {
   stage_destroy_texture(s, v->cpuLight);
   stage_destroy_texture(s, v->cpuColour);
   if (v->stagingPool) v->stagingPool->close();
-  // Drain GPU work (and any deferred CVPixelBuffer release callbacks) before
-  // ending Dawn/IOSurface shares and tearing down GStreamer.
+  // Drain GPU before releasing IOSurface/Dawn shares and GStreamer.
   s.engine->flushAndWait();
   if (s.dawn) s.dawn->wait_idle();
   std::vector<Video::Planes*> release;
@@ -576,15 +525,12 @@ void video_off(Stage& s, Video* v) {
   if (v->held && v->held != v->on) gst_sample_unref(v->held);
   if (v->on) gst_sample_unref(v->on);
   gst_object_unref(v->reader);
-  // video_give_back_batch already flushed synchronously when needed.
   s.engine->flush();
   delete v;
 }
 
 void key_own(Video* v, bool always) {
   v->own = always ? 2 : 1;
-  // The first frame is not on the quad yet. The key is computed when it
-  // arrives.
   if (!v->on) return;
   video_own_key(v, v->on);
   v->look->setParameter("key", v->key);
@@ -592,8 +538,6 @@ void key_own(Video* v, bool always) {
 }
 
 void video_at(Stage& s, Video* v, float seconds) {
-  // Freeze-frame when speed == 0: keep the decoded frame at v->from without
-  // advancing the GStreamer pipeline.
   if (v->speed == 0.f) {
     video_put(s, v);
     return;
@@ -617,17 +561,13 @@ void video_at(Stage& s, Video* v, float seconds) {
     }
     v->recent.push_back({at, gst_sample_ref(sample)});
   };
-  // Assigns `v->held` from a ring sample while preserving the shared-ref
-  // invariant between `v->held` and `v->on`.
   const auto hold_borrowed = [v](GstSample* target, double at) {
     v->heldAt = at;
     if (v->held == target) return;
     if (v->held && v->held != v->on) gst_sample_unref(v->held);
     v->held = target == v->on ? target : gst_sample_ref(target);
   };
-  // Restarts the reader at `to`. This must be called on this thread. When it
-  // was tried from another thread, it dropped as many frames and the videos
-  // took longer to settle.
+  // Must run on render thread; background seeks drop frames and stall settling.
   const auto back = [v, &clear_recent](float to) {
     float wrapped = 0.f;
     if (v->seconds > 0.f) {
@@ -645,8 +585,6 @@ void video_at(Stage& s, Video* v, float seconds) {
       v->next = nullptr;
     }
   };
-  // Prefetch the next loop segment as soon as SEGMENT_DONE arrives on appsink,
-  // before the queue drains empty, so looping wraps without starvation.
   const auto loop_again = [v] {
     if (v->seeking || !v->ended.exchange(false)) return false;
     // Pass seek parameters by value so video_off() deleting `v` cannot UAF.
@@ -673,9 +611,6 @@ void video_at(Stage& s, Video* v, float seconds) {
         req, [](gpointer data) { delete static_cast<LoopSeek*>(data); });
     return true;
   };
-  // While a seek is in flight, only the latest requested time is kept, as
-  // Pitivi keeps its next seek until ASYNC_DONE. Only seek when stepping
-  // outside the cached recent window or jumping >1.5s forward.
   if (v->seeking) {
     v->want = seconds;
   } else {
@@ -691,7 +626,6 @@ void video_at(Stage& s, Video* v, float seconds) {
   v->last = seconds;
   const double now = (double)seconds - v->origin;
   loop_again();
-  // True once it is known that the held frame is the one for the current time.
   bool sure = false;
   if (!v->seeking && !v->recent.empty()) {
     const double ceilAt = v->recent.back().at;
@@ -707,11 +641,7 @@ void video_at(Stage& s, Video* v, float seconds) {
     }
   }
   if (!sure) {
-    // A stage played in real time does not wait for a video. A video that is
-    // not ready keeps its frame for that frame and catches up at the next. When
-    // rendering frame by frame, every frame is waited for, up to half a second.
-    // A seek in flight is not waited for: the held frame is shown until the
-    // first frame of the seek arrives.
+    // Real-time playback and in-flight seeks never block; export waits up to 500ms.
     const gint64 until =
         g_get_monotonic_time() + (s.by_clock || v->seeking ? 0 : 500000);
     while (true) {
@@ -720,8 +650,6 @@ void video_at(Stage& s, Video* v, float seconds) {
           (v->next = gst_app_sink_try_pull_sample(
                v->out, s.by_clock || v->seeking ? 0 : 2 * GST_MSECOND)))
         v->nextAt = video_due(v->next);
-      // The first frame of a seek has arrived. Only re-seek for backward steps
-      // or >1.5s jumps; small forward scrub steps fall through to sample pull.
       if (v->next && v->seeking) {
         if (v->held && v->held != v->on) gst_sample_unref(v->held);
         v->held = v->next;
@@ -747,7 +675,6 @@ void video_at(Stage& s, Video* v, float seconds) {
           sure = true;
           break;
         }
-        // The next frame is due, so it becomes the current frame.
         if (v->held && v->held != v->on) gst_sample_unref(v->held);
         v->held = v->next;
         v->heldAt = v->nextAt;
@@ -759,7 +686,7 @@ void video_at(Stage& s, Video* v, float seconds) {
       if (g_get_monotonic_time() >= until) break;
     }
   }
-  video_late += !sure;
+  video_late.fetch_add(!sure, std::memory_order_relaxed);
   video_put(s, v);
 }
 

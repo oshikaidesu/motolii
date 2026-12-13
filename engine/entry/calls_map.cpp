@@ -1,57 +1,31 @@
-// Implements the shelf maps declared in motolii.h: motolii_map lays items out
-// on a plane so that similar ones lie near each other, motolii_likeness
-// describes images as vectors, and motolii_type_frame draws a font specimen.
-// XLN Audio's XO lays out samples by how alike they sound using t-SNE, and
-// IDEO's Font Map lays out fonts by their drawn letters. The shelves use the
-// same idea. The t-SNE is qdtsne (MIT, third_party/qdtsne), used as in its
-// quick start.
-// ONNX Runtime is fetched (deps/onnxruntime.sh). Where it could not be, the
-// engine is built without it and motolii_likeness answers as it does for a
-// model that is not there: the maps are then laid out without images' likeness.
-#if __has_include(<onnxruntime_cxx_api.h>)
-#include <onnxruntime_cxx_api.h>
-#define MOTOLII_HAS_ONNXRUNTIME 1
-#endif
+// Shelf map C API entrypoints: t-SNE layout, CLIP likeness forwarder, and font specimen rasterizer.
 #include <thorvg.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
-#include <cstdlib>
-#include <cstring>
+#include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <map>
 #include <memory>
 #include <mutex>
-#include <string>
-#include <unordered_map>
 #include <vector>
 
+#include "community/vision/vision_likeness.h"
 #include "entry/motolii.h"
 #include "qdtsne/qdtsne.hpp"
 
-// Lays out n points of dims numbers each on a plane with t-SNE, so that similar
-// points lie near each other. points holds the n points one after another.
-// Writes 2n numbers to xy, with x and y each scaled to the range 0 to 1.
-// Returns n, or 0 if there are fewer than 4 points or an argument is invalid.
 int motolii_map(const float* points, int n, int dims, double* xy) {
   if (!points || !xy || n < 4 || dims < 1) return 0;
   try {
-    // qdtsne expects column-major data: one point per column.
     std::vector<double> data(points, points + (size_t)n * (size_t)dims);
     knncolle::VptreeBuilder<int, double, double> near(
         std::make_shared<knncolle::EuclideanDistance<double, double>>());
     qdtsne::Options o;
-    // The perplexity is qdtsne's default of 30, or less when there are few
-    // points, because qdtsne needs about three neighbours per unit of perplexity.
+    // qdtsne requires roughly three neighbours per unit of perplexity.
     o.perplexity = std::min(o.perplexity, (n - 1) / 3.0);
     auto status =
         qdtsne::initialize<2>((std::size_t)dims, n, data.data(), near, o);
-    // qdtsne's default seed, so the same points always give the same map.
     auto y = qdtsne::initialize_random<2>((std::size_t)n);
     status.run(y.data());
-    // Scale each axis to the range 0 to 1, where the shelf's plane lies.
     for (int axis = 0; axis < 2; ++axis) {
       double lo = y[axis], hi = y[axis];
       for (int i = 0; i < n; ++i)
@@ -65,85 +39,11 @@ int motolii_map(const float* points, int n, int dims, double* xy) {
   }
 }
 
-// Describes each of n images as a vector of `dims` numbers using a CLIP image
-// encoder stored as an ONNX file, either OpenAI CLIP ViT-B/32 or FontCLIP, as
-// engine/deps/likeness_models.py writes them. rgba holds the images one after
-// another, each 224 x 224 pixels in RGBA. The pixels are normalized with CLIP's
-// own mean and standard deviation (clip.py, _transform's Normalize) and run
-// with the ONNX Runtime C++ API (Env, Session, Run). Each output vector is
-// scaled to length 1 (L2 normalization)
-// vectors. Writes n * dims floats to out. A model, once opened, stays open for
-// the life of the process. Returns n, or 0 if the model file does not exist or
-// its output is not n x dims.
 int motolii_likeness(const char* model, const unsigned char* rgba, int n,
                      int dims, float* out) {
-  constexpr int side = 224, area = side * side;
-  std::error_code ec;
-  if (!model || !rgba || !out || n < 1 || dims < 1 ||
-      !std::filesystem::is_regular_file(model, ec))
-    return 0;
-#if !defined(MOTOLII_HAS_ONNXRUNTIME)
-  return 0;
-#else
-  static std::mutex opening;
-  static std::map<std::string, std::unique_ptr<Ort::Session>> open;
-  try {
-    static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "motolii");
-    Ort::Session* s = nullptr;
-    {
-      std::lock_guard<std::mutex> one(opening);
-      auto& session = open[model];
-      if (!session)
-        session = std::make_unique<Ort::Session>(
-            env, std::filesystem::path(model).c_str(),  // (wide on Windows)
-            Ort::SessionOptions{});
-      s = session.get();
-    }
-    const float mean[3] = {0.48145466f, 0.4578275f, 0.40821073f},
-                spread[3] = {0.26862954f, 0.26130258f, 0.27577711f};
-    std::vector<float> in((size_t)n * 3 * area);
-    for (int i = 0; i < n; ++i)
-      for (int c = 0; c < 3; ++c)
-        for (int p = 0; p < area; ++p)
-          in[((size_t)i * 3 + c) * area + p] =
-              (rgba[((size_t)i * area + p) * 4 + c] / 255.f - mean[c]) /
-              spread[c];
-    const int64_t shape[4] = {n, 3, side, side};
-    Ort::MemoryInfo cpu =
-        Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-    Ort::Value x =
-        Ort::Value::CreateTensor<float>(cpu, in.data(), in.size(), shape, 4);
-    Ort::AllocatorWithDefaultOptions names;
-    const auto inName = s->GetInputNameAllocated(0, names),
-               outName = s->GetOutputNameAllocated(0, names);
-    const char* ins[] = {inName.get()};
-    const char* outs[] = {outName.get()};
-    auto y = s->Run(Ort::RunOptions{nullptr}, ins, &x, 1, outs, 1);
-    const auto said = y[0].GetTensorTypeAndShapeInfo().GetShape();
-    if (said.size() != 2 || said[0] != n || said[1] != dims) return 0;
-    const float* got = y[0].GetTensorData<float>();
-    for (int i = 0; i < n; ++i) {
-      double long2 = 0;
-      for (int k = 0; k < dims; ++k)
-        long2 += (double)got[(size_t)i * dims + k] * got[(size_t)i * dims + k];
-      const float by = long2 > 0 ? (float)(1.0 / std::sqrt(long2)) : 0.f;
-      for (int k = 0; k < dims; ++k)
-        out[(size_t)i * dims + k] = got[(size_t)i * dims + k] * by;
-    }
-    return n;
-  } catch (...) {
-    return 0;
-  }
-#endif
+  return motolii::vision_likeness(model, rgba, n, dims, out);
 }
 
-// Draws words in the font file as white on black into grey, a w x h image with
-// one byte per pixel giving how much of the pixel is covered. The text is as
-// large as fits with a margin of one pixel on each side, and no larger than
-// font size `most` when most is above 0. It is drawn on ThorVG's CPU canvas, as
-// aviutl_load.h draws a script's text. The font is unloaded afterwards, as
-// type_sets does, so a font that was only queried does not stay in memory.
-// Returns 1 on success, or 0 if the text could not be drawn.
 int motolii_type_frame(const char* font, const char* words, int w, int h,
                        float most, unsigned char* grey) {
   std::error_code ec;
@@ -170,8 +70,6 @@ int motolii_type_frame(const char* font, const char* words, int w, int h,
     bool drew = t->bounds(&x, &y, &wide, &tall) == tvg::Result::Success &&
                 wide > 0.f && tall > 0.f;
     if (drew) {
-      // Fit the text inside the image with a one pixel margin. FontMap sets its
-      // specimen at size 75 and never larger.
       const float k = std::min((w - 2) / wide, (h - 2) / tall),
                   by = most > 0.f ? std::min(k, most / 100.f) : k;
       t->scale(by);
@@ -189,7 +87,7 @@ int motolii_type_frame(const char* font, const char* words, int w, int h,
     if (!added) tvg::Paint::rel(t);
     delete canvas;
     if (!drew) return 0;
-    // The text is white and premultiplied, so any channel is the coverage.
+    // White premultiplied text: any channel holds the pixel coverage.
     for (size_t i = 0; i < px.size(); ++i)
       grey[i] = (unsigned char)(px[i] & 0xFF);
     return 1;

@@ -143,8 +143,8 @@ if(APPLE)
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer z
     "-framework Cocoa" "-framework Metal" "-framework CoreVideo"
-    "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework AVFoundation" "-framework CoreMedia"
-    "-framework CoreGraphics" "-framework Accelerate" "-framework Vision")
+    "-framework QuartzCore" "-framework IOSurface" "-framework IOKit"
+    "-framework CoreGraphics" "-framework Accelerate")
 else()
   # Filament builds no Vulkan loader (bluevk) on Windows; Dawn's D3D12 backend and Filament's Windows platform call
   # the system's libraries after it.
@@ -208,6 +208,7 @@ target_include_directories(motolii_flags INTERFACE
 
 # Small parts every module may use (JSON, subprocess, sandboxed worker, hashing, text/alpha utils).
 add_library(motolii_base STATIC
+  base/dynamic_module.cpp
   base/runtime_errors.cpp
   base/subprocess.cpp
   base/worker_proc.cpp)
@@ -272,18 +273,28 @@ else()
   target_link_libraries(motolii_community_quickjs PUBLIC ${QUICKJS_LIBRARY})
 endif()
 
-# Adapter: subtitles and lyrics as they are written: FFmpeg reads them, libass draws them.
-add_library(motolii_community_subtitles STATIC
+# Swappable dynamic modules on POSIX/macOS (static fallback on Windows).
+option(MOTOLII_DYNAMIC_MODULES "Load AviUtl/Vision/Media as dynamic mod_*.dylib modules" ${APPLE})
+
+# Adapter: subtitles and lyrics (FFmpeg + libass). Implementation lives in mod_media when dynamic.
+add_library(motolii_subtitles_objs OBJECT
   community/subtitles/subtitles.cpp
   community/subtitles/subtitles_from_ffmpeg.cpp)
-target_link_libraries(motolii_community_subtitles PUBLIC motolii_flags motolii_base PkgConfig::FFMPEG)
-target_include_directories(motolii_community_subtitles PRIVATE ${ASS_INCLUDE})
+target_include_directories(motolii_subtitles_objs PRIVATE ${ASS_INCLUDE})
+target_link_libraries(motolii_subtitles_objs PRIVATE motolii_flags PkgConfig::FFMPEG)
+add_library(motolii_community_subtitles_impl STATIC $<TARGET_OBJECTS:motolii_subtitles_objs>)
+target_link_libraries(motolii_community_subtitles_impl PUBLIC motolii_flags motolii_base PkgConfig::FFMPEG)
 if(APPLE)
-  target_link_directories(motolii_community_subtitles PUBLIC ${HOMEBREW}/opt/libass/lib)
-  target_link_libraries(motolii_community_subtitles PUBLIC ass)
-  target_link_options(motolii_community_subtitles PUBLIC -Wl,-rpath,${HOMEBREW}/opt/libass/lib)
+  target_link_directories(motolii_community_subtitles_impl PUBLIC ${HOMEBREW}/opt/libass/lib)
+  target_link_libraries(motolii_community_subtitles_impl PUBLIC ass)
+  target_link_options(motolii_community_subtitles_impl PUBLIC -Wl,-rpath,${HOMEBREW}/opt/libass/lib)
 else()
-  target_link_libraries(motolii_community_subtitles PUBLIC ${ASS_LIBRARY})
+  target_link_libraries(motolii_community_subtitles_impl PUBLIC ${ASS_LIBRARY})
+endif()
+add_library(motolii_community_subtitles INTERFACE)
+target_link_libraries(motolii_community_subtitles INTERFACE motolii_base)
+if(NOT MOTOLII_DYNAMIC_MODULES)
+  target_link_libraries(motolii_community_subtitles INTERFACE motolii_community_subtitles_impl)
 endif()
 
 # Adapter: CSS animations from CodePen on a text layer's letters. Blitz and Stylo, in Rust (community/css/Cargo.toml),
@@ -368,7 +379,6 @@ add_library(motolii_community_sites STATIC
   community/sites/site_adapter.cpp
   community/sites/adapter_net.cpp)
 target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
-target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
 # Adapter: native ANGLE ISF/GLSL validation + Tint WGSL reflection.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
@@ -410,8 +420,8 @@ add_library(motolii_community_three STATIC
   community/three/solid_three_runtime.cpp)
 target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
 
-# Adapter: aviutl code run as it is.
-add_library(motolii_community_aviutl STATIC
+# Adapter: AviUtl2 runtime (LuaJIT + HLSL). Loaded via mod_aviutl.dylib when dynamic.
+add_library(motolii_aviutl_objs OBJECT
   community/aviutl/aviutl_fx.cpp
   community/aviutl/aviutl_fx_runtime.cpp
   community/aviutl/aviutl_load.cpp
@@ -421,14 +431,25 @@ add_library(motolii_community_aviutl STATIC
   community/aviutl/aviutl_obj_effect.cpp
   community/aviutl/aviutl_pixels.cpp
   community/aviutl/aviutl_run.cpp)
-target_link_libraries(motolii_community_aviutl PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
-target_sources(motolii_community_aviutl PRIVATE $<TARGET_OBJECTS:aviutl_translation>)
+target_link_libraries(motolii_aviutl_objs PRIVATE motolii_flags)
+add_library(motolii_community_aviutl_impl STATIC
+  $<TARGET_OBJECTS:motolii_aviutl_objs> $<TARGET_OBJECTS:aviutl_translation>)
+target_link_libraries(motolii_community_aviutl_impl PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
 if(APPLE)
-  target_link_directories(motolii_community_aviutl PUBLIC ${HOMEBREW}/opt/luajit/lib)
-  target_link_libraries(motolii_community_aviutl PUBLIC luajit-5.1 iconv)
-  target_link_options(motolii_community_aviutl PUBLIC -Wl,-rpath,${HOMEBREW}/opt/luajit/lib)
+  target_link_directories(motolii_community_aviutl_impl PUBLIC ${HOMEBREW}/opt/luajit/lib)
+  target_link_libraries(motolii_community_aviutl_impl PUBLIC luajit-5.1 iconv)
+  target_link_options(motolii_community_aviutl_impl PUBLIC -Wl,-rpath,${HOMEBREW}/opt/luajit/lib)
 else()
-  target_link_libraries(motolii_community_aviutl PUBLIC ${LUAJIT_LIBRARY})
+  target_link_libraries(motolii_community_aviutl_impl PUBLIC ${LUAJIT_LIBRARY})
+endif()
+if(MOTOLII_DYNAMIC_MODULES)
+  add_library(motolii_community_aviutl INTERFACE)
+  target_link_libraries(motolii_community_aviutl INTERFACE motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
+  add_library(motolii_aviutl_shim STATIC community/aviutl/aviutl_module_shim.cpp)
+  target_link_libraries(motolii_aviutl_shim PUBLIC motolii_flags motolii_base)
+else()
+  add_library(motolii_community_aviutl INTERFACE)
+  target_link_libraries(motolii_community_aviutl INTERFACE motolii_community_aviutl_impl)
 endif()
 
 # Adapter: native After Effects plugins (.plugin / .aex) run in an isolated
@@ -439,13 +460,19 @@ add_library(motolii_community_after_effects_plugin STATIC
   community/after_effects_plugin/ae_plugin_runtime.cpp)
 target_link_libraries(motolii_community_after_effects_plugin PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_shelf motolii_stage_render motolii_stage_effects)
 
-# Video, sound and MIDI, on GStreamer.
+# Media: pure C++ parts stay in core; GStreamer/FFmpeg/OpenCV/IRIS/CoreMIDI load via mod_media.dylib.
 add_library(motolii_media STATIC
-  media/audio_fx.cpp
   media/live_input.cpp
+  media/media_globals.cpp
+  media/midi_roll.cpp)
+target_link_libraries(motolii_media PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_community_subtitles)
+target_include_directories(motolii_media PUBLIC ${GSTREAMER_INCLUDE_DIRS})
+
+add_library(motolii_media_objs OBJECT
+  media/audio_fx.cpp
   $<IF:$<BOOL:${APPLE}>,media/live_midi_mac.mm,media/live_midi_stub.cpp>
+  media/media_probe.cpp
   media/midi_notes.cpp
-  media/midi_roll.cpp
   media/sound_level.cpp
   media/sound_lipsync.cpp
   media/sound_playback.cpp
@@ -453,20 +480,26 @@ add_library(motolii_media STATIC
   media/video_frame.cpp
   media/video_frames_for_scripts.cpp
   media/video_layer.cpp)
-target_link_libraries(motolii_media PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render)
-target_sources(motolii_media PRIVATE $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
-target_link_directories(motolii_media PUBLIC ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty)
+target_link_libraries(motolii_media_objs PRIVATE motolii_flags PkgConfig::GSTREAMER PkgConfig::FFMPEG)
+add_library(motolii_media_impl STATIC
+  $<TARGET_OBJECTS:motolii_media_objs> $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
+target_link_libraries(motolii_media_impl PUBLIC motolii_media)
+target_link_directories(motolii_media_impl PUBLIC ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty)
 if(APPLE)
-  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a
+  target_link_libraries(motolii_media_impl PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a
     opencv_features2d opencv_videoio opencv_imgcodecs opencv_imgproc opencv_core tegra_hal
-    "-framework CoreMIDI" "-framework Foundation")
+    "-framework CoreMIDI" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia")
 else()
-  # OpenCV names its Windows libraries with its version (opencv_core4130.lib): found by their names' start.
   file(GLOB OPENCV_LIBRARIES ${IRIS}/opencv_out/lib/opencv_features2d*.lib ${IRIS}/opencv_out/lib/opencv_videoio*.lib
     ${IRIS}/opencv_out/lib/opencv_imgcodecs*.lib ${IRIS}/opencv_out/lib/opencv_imgproc*.lib ${IRIS}/opencv_out/lib/opencv_core*.lib)
-  # OpenCV uses -DBUILD_ZLIB=OFF (deps/iris.sh); reuse GStreamer's z.lib alongside Media Foundation.
-  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} ${ZLIB_LIBRARY}
+  target_link_libraries(motolii_media_impl PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} ${ZLIB_LIBRARY}
     mfplat mf mfuuid mfreadwrite wmcodecdspuuid d3d11 dxgi shlwapi)
+endif()
+if(MOTOLII_DYNAMIC_MODULES)
+  add_library(motolii_media_shim STATIC media/media_module_shim.cpp)
+  target_link_libraries(motolii_media_shim PUBLIC motolii_media)
+else()
+  target_link_libraries(motolii_media PUBLIC motolii_media_impl)
 endif()
 
 # Easing curves and Lottie motion.
@@ -533,20 +566,35 @@ target_sources(motolii_stage_canvas PRIVATE $<TARGET_OBJECTS:thorvg_path_operato
 target_link_libraries(motolii_stage_canvas PUBLIC ${THORVG}/build_dawn/src/libthorvg-1.a skia_libraries
   ${THIRD_PARTY}/libtess2/build/libtess2.a)
 
-# Adapter: generic recognition ports (macOS Vision.framework + Speech.framework + ONNX Runtime).
-add_library(motolii_community_vision STATIC
+# Adapter: generic recognition ports (Vision + Speech + ONNX). Loaded via mod_vision.dylib when dynamic.
+add_library(motolii_vision_objs OBJECT
   $<IF:$<BOOL:${APPLE}>,community/vision/vision_mac.mm,community/vision/vision_stub.cpp>
   $<IF:$<BOOL:${APPLE}>,community/vision/speech_mac.mm,community/vision/speech_stub.cpp>
+  community/vision/vision_likeness.cpp
   community/vision/vision_onnx.cpp
   community/vision/vision_fx.cpp
   community/vision/vision_fx_runtime.cpp)
-target_link_libraries(motolii_community_vision PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+target_link_libraries(motolii_vision_objs PRIVATE motolii_flags)
+add_library(motolii_community_vision_impl STATIC $<TARGET_OBJECTS:motolii_vision_objs>)
+target_link_libraries(motolii_community_vision_impl PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
 if(APPLE)
-  target_link_libraries(motolii_community_vision PUBLIC "-framework Speech")
+  target_link_libraries(motolii_community_vision_impl PUBLIC "-framework Vision" "-framework Speech")
 endif()
 if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
-  target_link_directories(motolii_community_vision PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
-  target_link_libraries(motolii_community_vision PUBLIC onnxruntime)
+  target_link_directories(motolii_community_vision_impl PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
+  target_link_libraries(motolii_community_vision_impl PUBLIC onnxruntime)
+  if(APPLE)
+    target_link_options(motolii_community_vision_impl PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+  endif()
+endif()
+if(MOTOLII_DYNAMIC_MODULES)
+  add_library(motolii_community_vision INTERFACE)
+  target_link_libraries(motolii_community_vision INTERFACE motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+  add_library(motolii_vision_shim STATIC community/vision/vision_module_shim.cpp)
+  target_link_libraries(motolii_vision_shim PUBLIC motolii_flags motolii_base)
+else()
+  add_library(motolii_community_vision INTERFACE)
+  target_link_libraries(motolii_community_vision INTERFACE motolii_community_vision_impl)
 endif()
 
 # A layer's own effect stack.
@@ -649,18 +697,6 @@ add_library(motolii_entry OBJECT
   entry/snapshot.cpp
   entry/window.cpp)
 target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_community_css motolii_shelf motolii_stage_render motolii_media motolii_motion motolii_stage_canvas motolii_document motolii_stage motolii_preview)
-# ONNX Runtime is the release deps/onnxruntime.sh fetches: one library that carries its own dependencies.
-# Where it could not be fetched the engine is built without it (entry/calls_map.cpp): everything else of the engine
-# does not wait on one download.
-if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
-  target_link_directories(motolii_entry PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
-  target_link_libraries(motolii_entry PUBLIC onnxruntime)
-  if(APPLE)
-    target_link_options(motolii_entry PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
-  endif()
-else()
-  message(WARNING "third_party/onnxruntime is not fetched (engine/deps/onnxruntime.sh): built without the shelf maps' image likeness")
-endif()
 
 # ---- What each module can include. Headers are written by their path from this folder ("stage/render/render.h"), so
 # one include folder for everybody would let a module include any other. Instead each module is compiled with a folder
@@ -670,7 +706,7 @@ endif()
 set(VIEWS ${CMAKE_BINARY_DIR}/views)
 get_property(modules DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 list(FILTER modules INCLUDE REGEX "^motolii_")
-list(REMOVE_ITEM modules motolii_flags)
+list(REMOVE_ITEM modules motolii_flags motolii_subtitles_objs motolii_aviutl_objs motolii_media_objs motolii_vision_objs motolii_community_subtitles_impl motolii_community_aviutl_impl motolii_community_vision_impl motolii_media_impl motolii_aviutl_shim motolii_vision_shim motolii_media_shim)
 
 # motolii_stage_render -> stage/render, motolii_community_isf -> community/isf, motolii_document -> document
 function(motolii_module_dir out module)
@@ -764,12 +800,19 @@ endforeach()
 # The sources that carry flags of their own are compiled for the module that links their objects.
 foreach(pair thorvg_path_operators:motolii_stage_canvas skia_path_operations:motolii_stage_canvas
     absent_motion:motolii_community_absent_motion video_flash_check:motolii_media video_cv:motolii_media
-    glsl_frontend:motolii_community_glsl isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl)
+    glsl_frontend:motolii_community_glsl isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl
+    motolii_subtitles_objs:motolii_community_subtitles motolii_aviutl_objs:motolii_community_aviutl
+    motolii_vision_objs:motolii_community_vision motolii_media_objs:motolii_media)
   string(REPLACE ":" ";" pair ${pair})
   list(GET pair 0 objects)
   list(GET pair 1 owner)
   target_include_directories(${objects} PRIVATE ${VIEWS}/${owner})
 endforeach()
+if(MOTOLII_DYNAMIC_MODULES)
+  target_include_directories(motolii_aviutl_shim PRIVATE ${VIEWS}/motolii_community_aviutl)
+  target_include_directories(motolii_vision_shim PRIVATE ${VIEWS}/motolii_community_vision)
+  target_include_directories(motolii_media_shim PRIVATE ${VIEWS}/motolii_media)
+endif()
 
 # ---- The library the app loads: the entry module's objects (the C API). Every other module is a static library
 # reached through the dependencies the modules declare.
@@ -777,8 +820,76 @@ endforeach()
 add_library(motolii SHARED
   third_party/thermion_frame/FrameScheduler.cpp)
 target_link_libraries(motolii PRIVATE motolii_entry)
+if(MOTOLII_DYNAMIC_MODULES)
+  target_link_libraries(motolii PRIVATE motolii_aviutl_shim motolii_vision_shim motolii_media_shim)
+endif()
 set_target_properties(motolii PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON
   RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out PREFIX lib)   # (libmotolii.dll beside libmotolii.dylib's place: a DLL is a runtime file)
+
+# ---- Swappable dynamic modules (engine/out/modules/mod_*.dylib) loaded via dlopen by libmotolii.dylib.
+# Hide all module-internal symbols across OBJECT libs so only MOTOLII_MOD_EXPORT entry symbols are visible.
+if(MOTOLII_DYNAMIC_MODULES)
+  set_target_properties(
+    motolii_aviutl_objs motolii_vision_objs motolii_media_objs motolii_subtitles_objs
+    aviutl_translation video_flash_check video_cv
+    PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+  function(motolii_add_dynamic_module name entry_src view_owner)
+    add_library(mod_${name} MODULE ${entry_src} ${ARGN})
+    target_include_directories(mod_${name} PRIVATE ${VIEWS}/${view_owner})
+    target_link_libraries(mod_${name} PRIVATE motolii_flags)
+    set_target_properties(mod_${name} PROPERTIES
+      PREFIX ""
+      OUTPUT_NAME "mod_${name}"
+      CXX_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+      LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out/modules
+      BUILD_RPATH "@loader_path/..;@loader_path")
+    if(APPLE)
+      # Resolve host libmotolii symbols dynamically against whichever image is loaded (incl. Flutter _liveCopy).
+      set_target_properties(mod_${name} PROPERTIES SUFFIX ".dylib")
+      target_link_options(mod_${name} PRIVATE -Wl,-undefined,dynamic_lookup -Wl,-dead_strip -Wl,-exported_symbol,_motolii_mod_${name}_ops)
+    else()
+      target_link_libraries(mod_${name} PRIVATE motolii)
+      target_link_options(mod_${name} PRIVATE -Wl,-Bsymbolic)
+    endif()
+  endfunction()
+  motolii_add_dynamic_module(aviutl community/aviutl/aviutl_module.cpp motolii_community_aviutl
+    $<TARGET_OBJECTS:motolii_aviutl_objs> $<TARGET_OBJECTS:aviutl_translation>)
+  if(APPLE)
+    target_link_directories(mod_aviutl PRIVATE ${HOMEBREW}/opt/luajit/lib ${FILAMENT_SDK}/lib/arm64)
+    target_link_libraries(mod_aviutl PRIVATE luajit-5.1 iconv
+      ${THORVG}/build_dawn/src/libthorvg-1.a filamat filabridge filaflat utils smol-v webgpu_dawn shaders abseil
+      "-framework CoreFoundation" "-framework CoreText" "-framework CoreGraphics" "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework Foundation")
+    target_link_options(mod_aviutl PRIVATE -Wl,-rpath,${HOMEBREW}/opt/luajit/lib)
+  endif()
+
+  motolii_add_dynamic_module(vision community/vision/vision_module_entry.cpp motolii_community_vision
+    $<TARGET_OBJECTS:motolii_vision_objs>)
+  if(APPLE)
+    target_link_directories(mod_vision PRIVATE ${FILAMENT_SDK}/lib/arm64)
+    target_link_libraries(mod_vision PRIVATE webgpu_dawn
+      "-framework Vision" "-framework Speech" "-framework Foundation" "-framework CoreGraphics" "-framework CoreVideo" "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework IOKit")
+  endif()
+  if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
+    target_link_directories(mod_vision PRIVATE ${THIRD_PARTY}/onnxruntime/lib)
+    target_link_libraries(mod_vision PRIVATE onnxruntime)
+    if(APPLE)
+      target_link_options(mod_vision PRIVATE -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+    endif()
+  endif()
+
+  motolii_add_dynamic_module(media media/media_module_entry.cpp motolii_media
+    $<TARGET_OBJECTS:motolii_media_objs> $<TARGET_OBJECTS:motolii_subtitles_objs> $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
+  if(APPLE)
+    target_link_directories(mod_media PRIVATE ${HOMEBREW}/opt/libass/lib ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty ${FILAMENT_SDK}/lib/arm64)
+    target_link_libraries(mod_media PRIVATE PkgConfig::GSTREAMER PkgConfig::FFMPEG ass ${IRIS}/lib/libiris.a webgpu_dawn z
+      opencv_features2d opencv_videoio opencv_imgcodecs opencv_imgproc opencv_core tegra_hal
+      "-framework CoreMIDI" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework CoreGraphics" "-framework IOSurface" "-framework Metal" "-framework QuartzCore" "-framework IOKit")
+    target_link_options(mod_media PRIVATE -Wl,-rpath,${HOMEBREW}/opt/libass/lib)
+  endif()
+
+  add_custom_target(motolii_modules ALL DEPENDS mod_aviutl mod_vision mod_media)
+endif()
 
 # ---- The shell: a project edited by one call a line (edit.sh).
 
@@ -985,6 +1096,22 @@ if(BUILD_TESTING)
   foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl isf jolt playcanvas quickjs script_runner sites three worker)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
   endforeach()
+  if(MOTOLII_DYNAMIC_MODULES)
+    foreach(t motolii_media_test motolii_preview_test motolii_entry_test motolii_community_sites_test motolii_community_script_runner_test motolii_stage_canvas_test)
+      if(TARGET ${t})
+        target_link_libraries(${t} PRIVATE motolii_media_impl motolii_community_subtitles_impl)
+      endif()
+    endforeach()
+    if(TARGET motolii_community_aviutl_test)
+      target_link_libraries(motolii_community_aviutl_test PRIVATE motolii_community_aviutl_impl)
+    endif()
+    if(TARGET motolii_community_script_runner_test)
+      target_link_libraries(motolii_community_script_runner_test PRIVATE motolii_community_aviutl_impl)
+    endif()
+    if(TARGET motolii_entry_test)
+      target_link_libraries(motolii_entry_test PRIVATE motolii_community_aviutl_impl motolii_community_vision_impl)
+    endif()
+  endif()
   if(TARGET motolii_community_worker_test)
     add_dependencies(motolii_community_worker_test motolii_dawn_node)
     if(TARGET motolii_angle_node)
@@ -1000,5 +1127,16 @@ if(BUILD_TESTING)
   motolii_module_tests(motolii_document document/*_test.cpp document/*/*_test.cpp)
   if(TARGET motolii_document_test)
     target_sources(motolii_document_test PRIVATE entry/register_fx_runtimes.cpp)
+    if(MOTOLII_DYNAMIC_MODULES)
+      target_link_libraries(motolii_document_test PRIVATE motolii_media_impl motolii_community_subtitles_impl motolii_community_aviutl_impl motolii_community_vision_impl)
+    endif()
+  endif()
+  if(MOTOLII_DYNAMIC_MODULES)
+    add_executable(motolii_dynamic_modules_test entry/dynamic_modules_smoke.cpp)
+    target_include_directories(motolii_dynamic_modules_test PRIVATE ${VIEWS}/motolii_entry)
+    target_link_libraries(motolii_dynamic_modules_test PRIVATE motolii motolii_flags GTest::gtest_main)
+    set_target_properties(motolii_dynamic_modules_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out BUILD_RPATH "@executable_path")
+    add_dependencies(motolii_dynamic_modules_test motolii_modules)
+    gtest_discover_tests(motolii_dynamic_modules_test DISCOVERY_MODE PRE_TEST)
   endif()
 endif()

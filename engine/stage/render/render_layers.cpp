@@ -614,6 +614,11 @@ void stage_fit_backdrop(Stage& s, filament::Camera* cam) {
 }
 
 bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
+  if (s.w <= 0 || s.h <= 0) return false;
+  if (pic) {
+    const size_t need = (size_t)s.w * (size_t)s.h * 4u;
+    if (pic->size() < need) pic->resize(need);
+  }
   if (!begins(s)) return false;
   const bool vizHandlesOutput = (s.vizOver != nullptr);
   RenderTarget* savedRt = nullptr;
@@ -623,16 +628,33 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     if (savedRt) {
       readTarget = stage_wgpu_of(s, savedRt);
     } else {
-      if (!s.exportWgpu) {
-        s.exportWgpu = s.dawn->create_texture(
+      if (s.exportWgpu &&
+          (wgpuTextureGetWidth(s.exportWgpu) != (uint32_t)s.w ||
+           wgpuTextureGetHeight(s.exportWgpu) != (uint32_t)s.h)) {
+        stage_destroy_rt(s, s.exportRt);
+        stage_destroy_texture(s, s.exportTex);
+        release_wgpu_texture(s.dawn.get(), s.exportWgpu);
+      }
+      if (!s.exportRt) {
+        WGPUTexture w = s.dawn->create_texture(
             (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
             WGPUTextureUsage_RenderAttachment |
                 WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc,
             "stage_export");
-        s.exportTex = stage_import_texture(
-            s, s.exportWgpu, Texture::InternalFormat::RGBA8,
-            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-        if (s.exportTex) s.exportRt = stage_make_rt(s, s.exportTex);
+        Texture* t = w ? stage_import_texture(
+                             s, w, Texture::InternalFormat::RGBA8,
+                             Texture::Usage::COLOR_ATTACHMENT |
+                                 Texture::Usage::SAMPLEABLE)
+                       : nullptr;
+        RenderTarget* rt = t ? stage_make_rt(s, t) : nullptr;
+        if (rt) {
+          s.exportWgpu = w;
+          s.exportTex = t;
+          s.exportRt = rt;
+        } else {
+          stage_destroy_texture(s, t);
+          release_wgpu_texture(s.dawn.get(), w);
+        }
       }
       if (s.exportRt) {
         s.view->setRenderTarget(s.exportRt);
@@ -646,17 +668,22 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   s.renderer->endFrame();
   s.inFilamentFrame = false;
   stage_run_viz(s);
-  if (pic && vizHandlesOutput && s.vizOut && s.dawn) {
-    if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
-      s.dawn->readback_rgba8(
-          tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
-          s.vizOut->origin() == SharedImageOrigin::BottomLeft);
+  if (pic) {
+    bool readOk = false;
+    if (vizHandlesOutput && s.vizOut && s.dawn) {
+      if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
+        readOk = s.dawn->readback_rgba8(
+            tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
+            s.vizOut->origin() == SharedImageOrigin::BottomLeft);
+      }
+    } else if (!vizHandlesOutput && readTarget && s.dawn) {
+      filament_sync_submit(s);
+      readOk = s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
+                                      pic->data(), /*flip_y=*/false);
     }
-  } else if (pic && readTarget && s.dawn) {
-    filament_sync_submit(s);
-    s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
-                           pic->data(), /*flip_y=*/false);
-  } else if (wait) {
+    return readOk;
+  }
+  if (wait) {
     if (s.vizOver || s.vizLastly) {
       if (s.dawn) s.dawn->wait_idle();
     } else {

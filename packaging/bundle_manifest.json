@@ -91,7 +91,10 @@
       {"name": "motolii_ae_worker", "is_dylib": false},
       {"name": "motolii_mod2_worker", "is_dylib": false},
       {"name": "dawn.node", "is_dylib": true},
-      {"name": "angle.node", "is_dylib": true}
+      {"name": "angle.node", "is_dylib": true},
+      {"name": "modules/mod_aviutl.dylib", "is_dylib": true},
+      {"name": "modules/mod_vision.dylib", "is_dylib": true},
+      {"name": "modules/mod_media.dylib", "is_dylib": true}
     ],
     "windows": [
       "motolii_ae_worker.exe",

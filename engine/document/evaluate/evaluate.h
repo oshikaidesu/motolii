@@ -1,9 +1,7 @@
 #ifndef MOTOLII_DOCUMENT_EVALUATE_EVALUATE_H_
 #define MOTOLII_DOCUMENT_EVALUATE_EVALUATE_H_
 
-// evaluate.h: doc_evaluate, which updates the stage to the document's state at
-// one time, and the helpers that decide how much room a layer's effects need
-// and which properties force a layer to be rebuilt.
+// Document evaluation entry point, per-layer stage state, and rebuild dependency tracking.
 
 #include <math/vec3.h>
 #include <math/vec4.h>
@@ -37,8 +35,7 @@ struct Solid;
 class SplatEffect;
 struct Video;
 
-// Properties actually read while building a layer (auto-recorded by
-// doc_number / doc_word). 詳細: docs/design/live_updates.md
+// Build dependencies auto-recorded by doc_number/doc_word. 詳細: docs/design/live_updates.md
 struct DocBuildDeps {
   std::unordered_map<std::string, double> nums;
   std::unordered_map<std::string, std::string> words;
@@ -55,7 +52,6 @@ struct DocBuildDeps {
 using DocUsedSet =
     std::unordered_set<std::string, TransparentStringHash, std::equal_to<>>;
 
-// Active dependency and usage recorder while build_layer / doc_evaluate run.
 struct DocBuildTrack {
   DocBuildDeps* deps = nullptr;
   DocUsedSet* used = nullptr;
@@ -102,12 +98,9 @@ struct DocBuildTrackPause {
   ~DocBuildTrackPause() { --t.pause; }
 };
 
-// One layer as it is on the stage, and what it was made of.
 struct DocShownLayer {
   std::string of;
   DocBuildDeps deps;
-  // Properties actually read by match_* / evaluate_* for this layer; drives
-  // Inspector card/property filtering without hand-maintained hide lists.
   DocUsedSet used;
   bool eval_used = false;
   Video* video = nullptr;
@@ -116,8 +109,7 @@ struct DocShownLayer {
   Mesh* shape = nullptr;
   bool in = true, clipped = false, camera = false, environment = false,
        grains = false;
-  // A photo bakes its crop into the rectangle its file fills (edged_photo), so
-  // evaluate_clipping does not cut it again with a scissor.
+  // True when crop is baked into geometry so evaluate_clipping skips scissor.
   bool cropPath = false;
   std::shared_ptr<SplatEffect> splatFx;
   std::string splatFxFile;
@@ -126,8 +118,6 @@ struct DocShownLayer {
   int run = -1, lies = -1;
   uint16_t blendStride = 128;
   bool wasSolid = false;
-  // sketch: a p5.js sketch's mesh and what it was last made from (see
-  // sketch.h).
   bool sketch = false;
   int sketchFrame = -1;
   int sketchMade = -1;
@@ -137,57 +127,32 @@ struct DocShownLayer {
   std::vector<Canvas2D*> sketchPics;
   std::vector<SketchPaint> sketchPaints;
   size_t sketchParts = 1;
-  // The layer's Filament light, if it is a light. It is in every scene of the
-  // stage while the light is on.
   utils::Entity light;
-  // For a flat layer: points of the image per unit of the stage as it was
-  // made. Its effects are counted in this unit.
   double units = 1.0;
-  // How the layer is placed: 2 is a flat layer on the camera, 25 is one in
-  // the world, 3 is a solid layer or a camera.
+  // 2 = 2D camera-locked, 25 = 2.5D billboard, 3 = 3D.
   int space = 3;
-  // A text's words as made, and whether AbsentMotion's text effects change
-  // them as time goes (see doc_text_shown).
   std::string words;
   bool wordsMove = false;
-  // A text's styles as made, and whether textStyles() expressions change them
-  // over time (see doc_text_styles_shown).
   std::string styles;
   bool stylesMove = false;
-  // A level's drawing as made, and whether its keyframes change it as time
-  // goes.
   double cel = -2;
   bool celMove = false;
-  // The scene the layer is in and its channel there. If none is set, the
-  // stage's own scene, where the layer was made.
   filament::Scene* scene = nullptr;
   int channel = -1;
-  // The layer's solid's material, made by the render code. A matte cuts it.
   filament::MaterialInstance* look = nullptr;
-  // Custom hot-reloaded Filament .mat file applied to this 3D solid, if any.
   std::string customMatFile;
   long long customMatStamp = -1;
-  // Direct GPU vertex-deformer state when `points_is` shaders deform `shape`.
   struct PointsFx* pointsFx = nullptr;
-  // A 3D layer of an After Effects image: a sheet of its own, placed where
-  // the layer is.
   struct Deep {
     uint32_t id;
     Canvas2D* sheet;
     filament::math::float4 box;
   };
   std::vector<Deep> deep;
-  // motion: the same file, read for its poses only. They give the position of
-  // each part.
   std::shared_ptr<Motion> motion;
 };
 
-// What is on the stage now, as doc_evaluate last left it.
 struct DocOnStage {
-  // A layer clipped by the flat layer before it. matte: the render code's matte
-  // that cuts it, its own. from: the layer whose image cuts it. look: the
-  // material of the layer that the matte was told about. how: how it was last
-  // cut: by transparency or by brightness, inverted or not, and how soft.
   struct Cut {
     int matte = -1, from = 0;
     const Canvas2D* by = nullptr;
@@ -196,45 +161,23 @@ struct DocOnStage {
     std::string how;
   };
   std::map<int, Cut> cuts;
-  // The layers as they are on the stage, and what each was made of.
   std::map<int, DocShownLayer> shown;
-  // Each freehand stroke's outline drawing effects last made
-  // it, together with what it was made from. See doc_evaluate.
   std::map<int, std::pair<std::string, std::string>> drawingKept;
-  // The last successfully loaded duration of each video layer, in seconds of
-  // display time. Kept across frames so that doc_seconds can use it when a
-  // file is missing (deleted or moved after the layer was loaded).
+  // Cached video durations for fallback when a source file goes missing.
   std::map<int, float> file_seconds;
-  // The length of the project as last shown. Waves, noise and drifts go round
-  // in it a whole number of times, so that an exported video loops.
   double round = 8.0;
-  // Blend-order slots reserved per flat layer (1..128) so >255 layers fit
-  // within Filament's 15-bit blend order without overflow.
+  // Per-layer blend-order stride (1..128) to fit Filament's 15-bit limit.
   uint16_t blendStride = 128;
 };
 
-// Per-copy materials, keyed by the copy's entity: the layer's material
-// duplicated while its copies are colored individually.
 struct DocCopyMaterials {
-  // looks: of the copy itself. edges: the same for the edge, the second part
-  // of a copy.
   std::map<uint32_t, filament::MaterialInstance*> looks, edges;
 };
 
-// Brings the stage to the state the document has at time `now`. This covers the
-// camera and lens, layer order and depth sorting, scenes, per-layer materials
-// and copies, lights, clipping and the 3D layers of imported After Effects
-// compositions.
-// A text layer whose words no longer fit, or a cel layer whose drawing changed,
-// is rebuilt with doc_match and evaluation stops there. Nothing in the document
-// is modified.
 void doc_evaluate(Doc& d, double now);
-// Registers the `evaluate/` implementation table with `document/scripts/`.
 void doc_register_eval_host();
 
-// Property names that decide how a layer is built, written as a quoted list for
-// use in SQL. When one of them changes, the layer is rebuilt by doc_match.
-// doc_carry uses the list too.
+// SQL IN-list of rebuild-triggering properties.
 inline const char* const doc_making =
     "'kind','file','shape','path','blend','fx','fx_off','keyed','space','begin'"
     ",'duration','speed','text','text_styles','fill','fill_media','fill_rule'"
@@ -255,31 +198,18 @@ inline const char* const doc_making =
     "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at','"
     "group_apply','group_links'";
 
-// Returns the unprefixed property name ("a1b2c3:stroke_width" -> "stroke_width").
 inline std::string doc_prop_base(const std::string& name) {
   const size_t colon = name.rfind(':');
   return colon == std::string::npos ? name : name.substr(colon + 1);
 }
 
-// True when `name` (or its unprefixed base for per-instance props like
-// "<id>:dash") triggers a layer rebuild on change.
 inline bool doc_is_making(const std::string& name) {
   const std::string base = doc_prop_base(name);
   return strstr(doc_making, ("'" + base + "'").c_str()) != nullptr;
 }
 
-// Auto-derived check: true when changing `(layer, name)` affects any built
-// layer's recorded build dependencies (DocShownLayer::deps) or layer 0/unbuilt
-// stage state, meaning doc_match is needed instead of doc_evaluate alone.
 bool doc_needs_match_for(Doc& d, int layer, const std::string& name);
 
-// -- evaluation: what one call of doc_evaluate works out early and its later
-// phases read. It lives for that call only. --
-
-// The state of one layer at the evaluated time. `on` says whether the layer is
-// shown now. `solid` says whether the layer takes part in depth sorting with
-// other solid layers. `since` is the time in seconds since the layer started.
-// `open` says whether its 3D box is open.
 struct EvaluatedLayer {
   int layer;
   DocShownLayer* shown;
@@ -288,24 +218,14 @@ struct EvaluatedLayer {
   bool open;
 };
 
-// One evaluation of the document at one time.
 struct Evaluation {
   Doc& d;
-  // The stage of `d`.
   Stage& s;
-  // The time the document is evaluated at, in seconds.
   const double now;
-  // Every layer of the document in stacking order, cameras included.
   std::vector<int> lie;
-  // The state of each layer that is on the stage and is not a camera, in
-  // stacking order.
   std::vector<EvaluatedLayer> lies;
-  // Depth ordering. Layers that follow one another and are of one sort, flat or
-  // solid, form a run. `runOf` gives for each entry of `lies` the index of its
-  // run, or -1 when nothing of the layer is drawn. `sorts` gives for each run 1
-  // when its layers are solid and 0 when they are flat.
+  // Contiguous flat (0) / solid (1) runs for depth sorting; -1 if undrawn.
   std::vector<int> runOf, sorts;
-  // 1 when flat layers lie under the first solid layers.
   int base = 0;
 };
 

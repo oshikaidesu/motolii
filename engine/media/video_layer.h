@@ -1,8 +1,7 @@
 #ifndef MOTOLII_MEDIA_VIDEO_LAYER_H_
 #define MOTOLII_MEDIA_VIDEO_LAYER_H_
 
-// Video layers: hardware-decoded GStreamer video shared zero-copy with Dawn
-// (IOSurface on macOS) and drawn as a textured quad on the stage.
+// Hardware-decoded GStreamer video layers shared zero-copy with Dawn.
 
 #ifdef __APPLE__
 #include <CoreVideo/CoreVideo.h>
@@ -34,28 +33,15 @@ class Texture;
 
 namespace motolii {
 
-// State of one video layer: its GStreamer reader, the frames being shown, and
-// the quad that displays them.
 struct Video {
-  // The GStreamer pipeline that reads this video.
   GstElement* reader = nullptr;
   GstAppSink* out = nullptr;
-  // The current frame. It is kept referenced so that the decoder does not
-  // overwrite it.
   GstSample* held = nullptr;
-  // The frame after `held`, once it has arrived. Its timestamp says until when
-  // `held` is the current frame.
   GstSample* next = nullptr;
-  // The frame that is on the quad. It equals `held`, except while a new surface
-  // is being shared.
   GstSample* on = nullptr;
-  // Time at which `held` became due, in seconds of the reader's running time.
   double heldAt = 0.0;
-  // Time at which `next` is due, in seconds of the reader's running time,
-  // including repeats.
   double nextAt = 0.0;
-  // Bounded ring (capped at 4 entries to avoid exhausting HW surface pools) of
-  // recent frames in the current run so tiny scrub jiggles hit without seeking.
+  // Capped at 4 entries to avoid exhausting HW surface pools during scrub jiggles.
   struct RecentFrame {
     double at = 0.0;
     GstSample* sample = nullptr;
@@ -63,53 +49,28 @@ struct Video {
   static constexpr size_t kMaxRecent = 4;
   std::vector<RecentFrame> recent;
   bool recentTrimmed = false;
-  // True after a seek back was requested and until its first frame has arrived.
-  // Only one seek is in flight at a time, as in Pitivi.
+  // Only one seek in flight at a time; want queues the latest target (-1 = none).
   bool seeking = false;
-  // The time requested while a seek was in flight, or -1 if none. It is sought
-  // once the current seek has finished.
   float want = -1.f;
-  // `origin` is the stage time at which the current run began. `last` is the
-  // stage time of the most recent request.
   double origin = 0.0, last = 0.0;
-  // `turned` is the number of clockwise quarter turns the video asks for before
-  // it is shown.
+  // turned: clockwise quarter turns requested by video metadata.
   int w = 0, h = 0, turned = 0;
-  // Length of the video as shown, after the cut and the speed are applied.
   float seconds = 0.f;
-  // How far into the cut the video is when the stage time is 0.
   float starts = 0.f;
-  // The part of the file that is shown, in seconds of the file, and the
-  // playback speed. A negative speed plays backwards.
   float from = 0.f, to = 0.f, speed = 1.f;
-  // True if the file also has an audio stream.
   std::atomic<bool> sound{false};
-  // True if the file is audio only. Its image is then a wavescope drawn by
-  // GStreamer, the way playbin draws a visualization when there is no video
-  // (GST_PLAY_FLAG_VIS).
+  // Audio-only file rendered via GStreamer wavescope.
   bool heard = false;
-  // True when the video stream carries a native alpha channel (ProRes 4444,
-  // WebM VP8/VP9 alpha, PNG/QTRLE MOV, etc.), decoded as RGBA8 instead of NV12.
+  // Native alpha stream decoded as RGBA8 instead of NV12.
   bool hasAlpha = false;
-  // True once the reader has read to the end of the cut. The end-of-segment
-  // event travels down the frame stream after the last frame.
   std::atomic<bool> ended{false};
-  // Chroma key parameters (see `green`). Until the first frame is on the quad
-  // the key makes the quad fully transparent.
   filament::math::float4 key{0.f};
   filament::math::float2 keySoft{0.f};
-  // Keying by the video's own background color, which is the color shared by
-  // its four corners. 1 keys only if such a color exists. 2 keys always, using
-  // green if there is none.
+  // Auto-key by corner color: 0 off, 1 if uniform, 2 always (fallback green).
   int own = 0;
-  // Converts the luma and the two chroma values to red, green and blue.
   filament::math::mat4f rule;
-  // The quad in the stage. It is moved like any other layer (see render.h:
-  // move).
   Mesh* sheet = nullptr;
-  // The material instance of the quad.
   filament::MaterialInstance* look = nullptr;
-  // A decoder surface that has been shared with Filament.
   struct Planes {
     std::atomic<WGPUTexture> shared{nullptr};
     std::atomic<bool> failed{false};
@@ -122,25 +83,17 @@ struct Video {
     filament::Texture* colour = nullptr;
     gint64 used = 0;
   };
-  // ID of the surface that is on the quad.
   uint32_t shown = 0;
 #ifdef __APPLE__
-  // Retains active and prior in-flight pixel buffers so VideoToolbox cannot
-  // recycle either IOSurface while Filament/Dawn is still sampling it.
+  // Retains active and prior buffers so VideoToolbox cannot recycle in-flight IOSurfaces.
   CVPixelBufferRef shownPixbuf = nullptr;
   CVPixelBufferRef prevPixbuf = nullptr;
   uint32_t prevShown = 0;
 #endif
-  // The element that receives the reader's frames: `out`, or a converter in
-  // front of it when the video is read on the CPU.
   GstElement* into = nullptr;
-  // Used when the video is read on the CPU because the hardware decoder had no
-  // capacity left. The luma and chroma planes are uploaded to the GPU frame by
-  // frame.
   filament::Texture* cpuLight = nullptr;
   filament::Texture* cpuColour = nullptr;
-  // Thread-safe 3-slot staging buffer pool for CPU frame uploads. Shared with
-  // Filament PixelBufferDescriptor callbacks so buffers outlive Video safely.
+  // Shared with Filament PixelBufferDescriptor callbacks so buffers outlive Video.
   struct StagingPool {
     static constexpr size_t kMaxSlots = 3;
     struct Entry {
@@ -200,15 +153,12 @@ struct Video {
     ~StagingPool() { close(); }
   };
   std::shared_ptr<StagingPool> stagingPool;
-  // The decoder reuses its surfaces, so each one is shared only once, keyed by
-  // surface ID.
+  // Decoder reuses surfaces, so each is shared once per surface ID.
   std::map<uint32_t, Planes> seen;
 };
 
 #ifdef __APPLE__
-// The macOS GStreamer plugin attaches the decoder's pixel buffer to a GstBuffer
-// under this meta name and layout. The layout is from gst-plugins-bad,
-// sys/applemedia/corevideobuffer.h, which is not installed as a public header.
+// Mirrors private gst-plugins-bad sys/applemedia/corevideobuffer.h layout.
 struct VideoCoreVideoMeta {
   GstMeta meta;
   CVBufferRef cvbuf;
@@ -216,67 +166,27 @@ struct VideoCoreVideoMeta {
 };
 #endif
 
-// Explains why the last video that could not be shown failed. Read by the
-// caller when video() returns null.
-extern const char* video_trouble;
-// Counts requests where the decoder could not yet provide the frame for that time.
-extern long video_late;
+extern std::atomic<const char*> video_trouble;
+extern std::atomic<long> video_late;
 
-// Pre-populates the GStreamer discoverer probe cache in parallel for a batch of
-// video files before opening their pipelines sequentially.
 void video_prewarm_probes(const std::vector<std::string>& files);
-// Returns the cached media duration of `file` in seconds, or 0 if unavailable.
 double video_probe_duration(const char* file);
-
-// Adds the video in `file` to the stage as a quad `high` tall, as wide as the
-// video's aspect ratio makes it, centered at `place` and facing along the z
-// axis of `place`.
-//   from, to: the part of the file to show, in seconds of the file. A `to`
-//   below 0 means the end. speed: playback speed. 2 is twice as fast, 0.5 is
-//   half speed, below 0 plays backwards. lay, lit, wear: passed to flat_laid()
-//   to choose the material. `wear` names a material from
-//     doc_sheet_material.
-// Returns null and sets video_trouble if the video cannot be shown.
 Video* video(Stage& s, const char* file, const filament::math::mat4f& place,
              float high, float from = 0.f, float to = -1.f, float speed = 1.f,
              const char* lay = nullptr, bool lit = false,
              const std::string& wear = "");
-
-// Removes a video from the stage for good. Its quad is removed, its reader is
-// stopped, and its resources are released.
 void video_off(Stage& s, Video* v);
-
-// Keys the video by its own background color. This is the color its four
-// corners share in the first frame, so a green screen of any shade works
-// without being told which. With `always` the video is keyed even if it has no
-// such color, and then it is keyed as a green screen.
 void key_own(Video* v, bool always);
-
-// Sets the video to `seconds` of the stage time, for the frame that is drawn
-// next. The video loops when it ends. The frame for a time is the last one due
-// by then, judged by the video's own timestamps.
 void video_at(Stage& s, Video* v, float seconds);
-
-// Releases a surface that was shared: Filament's two texture views are
-// destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes);
-// Batched release: destroys all Filament textures, calls filament_sync_submit
-// once, then closes and releases all Dawn shared memories/textures.
+// Destroys Filament textures, submits once, then releases Dawn shared surfaces.
 void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch);
 #ifdef __APPLE__
-// Returns the CoreVideo pixel buffer behind a frame, or null if the frame is in
-// CPU memory.
 CVPixelBufferRef video_surface(GstSample* sample);
 #endif
-// Computes the key of a video that is keyed by its own background color, from
-// the given frame. Falls back to pure green if the frame has no such color and
-// `own` is 2.
 void video_own_key(Video* v, GstSample* sample);
-// Binds a 1x1 white placeholder texture before the first decoded frame lands.
 void video_bind_placeholder(Stage& s, Video* v);
-// Puts the held frame on the quad for the frame that is drawn next. When the
-// stage is rendered frame by frame, this waits for a surface that is being
-// shared. When the stage is played in real time it does not wait.
+// Waits for pending surface sharing in offline export; non-blocking in real-time.
 void video_put(Stage& s, Video* v);
 
 }  // namespace motolii

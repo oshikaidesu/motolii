@@ -121,6 +121,9 @@ struct FxRuntimeProvider {
   }
 };
 
+// Registers a one-shot lazy initializer invoked on first runtime lookup.
+void set_fx_runtime_lazy_init(void (*fn)());
+
 // Thread-safe, idempotent provider registration (replaces existing same-kind).
 void register_fx_runtime(const FxRuntimeProvider* provider);
 

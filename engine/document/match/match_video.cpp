@@ -128,7 +128,8 @@ void match_video(LayerBuild& build) {
       (float)(from + length * std::fabs(speed)),
       (float)speed, lay, fx.lit, fx.wear);
   if (!made.video) {
-    why = video_trouble;
+    const char* err = video_trouble.load(std::memory_order_relaxed);
+    why = err ? err : "";
   } else {
     d.on_stage.file_seconds[layer] = made.video->seconds;
     // When not set, keying is on if the video has a background of its own.

@@ -2,6 +2,7 @@
 #include "stage/effects/fx_runtime.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <limits>
@@ -26,7 +27,43 @@ FxRuntimeRegistry& fx_runtime_registry() {
   return reg;
 }
 
+struct FxRuntimeLazyInit {
+  std::atomic<bool> done{false};
+  std::atomic<void (*)()> fn{nullptr};
+  std::mutex mu;
+};
+
+FxRuntimeLazyInit& fx_runtime_lazy_init() {
+  static FxRuntimeLazyInit init;
+  return init;
+}
+
+void ensure_fx_runtimes_initialized() {
+  auto& init = fx_runtime_lazy_init();
+  if (init.done.load(std::memory_order_acquire)) return;
+  if (!init.fn.load(std::memory_order_acquire)) return;
+  thread_local bool in_init = false;
+  if (in_init) return;
+  std::lock_guard<std::mutex> lock(init.mu);
+  if (init.done.load(std::memory_order_relaxed)) return;
+  void (*fn)() = init.fn.load(std::memory_order_acquire);
+  if (!fn) return;
+  in_init = true;
+  struct Reset {
+    bool& flag;
+    ~Reset() { flag = false; }
+  } reset{in_init};
+  fn();
+  init.done.store(true, std::memory_order_release);
+}
+
 }  // namespace
+
+void set_fx_runtime_lazy_init(void (*fn)()) {
+  auto& init = fx_runtime_lazy_init();
+  init.fn.store(fn, std::memory_order_release);
+  init.done.store(false, std::memory_order_release);
+}
 
 std::string FxRuntimeProvider::diskPath(const std::string& path) const {
   return fx_source(path);
@@ -73,6 +110,7 @@ void unregister_fx_runtime(const FxRuntimeProvider* provider) {
 
 const FxRuntimeProvider* find_fx_runtime(const std::string& path,
                                          int minPriority, int maxPriority) {
+  ensure_fx_runtimes_initialized();
   // Snapshot outside the lock so provider->matches() never runs under mu.
   const std::vector<const FxRuntimeProvider*> snapshot = all_fx_runtimes();
   for (const FxRuntimeProvider* provider : snapshot) {
@@ -90,6 +128,7 @@ const FxRuntimeProvider* find_fx_runtime(const std::string& path) {
 }
 
 const FxRuntimeProvider* find_fx_runtime(FxKind kind) {
+  ensure_fx_runtimes_initialized();
   auto& reg = fx_runtime_registry();
   std::lock_guard<std::mutex> lock(reg.mu);
   for (const FxRuntimeProvider* provider : reg.providers) {
@@ -99,6 +138,7 @@ const FxRuntimeProvider* find_fx_runtime(FxKind kind) {
 }
 
 std::vector<const FxRuntimeProvider*> all_fx_runtimes() {
+  ensure_fx_runtimes_initialized();
   auto& reg = fx_runtime_registry();
   std::lock_guard<std::mutex> lock(reg.mu);
   return reg.providers;
@@ -132,6 +172,7 @@ std::string fx_shelf_tile_fields(const std::string& ref,
 }
 
 std::string fx_discover_shelf_entries() {
+  ensure_fx_runtimes_initialized();
   std::string out;
   for (const FxRuntimeProvider* provider : all_fx_runtimes()) {
     if (!provider) continue;

@@ -376,13 +376,15 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         if (m->playback.playing) sounds = heard_told(*m->s, m->playback.now);
       }
       if (!frameSyncSeq) snapshot_notify(m);
-      const long late_before = video_late;
+      const long late_before = video_late.load(std::memory_order_relaxed);
       m->render_thread.status = "putting the films at the moment";
       breadcrumb("films");
       for (const auto& now : videos) now();
       // No frame yet or seek in flight → redraw next beat.
       const bool again =
-          (!m->playback.playing && video_late != late_before) || behind;
+          (!m->playback.playing &&
+           video_late.load(std::memory_order_relaxed) != late_before) ||
+          behind;
       if (m->playback.playing) {
         m->render_thread.status = "putting the sounds at the moment";
         breadcrumb("sounds");

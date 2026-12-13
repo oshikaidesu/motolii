@@ -7,8 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <mutex>
 #include <string>
+
+#include "media/gstreamer_file_source.h"
 
 namespace motolii {
 
@@ -47,18 +48,24 @@ bool copy_sample(GstSample* one, int& w, int& h, std::vector<uint8_t>& last) {
 
 }  // namespace
 
+void film_read_close_impl(FilmRead* fr) {
+  if (!fr) return;
+  if (fr->reader) {
+    gst_element_set_state(fr->reader, GST_STATE_NULL);
+    gst_object_unref(fr->reader);
+    fr->reader = nullptr;
+  }
+  if (fr->out) {
+    gst_object_unref(fr->out);
+    fr->out = nullptr;
+  }
+}
+
+FilmRead::~FilmRead() { film_read_close_impl(this); }
+
 bool FilmRead::open(const std::string& file, int wide) {
-  static std::once_flag gstOnce;
-  std::call_once(gstOnce, [] { gst_init(nullptr, nullptr); });
-  if (reader) {
-    gst_element_set_state(reader, GST_STATE_NULL);
-    gst_object_unref(reader);
-    reader = nullptr;
-  }
-  if (out) {
-    gst_object_unref(out);
-    out = nullptr;
-  }
+  ensure_gst_init();
+  film_read_close_impl(this);
   w = h = 0;
   frame = -1;
   last.clear();
@@ -105,6 +112,8 @@ bool FilmRead::next() {
 
 bool FilmRead::at(double seconds) {
   if (!reader) return false;
+  if (!std::isfinite(seconds) || seconds < 0.0) seconds = 0.0;
+  seconds = std::min(seconds, 1e7);
   const long want = std::max(0L, std::lround(seconds * 60.0));
   if (want == frame) return !last.empty();
   if (want < frame || want > frame + 60) {

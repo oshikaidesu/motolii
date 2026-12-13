@@ -65,6 +65,7 @@ AUX_BINS="$(manifest_lines workers macos)"
 while IFS= read -r aux_bin; do
   [ -n "$aux_bin" ] || continue
   if [ -f "$REPO_ROOT/engine/out/$aux_bin" ]; then
+    mkdir -p "$(dirname "$RESOURCES/engine/out/$aux_bin")"
     cp -f "$REPO_ROOT/engine/out/$aux_bin" "$RESOURCES/engine/out/$aux_bin"
     chmod 755 "$RESOURCES/engine/out/$aux_bin"
   fi
@@ -188,7 +189,7 @@ engine_out_dst = resources / "engine/out"
 for item in manifest["workers_and_addons"]["macos"]:
     cand = engine_out_dst / item["name"]
     if cand.exists():
-        queue.append((cand, repo_root / "engine/out", bool(item["is_dylib"])))
+        queue.append((cand, (repo_root / "engine/out" / item["name"]).parent, bool(item["is_dylib"])))
 
 ffmpeg_bin_dir = resources / "engine/third_party/ffmpeg_lgpl/bin"
 for ff_bin in ("ffmpeg", "ffprobe"):
@@ -246,6 +247,19 @@ while queue:
                 ["install_name_tool", "-change", dep, new_dep, str(target)],
                 check=True,
             )
+
+    # Strip non-relative build-machine LC_RPATH entries so bundles stay relocatable.
+    lc_out = subprocess.check_output(["otool", "-l", str(target)], text=True)
+    lines = lc_out.splitlines()
+    for idx, line in enumerate(lines):
+        if "cmd LC_RPATH" in line:
+            for sub in lines[idx + 1 : idx + 5]:
+                s = sub.strip()
+                if s.startswith("path "):
+                    rp = s[5:].split(" (offset", 1)[0]
+                    if not rp.startswith("@"):
+                        subprocess.run(["install_name_tool", "-delete_rpath", rp, str(target)], check=True)
+                    break
 
 print(f"Bundled and rewritten {len(processed)} Mach-O binaries (Frameworks: {len(list(frameworks.glob('*.dylib')))} dylibs)")
 PY
@@ -348,6 +362,16 @@ for root in scan_roots:
                 target = (path.parent / dep[len("@loader_path/"):]).resolve()
                 if not target.exists():
                     missing_relocated.append(f"  {rel_bin} -> {dep} (missing: {target})")
+        lc_lines = subprocess.check_output(["otool", "-l", str(path)], text=True).splitlines()
+        for idx, l in enumerate(lc_lines):
+            if "cmd LC_RPATH" in l:
+                for sub in lc_lines[idx + 1 : idx + 5]:
+                    s = sub.strip()
+                    if s.startswith("path "):
+                        rp = s[5:].split(" (offset", 1)[0]
+                        if leak_re.search(rp):
+                            leaks.append(f"  {rel_bin} -> LC_RPATH {rp}")
+                        break
 
 if leaks:
     print("error: leaked non-relocatable load paths found:", file=sys.stderr)

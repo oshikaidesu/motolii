@@ -38,19 +38,15 @@ namespace motolii {
 
 namespace {
 
-// A rapidjson writer that never emits a non-finite number.
 struct SnapshotWriter : rapidjson::Writer<rapidjson::StringBuffer> {
   using rapidjson::Writer<rapidjson::StringBuffer>::Writer;
-  // rapidjson writes nothing for NaN or infinity, which produces invalid JSON
-  // such as
-  // "[,619,,]" that the app cannot parse. Write 0 instead.
+  // rapidjson omits NaN/Inf producing invalid JSON; substitute 0.
   bool Double(double v) {
     return rapidjson::Writer<rapidjson::StringBuffer>::Double(
         std::isfinite(v) ? v : 0.0);
   }
 };
 
-// Splits a space-separated list into words. A null list gives an empty vector.
 std::vector<std::string> snapshot_words(const char* said) {
   std::vector<std::string> all;
   std::istringstream in(said ? said : "");
@@ -58,18 +54,12 @@ std::vector<std::string> snapshot_words(const char* said) {
   return all;
 }
 
-// Returns every property name of a layer: the values it has, those of its
-// effect cards, a fixed set of always-present names, and every name that has a
-// keyframe.
 std::vector<std::string> snapshot_names(Motolii* m, int layer) {
   std::set<std::string> all;
   for (const std::string& n : snapshot_words(motolii_values(m, layer)))
     all.insert(n);
   for (std::string n : snapshot_words(motolii_cards(m, layer))) {
     if (!n.empty() && n.back() == ';') n.pop_back();
-    // A card's own name ends in ':'. A value's begins with a small letter,
-    // after the ID of the one use it belongs to where it has one
-    // ("a1b2c3:js_blur_size").
     if (n.empty() || n.back() == ':' ||
         !std::islower((unsigned char)fx_entry_path(n)[0]))
       continue;
@@ -79,8 +69,6 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
        {"kind", "name", "file", "fill", "blend", "text", "shape", "path",
         "parent", "space", "stroke", "fx", "script", "mosh"})
     all.insert(n);
-  // Includes properties that only exist as keyframes, such as a relation's own,
-  // for example x_by.
   doc_core_refresh(*m->d);
   if (const core::Layer* l = doc_core_committed_layer(*m->d, layer)) {
     for (const auto& [name, _] : l->properties) all.insert(name);
@@ -88,13 +76,7 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
   return {all.begin(), all.end()};
 }
 
-// Writes one layer's part of the document snapshot as a JSON object, of the
-// values named `names`. With `numbers_only`, only what a number set anew or a
-// keyframe moved can change: how long it lasts, its resting values and its
-// keyframes. Its names, cards, words and ranges are left as they were.
-// When `numbers_only && !rows_written` (live drag in memory), immutable
-// keyframe structure (`stretches`, `keys`, `keyTimes`, `keyEasings`) is
-// omitted so `json_parts_keep` preserves existing parts with zero SQLite reads.
+// Omitting static keyframe fields on live drags lets json_parts_keep preserve them.
 void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
                     const std::vector<std::string>& names, bool numbers_only,
                     bool rows_written) {
@@ -120,7 +102,6 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     w.EndArray();
   }
   if (!skipStaticKeys) {
-    // Build `stretches` and distinct `keys` directly from CoreDocument (0 SQL).
     std::string stretches;
     std::vector<double> distinctTimes;
     if (layerProps) {
@@ -172,14 +153,7 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     }
     w.EndObject();
   }
-  // Resting values: the value at time 0. A property missing here has its
-  // default value, the document's "usual", if its layer kind defines one.
   w.Key("value"), w.StartObject();
-  // A parameter driven by a macro is written as the macro produces it (see
-  // document/scripts/expressions.h).
-  // A value held by a drag and without keyframes is written as it is held, so
-  // the bars and numbers follow the drag as the stage does (doc_number reads it
-  // the same way).
   const DocHeld& held = d.held;
   for (const std::string& n : names)
     if (double v = 0; doc_value(d, layer, n.c_str(), 0, &v)) {
@@ -221,8 +195,6 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     for (const std::string& n : names)
       w.Key(n.c_str()), w.String(motolii_reading(m, layer, n.c_str()));
     w.EndObject();
-    // How each property is displayed to the user: the built-in table plus any a
-    // script defines (layer-scoped so `pub_*` resolves on this layer).
     w.Key("shown"), w.StartObject();
     for (const std::string& n : names) {
       if (const DocShown* s = doc_shown_of(d, layer, n.c_str())) {
@@ -235,7 +207,6 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     }
     w.EndObject();
   }
-  // For each property that has keyframes, read directly from CoreDocument.
   std::vector<std::pair<const std::string*, const core::Property*>> keyed;
   if (layerProps && !layerProps->empty()) {
     for (const std::string& n : names) {
@@ -256,13 +227,11 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     w.EndObject();
   };
   if (!skipStaticKeys) {
-    // The times of those keyframes.
     per_key("keyTimes",
             [&](const std::string&, const core::Property& p, size_t i) {
               w.Double(p.key_time(i));
             });
   }
-  // The value at each keyframe.
   per_key("keyValues",
           [&](const std::string& n, const core::Property& p, size_t i) {
             if (double v = 0; doc_value(d, layer, n.c_str(), p.key_time(i), &v))
@@ -271,7 +240,6 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
               w.Null();
           });
   if (!skipStaticKeys) {
-    // The easing of the segment that starts at each keyframe, as text.
     per_key("keyEasings",
             [&](const std::string&, const core::Property& p, size_t i) {
               const std::string easing = doc_core_easing_word(p, i);
@@ -281,21 +249,13 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   w.EndObject();
 }
 
-// Preserves the document's last error text across a snapshot build.
-// Building a snapshot is the engine's own reading, not a request from the
-// caller. The error from the caller's last refused call must therefore survive
-// whatever these reads do. It is saved on construction and restored on
-// destruction, so every exit path restores it. This follows SQLite's error-code
-// preserving interfaces (https://sqlite.org/c3ref/errcode.html).
+// Preserve caller's last error across internal snapshot reads.
 struct SnapshotKeepsWhy {
   Doc& d;
   std::string why = d.error;
   ~SnapshotKeepsWhy() { d.error = why; }
 };
 
-// Writes the document snapshot's own part: its length, size and work range,
-// what changed, and its layers. What is read from rows alone (the time spent
-// editing, markers, settings, guides) is written only with `rows_written`.
 void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
                   const std::string& changes, const int* layers, int n) {
   SnapshotWriter w(out);
@@ -315,7 +275,6 @@ void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
   }
   w.Key("point"), w.Double(motolii_point(m));
   if (rows_written) {
-    // Seconds spent editing the project, like Alight Motion's Total Edit Time.
     w.Key("edited"), w.Double(doc_edited(*m->d));
     w.Key("marks"), w.String(motolii_marks(m));
     w.Key("markColours"), w.String(motolii_mark_colours(m));
@@ -337,16 +296,12 @@ void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
   w.EndObject();
 }
 
-// Writes the document snapshot's tables: what a change to a layer's values
-// leaves as it was. See snapshot_update for when they are made.
 void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
   SnapshotWriter t(out);
   t.StartObject();
   t.Key("easings"), t.String(motolii_easings(m));
   t.Key("easingNames"), t.String(motolii_easing_names(m));
   t.Key("effectNames"), t.String(motolii_effect_names(m));
-  // Each easing's shape, sampled at 65 evenly spaced steps of u from 0 to 1, so
-  // the app can draw its curve.
   t.Key("easingCurves"), t.StartObject();
   for (const std::string& easing : snapshot_words(motolii_easing_names(m))) {
     t.Key(easing.c_str()), t.StartArray();
@@ -355,14 +310,10 @@ void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
     t.EndArray();
   }
   t.EndObject();
-  // The default value of each numeric property, used when the document does not
-  // set it.
   t.Key("usual"), t.StartObject();
   for (const DocValue& v : doc_values)
     if (!v.words) t.Key(v.name), t.Double(doc_usual(*m->d, v.name));
   t.EndObject();
-  // The properties each layer kind has, whether or not they are set. Matches
-  // doc_knows.
   t.Key("knows"), t.StartObject();
   for (const core::LayerTraits& tr : core::kLayerTraits) {
     if (tr.kind == core::LayerKind::Unknown) continue;
@@ -383,8 +334,6 @@ void snapshot_update(Motolii* m) {
   Doc& d = *m->d;
   const SnapshotKeepsWhy keep{d};
   std::set<int> again;
-  // A table other than keyframe changed (undo.cpp doc_note): an easing of the
-  // document may be among them, so the tables are made again.
   const bool tables_touched = d.changes.layers_changed;
   bool all = d.changes.layers_changed || m->snapshots.layers.empty();
   std::string changes = d.changes.layers_changed ? "layers\n" : "";
@@ -399,8 +348,7 @@ void snapshot_update(Motolii* m) {
     if (doc_among(shaping, name)) {
       whole.insert(layer);
     } else if (!name.empty()) {
-      // Dynamic properties (e.g. *_mod_amount/_mod_min/_mod_phase) must trigger
-      // a full layer snapshot when first added so moving/values/keyTimes publish them.
+      // Publish newly added dynamic properties (e.g. *_mod_*) via full snapshot.
       const auto it = m->snapshots.names.find(layer);
       if (it == m->snapshots.names.end() ||
           std::find(it->second.begin(), it->second.end(), name) ==
@@ -411,14 +359,11 @@ void snapshot_update(Motolii* m) {
   }
   d.changes.changed.clear(), d.changes.layers_changed = false;
   d.changes.reshaped.clear();
-  // No row written since the snapshot was last made (a value only held by a
-  // drag): what is read from rows alone is as it was, and is not read again.
   const bool rows_written = sqlite3_total_changes(d.file) != m->snapshots.rows;
   m->snapshots.rows = sqlite3_total_changes(d.file);
   const std::vector<int> all_layers = doc_layers(d);
   const int* layers = all_layers.data();
   const int n = (int)all_layers.size();
-  // Each layer made again, and whether whole.
   std::map<int, std::pair<std::string, bool>> parts;
   const auto build = [&](int layer) {
     const bool numbers_only = !all && !whole.count(layer) &&
@@ -431,16 +376,11 @@ void snapshot_update(Motolii* m) {
                    rows_written);
     parts[layer] = {{out.GetString(), out.GetSize()}, !numbers_only};
   };
-  // Layer 0 is the stage itself; its cards are the stage's.
   if (all || again.count(0)) build(0);
   for (int i = 0; i < n; ++i)
     if (all || again.count(layers[i])) build(layers[i]);
   rapidjson::StringBuffer out;
   snapshot_own(m, out, rows_written, changes, layers, n);
-  // The tables are most of the bytes and a change to a layer's values leaves
-  // them as they were, so they are made again only for a cause: none made yet,
-  // a table other than keyframe changed, or the user's own easings or the
-  // shelf's files did.
   const int easings = doc_own_easings_made().load(),
             files = files_changed().load();
   const bool tables_due = tables_touched ||
@@ -463,12 +403,10 @@ void snapshot_update(Motolii* m) {
         json_parts_keep(m->snapshots.layers[layer], made.first, v, made.second);
   std::set<int> are(layers, layers + n);
   are.insert(0);
-  // Drop the parts of layers that no longer exist.
   for (auto it = m->snapshots.layers.begin(); it != m->snapshots.layers.end();)
     it = are.count(it->first) ? std::next(it) : m->snapshots.layers.erase(it);
   std::erase_if(m->snapshots.names,
                 [&](const auto& held) { return !are.count(held.first); });
-  // Nothing the app reads changed, so publish no new snapshot.
   if (!differed) return;
   m->snapshots.version = v;
   m->snapshots.pending |= 1;
@@ -497,7 +435,6 @@ std::string snapshot_stale(Motolii* m) {
   const auto said = [&](const std::string& of, const JsonParts& held,
                         const std::string& json, bool all) {
     for (const std::string& key : json_parts_stale(held, json, all))
-      // What changed is an account of the last step, not of the document.
       if (key != "changes") stale += (stale.empty() ? "" : " ") + of + key;
   };
   said("document/", m->snapshots.document, {own.GetString(), own.GetSize()},
@@ -524,11 +461,7 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
   const int* layers = all_layers.data();
   const int n = (int)all_layers.size();
 
-  // Binary layout: flat doubles for every layer's hot data.
-  // [now, count, ids..., records..., load] where each record is 26 doubles:
-  //   bounds[8], seen[4], shows[14] (value, driven pairs × 7),
-  // and the load is the last frame's two times in ms: the render thread's own
-  // and the GPU's.
+  // Layout: [now, count, ids..., 26 doubles/layer (bounds[8], seen[4], 7*(val,driven)), frame_ms, gpu_ms].
   std::vector<double> deferredLayout;
   std::vector<double>& layout =
       deferSyncSeq > 0 ? deferredLayout : m->snapshots.timeLayout.back();
@@ -550,9 +483,7 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
       for (double b : box) layout.push_back(b);
     else
       for (int j = 0; j < 4; ++j) layout.push_back(NAN);
-    // The values as shown are worked out for the layers the app shows them
-    // of: the picked one, the one under the pointer and the watched ones. With
-    // thousands of layers, seven for each on every frame is most of the work.
+    // Skip doc_shows for unselected layers to avoid O(layers) work per frame.
     const bool read = t == m->window.pick || t == m->window.hover ||
                       m->window.watched.count(t);
     for (const char* name : show_names) {
@@ -567,8 +498,6 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
   layout.push_back(m->resolution.frame_ms);
   layout.push_back(m->resolution.gpu_ms);
 
-  // JSON detail: selected/watched layers' values/points/handles, plus every
-  // camera layer's gizmo so Edit View renders all cameras from Dart.
   rapidjson::StringBuffer out;
   SnapshotWriter w(out);
   w.StartObject();
@@ -652,8 +581,6 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
   m->snapshots.deferredTime.clear();
   std::lock_guard<std::mutex> hold(m->snapshots.lock);
   ++m->snapshots.timeVersion;
-  // The detail is handed over again only when it differs: with nothing picked
-  // or nothing of it moving, every frame's is the same.
   if (detail != m->snapshots.time)
     m->snapshots.time = std::move(detail),
     m->snapshots.timeDetailVersion = m->snapshots.timeVersion;
@@ -692,13 +619,11 @@ void snapshot_notify(Motolii* m) {
     post = m->snapshots.post;
     port = m->snapshots.port;
   }
-  // The set of stage frames cached on disk changed.
   if (const long k = m->playback.cache.told.load();
       k != m->snapshots.cacheNotified)
     pending |= 4, m->snapshots.cacheNotified = k;
   if (!post) return;
-  // With nothing new, a null is posted once a second all the same: only a post
-  // tells whether the port is still open.
+  // Post a null heartbeat every 1s to detect closed Dart ports.
   const auto now = std::chrono::steady_clock::now();
   if (!pending && now - m->snapshots.posted_at < std::chrono::seconds(1))
     return;
@@ -710,8 +635,6 @@ void snapshot_notify(Motolii* m) {
     int64_t pad[4];
   } said{pending ? 3 : 0, pending, {0, 0, 0, 0}};
   if (post(port, &said)) return;
-  // The port is closed: whoever listened is gone and will never close this
-  // engine, so it ends as motolii_close would have it end.
   {
     std::lock_guard<std::mutex> hold(m->snapshots.lock);
     if (m->snapshots.post == post && m->snapshots.port == port)

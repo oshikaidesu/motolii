@@ -18,8 +18,7 @@
 namespace motolii {
 
 std::vector<MidiEvent> midi_events(const char* file) {
-  static const bool started = (gst_init(nullptr, nullptr), true);
-  (void)started;
+  ensure_gst_init();
   std::vector<MidiEvent> events;
   bool pulling = true;
   GstElement* reads = gst_parse_launch(

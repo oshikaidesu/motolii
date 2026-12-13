@@ -34,8 +34,6 @@ extern "C" {
 
 namespace motolii {
 
-std::atomic<bool> mosh_done{false};
-
 namespace {
 
 struct InputVideo {

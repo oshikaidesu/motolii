@@ -25,7 +25,8 @@ roots = ['base', 'community', 'core', 'deps', 'document', 'entry', 'gpu', 'mater
          'third_party/stylo_src']
 singles = ['CMakeLists.txt', 'build.sh', 'out/deps.stamp', 'out/cmake/build.ninja']
 ext = '.dll' if sys.platform in ('win32', 'msys', 'cygwin') else '.dylib'
-outputs = [f'out/libmotolii{ext}'] + (['out/edit_wgpu' + ('.exe' if ext == '.dll' else '')] if mode == 'edit' else [])
+mods = [f'out/modules/mod_{m}{ext}' for m in ('aviutl', 'vision', 'media')] if sys.platform == 'darwin' else []
+outputs = [f'out/libmotolii{ext}'] + mods + (['out/edit_wgpu' + ('.exe' if ext == '.dll' else '')] if mode == 'edit' else [])
 for p in singles + outputs:
     if not os.path.exists(p):
         sys.exit(1)
@@ -106,9 +107,11 @@ fi
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 8)
 case "$1" in
-  lib)      cmake --build out/cmake --target motolii
+  lib)      MOD_TGT=(); grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && MOD_TGT=(motolii_modules)
+            cmake --build out/cmake --target motolii "${MOD_TGT[@]}"
             _build_sig lib > out/build.lib.sig 2>/dev/null || true ;;
-  edit)     cmake --build out/cmake --target edit_wgpu
+  edit)     MOD_TGT=(); grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && MOD_TGT=(motolii_modules)
+            cmake --build out/cmake --target edit_wgpu "${MOD_TGT[@]}"
             _build_sig edit > out/build.edit.sig 2>/dev/null || true ;;
   test)     if [[ -n "$2" ]]; then
               target=""

@@ -6,12 +6,14 @@
 // GStreamer tutorial "Short-cutting the pipeline". video_layer.h keeps a video
 // on the GPU, whereas a script asks for numbers.
 
-#include <gst/app/gstappsink.h>
-#include <gst/gst.h>
-
 #include <cstdint>
 #include <string>
 #include <vector>
+
+struct _GstElement;
+typedef struct _GstElement GstElement;
+struct _GstAppSink;
+typedef struct _GstAppSink GstAppSink;
 
 namespace motolii {
 
@@ -27,11 +29,10 @@ struct FilmRead {
   // Which frame `last` holds, in sixtieths of a second of the file; -1 before
   // the first.
   long frame = -1;
-  ~FilmRead() {
-    if (reader)
-      gst_element_set_state(reader, GST_STATE_NULL), gst_object_unref(reader);
-    if (out) gst_object_unref(out);
-  }
+  FilmRead() = default;
+  FilmRead(const FilmRead&) = delete;
+  FilmRead& operator=(const FilmRead&) = delete;
+  ~FilmRead();
   // The folder of the images that the script came with; see
   // document/scripts/import_adapter.h.
   std::string beside;
@@ -50,6 +51,9 @@ struct FilmRead {
   // false, and `last` is not to be read, when no frame comes for that time.
   bool at(double seconds);
 };
+
+// Releases the GStreamer reader/appsink held by `fr` without invoking ~FilmRead.
+void film_read_close_impl(FilmRead* fr);
 
 }  // namespace motolii
 
