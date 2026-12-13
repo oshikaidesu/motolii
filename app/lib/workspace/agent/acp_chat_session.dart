@@ -133,9 +133,10 @@ class AcpChatSession extends ChangeNotifier {
   /// Prompt capabilities advertised by the agent during `initialize`.
   var supportsImage = false;
   var supportsAudio = false;
-  var supportsSteering = false;
+  var steeringMode = AcpSteeringMode.none;
   final queuedPrompts = <QueuedPrompt>[];
   int _nextQueueId = 1;
+  int _activePrompts = 0;
   bool _stopRequested = false;
 
   /// Whether stage/preview images are sent as base64 image blocks to the LLM.
@@ -426,7 +427,7 @@ class AcpChatSession extends ChangeNotifier {
         closeLocal();
         return;
       }
-      supportsSteering = _detectSteeringSupport(said);
+      steeringMode = _detectSteeringMode(said);
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
           supportsImage = pc['image'] == true;
@@ -488,7 +489,8 @@ class AcpChatSession extends ChangeNotifier {
     _reportedUnauthenticated = false;
     authStatusLabel = '';
     supportsLogout = false;
-    supportsSteering = false;
+    steeringMode = AcpSteeringMode.none;
+    _activePrompts = 0;
     _stopRequested = false;
     if (!fromSignIn) queuedPrompts.clear();
     signInWhy = '';
@@ -533,40 +535,6 @@ class AcpChatSession extends ChangeNotifier {
 
   bool get ready => !starting && _session != null && !needsSignIn;
 
-  /// Sends [text] with [more] (such as the selected layer's files), noted on the
-  /// line as [note] and visually displaying any attached [visuals] + [stagePreviewPath].
-  Future<void> send(
-    String text, {
-    List<ContentBlock> more = const [],
-    String note = '',
-    List<EntryVisual> visuals = const [],
-    String? stagePreviewPath,
-  }) async {
-    if (_client == null || _session == null || text.trim().isEmpty) return;
-    signInNotice = null;
-    if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
-      latestVisual = (
-        path: stagePreviewPath,
-        base64: null,
-        label: note.isNotEmpty ? note : 'Current stage',
-        badge: 'STAGE',
-        swatches: const [],
-      );
-    }
-    entries.add(
-      Entry(
-        Said.you,
-        text,
-        const {},
-        note,
-        null,
-        List<EntryVisual>.of(visuals),
-        stagePreviewPath,
-      ),
-    );
-    await _prompt(text, more);
-  }
-
   /// A request the agent refused for want of sign-in, sent again once signed in.
   Future<void> Function()? _again;
 
@@ -574,6 +542,7 @@ class AcpChatSession extends ChangeNotifier {
     final client = _client, session = _session;
     if (client == null || session == null) return;
     _stopRequested = false;
+    _activePrompts++;
     sending = true;
     notifyListeners();
     final hadImages = _sendImages && more.any((b) => b is ImageContent);
@@ -638,6 +607,11 @@ class AcpChatSession extends ChangeNotifier {
       }
     }
     if (_disposed || !identical(_client, client)) return;
+    final remaining = _activePrompts > 0 ? --_activePrompts : 0;
+    if (remaining > 0) {
+      notifyListeners();
+      return;
+    }
     try {
       settled?.call(turnEnded: true);
     } finally {

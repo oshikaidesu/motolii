@@ -615,7 +615,7 @@ class _AgentPaneState extends State<AgentPane> {
     }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
     if (talk.sending && attachments.isEmpty) {
-      await talk.steerOrQueue(text, note: situationSummary(ws));
+      unawaited(talk.steerOrQueue(text, note: situationSummary(ws)));
       return;
     }
     final isTalk = talk.turnMode == AgentTurnMode.talk;
@@ -779,12 +779,14 @@ class _AgentPaneState extends State<AgentPane> {
           swatches: swatchesSnap[p] ?? const <int>[],
         ),
     ];
-    await talk.steerOrQueue(
-      text,
-      more: more,
-      note: situationSummary(ws),
-      visuals: userVisuals,
-      stagePreviewPath: stagePreviewPath,
+    unawaited(
+      talk.steerOrQueue(
+        text,
+        more: more,
+        note: situationSummary(ws),
+        visuals: userVisuals,
+        stagePreviewPath: stagePreviewPath,
+      ),
     );
   }
 

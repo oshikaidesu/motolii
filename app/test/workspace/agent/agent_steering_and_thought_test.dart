@@ -10,7 +10,10 @@ import 'package:motolii/storage/media/guide_translator.dart'
     show GuideTranslateBackend, GuideTranslator;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_composer.dart';
+import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/agent/agent_thought_card.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 
 Widget _wrap(Widget child, {double width = 360, double height = 480}) =>
     Directionality(
@@ -426,6 +429,263 @@ for line in sys.stdin:
         await tester.tap(find.byKey(const ValueKey('agent-queue-remove-7')));
         await tester.pump();
         expect(find.byKey(const ValueKey('agent-queued-tray')), findsNothing);
+      },
+    );
+
+    test('Antigravity ACP (_meta.antigravity) steers via concurrent session/prompt without stopping and falls back to queue on busy error', () async {
+      final tmp = Directory.systemTemp.createTempSync('motolii_acp_agy_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final script = File('${tmp.path}/mock_agy_agent.py')
+        ..writeAsStringSync(r'''
+import json, sys, threading
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+pending = []
+lock = threading.Lock()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "protocolVersion": 1,
+                "agentCapabilities": {"_meta": {"antigravity": {"tier": True}}},
+            },
+        })
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s-agy"}})
+    elif method == "session/prompt":
+        blocks = params.get("prompt") or []
+        text = blocks[0].get("text", "") if blocks else ""
+        with lock:
+            if text == "reject-busy":
+                send({
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "error": {"code": -32603, "message": "waiting for permission"},
+                })
+                continue
+            pending.append((mid, text))
+            if len(pending) == 1 and text == "start-task":
+                send({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "s-agy",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "running... "},
+                        },
+                    },
+                })
+            elif len(pending) >= 2:
+                # Concurrent prompt arrived while first prompt is still open!
+                send({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "s-agy",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "steered:" + text},
+                        },
+                    },
+                })
+                for pid, _ in pending:
+                    send({"jsonrpc": "2.0", "id": pid, "result": {"stopReason": "end_turn"}})
+                pending.clear()
+            else:
+                send({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "s-agy",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "done:" + text},
+                        },
+                    },
+                })
+                send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+                pending.clear()
+''');
+
+      final session = AcpChatSession(
+        'Antigravity',
+        AcpAgentConfig(
+          command: Platform.isWindows ? 'python' : 'python3',
+          args: [script.path],
+          workingDirectory: tmp.path,
+        ),
+        tmp.path,
+      );
+      addTearDown(session.dispose);
+
+      await session.start();
+      expect(session.steeringMode, AcpSteeringMode.concurrentPrompt);
+      expect(session.supportsSteering, isTrue);
+
+      final turn1 = session.send('start-task');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(session.sending, isTrue);
+
+      // Concurrent busy rejection rolls back optimistic bubble and queues cleanly.
+      await session.steerOrQueue('reject-busy');
+      expect(session.sending, isTrue);
+      expect(session.queuedPrompts, hasLength(1));
+      expect(session.queuedPrompts.first.text, 'reject-busy');
+      session.removeQueued(session.queuedPrompts.first.id);
+
+      // Concurrent steering prompt succeeds and resolves both prompts cleanly.
+      await session.steerOrQueue('make it purple');
+      await turn1;
+      expect(session.sending, isFalse);
+      expect(
+        session.entries.any(
+          (e) =>
+              e.who == Said.you &&
+              e.text == 'make it purple' &&
+              e.note == 'Steered',
+        ),
+        isTrue,
+      );
+      expect(
+        session.entries
+            .where((e) => e.who == Said.agent)
+            .map((e) => e.text)
+            .join(),
+        contains('steered:make it purple'),
+      );
+    });
+
+    testWidgets(
+      'AgentPane _send does not stay blocked by _sendingPending while first turn is running',
+      (tester) async {
+        final tmp = Directory.systemTemp.createTempSync('motolii_acp_pane_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final script = File('${tmp.path}/mock_pane_steer.py')
+          ..writeAsStringSync(r'''
+import json, sys, threading
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+pending_pid = None
+lock = threading.Lock()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "protocolVersion": 1,
+                "agentCapabilities": {"_meta": {"antigravity": {"tier": True}}},
+            },
+        })
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s-pane"}})
+    elif method == "session/prompt":
+        blocks = params.get("prompt") or []
+        text = blocks[0].get("text", "") if blocks else ""
+        with lock:
+            if pending_pid is None:
+                pending_pid = mid
+            else:
+                first = pending_pid
+                pending_pid = None
+                send({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "s-pane",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "got:" + text},
+                        },
+                    },
+                })
+                send({"jsonrpc": "2.0", "id": first, "result": {"stopReason": "end_turn"}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+''');
+
+        final session = AcpChatSession(
+          'Antigravity',
+          AcpAgentConfig(
+            command: Platform.isWindows ? 'python' : 'python3',
+            args: [script.path],
+            workingDirectory: tmp.path,
+          ),
+          tmp.path,
+        );
+        addTearDown(session.dispose);
+        await tester.runAsync(() => session.start());
+
+        final ws = WorkspaceController();
+        addTearDown(ws.dispose);
+
+        await tester.pumpWidget(
+          _wrap(
+            WorkspaceScope(
+              ws: ws,
+              child: AgentPane(previewSession: session),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Send first prompt through AgentPane._send (not directly on session).
+        await tester.enterText(find.byType(EditableText).first, 'first turn');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('agent-send-btn')));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump();
+        expect(session.sending, isTrue);
+
+        // Immediately interject mid-turn through AgentPane._send!
+        await tester.enterText(
+          find.byType(EditableText).first,
+          'mid-turn steer',
+        );
+        await tester.pump();
+        expect(find.byKey(const ValueKey('agent-steer-btn')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('agent-steer-btn')));
+        await tester.runAsync(() async {
+          final deadline = DateTime.now().add(const Duration(seconds: 3));
+          while (DateTime.now().isBefore(deadline) && session.sending) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pump();
+
+        expect(session.sending, isFalse);
+        expect(
+          session.entries.any(
+            (e) => e.who == Said.agent && e.text.contains('got:mid-turn steer'),
+          ),
+          isTrue,
+        );
       },
     );
   });

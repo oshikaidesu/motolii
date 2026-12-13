@@ -1,5 +1,9 @@
-// Mid-turn steering (`_session/steering`) and automatic follow-up queue for AcpChatSession.
+// Mid-turn steering (`_session/steering`, concurrent `session/prompt` for Antigravity ACP)
+// and automatic follow-up queue for AcpChatSession.
 part of 'acp_chat_session.dart';
+
+/// How an ACP agent accepts user interjections while a turn is already running.
+enum AcpSteeringMode { none, steeringMethod, concurrentPrompt }
 
 /// Follow-up prompt queued while an ACP turn is active, auto-sent once the turn finishes.
 class QueuedPrompt {
@@ -23,17 +27,24 @@ class QueuedPrompt {
 bool _flagSupported(Object? raw) =>
     raw == true || (raw is Map && raw['supported'] == true);
 
-bool _detectSteeringSupport(Map<Object?, Object?> said) {
+AcpSteeringMode _detectSteeringMode(Map<Object?, Object?> said) {
   if (said['_meta'] case final Map meta) {
-    if (_flagSupported(meta['steering'])) return true;
-  }
-  if (said['agentCapabilities'] case final Map ac) {
-    if (_flagSupported(ac['steering'])) return true;
-    if (ac['_meta'] case final Map acMeta) {
-      if (_flagSupported(acMeta['steering'])) return true;
+    if (_flagSupported(meta['steering'])) {
+      return AcpSteeringMode.steeringMethod;
     }
   }
-  return false;
+  if (said['agentCapabilities'] case final Map ac) {
+    if (_flagSupported(ac['steering'])) return AcpSteeringMode.steeringMethod;
+    if (ac['_meta'] case final Map acMeta) {
+      if (_flagSupported(acMeta['steering'])) {
+        return AcpSteeringMode.steeringMethod;
+      }
+      if (acMeta['antigravity'] is Map) {
+        return AcpSteeringMode.concurrentPrompt;
+      }
+    }
+  }
+  return AcpSteeringMode.none;
 }
 
 List<ContentBlock> _buildPromptBlocks(
@@ -47,8 +58,49 @@ List<ContentBlock> _buildPromptBlocks(
 ];
 
 extension AcpChatSteering on AcpChatSession {
-  /// Sends [text] immediately when idle; while a turn is running, injects via ACP
-  /// `_session/steering` when advertised and otherwise queues for auto-delivery at turn end.
+  /// True when the agent supports live mid-turn steering (via `_session/steering`
+  /// or concurrent `session/prompt`).
+  bool get supportsSteering => steeringMode != AcpSteeringMode.none;
+  set supportsSteering(bool v) =>
+      steeringMode = v ? AcpSteeringMode.steeringMethod : AcpSteeringMode.none;
+
+  /// Sends [text] with [more] (such as the selected layer's files), noted on the
+  /// line as [note] and visually displaying any attached [visuals] + [stagePreviewPath].
+  Future<void> send(
+    String text, {
+    List<ContentBlock> more = const [],
+    String note = '',
+    List<EntryVisual> visuals = const [],
+    String? stagePreviewPath,
+  }) async {
+    if (_client == null || _session == null || text.trim().isEmpty) return;
+    signInNotice = null;
+    if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
+      latestVisual = (
+        path: stagePreviewPath,
+        base64: null,
+        label: note.isNotEmpty ? note : 'Current stage',
+        badge: 'STAGE',
+        swatches: const [],
+      );
+    }
+    entries.add(
+      Entry(
+        Said.you,
+        text,
+        const {},
+        note,
+        null,
+        List<EntryVisual>.of(visuals),
+        stagePreviewPath,
+      ),
+    );
+    await _prompt(text, more);
+  }
+
+  /// Sends [text] immediately when idle; while a turn is running, injects live via
+  /// `_session/steering` or concurrent `session/prompt` (Antigravity ACP) when
+  /// supported, and otherwise queues for auto-delivery at turn end.
   Future<void> steerOrQueue(
     String text, {
     List<ContentBlock> more = const [],
@@ -68,7 +120,7 @@ extension AcpChatSteering on AcpChatSession {
       );
       return;
     }
-    if (supportsSteering) {
+    if (steeringMode == AcpSteeringMode.steeringMethod) {
       final blocks = _buildPromptBlocks(text, more, allowImages: _sendImages);
       try {
         final res = await client.connection.sendRequest(
@@ -83,34 +135,18 @@ extension AcpChatSteering on AcpChatSession {
         if (_disposed || !identical(_client, client)) return;
         final status = '${res['status'] ?? ''}'.trim();
         if (status != 'promptRequired') {
-          signInNotice = null;
-          if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
-            latestVisual = (
-              path: stagePreviewPath,
-              base64: null,
-              label: note.isNotEmpty ? note : 'Current stage',
-              badge: 'STAGE',
-              swatches: const [],
-            );
-          }
-          entries.add(
-            Entry(
-              Said.you,
-              text,
-              const {},
-              note.isEmpty ? 'Steered' : 'Steered · $note',
-              null,
-              List<EntryVisual>.of(visuals),
-              stagePreviewPath,
-            ),
+          _recordSteeredUserEntry(
+            text,
+            note: note,
+            visuals: visuals,
+            stagePreviewPath: stagePreviewPath,
           );
-          notifyListeners();
           return;
         }
       } on RpcError catch (e) {
         if (_disposed || !identical(_client, client)) return;
         if (e.code == -32601 || e.code == -32600) {
-          supportsSteering = false;
+          steeringMode = AcpSteeringMode.none;
         }
       } catch (_) {
         if (_disposed || !identical(_client, client)) return;
@@ -125,7 +161,149 @@ extension AcpChatSteering on AcpChatSession {
         );
         return;
       }
+    } else if (steeringMode == AcpSteeringMode.concurrentPrompt &&
+        asked == null) {
+      await _steerConcurrentPrompt(
+        client,
+        session,
+        text,
+        more: more,
+        note: note,
+        visuals: visuals,
+        stagePreviewPath: stagePreviewPath,
+      );
+      return;
     }
+    _enqueuePrompt(
+      text,
+      more: more,
+      note: note,
+      visuals: visuals,
+      stagePreviewPath: stagePreviewPath,
+    );
+  }
+
+  Future<void> _steerConcurrentPrompt(
+    ClientConnection client,
+    String session,
+    String text, {
+    required List<ContentBlock> more,
+    required String note,
+    required List<EntryVisual> visuals,
+    required String? stagePreviewPath,
+  }) async {
+    final bubble = _recordSteeredUserEntry(
+      text,
+      note: note,
+      visuals: visuals,
+      stagePreviewPath: stagePreviewPath,
+    );
+    _activePrompts++;
+    sending = true;
+    notifyListeners();
+    var fellBack = false;
+    try {
+      await client.client.prompt(
+        PromptRequest(
+          sessionId: session,
+          prompt: _buildPromptBlocks(text, more, allowImages: _sendImages),
+        ),
+      );
+      if (_disposed || !identical(_client, client)) return;
+    } on RpcError catch (e) {
+      if (_disposed || !identical(_client, client)) return;
+      final reason = _rpcErrorReason(e);
+      if (e.code == ErrorCode.authRequired.code ||
+          _looksLikeAuthFailure(reason)) {
+        needsSignIn = true;
+        signInNotice = null;
+        signInWhy = reason;
+        _again = () => _prompt(text, more);
+      } else {
+        // Agent refused concurrent prompt (e.g. awaiting permission or busy):
+        // roll back the optimistic bubble if untouched and queue for turn end.
+        fellBack = true;
+        if (entries.isNotEmpty && identical(entries.last, bubble)) {
+          entries.removeLast();
+        }
+        _enqueuePrompt(
+          text,
+          more: more,
+          note: note,
+          visuals: visuals,
+          stagePreviewPath: stagePreviewPath,
+        );
+      }
+    } catch (_) {
+      if (_disposed || !identical(_client, client)) return;
+      fellBack = true;
+      if (entries.isNotEmpty && identical(entries.last, bubble)) {
+        entries.removeLast();
+      }
+      _enqueuePrompt(
+        text,
+        more: more,
+        note: note,
+        visuals: visuals,
+        stagePreviewPath: stagePreviewPath,
+      );
+    } finally {
+      if (!_disposed && identical(_client, client)) {
+        final remaining = _activePrompts > 0 ? --_activePrompts : 0;
+        if (remaining == 0) {
+          try {
+            if (!fellBack) settled?.call(turnEnded: true);
+          } finally {
+            if (!_disposed && identical(_client, client)) {
+              sending = false;
+              notifyListeners();
+              _drainNextQueued(client);
+            }
+          }
+        } else {
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  Entry _recordSteeredUserEntry(
+    String text, {
+    required String note,
+    required List<EntryVisual> visuals,
+    required String? stagePreviewPath,
+  }) {
+    signInNotice = null;
+    if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
+      latestVisual = (
+        path: stagePreviewPath,
+        base64: null,
+        label: note.isNotEmpty ? note : 'Current stage',
+        badge: 'STAGE',
+        swatches: const [],
+      );
+    }
+    final bubble = Entry(
+      Said.you,
+      text,
+      const {},
+      note.isEmpty ? 'Steered' : 'Steered · $note',
+      null,
+      List<EntryVisual>.of(visuals),
+      stagePreviewPath,
+    );
+    entries.add(bubble);
+    notifyListeners();
+    return bubble;
+  }
+
+  void _enqueuePrompt(
+    String text, {
+    required List<ContentBlock> more,
+    required String note,
+    required List<EntryVisual> visuals,
+    required String? stagePreviewPath,
+  }) {
     queuedPrompts.add(
       QueuedPrompt(
         id: _nextQueueId++,
