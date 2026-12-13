@@ -672,5 +672,52 @@ TEST(VectorContinuous, Bench1080pMixedContinuousVectors) {
   close_stage(s);
 }
 
+TEST(VectorContinuous, TextUsedAsMatteDoesNotPanicAndCutsTarget) {
+  EngineCwdGuard cwd;
+  const std::string font = find_roboto_font();
+  ASSERT_FALSE(font.empty()) << "No test font found";
+
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+  filament::Renderer::ClearOptions transparentClear{};
+  transparentClear.clearColor = {0.f, 0.f, 0.f, 0.f};
+  transparentClear.clear = true;
+  s.renderer->setClearOptions(transparentClear);
+
+  // Full-screen solid red layer (stands in for a video/image layer being masked).
+  Canvas2DFx bgFx;
+  Canvas2D* bg = flat(s, "box", 2.f, mat4f{}, 2.5f, float3{1.f, 0.1f, 0.1f},
+                      nullptr, float4{0.f}, bgFx);
+  ASSERT_NE(bg, nullptr);
+
+  // Continuous-vector text layer initially rendered in screen-space mode.
+  Canvas2DFx txFx;
+  txFx.ramp = {float4{1.f, 1.f, 1.f, 1.f}, float4{0.9f, 0.95f, 1.f, 1.f}};
+  Canvas2D* tx = type(s, "MASK", font.c_str(), "", mat4f{}, 0.8f, float3{1.f},
+                      nullptr, float4{0.f}, 0.f, txFx);
+  ASSERT_NE(tx, nullptr);
+  ASSERT_NE(tx->vector, nullptr);
+  const auto beforeMatte = render_rgba(s);
+  EXPECT_GT(count_bright_pixels(beforeMatte, 0, 0, s.w, s.h, s.w), 5000);
+
+  // Hide the source text layer and attach it as an alpha matte on `bg`.
+  stage_param_float(tx->look, "opacity", 0.f);
+  const int slot = matte(s, tx->sheet, {mat4f{}}, tx->texture, false, 1.f);
+  ASSERT_GE(slot, 0);
+  ASSERT_TRUE(matted(s, bg->look, slot, /*inside=*/true, 0.f));
+
+  // Rendering must not panic ("screenBox" not found) and must cut `bg` to text.
+  const auto afterMatte = render_rgba(s);
+  EXPECT_EQ(count_bright_pixels(afterMatte, 0, 0, 80, 80, s.w), 0);
+  EXPECT_GT(count_bright_pixels(afterMatte, 120, 90, 520, 270, s.w), 1500);
+
+  unmatte_look(s, bg->look);
+  release_matte(s, slot);
+  canvas_off(s, tx);
+  canvas_off(s, bg);
+  close_stage(s);
+}
+
 }  // namespace
 }  // namespace motolii

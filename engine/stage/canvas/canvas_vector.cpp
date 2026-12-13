@@ -146,16 +146,12 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
       reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
   }
   if (hasPathBounds && !tightBounds.isEmpty()) {
-    // Include outer stroke width in visual bounds so stroked shapes (whose
-    // built-in paths are inset by half the center stroke) report exact outer
-    // extents in shown.cpp / arrange.cpp.
+    // Outset by stroke width so shown.cpp / arrange.cpp see exact outer bounds.
     const SkRect visualBounds =
         strokeVisualOut > 0.f
             ? tightBounds.makeOutset(strokeVisualOut, strokeVisualOut)
             : tightBounds;
-    // Normalize bentBox relative to the symmetric sheet extent max(|sheet->pos|)
-    // so shown.cpp (doc_half_now / doc_hits_at) and arrange.cpp (doc_outline)
-    // reconstruct exact model-space path bounds without double-expansion.
+    // Normalize relative to symmetric sheet extent max(|sheet->pos|).
     const float cx = 0.5f * v.logicalW, cy = 0.5f * v.logicalH;
     const float symHalfW = std::max(
         {std::fabs(v.quadMinX - cx), std::fabs(v.quadMaxX - cx), 1e-6f});
@@ -617,17 +613,20 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     VectorScene& v = *d->vector;
     flush_retired(s, v, false);
 
-    // Find entity belonging to `d->sheet` inside `scene`.
+    // Find `d->sheet` entities in `scene`; matte shaders sample UV0 (no screenBox).
     std::vector<mat4f> worlds;
+    bool usedAsMatte = false;
     for (const Stage::Renderable& r : s.renderables) {
-      if (r.of != d->sheet || !stage_scene_has(scene, r.thing)) continue;
+      if (r.of != d->sheet) continue;
+      if (r.matte) usedAsMatte = true;
+      if (!stage_scene_has(scene, r.thing)) continue;
       worlds.push_back(stage_entity_world_transform(s, r.thing));
     }
     if (worlds.empty()) continue;
 
     vector_detail::sync_css_svg_dom(s, v);
 
-    if (v.screenSpace && worlds.size() == 1) {
+    if (v.screenSpace && worlds.size() == 1 && !usedAsMatte) {
       const mat4f& world = worlds[0];
       const mat4f mvp = viewProj * world;
       float minPx = 0.f, minPy = 0.f, maxPx = 0.f, maxPy = 0.f, minW = 1.f;
@@ -636,9 +635,11 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         // Completely off-screen: hide via empty screenBox, 0 GPU work.
         if (v.screenBoxActive) {
           for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-            stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
+            if (stage_mi_has_param(mi, "screenBox"))
+              stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
           });
           v.screenBoxActive = false;
+          v.lastRenderHash = 0;
         }
         continue;
       }
@@ -655,9 +656,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
               ? v.allocH
               : quant_up(cropH, vp.height);
 
-      // For ThorVG Lottie, screen-space homography requires all quad corners in
-      // front of the camera near plane; otherwise fall back to projected-res
-      // local rendering cleanly.
+      // ThorVG Lottie needs all corners in front of the near plane for homography.
       const bool lottieCanScreen =
           v.kind != VectorScene::Kind::Lottie || minW > 0.05f;
 
@@ -667,10 +666,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
             float4{0.f, -0.5f * vpH, 0.f, 0.f}, float4{0.f, 0.f, 1.f, 0.f},
             float4{0.5f * vpW - cropX, 0.5f * vpH - cropY, 0.f, 1.f});
         mat4f total = clipToCrop * mvp * vec_to_model_matrix(v);
-        // Normalize the projective matrix so w == 1 at the shape center (or
-        // origin). Both Skia Graphite's stroke/curve scale estimator and
-        // ThorVG's CPU bounds/transform math expect normalized homogeneous
-        // matrices (e33 == 1 for affine/flat planes).
+        // Normalize so w == 1 at shape center (Skia/ThorVG expect e33 == 1).
         const float wCenter = total[0][3] * (0.5f * v.logicalW) +
                               total[1][3] * (0.5f * v.logicalH) + total[3][3];
         const float wNorm =
@@ -725,8 +721,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
               skia->begin_batch();
               skiaBatched = true;
             }
-            // Embed the exact 2D-plane projective transform (z' = z) so SkM44
-            // is always invertible for shaders/gradients and never clips Z.
+            // Keep z' = z so SkM44 stays invertible for shaders/gradients.
             const SkM44 m44(total[0][0], total[1][0], 0.f, total[3][0],
                             total[0][1], total[1][1], 0.f, total[3][1],
                             0.f,         0.f,         1.f, 0.f,
@@ -746,8 +741,10 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         const float4 sb{cropX / vpW, cropY / vpH, vpW / (float)v.allocW,
                         vpH / (float)v.allocH};
         for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
-          stage_param_float4(mi, "screenBox", sb);
-          stage_param_mat4(mi, "screenEye", viewProj);
+          if (stage_mi_has_param(mi, "screenBox"))
+            stage_param_float4(mi, "screenBox", sb);
+          if (stage_mi_has_param(mi, "screenEye"))
+            stage_param_mat4(mi, "screenEye", viewProj);
         });
         v.screenBoxActive = true;
         continue;
@@ -755,12 +752,14 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     }
 
     // Dynamic projected-resolution local texture mode (split text, copies > 1,
-    // bevelled layers, or near-plane-crossing Lottie).
+    // matte sources, bevelled layers, or near-plane-crossing Lottie).
     if (v.screenBoxActive) {
       for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-        stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
+        if (stage_mi_has_param(mi, "screenBox"))
+          stage_param_float4(mi, "screenBox", float4{0.f, 0.f, 0.f, 0.f});
       });
       v.screenBoxActive = false;
+      v.lastRenderHash = 0;
     }
     float maxProjW = 0.f, maxProjH = 0.f;
     for (const mat4f& wld : worlds) {
