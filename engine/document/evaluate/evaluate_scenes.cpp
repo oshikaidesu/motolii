@@ -1,12 +1,5 @@
 #include "document/evaluate/evaluate_scenes.h"
 
-#include <filament/Engine.h>
-#include <filament/LightManager.h>
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
-#include <filament/Scene.h>
-#include <filament/View.h>
 #include <utils/Entity.h>
 
 #include <algorithm>
@@ -18,6 +11,7 @@
 
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/evaluate_lights.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/value_at.h"
@@ -169,11 +163,7 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
     const bool useLights =
         doc_number(d, lies[i].layer, "use_scene_lights", d.stage->now, 1.0) >=
         0.5;
-    if (useLights) {
-      s.scene->forEach([&, film = into](utils::Entity e) {
-        if (s.engine->getLightManager().hasComponent(e)) film->addEntity(e);
-      });
-    }
+    if (useLights) doc_copy_stage_lights(s, into);
     doc_entities(s, t, [film = into](utils::Entity e) { film->addEntity(e); });
     into = above;
   }

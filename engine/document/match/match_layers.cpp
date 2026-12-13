@@ -1,12 +1,5 @@
 #include "document/match/match_layers.h"
 
-#include <filament/Camera.h>
-#include <filament/Engine.h>
-#include <filament/LightManager.h>
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
-#include <filament/Scene.h>
 #include <utils/Entity.h>
 #include <utils/EntityManager.h>
 
@@ -167,8 +160,8 @@ void take_layer_off(Doc& d, Stage& s,
       if (fx.view && fx.view->getScene())
         fx.view->getScene()->remove(it->second.light);
     }
-    s.engine->getLightManager().destroy(it->second.light),
-        utils::EntityManager::get().destroy(it->second.light);
+    s.engine->destroy(it->second.light);
+    utils::EntityManager::get().destroy(it->second.light);
   }
   // The sorting of a point cloud is dropped with it.
   points_fx_free(it->second.pointsFx);
@@ -511,12 +504,8 @@ void doc_teardown(Doc& d) {
     if (r.deep) s.engine->destroy(r.deep);
   }
   if (anyReadTex) filament_sync_submit(s);
-  for (auto& [id, r] : d.effects.reads) {
-    if (s.dawn)
-      s.dawn->release_texture(r.seenWgpu);
-    else if (r.seenWgpu)
-      wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
-  }
+  for (auto& [id, r] : d.effects.reads)
+    release_wgpu_texture(s.dawn.get(), r.seenWgpu);
   d.effects.reads.clear();
   if (d.look.backdrop) {
     if (s.backdropMesh == d.look.backdrop->sheet) s.backdropMesh = nullptr;

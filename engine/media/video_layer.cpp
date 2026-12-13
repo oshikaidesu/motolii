@@ -1,12 +1,11 @@
 #include "media/video_layer.h"
 
-#include <filament/TextureSampler.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <algorithm>
 #include <filesystem>
 #include <future>
 #include <mutex>
@@ -18,9 +17,6 @@
 
 namespace motolii {
 
-using filament::Engine;
-using filament::Texture;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -525,7 +521,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   v->rule = rule;
   // Until the first frame is shared, show a white that is keyed out completely,
   // so the quad is not visible.
-  v->look->setParameter("picture", white_point(s), TextureSampler());
+  video_bind_placeholder(s, v);
   v->look->setParameter("key", float4{1.f, 0.5f, 1.f, 9.f});
   v->look->setParameter("keySoft", float2{1.f, 1.f});
   v->heldAt = video_due(v->held);
@@ -548,14 +544,13 @@ void video_off(Stage& s, Video* v) {
   take_off(s, v->sheet);
   delete v->sheet;
   v->sheet = nullptr;
-  if (v->cpuLight || v->cpuColour) {
-    if (v->cpuLight) stage_destroy_texture(s, v->cpuLight);
-    if (v->cpuColour) stage_destroy_texture(s, v->cpuColour);
-  }
+  stage_destroy_texture(s, v->cpuLight);
+  stage_destroy_texture(s, v->cpuColour);
   if (v->stagingPool) v->stagingPool->close();
-  // Wait for GPU frames using this quad, then release Dawn/IOSurface shares
-  // before releasing CVPixelBuffers and shutting down GStreamer.
+  // Drain GPU work (and any deferred CVPixelBuffer release callbacks) before
+  // ending Dawn/IOSurface shares and tearing down GStreamer.
   s.engine->flushAndWait();
+  if (s.dawn) s.dawn->wait_idle();
   std::vector<Video::Planes*> release;
   release.reserve(v->seen.size());
   for (auto& [surface, planes] : v->seen) {

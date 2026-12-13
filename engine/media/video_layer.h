@@ -1,28 +1,13 @@
 #ifndef MOTOLII_MEDIA_VIDEO_LAYER_H_
 #define MOTOLII_MEDIA_VIDEO_LAYER_H_
 
-// Video layers: plays a video file as a flat quad in the stage.
-// Any file GStreamer can read is accepted; GStreamer chooses the demuxers and
-// decoders. The quad is a normal layer in the stage, drawn with flat.mat like
-// ThorVG images, so mattes, glass and chroma keying (`green`) all work on it.
-// GStreamer decodes with the machine's hardware decoder. Each decoded frame
-// stays on the GPU (an IOSurface on macOS) and is shared with Filament's WebGPU
-// device without a copy, through Dawn's SharedTextureMemory. The luma and
-// chroma planes of the frame are two planes of one texture, and flat.mat
-// converts them to RGB. No frame data goes through the CPU. The frame to show
-// is chosen by the video's own timestamps, because the frame rate of a phone
-// video is not constant. A video that carries a rotation tag, such as one shot
-// in portrait, is rotated.
-// Works only on the WebGPU backend (BACKEND=webgpu, gpu/filament_webgpu.sh with
-// KIT_EXTRA, see puppet.sh), where Filament requests the texture sharing
-// (filament_dawn_compute.patch). Only the macOS interop is implemented so far.
+// Video layers: hardware-decoded GStreamer video shared zero-copy with Dawn
+// (IOSurface on macOS) and drawn as a textured quad on the stage.
 
 #ifdef __APPLE__
 #include <CoreVideo/CoreVideo.h>
 #include <IOSurface/IOSurface.h>
 #endif
-#include <filament/MaterialInstance.h>
-#include <filament/Texture.h>
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>
 #include <math/mat4.h>
@@ -41,6 +26,11 @@
 #include <vector>
 
 #include "stage/render/render_stage.h"
+
+namespace filament {
+class MaterialInstance;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 
@@ -282,6 +272,8 @@ CVPixelBufferRef video_surface(GstSample* sample);
 // the given frame. Falls back to pure green if the frame has no such color and
 // `own` is 2.
 void video_own_key(Video* v, GstSample* sample);
+// Binds a 1x1 white placeholder texture before the first decoded frame lands.
+void video_bind_placeholder(Stage& s, Video* v);
 // Puts the held frame on the quad for the frame that is drawn next. When the
 // stage is rendered frame by frame, this waits for a surface that is being
 // shared. When the stage is played in real time it does not wait.

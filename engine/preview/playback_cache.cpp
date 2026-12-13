@@ -1,15 +1,5 @@
 #include "preview/playback_cache.h"
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/Options.h>
-#include <filament/RenderTarget.h>
-#include <filament/Renderer.h>
-#include <filament/Texture.h>
-#include <filament/View.h>
-#include <sqlite3.h>
-#include <sys/stat.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -45,7 +35,6 @@ namespace motolii {
 using filament::RenderTarget;
 using filament::Texture;
 using filament::View;
-namespace backend = filament::backend;
 
 namespace {
 
@@ -285,6 +274,16 @@ void enqueue_evict(StageCache& k, std::filesystem::path dir,
   k.evictCv.notify_one();
 }
 
+void destroy_cache_targets(StageCache& k, Stage& s) {
+  if (k.target || k.into) {
+    stage_destroy_rt(s, k.target);
+    stage_destroy_texture(s, k.into);
+    filament_sync_submit(s);
+  }
+  release_wgpu_texture(s.dawn.get(), k.intoWgpu);
+  release_wgpu_texture(s.dawn.get(), k.shown);
+}
+
 }  // namespace
 
 void StageCache::stop() {
@@ -299,6 +298,8 @@ void StageCache::stop() {
   }
   evictCv.notify_all();
   if (evictWorker.joinable()) evictWorker.join();
+  release_wgpu_texture(nullptr, intoWgpu);
+  release_wgpu_texture(nullptr, shown);
 }
 
 void stage_cache_mark_needed(StageCache& k) {
@@ -322,8 +323,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     k.needed = false;
     k.heavy_streak = 0;
     k.light_probes = 0;
-    if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
-    release_wgpu_texture(s.dawn.get(), k.shown);
+    destroy_cache_targets(k, s);
     stage_cache_tell(k);
     return;
   }
@@ -358,8 +358,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   k.needed = false;
   k.heavy_streak = 0;
   k.light_probes = 0;
-  if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
-  release_wgpu_texture(s.dawn.get(), k.shown);
+  destroy_cache_targets(k, s);
   // Scan existing cache files for this key in one directory pass.
   char prefixBuf[32];
   std::snprintf(prefixBuf, sizeof prefixBuf, "stage_%016llx_",
@@ -385,8 +384,8 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
 
 bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
                      double budget_ms) {
-  // Never hold d.lock across GPU draw/readPixels/flushAndWait; lock only around
-  // document inspection and time_is().
+  // Never hold d.lock across GPU draw/readback; lock only around document
+  // inspection and time_is().
   if (!k.needed && k.light_probes >= 2 && !s.vizOver) return false;
   double from = 0.0, to = 0.0;
   {
@@ -423,17 +422,21 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   }
   if (at < 0) return false;
   if (!k.target) {
-    k.into = Texture::Builder()
-                 .width(s.w)
-                 .height(s.h)
-                 .levels(1)
-                 .format(Texture::InternalFormat::RGBA8)
-                 .usage(Texture::Usage::COLOR_ATTACHMENT |
-                        Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
-                 .build(*s.engine);
-    k.target = RenderTarget::Builder()
-                   .texture(RenderTarget::AttachmentPoint::COLOR, k.into)
-                   .build(*s.engine);
+    if (!s.dawn) return false;
+    k.intoWgpu = s.dawn->create_texture(
+        (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc,
+        "stage_cache_into");
+    k.into = stage_import_texture(
+        s, k.intoWgpu, Texture::InternalFormat::RGBA8,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
+            Texture::Usage::BLIT_SRC);
+    k.target = stage_make_rt(s, k.into);
+    if (!k.target) {
+      destroy_cache_targets(k, s);
+      return false;
+    }
   }
   const auto t0 = std::chrono::steady_clock::now();
   const double playhead = s.now;
@@ -493,26 +496,24 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
     return false;
   }
   textures_of(s);
-  if (!s.vizOver) {
-    s.renderer->readPixels(
-        k.target, 0, 0, (uint32_t)s.w, (uint32_t)s.h,
-        backend::PixelBufferDescriptor(pixels.data(), pixels.size(),
-                                       backend::PixelDataFormat::RGBA,
-                                       backend::PixelDataType::UBYTE));
-  }
   s.renderer->endFrame();
   s.inFilamentFrame = false;
+  bool readOk = false;
   if (s.vizOver) {
     stage_run_viz(s);
     if (s.vizOut && s.dawn) {
       if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
-        s.dawn->readback_rgba8(
+        readOk = s.dawn->readback_rgba8(
             tex, (uint32_t)s.w, (uint32_t)s.h, pixels.data(),
             s.vizOut->origin() == SharedImageOrigin::BottomLeft);
       }
     }
   } else {
-    s.engine->flushAndWait();
+    filament_sync_submit(s);
+    if (s.dawn && k.intoWgpu) {
+      readOk = s.dawn->readback_rgba8(k.intoWgpu, (uint32_t)s.w, (uint32_t)s.h,
+                                      pixels.data(), /*flip_y=*/false);
+    }
   }
   double gpu = 0.0;
   for (const auto& f : s.renderer->getFrameInfoHistory(2))
@@ -527,6 +528,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   }
   s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
   s.now = playhead;
+  if (!readOk) return false;
   const bool heavy = moment > budget_ms || gpu > budget_ms * 1.35;
   if (heavy) {
     ++k.heavy_streak;
@@ -569,12 +571,21 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate,
                       ? workEnd
                       : (int)k.state.size();
   const int start = std::clamp(workStart, 0, std::max(0, end - 1));
+  const auto read_frame_async = [size](std::filesystem::path file) {
+    auto* p = new std::vector<uint8_t>();
+    if (!cache_read(file, *p, size)) delete p, p = nullptr;
+    return p;
+  };
+  const auto enqueue_prefetch = [&](int frameIdx) {
+    if (k.prefetch.size() >= StageCache::kPrefetchDepth) return;
+    for (const auto& j : k.prefetch)
+      if (j.frame == frameIdx && j.key == k.key) return;
+    k.prefetch.push_back(
+        {frameIdx, k.key, s.w, s.h,
+         std::async(std::launch::async, read_frame_async,
+                    stage_cache_file(k, frameIdx))});
+  };
   const auto schedule_prefetch = [&](int startFrom) {
-    const auto read = [size](std::filesystem::path file) {
-      auto* p = new std::vector<uint8_t>();
-      if (!cache_read(file, *p, size)) delete p, p = nullptr;
-      return p;
-    };
     const int span = end - start;
     if (span <= 0) return;
     for (int step = 1;
@@ -589,17 +600,7 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate,
       if (cand < 0 || cand >= (int)k.state.size() || k.state[(size_t)cand] != 2)
         continue;
       if (k.ram.count(cand)) continue;
-      bool inFlight = false;
-      for (const auto& j : k.prefetch) {
-        if (j.frame == cand && j.key == k.key) {
-          inFlight = true;
-          break;
-        }
-      }
-      if (inFlight) continue;
-      k.prefetch.push_back(
-          {cand, k.key, s.w, s.h,
-           std::async(std::launch::async, read, stage_cache_file(k, cand))});
+      enqueue_prefetch(cand);
     }
   };
 
@@ -635,19 +636,7 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate,
 
   // Prime lookahead for subsequent frames (and this frame on cold miss).
   if (ramIt == k.ram.end()) {
-    const auto read = [size](std::filesystem::path file) {
-      auto* p = new std::vector<uint8_t>();
-      if (!cache_read(file, *p, size)) delete p, p = nullptr;
-      return p;
-    };
-    bool already = false;
-    for (const auto& j : k.prefetch)
-      if (j.frame == at && j.key == k.key) already = true;
-    if (!already && k.prefetch.size() < StageCache::kPrefetchDepth) {
-      k.prefetch.push_back(
-          {at, k.key, s.w, s.h,
-           std::async(std::launch::async, read, stage_cache_file(k, at))});
-    }
+    enqueue_prefetch(at);
     schedule_prefetch(at);
     return false;
   }

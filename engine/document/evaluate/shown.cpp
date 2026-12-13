@@ -1,7 +1,5 @@
 #include "document/evaluate/shown.h"
 
-#include <filament/Box.h>
-#include <filament/Camera.h>
 #include <gltfio/FilamentAsset.h>
 #include <math/vec4.h>
 #include <sqlite3.h>
@@ -27,7 +25,6 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::Aabb;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::max;
@@ -40,7 +37,7 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
   if (shown == d.on_stage.shown.end()) return false;
   const DocShownLayer& t = shown->second;
   if (t.solid) {
-    const Aabb box = t.solid->asset->getBoundingBox();
+    const auto box = t.solid->asset->getBoundingBox();
     const float tall = std::max(box.max.y - box.min.y, 1e-6f);
     if (deep) *deep = 0.5f * (box.max.z - box.min.z) / tall;
     return *half = float2{0.5f * (box.max.x - box.min.x) / tall, 0.5f}, true;

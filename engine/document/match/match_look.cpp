@@ -1,9 +1,7 @@
 #include "document/match/match_look.h"
 
-#include <filament/Camera.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
-#include <sqlite3.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -35,7 +33,6 @@ namespace motolii {
 
 using filament::math::float3;
 using filament::math::float4;
-namespace math = filament::math;
 
 namespace {
 

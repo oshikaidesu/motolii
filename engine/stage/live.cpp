@@ -1,8 +1,6 @@
 #include "stage/live.h"
 
 #include <filament/Engine.h>
-#include <filament/Fence.h>
-#include <filament/RenderTarget.h>
 #include <filament/Renderer.h>
 #include <filament/Texture.h>
 #include <filament/View.h>
@@ -30,9 +28,6 @@
 
 namespace motolii {
 
-using filament::Engine;
-using filament::Fence;
-using filament::RenderTarget;
 using filament::Texture;
 using filament::math::float2;
 
@@ -635,6 +630,39 @@ std::shared_ptr<std::atomic<bool>> queue_dawn_done(Stage& s) {
   return done;
 }
 
+void live_publish_flight(Live* l, const Live::InFlight& f) {
+  if (f.mainSlot >= 0) l->front = f.mainSlot, ++l->frames;
+  if (Live* d = l->desk; d && f.deskSlot >= 0)
+    d->front = f.deskSlot, ++d->frames;
+  if (f.syncSeq > l->completedSyncSeq) l->completedSyncSeq = f.syncSeq;
+}
+
+void live_submit_flight(Stage& s, Live* l, int mainSlot, int deskSlot,
+                        bool syncFilament) {
+  if (l->flightCount >= Live::MAX_FLIGHT) {
+    auto& oldest = l->flight[l->flightHead];
+    if (oldest.dawnDone) {
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (!oldest.dawnDone->load(std::memory_order_acquire)) {
+        if (!s.dawn_instance() || std::chrono::steady_clock::now() >= deadline)
+          break;
+        wgpuInstanceProcessEvents(s.dawn_instance());
+        std::this_thread::yield();
+      }
+      oldest.dawnDone.reset();
+    }
+    live_publish_flight(l, oldest);
+    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
+    --l->flightCount;
+  }
+  if (syncFilament) filament_sync_submit(s);
+  auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
+  slot = {queue_dawn_done(s), mainSlot, deskSlot, 0};
+  ++l->flightCount;
+  ++l->submitCount;
+}
+
 }  // namespace
 
 Live* live_open(Stage& s, uint32_t w, uint32_t h) {
@@ -686,9 +714,7 @@ void live_close(Stage& s, Live* l) {
   }
   live_unshare(l);
   for (int i = 0; i < l->flightCount; ++i) {
-    auto& f = l->flight[(l->flightHead + i) % Live::MAX_FLIGHT];
-    if (f.fence) s.engine->destroy(f.fence), f.fence = nullptr;
-    f.dawnDone.reset();
+    l->flight[(l->flightHead + i) % Live::MAX_FLIGHT].dawnDone.reset();
   }
   l->flightCount = 0;
   delete l;
@@ -716,7 +742,7 @@ void live_draw(Stage& s, Live* l) {
     // `s.view` never collides with itself), then place `vizOut` into the exact
     // composition sub-rect with UV cropping so zoom/pan never distorts it.
     s.vizLastly = [&s, desk, j, rx, ry, rw, rh] {
-      RenderTarget* savedRt = s.view->getRenderTarget();
+      auto* savedRt = s.view->getRenderTarget();
       const auto savedBlend = s.view->getBlendMode();
       desk_lay(s, true);
       stage_fit_backdrop(s, s.camera);
@@ -784,42 +810,7 @@ void live_draw(Stage& s, Live* l) {
   }
   const int mainSlot = (desk && !placed) ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
-  if (l->flightCount >= Live::MAX_FLIGHT) {
-    auto& oldest = l->flight[l->flightHead];
-    if (oldest.dawnDone) {
-      const auto deadline =
-          std::chrono::steady_clock::now() + std::chrono::seconds(2);
-      while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (!s.dawn_instance() || std::chrono::steady_clock::now() >= deadline)
-          break;
-        wgpuInstanceProcessEvents(s.dawn_instance());
-        std::this_thread::yield();
-      }
-      oldest.dawnDone.reset();
-    }
-    if (oldest.fence) {
-      oldest.fence->wait(Fence::Mode::FLUSH);
-      s.engine->destroy(oldest.fence);
-      oldest.fence = nullptr;
-    }
-    if (oldest.mainSlot >= 0) l->front = oldest.mainSlot, ++l->frames;
-    if (Live* d = l->desk; d && oldest.deskSlot >= 0)
-      d->front = oldest.deskSlot, ++d->frames;
-    if (oldest.syncSeq > l->completedSyncSeq)
-      l->completedSyncSeq = oldest.syncSeq;
-    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
-    --l->flightCount;
-  }
-  auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
-  if (s.dawn) {
-    if (!desk && !hasOver) filament_sync_submit(s);
-    slot = {nullptr, queue_dawn_done(s), mainSlot, deskSlot, 0};
-  } else {
-    slot = {s.engine->createFence(), nullptr, mainSlot, deskSlot, 0};
-    s.engine->flush();
-  }
-  ++l->flightCount;
-  ++l->submitCount;
+  live_submit_flight(s, l, mainSlot, deskSlot, !desk && !hasOver);
   if (!hasOver) {
     s.view->setRenderTarget(nullptr);
   }
@@ -849,42 +840,7 @@ void live_show(Stage& s, Live* l, WGPUTexture frameTexture) {
   }
   const int mainSlot = desk ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
-  if (l->flightCount >= Live::MAX_FLIGHT) {
-    auto& oldest = l->flight[l->flightHead];
-    if (oldest.dawnDone) {
-      const auto deadline =
-          std::chrono::steady_clock::now() + std::chrono::seconds(2);
-      while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (!s.dawn_instance() || std::chrono::steady_clock::now() >= deadline)
-          break;
-        wgpuInstanceProcessEvents(s.dawn_instance());
-        std::this_thread::yield();
-      }
-      oldest.dawnDone.reset();
-    }
-    if (oldest.fence) {
-      oldest.fence->wait(Fence::Mode::FLUSH);
-      s.engine->destroy(oldest.fence);
-      oldest.fence = nullptr;
-    }
-    if (oldest.mainSlot >= 0) l->front = oldest.mainSlot, ++l->frames;
-    if (Live* d = l->desk; d && oldest.deskSlot >= 0)
-      d->front = oldest.deskSlot, ++d->frames;
-    if (oldest.syncSeq > l->completedSyncSeq)
-      l->completedSyncSeq = oldest.syncSeq;
-    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
-    --l->flightCount;
-  }
-  auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
-  if (s.dawn) {
-    if (!desk) filament_sync_submit(s);
-    slot = {nullptr, queue_dawn_done(s), mainSlot, deskSlot, 0};
-  } else {
-    slot = {s.engine->createFence(), nullptr, mainSlot, deskSlot, 0};
-    s.engine->flush();
-  }
-  ++l->flightCount;
-  ++l->submitCount;
+  live_submit_flight(s, l, mainSlot, deskSlot, !desk);
 }
 
 void live_tag_latest(Live* l, uint64_t syncSeq) {
@@ -900,17 +856,8 @@ bool live_ready(Stage& s, Live* l) {
     if (f.dawnDone) {
       if (!f.dawnDone->load(std::memory_order_acquire)) break;
       f.dawnDone.reset();
-    } else if (f.fence) {
-      if (f.fence->wait(Fence::Mode::DONT_FLUSH, 0) !=
-          Fence::FenceStatus::CONDITION_SATISFIED)
-        break;
-      s.engine->destroy(f.fence);
-      f.fence = nullptr;
     }
-    if (f.mainSlot >= 0) l->front = f.mainSlot, ++l->frames;
-    if (Live* desk = l->desk; desk && f.deskSlot >= 0)
-      desk->front = f.deskSlot, ++desk->frames;
-    if (f.syncSeq > l->completedSyncSeq) l->completedSyncSeq = f.syncSeq;
+    live_publish_flight(l, f);
     l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
     --l->flightCount;
   }

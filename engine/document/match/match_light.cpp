@@ -1,7 +1,5 @@
 #include "document/match/match_light.h"
 
-#include <filament/Color.h>
-#include <filament/Engine.h>
 #include <filament/LightManager.h>
 #include <math/vec3.h>
 #include <utils/Entity.h>

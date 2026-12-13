@@ -3,7 +3,6 @@
 // Contains the material a layer wears and the helpers that reach the materials
 // and renderables of a layer on the stage.
 
-#include <filament/MaterialInstance.h>
 #include <filament/RenderableManager.h>
 #include <utils/Entity.h>
 
@@ -55,6 +54,14 @@ void doc_parts(
     Stage& s, const DocShownLayer& t,
     const std::function<void(filament::RenderableManager&,
                              filament::RenderableManager::Instance)>& each);
+// Binds `tex` to `look`'s sampler `name` (wrap: 0=clamp, 1=repeat, 2=mirror).
+void doc_bind_texture(filament::MaterialInstance* look, const char* name,
+                      filament::Texture* tex, bool linear = false,
+                      int wrapS = 0, int wrapT = -1);
+// Sets an entity's local transform or reads its world transform.
+void doc_set_entity_transform(Stage& s, utils::Entity e,
+                              const filament::math::mat4f& place);
+filament::math::mat4f doc_entity_world_transform(Stage& s, utils::Entity e);
 
 }  // namespace motolii
 

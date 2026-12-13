@@ -1,11 +1,7 @@
 #include "document/evaluate/evaluate_lights.h"
 
-#include <filament/Color.h>
-#include <filament/Engine.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
-#include <filament/Scene.h>
-#include <filament/View.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -29,6 +25,7 @@
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_stage.h"
 
@@ -165,8 +162,8 @@ void evaluate_lights(const Evaluation& evaluation) {
     const std::string fill = doc_word_at(d, one.layer, "fill", now);
     float rgba[4] = {1.f, 1.f, 1.f, 1.f};
     if (!fill.empty()) parse_hex_rgba(fill, rgba);
-    lights.setColor(it, filament::Color::toLinear<filament::ACCURATE>(
-                            filament::sRGBColor{rgba[0], rgba[1], rgba[2]}));
+    lights.setColor(
+        it, canvas_srgb_to_linear(math::float3{rgba[0], rgba[1], rgba[2]}));
     const auto ltype = lights.getType(it);
     const float strong = (float)doc_number(d, one.layer, "intensity", now, 1);
     // A sun light is in lux, like the stage's own light. Other lights are in
@@ -242,6 +239,12 @@ void evaluate_lights(const Evaluation& evaluation) {
         if (!sc->hasEntity(le)) sc->addEntity(le);
     }
   }
+}
+
+void doc_copy_stage_lights(Stage& s, Scene* into) {
+  s.scene->forEach([&](utils::Entity e) {
+    if (s.engine->getLightManager().hasComponent(e)) into->addEntity(e);
+  });
 }
 
 }  // namespace motolii

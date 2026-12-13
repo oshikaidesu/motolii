@@ -1,22 +1,8 @@
 #ifndef MOTOLII_PREVIEW_PLAYBACK_CACHE_H_
 #define MOTOLII_PREVIEW_PLAYBACK_CACHE_H_
 
-// Two-tier (RAM ring + zstd SSD) stage frame cache for real-time playback and
+// Two-tier (RAM LRU + zstd SSD) stage frame cache for real-time playback and
 // smart-render export reuse.
-//
-// While idle, work-area frames are rendered at full composition resolution
-// (OPAQUE, no desk/working-camera/group-isolation) and stored both in an LRU
-// RAM cache and compressed on disk (`stage_<key>_<frame>.zst`). Once caching
-// activates for a composition, frames fill continuously from the playhead
-// onward (wrapping to work-area start) with zero skipped gaps, so the timeline
-// cache bar stays contiguous. During playback, same-frame hits reuse the
-// uploaded GPU texture at zero cost, RAM hits upload directly, and a 4-frame
-// async prefetcher warms upcoming frames (including work-area loop wrap).
-// During export, frames matching the cache key skip GPU rendering completely
-// and newly rendered frames populate the cache asynchronously.
-
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
 
 #include <webgpu/webgpu.h>
 
@@ -26,19 +12,22 @@
 #include <deque>
 #include <filesystem>
 #include <future>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
-#include "stage/live.h"
-#include "stage/render/render_stage.h"
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 
 struct Doc;
+struct Live;
+struct Stage;
 
 // The two-tier (RAM + SSD) frame cache of the stage and the state needed to
 // fill, play, and smart-render from it.
@@ -57,8 +46,9 @@ struct StageCache {
   int w = 0, h = 0;
   // Render target that a frame to cache is drawn into. Same size as the stage.
   filament::RenderTarget* target = nullptr;
-  // The texture behind target.
+  // The texture behind target, and its Dawn backing for direct readback.
   filament::Texture* into = nullptr;
+  WGPUTexture intoWgpu = nullptr;
   // Pure Dawn texture holding the currently presented cached frame.
   WGPUTexture shown = nullptr;
   // Identity of the frame currently uploaded into `shown` so high-refresh

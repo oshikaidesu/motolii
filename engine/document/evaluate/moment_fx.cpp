@@ -1,10 +1,5 @@
 #include "document/evaluate/moment_fx.h"
 
-#include <filament/ColorGrading.h>
-#include <filament/ColorSpace.h>
-#include <filament/TextureSampler.h>
-#include <filament/ToneMapper.h>
-#include <filament/Viewport.h>
 #include <viewer/Settings.h>
 
 #include <algorithm>
@@ -48,7 +43,6 @@ using filament::MaterialInstance;
 using filament::RenderableManager;
 using filament::RenderTarget;
 using filament::Texture;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::mat4f;
@@ -1077,13 +1071,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     }
   }
   refresh_matte_picture(d, layer, thing_fx_seen(e.st));
-  if (e.look)
-    e.look->setParameter(
-        "image", thing_fx_seen(e.st),
-        e.shell ? TextureSampler(TextureSampler::MinFilter::NEAREST,
-                                 TextureSampler::MagFilter::NEAREST)
-                : TextureSampler(TextureSampler::MinFilter::LINEAR,
-                                 TextureSampler::MagFilter::LINEAR));
+  if (e.look) doc_bind_texture(e.look, "image", thing_fx_seen(e.st), !e.shell);
   // Feed emissive to bloom (see evaluate_glow), keep offscreen unlit
   // renderables linear (toneKeep = 0) so RGBA8 st.shot never clips, and
   // apply stage toneKeep once on the composited sheet when appropriate.
@@ -1767,12 +1755,8 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
   if (e.look) e.look->setParameter("place", mat4f::scaling(float3{0.f}));
   if (!e.solid || !e.solidLook) return;
   move(s, e.solid, [&](int, const mat4f&) { return mat4f(place); });
-  const auto wrap = e.solidRepeat ? TextureSampler::WrapMode::REPEAT
-                                  : TextureSampler::WrapMode::CLAMP_TO_EDGE;
-  e.solidLook->setParameter(
-      "image", thing_fx_seen(e.st),
-      TextureSampler(TextureSampler::MinFilter::LINEAR,
-                     TextureSampler::MagFilter::LINEAR, wrap));
+  doc_bind_texture(e.solidLook, "image", thing_fx_seen(e.st), true,
+                   e.solidRepeat ? 1 : 0);
 }
 // Swaps the faces' materials to/from the effect image. No-op if already set.
 void doc_layer_shell(Doc& d, int layer, ThingFx& e, bool on) {
@@ -2007,14 +1991,12 @@ void doc_reading(Stage& s, DocShownLayer& t, float way, float behind,
       s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
         for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
           if (MaterialInstance* look = faces.getMaterialInstanceAt(one, part);
-              look && look->getMaterial()->hasParameter("blendWay"))
-            look->setParameter("blendWay", way),
-                look->setParameter("behind", behind),
-                look->setParameter("behindEye", seen),
-                look->setParameter(
-                    "backdrop", picture,
-                    TextureSampler(TextureSampler::MinFilter::NEAREST,
-                                   TextureSampler::MagFilter::NEAREST));
+              look && look->getMaterial()->hasParameter("blendWay")) {
+            look->setParameter("blendWay", way);
+            look->setParameter("behind", behind);
+            look->setParameter("behindEye", seen);
+            doc_bind_texture(look, "backdrop", picture);
+          }
       });
 }
 // doc_reading for a layer with effects: blend mode is applied after effects.
@@ -2024,10 +2006,7 @@ void doc_sheet_reads(Doc& d, int layer, float way, Texture* picture) {
       !own->second.look->getMaterial()->hasParameter("blendWay"))
     return;
   own->second.look->setParameter("blendWay", way);
-  own->second.look->setParameter(
-      "backdrop", picture,
-      TextureSampler(TextureSampler::MinFilter::NEAREST,
-                     TextureSampler::MagFilter::NEAREST));
+  doc_bind_texture(own->second.look, "backdrop", picture);
 }
 
 }  // namespace motolii

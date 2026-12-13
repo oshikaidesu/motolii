@@ -23,10 +23,9 @@ ignores:
   - '**/*_test.cpp'
   # Legitimate export/still/pixel-analysis boundary (host readback helper):
   - gpu/dawn_host.cpp
-  # Ratchet baseline (6 remaining; ratcheted down from 8):
+  # Ratchet baseline (5 remaining; ratcheted down from 8):
   - community/vision/vision_mac.mm
   - community/worker/angle_node_module.cpp
   - gpu/thorvg_on_dawn.cpp
-  - preview/playback_cache.cpp
   - stage/layer_effects/layer_fx_place.cpp
   - stage/render/render_layers.cpp

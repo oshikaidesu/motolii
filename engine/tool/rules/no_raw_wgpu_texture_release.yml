@@ -22,5 +22,4 @@ ignores:
   - third_party/**
   - out/**
   - '**/*_test.cpp'
-  # baseline (1 remaining; ratcheted down from 3)
-  - document/match/match_layers.cpp
+  # baseline (0 remaining — COMPLETE ZERO!)

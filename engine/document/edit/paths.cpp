@@ -1,6 +1,5 @@
 #include "document/edit/paths.h"
 
-#include <filament/Camera.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
 #include <thorvg.h>

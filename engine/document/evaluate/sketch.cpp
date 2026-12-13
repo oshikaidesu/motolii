@@ -1,10 +1,5 @@
 #include "document/evaluate/sketch.h"
 
-#include <filament/Engine.h>
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
-#include <filament/TextureSampler.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/vec2.h>
@@ -36,6 +31,7 @@
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/material.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -52,7 +48,6 @@ namespace math = filament::math;
 using filament::Material;
 using filament::MaterialInstance;
 using filament::RenderableManager;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -168,7 +163,7 @@ void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
 struct SketchMetaCache {
   bool hasBillboard = false;
   int made = -1;
-  std::vector<TextureSampler> samplers;
+  std::vector<std::pair<int, int>> wraps;
 };
 
 std::mutex& sketch_meta_mutex() {
@@ -316,9 +311,6 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // height and wrap modes for S and T as in p5's textureWrap: 0 clamp, 1
   // repeat, 2 mirror. These are loaded before shader uniforms are set below so
   // that a sampler uniform can bind a texture of this same frame.
-  constexpr TextureSampler::WrapMode wraps[] = {
-      TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
-      TextureSampler::WrapMode::MIRRORED_REPEAT};
   for (size_t i = t.sketchPics.size(); i < std::min(picCount, PICTURES); ++i) {
     const std::vector<uint8_t> said =
         sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
@@ -332,50 +324,44 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
                        (int)i, (int)p[0], (int)p[1]);
     t.sketchPics.push_back(pic);
     if (!pic) continue;
-    TextureSampler read(TextureSampler::MinFilter::LINEAR,
-                        TextureSampler::MagFilter::LINEAR);
-    const int ws = std::clamp((int)p[2], 0, 2), wt = std::clamp((int)p[3], 0, 2);
-    read.setWrapModeS(wraps[ws]), read.setWrapModeT(wraps[wt]);
-    t.look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
-                         read);
+    doc_bind_texture(t.look, ("picture" + std::to_string(i)).c_str(),
+                     pic->texture, true, std::clamp((int)p[2], 0, 2),
+                     std::clamp((int)p[3], 0, 2));
   }
   // Draw each image for this frame's time.
   for (Canvas2D* pic : t.sketchPics)
     if (pic) canvas_at(s, pic, (float)frame / 60.f);
-  // Cache each loaded image's wrap sampler per mesh/script generation so we
+  // Cache each loaded image's wrap modes per mesh/script generation so we
   // avoid re-querying QuickJS `__mesh_pic` on every frame (and skip entirely
   // when no custom shader uses exist).
-  std::vector<TextureSampler> samplers;
+  std::vector<std::pair<int, int>> picWraps;
   if (ways > 0 && !t.sketchPics.empty()) {
     {
       std::lock_guard<std::mutex> lock(sketch_meta_mutex());
       auto& entry = sketch_meta_map()[t.shape];
       if (entry.made != t.sketchMade ||
-          entry.samplers.size() > t.sketchPics.size()) {
-        entry.samplers.clear();
+          entry.wraps.size() > t.sketchPics.size()) {
+        entry.wraps.clear();
         entry.made = t.sketchMade;
       }
-      samplers = entry.samplers;
+      picWraps = entry.wraps;
     }
-    if (samplers.size() < t.sketchPics.size()) {
-      samplers.reserve(t.sketchPics.size());
-      for (size_t i = samplers.size(); i < t.sketchPics.size(); ++i) {
-        TextureSampler read(TextureSampler::MinFilter::LINEAR,
-                            TextureSampler::MagFilter::LINEAR);
+    if (picWraps.size() < t.sketchPics.size()) {
+      picWraps.reserve(t.sketchPics.size());
+      for (size_t i = picWraps.size(); i < t.sketchPics.size(); ++i) {
+        int ws = 0, wt = 0;
         const std::vector<uint8_t> said =
             sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
         if (said.size() >= 4 * sizeof(float)) {
           const float* p = (const float*)said.data();
-          const int x = std::clamp((int)p[2], 0, 2),
-                    y = std::clamp((int)p[3], 0, 2);
-          read.setWrapModeS(wraps[x]), read.setWrapModeT(wraps[y]);
+          ws = std::clamp((int)p[2], 0, 2), wt = std::clamp((int)p[3], 0, 2);
         }
-        samplers.push_back(read);
+        picWraps.emplace_back(ws, wt);
       }
       std::lock_guard<std::mutex> lock(sketch_meta_mutex());
       auto& entry = sketch_meta_map()[t.shape];
       entry.made = t.sketchMade;
-      entry.samplers = samplers;
+      entry.wraps = picWraps;
     }
   }
   // The material instance for each shader use, or null if it has none.
@@ -403,8 +389,8 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
         // Image uniforms start as a white texture.
         for (const SketchTold& one : paint.told)
           if (one.type == "sampler2D")
-            paint.looks.back()->setParameter(one.name.c_str(), white_point(s),
-                                             TextureSampler());
+            doc_bind_texture(paint.looks.back(), one.name.c_str(),
+                             white_point(s));
       }
       worn[i] = paint.looks[n++];
       worn[i]->setParameter("s_scale", float4{way[1], way[2], way[3], way[4]});
@@ -416,12 +402,12 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
           const int texId = (int)std::lround(v[0]);
           if (texId >= 1 && (size_t)texId <= t.sketchPics.size() &&
               t.sketchPics[texId - 1] && t.sketchPics[texId - 1]->texture)
-            worn[i]->setParameter(one.name.c_str(),
-                                  t.sketchPics[texId - 1]->texture,
-                                  samplers[texId - 1]);
+            doc_bind_texture(worn[i], one.name.c_str(),
+                             t.sketchPics[texId - 1]->texture, true,
+                             picWraps[texId - 1].first,
+                             picWraps[texId - 1].second);
           else
-            worn[i]->setParameter(one.name.c_str(), white_point(s),
-                                  TextureSampler());
+            doc_bind_texture(worn[i], one.name.c_str(), white_point(s));
         } else
           doc_sketch_told(worn[i], one, v);
         v += one.count * one.size;

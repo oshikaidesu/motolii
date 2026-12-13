@@ -1,8 +1,5 @@
 #include "document/evaluate/evaluate_clipping.h"
 
-#include <filament/MaterialInstance.h>
-#include <filament/Scene.h>
-#include <filament/TransformManager.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
 
@@ -154,12 +151,11 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
              cut.matte < (int)s.mattes.size() && s.mattes[(size_t)cut.matte].scene) {
     // Keep animated mask/clipPath layers synchronized with the matte scene.
     Scene* sc = s.mattes[(size_t)cut.matte].scene;
-    auto& tm = s.engine->getTransformManager();
     const mat4f placeBy = mat4f(doc_place(d, by, now));
     for (Stage::Renderable& r : s.renderables) {
       if (r.matte && sc->hasEntity(r.thing)) {
         r.place = placeBy;
-        tm.setTransform(tm.getInstance(r.thing), placeBy);
+        doc_set_entity_transform(s, r.thing, placeBy);
       }
     }
   }

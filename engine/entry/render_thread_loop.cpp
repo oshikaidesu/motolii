@@ -6,9 +6,6 @@
 #include <filament/Renderer.h>
 #include <filament/ToneMapper.h>
 #include <filament/View.h>
-#include <filament/Viewport.h>
-#include <utils/Entity.h>
-#include <gst/gst.h>
 #include <sqlite3.h>
 #ifdef __APPLE__
 #include <pthread.h>
@@ -61,9 +58,6 @@ bool doc_carry_defer_take();
 
 using filament::Camera;
 using filament::ColorGrading;
-using filament::Engine;
-using filament::Renderer;
-using filament::View;
 
 namespace {
 
@@ -593,13 +587,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     if (deskPrev) live_close(*m->s, deskPrev);
     if (desk) live_close(*m->s, desk);
     if (live) live_close(*m->s, live);
-    if (m->playback.cache.target)
-      m->s->engine->destroy(m->playback.cache.target),
-          m->playback.cache.target = nullptr;
-    if (m->playback.cache.into)
-      m->s->engine->destroy(m->playback.cache.into),
-          m->playback.cache.into = nullptr;
-    release_wgpu_texture(m->s->dawn.get(), m->playback.cache.shown);
+    stage_destroy_rt(*m->s, m->playback.cache.target);
+    stage_destroy_texture(*m->s, m->playback.cache.into);
     if (m->d) doc_teardown(*m->d);
     if (m->s->fxCacheDrop)
       m->s->fxCacheDrop(*m->s), m->s->fxCacheDrop = nullptr,
@@ -607,6 +596,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     if (m->s->edgeDrop) m->s->edgeDrop(*m->s), m->s->edgeDrop = nullptr;
     points_programs_drop(m->s->engine);
     m->s->engine->flushAndWait();
+    release_wgpu_texture(m->s->dawn.get(), m->playback.cache.intoWgpu);
+    release_wgpu_texture(m->s->dawn.get(), m->playback.cache.shown);
   }
   if (m->d) doc_close_file(*m->d);
   delete m->d;

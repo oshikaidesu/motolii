@@ -1,10 +1,5 @@
 #include "document/evaluate/evaluate_copies.h"
 
-#include <filament/Camera.h>
-#include <filament/Color.h>
-#include <filament/Engine.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
 #include <math/mat4.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
@@ -25,6 +20,7 @@
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_materials.h"
+#include "document/evaluate/material.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
@@ -32,6 +28,7 @@
 #include "document/kinds.h"
 #include "media/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/render/gltf_model.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_stage.h"
@@ -39,10 +36,7 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::ACCURATE;
-using filament::Color;
 using filament::MaterialInstance;
-using filament::sRGBColor;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -87,8 +81,7 @@ std::vector<float3> copy_fill_ramp(Doc& d, int layer, double now) {
     if (!parse_hex_rgba(one, rgba)) {
       rgba[0] = rgba[1] = rgba[2] = 0.f;
     }
-    ramp.push_back(Color::toLinear<ACCURATE>(
-        sRGBColor{float3{rgba[0], rgba[1], rgba[2]}}));
+    ramp.push_back(canvas_srgb_to_linear(float3{rgba[0], rgba[1], rgba[2]}));
   }
   // With one colour, every copy uses it.
   if (ramp.size() == 1) ramp.push_back(ramp[0]);
@@ -177,8 +170,7 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
     if (parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true)) {
       own->setParameter(
           "wash",
-          float4{Color::toLinear<ACCURATE>(
-                     sRGBColor{float3{rgba[0], rgba[1], rgba[2]}}),
+          float4{canvas_srgb_to_linear(float3{rgba[0], rgba[1], rgba[2]}),
                  1.f});
     } else {
       own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
@@ -318,10 +310,10 @@ void evaluate_scripted_copy_colours(Doc& d, int layer, DocShownLayer& t,
       const long hex = (long)told->second.copies[(size_t)made.nth].colour;
       own->setParameter(
           "color",
-          float4{Color::toLinear<ACCURATE>(sRGBColor{
+          float4{canvas_srgb_to_linear(
                      float3{(float)((hex >> 16) & 255),
                             (float)((hex >> 8) & 255), (float)(hex & 255)} /
-                     255.f}),
+                     255.f),
                  1.f});
     }
   }
@@ -435,10 +427,10 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
               (long)scripted->second.copies[(size_t)made.nth].colour;
           own->setParameter(
               "wash",
-              float4{Color::toLinear<ACCURATE>(sRGBColor{
+              float4{canvas_srgb_to_linear(
                          float3{(float)((hex >> 16) & 255),
                                 (float)((hex >> 8) & 255), (float)(hex & 255)} /
-                         255.f}),
+                         255.f),
                      1.f});
         }
         // The copy's own letter, or its own line.

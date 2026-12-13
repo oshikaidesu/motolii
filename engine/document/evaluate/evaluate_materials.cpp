@@ -1,8 +1,5 @@
 #include "document/evaluate/evaluate_materials.h"
 
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
 #include <math/vec4.h>

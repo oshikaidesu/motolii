@@ -1,9 +1,5 @@
 #include "document/match/match_models.h"
 
-#include <filament/Engine.h>
-#include <filament/Material.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
 #include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -327,7 +323,6 @@ void match_model(LayerBuild& build) {
   const std::string &file = build.file, &shape = build.shape;
   const long rgb = build.rgb;
   const std::vector<filament::math::float4>& ramp = build.ramp;
-  const float3 colour = build.colour;
   std::string& why = build.why;
   // One of the built-in shapes, or a file. Its fill is a colour and its
   // shading chooses the material.

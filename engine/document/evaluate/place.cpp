@@ -1,7 +1,5 @@
 #include "document/evaluate/place.h"
 
-#include <filament/RenderableManager.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -28,7 +26,6 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::MaterialInstance;
 using filament::math::float2;
 
 math::double3 doc_position(Doc& d, int layer, double at) {
@@ -606,22 +603,6 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   const math::double3 at = (place * math::double4{anchor, 1.0}).xyz;
   return math::mat4::translation(at) * d.camera.facing *
          math::mat4::translation(-at) * place;
-}
-
-void doc_unshape(Stage& s,
-                 const std::function<bool(const Stage::Renderable&)>& which) {
-  auto& faces = s.engine->getRenderableManager();
-  for (size_t i = s.renderables.size(); i-- > 0;) {
-    if (!s.renderables[i].matte || !which(s.renderables[i])) continue;
-    const utils::Entity e = s.renderables[i].thing;
-    MaterialInstance* look =
-        faces.getMaterialInstanceAt(faces.getInstance(e), 0);
-    for (Stage::Matte& mt : s.mattes)
-      if (mt.scene) mt.scene->remove(e);
-    s.engine->destroy(e);
-    s.engine->destroy(look);
-    s.renderables.erase(s.renderables.begin() + (long)i);
-  }
 }
 
 std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,

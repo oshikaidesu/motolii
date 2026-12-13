@@ -1,19 +1,15 @@
 #include "entry/render_thread.h"
 
-#include <filament/Engine.h>
-#include <filament/Options.h>
 #include <filament/View.h>
 #include <math/vec2.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -29,7 +25,6 @@
 
 namespace motolii {
 
-using filament::Engine;
 using filament::View;
 namespace math = filament::math;
 

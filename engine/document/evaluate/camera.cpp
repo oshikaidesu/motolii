@@ -1,16 +1,6 @@
 #include "document/evaluate/camera.h"
 
-#include <filament/Camera.h>
-#include <filament/ColorGrading.h>
-#include <filament/Engine.h>
-#include <filament/IndirectLight.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
-#include <filament/Scene.h>
 #include <filament/Skybox.h>
-#include <filament/Texture.h>
-#include <filament/ToneMapper.h>
-#include <filament/View.h>
 #include <image/Ktx1Bundle.h>
 #include <ktxreader/Ktx1Reader.h>
 #include <math/mat3.h>
@@ -46,6 +36,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_camera.h"
 #include "document/evaluate/fx_list.h"
+#include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
@@ -69,7 +60,6 @@ namespace math = filament::math;
 using filament::Camera;
 using filament::ColorGrading;
 using filament::IndirectLight;
-using filament::LinearToneMapper;
 using filament::Skybox;
 using filament::Texture;
 using filament::View;
@@ -849,6 +839,13 @@ void doc_look(Doc& d) {
   // Stage backdrop (solid color, multi-stop gradient, or image): drawn first
   // with depth write/test off and matched to the active camera projection each
   // frame so it never clips or penetrates 2D/2.5D/3D layers.
+  const auto setBackdropOrder = [&](const Mesh* bm) {
+    auto& faces = s.engine->getRenderableManager();
+    for (const Stage::Renderable& made : s.renderables)
+      if (made.of == bm)
+        faces.setPriority(faces.getInstance(made.thing), 0),
+            faces.setChannel(faces.getInstance(made.thing), 0);
+  };
   const bool wantBackdrop =
       !s.transparentStage && !behindHdr &&
       (behindImage ? !bgMedia.empty() : !behind.empty());
@@ -892,11 +889,7 @@ void doc_look(Doc& d) {
       if ((d.look.backdrop =
                flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                     float3{0.f}, "opaque", float4{0.f}, fx))) {
-        auto& faces = s.engine->getRenderableManager();
-        for (const Stage::Renderable& made : s.renderables)
-          if (made.of == d.look.backdrop->sheet)
-            faces.setPriority(faces.getInstance(made.thing), 0),
-                faces.setChannel(faces.getInstance(made.thing), 0);
+        setBackdropOrder(d.look.backdrop->sheet);
         d.look.backdrop->look->setDepthWrite(false),
             d.look.backdrop->look->setDepthCulling(false);
         d.look.backdropHigh = kRigBackdropHigh;
@@ -936,11 +929,7 @@ void doc_look(Doc& d) {
           m->idx = {0, 1, 2, 0, 2, 3};
           if (auto* look = add(s, m, "backdrop.filamat", {mat4f{}}, 1, false, 1,
                                4, false)) {
-            auto& faces = s.engine->getRenderableManager();
-            for (const Stage::Renderable& made : s.renderables)
-              if (made.of == m)
-                faces.setPriority(faces.getInstance(made.thing), 0),
-                    faces.setChannel(faces.getInstance(made.thing), 0);
+            setBackdropOrder(m);
             look->setDepthWrite(false);
             look->setDepthCulling(false);
             d.look.backdropMesh = m;
@@ -1001,11 +990,7 @@ void doc_look(Doc& d) {
         if ((d.look.backdrop =
                  flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                       baseColor, "opaque", float4{0.f}, fx))) {
-          auto& faces = s.engine->getRenderableManager();
-          for (const Stage::Renderable& made : s.renderables)
-            if (made.of == d.look.backdrop->sheet)
-              faces.setPriority(faces.getInstance(made.thing), 0),
-                  faces.setChannel(faces.getInstance(made.thing), 0);
+          setBackdropOrder(d.look.backdrop->sheet);
           d.look.backdrop->look->setDepthWrite(false),
               d.look.backdrop->look->setDepthCulling(false);
           d.look.backdropHigh = kRigBackdropHigh;

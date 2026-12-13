@@ -1,6 +1,4 @@
-// Showing a decoded frame: the surface the decoder hands over is shared with
-// Filament without a copy, or copied when it cannot be shared, and the layer's
-// ground colour and key are read from it.
+// Presents decoded video frames via zero-copy Dawn shared surfaces or CPU fallback.
 
 #include <filament/TextureSampler.h>
 #include <algorithm>
@@ -13,15 +11,16 @@
 
 namespace motolii {
 
-using filament::Engine;
 using filament::Texture;
 using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
-using filament::math::mat4f;
 
-// Releases a batch of shared surfaces with a single filament_sync_submit.
+void video_bind_placeholder(Stage& s, Video* v) {
+  v->look->setParameter("picture", white_point(s), TextureSampler());
+}
+
 void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
   if (batch.empty()) return;
   struct Pending {
@@ -37,35 +36,24 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
   bool needSync = false;
   for (Video::Planes* p : batch) {
     if (!p) continue;
-    WGPUTexture shared = p->shared.exchange(nullptr);
-    WGPUSharedTextureMemory lent = p->lent;
+    Pending item{p->shared.exchange(nullptr), p->lent, p->inAccess};
     p->lent = nullptr;
-    const bool inAccess = p->inAccess;
     p->inAccess = false;
 #ifdef __APPLE__
-    IOSurfaceRef ioSurface = p->ioSurface;
+    item.ioSurface = p->ioSurface;
     p->ioSurface = nullptr;
 #endif
     if (p->light || p->colour) {
-      if (p->light) stage_destroy_texture(s, p->light);
-      if (p->colour) stage_destroy_texture(s, p->colour);
-      if (lent || shared) needSync = true;
+      stage_destroy_texture(s, p->light);
+      stage_destroy_texture(s, p->colour);
+      if (item.lent || item.shared) needSync = true;
     }
-    if (inAccess) needSync = true;
-    bool hasPending = shared || lent;
+    if (item.inAccess) needSync = true;
+    bool hasPending = item.shared || item.lent;
 #ifdef __APPLE__
-    hasPending = hasPending || ioSurface != nullptr;
+    hasPending = hasPending || item.ioSurface != nullptr;
 #endif
-    if (hasPending) {
-      Pending item;
-      item.shared = shared;
-      item.lent = lent;
-      item.inAccess = inAccess;
-#ifdef __APPLE__
-      item.ioSurface = ioSurface;
-#endif
-      pending.push_back(item);
-    }
+    if (hasPending) pending.push_back(item);
   }
   if (needSync) filament_sync_submit(s);
   for (Pending& item : pending) {
@@ -83,15 +71,11 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
   }
 }
 
-// Releases a surface that was shared. Filament's two texture views are
-// destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes) {
   video_give_back_batch(s, {&planes});
 }
 
 #ifdef __APPLE__
-// Returns the CoreVideo pixel buffer behind a frame, or null if the frame is in
-// CPU memory.
 CVPixelBufferRef video_surface(GstSample* sample) {
   static std::atomic<GType> cachedApi{0};
   GType api = cachedApi.load(std::memory_order_acquire);
@@ -168,9 +152,6 @@ bool video_ground(Video* v, GstSample* sample, float3* ground, float* strong) {
 }
 }  // namespace
 
-// Computes the key of a video that is keyed by its own background color, from
-// the given frame. Falls back to pure green if the frame has no such color and
-// `own` is 2.
 void video_own_key(Video* v, GstSample* sample) {
   float3 ground{0.f, 1.f, 0.f};
   // Chroma distance from gray of pure green.
@@ -216,34 +197,51 @@ void video_end_access(Video::Planes& p) {
   p.inAccess = false;
 }
 
+// Releases a retired CVPixelBuffer only after already-submitted Dawn/Metal
+// GPU work finishes sampling its IOSurface (zero CPU stall).
+void video_defer_pixbuf_release(Stage& s, CVPixelBufferRef pb) {
+  if (!pb) return;
+  if (WGPUQueue q = s.dawn_queue()) {
+    WGPUQueueWorkDoneCallbackInfo info{};
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.userdata1 = pb;
+    info.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* u1,
+                       void*) {
+      CVPixelBufferRelease(static_cast<CVPixelBufferRef>(u1));
+    };
+    wgpuQueueOnSubmittedWorkDone(q, info);
+    return;
+  }
+  CVPixelBufferRelease(pb);
+}
+
 void video_release_active_gpu(Stage& s, Video* v) {
   const uint32_t ids[2] = {v->shown, v->prevShown};
   bool synced = false;
   for (uint32_t id : ids) {
     if (!id) continue;
     if (auto it = v->seen.find(id); it != v->seen.end() && it->second.inAccess) {
-      if (!synced) {
-        filament_sync_submit(s);
-        synced = true;
-      }
+      if (!synced) filament_sync_submit(s), synced = true;
       video_end_access(it->second);
     }
   }
-  if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf), v->shownPixbuf = nullptr;
-  if (v->prevPixbuf) CVPixelBufferRelease(v->prevPixbuf), v->prevPixbuf = nullptr;
+  if (v->shownPixbuf || v->prevPixbuf) {
+    if (!synced) filament_sync_submit(s);
+    video_defer_pixbuf_release(s, v->shownPixbuf), v->shownPixbuf = nullptr;
+    video_defer_pixbuf_release(s, v->prevPixbuf), v->prevPixbuf = nullptr;
+  }
   v->shown = 0;
   v->prevShown = 0;
 }
 #endif
 
-// Shows a frame that was read on the CPU. This is used when the hardware
-// decoder had no capacity left. The luma and chroma planes are copied into two
-// Filament textures, which are then bound in the same way as the shared planes
-// of a GPU frame. Returns false if the frame cannot be read.
+// CPU fallback when hardware decode has no capacity left.
 bool video_show_copied(Stage& s, Video* v) {
 #ifdef __APPLE__
-  if (v->shown || v->prevShown || v->shownPixbuf || v->prevPixbuf)
+  if (v->shown || v->prevShown || v->shownPixbuf || v->prevPixbuf) {
     video_release_active_gpu(s, v);
+    video_bind_placeholder(s, v);
+  }
 #endif
   GstVideoInfo info;
   GstVideoFrame frame;
@@ -325,8 +323,7 @@ bool video_show_copied(Stage& s, Video* v) {
     if (v->cpuLight &&
         (v->cpuLight->getWidth() != (uint32_t)w ||
          v->cpuLight->getHeight() != (uint32_t)h)) {
-      s.engine->destroy(v->cpuLight);
-      v->cpuLight = nullptr;
+      stage_destroy_texture(s, v->cpuLight);
     }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
@@ -352,9 +349,8 @@ bool video_show_copied(Stage& s, Video* v) {
     if (v->cpuLight &&
         (v->cpuLight->getWidth() != (uint32_t)w ||
          v->cpuLight->getHeight() != (uint32_t)h)) {
-      s.engine->destroy(v->cpuLight);
-      v->cpuLight = nullptr;
-      if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
+      stage_destroy_texture(s, v->cpuLight);
+      stage_destroy_texture(s, v->cpuColour);
     }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
@@ -516,16 +512,12 @@ bool video_show(Stage& s, Video* v) {
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
   v->look->setParameter("picture", planes.light, smooth);
   v->look->setParameter("colours", planes.colour, smooth);
-  // Rotate the 2-frame retention window so the retired surface ends Dawn access
-  // and returns its CVPixelBuffer to VideoToolbox only after Filament submits.
+  // Rotate the 2-frame retention window; defer CVPixelBuffer release behind a
+  // Dawn queue fence so VideoToolbox cannot recycle an in-flight IOSurface.
   if (id != v->shown) {
     if (id == v->prevShown) {
       std::swap(v->shown, v->prevShown);
       std::swap(v->shownPixbuf, v->prevPixbuf);
-      if (v->shownPixbuf != held) {
-        if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf);
-        v->shownPixbuf = CVPixelBufferRetain(held);
-      }
     } else {
       const uint32_t retireId = v->prevShown;
       CVPixelBufferRef retirePixbuf = v->prevPixbuf;
@@ -533,17 +525,26 @@ bool video_show(Stage& s, Video* v) {
       v->prevPixbuf = v->shownPixbuf;
       v->shown = id;
       v->shownPixbuf = CVPixelBufferRetain(held);
+      bool synced = false;
       if (retireId != 0) {
         if (auto it = v->seen.find(retireId);
             it != v->seen.end() && it->second.inAccess) {
           filament_sync_submit(s);
+          synced = true;
           video_end_access(it->second);
         }
       }
-      if (retirePixbuf) CVPixelBufferRelease(retirePixbuf);
+      if (retirePixbuf) {
+        if (!synced) filament_sync_submit(s);
+        video_defer_pixbuf_release(s, retirePixbuf);
+      }
     }
-  } else if (v->shownPixbuf != held) {
-    if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf);
+  }
+  if (v->shownPixbuf != held) {
+    if (v->shownPixbuf) {
+      filament_sync_submit(s);
+      video_defer_pixbuf_release(s, v->shownPixbuf);
+    }
     v->shownPixbuf = CVPixelBufferRetain(held);
   }
   // First frame: set the chroma key from now on.
@@ -559,10 +560,6 @@ bool video_show(Stage& s, Video* v) {
 }
 }  // namespace
 
-// Puts the held frame on the quad for the frame that is drawn next. When the
-// stage is rendered frame by frame, this waits for a surface that is being
-// shared. That takes a moment, once for each decoder surface. When the stage is
-// played in real time it does not wait.
 void video_put(Stage& s, Video* v) {
   if (v->on == v->held || video_show(s, v) || s.by_clock) return;
   s.engine->flushAndWait();

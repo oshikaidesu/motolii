@@ -1,8 +1,5 @@
 #include "document/evaluate/evaluate_layers.h"
 
-#include <filament/Engine.h>
-#include <filament/Scene.h>
-#include <filament/TransformManager.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
@@ -414,10 +411,9 @@ void evaluate_composition_layers(const Evaluation& evaluation) {
     motion_at(*t.motion, frame);
     mat4f sheetAt;
     bool found = false;
-    auto& places = s.engine->getTransformManager();
     for (const Stage::Renderable& made : s.renderables)
       if (made.of == t.drawn->sheet && !made.matte && made.nth == 0) {
-        sheetAt = places.getWorldTransform(places.getInstance(made.thing));
+        sheetAt = doc_entity_world_transform(s, made.thing);
         found = true;
         break;
       }

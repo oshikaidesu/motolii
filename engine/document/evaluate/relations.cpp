@@ -1,7 +1,5 @@
 #include "document/evaluate/relations.h"
 
-#include <filament/RenderableManager.h>
-
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -25,35 +23,7 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::MaterialInstance;
 using filament::math::float2;
-
-void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
-  Stage& s = *d.stage;
-  auto& faces = s.engine->getRenderableManager();
-  for (const Stage::Renderable& made : s.renderables) {
-    if (made.of != m) continue;
-    const auto found = d.copy_materials.looks.find(made.thing.getId());
-    if (found == d.copy_materials.looks.end()) continue;
-    if (main)
-      faces.setMaterialInstanceAt(faces.getInstance(made.thing), 0, main);
-    s.engine->destroy(found->second);
-    d.copy_materials.looks.erase(found);
-    // The copy's own edge material goes back to the layer's edge material in
-    // the same way.
-    if (const auto edge = d.copy_materials.edges.find(made.thing.getId());
-        edge != d.copy_materials.edges.end()) {
-      const DocShownLayer* t = nullptr;
-      for (const auto& [id, one] : d.on_stage.shown)
-        if (one.drawn && one.drawn->sheet == m) t = &one;
-      if (t && t->drawn->edgeLook)
-        faces.setMaterialInstanceAt(faces.getInstance(made.thing), 1,
-                                    t->drawn->edgeLook);
-      s.engine->destroy(edge->second);
-      d.copy_materials.edges.erase(edge);
-    }
-  }
-}
 
 // -- layer_reads: what a layer reads of itself and its group. --
 

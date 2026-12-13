@@ -1,8 +1,5 @@
 #include "document/evaluate/evaluate_shape.h"
 
-#include <filament/Engine.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>

@@ -5,15 +5,10 @@
 // The main view draws into one of three pixel buffers that the GPU and the app
 // share: CVPixelBuffers on IOSurfaces on macOS (live_shared_mac.mm), D3D12
 // textures with a DXGI shared handle on Windows (live_shared_windows.cpp). Each
-// buffer is exposed to Dawn as a texture, the same call video_layer.h uses to
-// read video, but here the buffer is the destination. The texture is then made
-// a Filament render target through the interop that the patch already provides
-// (Texture::Builder::import). A frame counts as finished once a Filament fence
-// created after it has signalled.
+// buffer is wrapped as a SharedImage on Dawn and imported as a Filament render
+// target while Filament still renders the 3D scene. A frame counts as finished
+// once its Dawn queue work-done callback has signalled.
 
-#include <filament/Fence.h>
-#include <filament/RenderTarget.h>
-#include <filament/Texture.h>
 #include <webgpu/webgpu.h>
 
 #include <atomic>
@@ -21,9 +16,15 @@
 #include <memory>
 
 #include "gpu/shared_image.h"
-#include "stage/render/render_stage.h"
+
+namespace filament {
+class RenderTarget;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
+
+struct Stage;
 
 // The set of shared buffers that the stage draws into, and the state of the
 // frame in flight.
@@ -45,10 +46,9 @@ struct Live {
   std::atomic<int> front{-1};
   // Number of frames finished so far.
   std::atomic<uint64_t> frames{0};
-  // Ring of frames submitted to the GPU whose fences have not yet signalled.
-  // Up to N - 1 frames may run in flight so CPU and GPU overlap cleanly.
+  // Ring of frames submitted to the GPU whose Dawn queue callbacks have not yet
+  // signalled. Up to N - 1 frames may run in flight for CPU/GPU overlap.
   struct InFlight {
-    filament::Fence* fence = nullptr;
     std::shared_ptr<std::atomic<bool>> dawnDone;
     int mainSlot = -1;
     int deskSlot = -1;
