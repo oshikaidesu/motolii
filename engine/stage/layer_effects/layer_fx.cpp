@@ -1,8 +1,6 @@
 #include "stage/layer_effects/layer_fx.h"
 #include <algorithm>
 
-#include <filament/TextureSampler.h>
-#include <filament/Viewport.h>
 #include <utils/EntityManager.h>
 
 #include "base/hash.h"
@@ -16,19 +14,14 @@
 
 namespace motolii {
 
-using filament::Camera;
 using filament::Renderer;
 using filament::RenderTarget;
 using filament::Scene;
 using filament::Texture;
-using filament::TextureSampler;
 using filament::View;
-using filament::Viewport;
 using filament::math::float2;
 using filament::math::float3;
-using filament::math::float4;
 using filament::math::mat4f;
-namespace backend = filament::backend;
 namespace math = filament::math;
 
 namespace {
@@ -206,9 +199,9 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
 }
 
 void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
-  const Viewport vp = v->getViewport();
-  const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
-                 h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
+  const StageViewport vp = stage_view_viewport(v);
+  const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
+                 h = (uint32_t)std::max(1, vp.y + (int)vp.height);
   const bool needOut = !st.rack.empty();
   const bool wantShot = needShot || !needOut;
   // Use 16-bit Float HDR textures for pure GPU effect stacks; keep BGRA8 for
@@ -262,12 +255,12 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const bool useFlat =
       owner && owner->flatBypass && owner->flatTex && !st.rack.empty();
   thing_fx_textures(s, st, v, !useFlat);
-  const Viewport vp = v->getViewport();
-  const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
-                 h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
+  const StageViewport vp = stage_view_viewport(v);
+  const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
+                 h = (uint32_t)std::max(1, vp.y + (int)vp.height);
   const auto renderLayer = [&](RenderTarget* target) {
     if (s.continuousRasterize && v && v->getScene())
-      s.continuousRasterize(s, v->getScene(), v->getCamera(), v->getViewport());
+      stage_render_continuous_vectors(s, v->getScene(), v->getCamera(), v);
     RenderTarget* const was = v->getRenderTarget();
     const Renderer::ClearOptions clearWas = s.renderer->getClearOptions();
     Renderer::ClearOptions clear = clearWas;
@@ -824,7 +817,7 @@ View* thing_fx_view(Stage& s, ThingFx& e) {
   e.eye = utils::EntityManager::get().create();
   e.camera = s.engine->createCamera(e.eye);
   v->setCamera(e.camera);
-  v->setViewport(s.view->getViewport());
+  stage_copy_view_viewport(v, s.view);
   v->setPostProcessingEnabled(false);
   // Both layer groups of the stage are visible, as in the stage's own view.
   v->setVisibleLayers(0x03, 0x03);
@@ -878,7 +871,7 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay,
   // Give it an image from the start, as the image.mat sample does. Filament
   // prepares every material instance before any view renders, and the layer's
   // own view is drawn first.
-  e.look->setParameter("image", white_point(s), TextureSampler());
+  stage_bind_texture(e.look, "image", white_point(s));
   // The place covers the whole stage until the layer is aimed.
   if (!world && !shell) e.look->setParameter("place", math::mat4f{});
   return e;
@@ -939,7 +932,7 @@ void stage_render_depth_prepass(Stage& s, ScreenStack& st) {
     st.depthView->setRenderTarget(st.depthTarget);
   }
   st.depthView->setCamera(&s.view->getCamera());
-  st.depthView->setViewport(s.view->getViewport());
+  stage_copy_view_viewport(st.depthView, s.view);
   s.renderer->render(st.depthView);
 }
 

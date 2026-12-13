@@ -1,7 +1,5 @@
 #include "document/evaluate/moment_fx.h"
 
-#include <viewer/Settings.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -520,23 +518,8 @@ void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
     if (hasJsonGrade)
       for (const std::string& t : told) key += t;
     if (e.gradedKey != key || !e.grading) {
-      using namespace filament::color;
-      filament::ColorGrading* next = nullptr;
-      if (hasJsonGrade) {
-        filament::viewer::Settings in;
-        filament::viewer::JsonSerializer read;
-        for (const std::string& t : told)
-          read.readJson(t.c_str(), t.size(), &in);
-        in.view.colorGrading.colorspace = Rec709 - Linear - D65;
-        next = filament::viewer::createColorGrading(in.view.colorGrading,
-                                                    s.engine);
-      } else {
-        next = filament::ColorGrading::Builder()
-                   .quality(filament::ColorGrading::QualityLevel::HIGH)
-                   .toneMapper(viewer_tone_mapper(effTm))
-                   .outputColorSpace(Rec709 - Linear - D65)
-                   .build(*s.engine);
-      }
+      filament::ColorGrading* next =
+          stage_build_linear_grading(s, effTm, told, hasJsonGrade);
       e.view->setColorGrading(next);
       if (e.grading) s.engine->destroy(e.grading);
       e.grading = next;
@@ -557,7 +540,7 @@ void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
     e.view->setVignetteOptions({});
     e.view->setTemporalAntiAliasingOptions({});
     e.view->setDepthOfFieldOptions({});
-    viewer_apply_view(e.view, told);
+    stage_apply_view_json(e.view, told);
   } else {
     e.view->setPostProcessingEnabled(false);
     e.view->setAmbientOcclusionOptions({});
@@ -1159,9 +1142,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     s.backdropRead = true;
     for (const Stage::Renderable& made : s.renderables)
       if (made.of == e.sheet)
-        s.engine->getRenderableManager().setLayerMask(
-            s.engine->getRenderableManager().getInstance(made.thing), 0xFF,
-            0x02);
+        stage_entity_set_layer_mask(s, made.thing, 0xFF, 0x02);
   }
   // Batch-evaluate all GPU effect user parameters under one `d.lock` using
   // precomputed keys (avoiding per-parameter mutex + path stem parsing) and
@@ -1764,18 +1745,17 @@ void doc_layer_shell(Doc& d, int layer, ThingFx& e, bool on) {
   const auto t = d.on_stage.shown.find(layer);
   if (t == d.on_stage.shown.end() || on != e.looks.empty()) return;
   size_t n = 0;
-  doc_parts(*d.stage, t->second,
-            [&](RenderableManager& faces, RenderableManager::Instance one) {
-              for (size_t part = 0; part < faces.getPrimitiveCount(one);
-                   ++part, ++n) {
-                if (on)
-                  e.looks.push_back(faces.getMaterialInstanceAt(one, part)),
-                      faces.setMaterialInstanceAt(one, part, e.look);
-                else if (n < e.looks.size() &&
-                         faces.getMaterialInstanceAt(one, part) == e.look)
-                  faces.setMaterialInstanceAt(one, part, e.looks[n]);
-              }
-            });
+  doc_entities(*d.stage, t->second, [&](utils::Entity ent) {
+    size_t part = 0;
+    stage_entity_for_each_material(*d.stage, ent, [&](MaterialInstance* cur) {
+      if (on)
+        e.looks.push_back(cur),
+            stage_entity_set_material_at(*d.stage, ent, part, e.look);
+      else if (n < e.looks.size() && cur == e.look)
+        stage_entity_set_material_at(*d.stage, ent, part, e.looks[n]);
+      ++part, ++n;
+    });
+  });
   if (!on) e.looks.clear();
 }
 // How far the stage extends from a standing layer along its face axes, in layer
@@ -1987,17 +1967,16 @@ void doc_reading(Stage& s, DocShownLayer& t, float way, float behind,
                  Texture* picture) {
   const Camera& eye = s.view->getCamera();
   const mat4f seen = mat4f(eye.getProjectionMatrix() * eye.getViewMatrix());
-  doc_parts(
-      s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
-        for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-          if (MaterialInstance* look = faces.getMaterialInstanceAt(one, part);
-              look && look->getMaterial()->hasParameter("blendWay")) {
-            look->setParameter("blendWay", way);
-            look->setParameter("behind", behind);
-            look->setParameter("behindEye", seen);
-            doc_bind_texture(look, "backdrop", picture);
-          }
-      });
+  doc_entities(s, t, [&](utils::Entity ent) {
+    stage_entity_for_each_material(s, ent, [&](MaterialInstance* look) {
+      if (look && look->getMaterial()->hasParameter("blendWay")) {
+        look->setParameter("blendWay", way);
+        look->setParameter("behind", behind);
+        look->setParameter("behindEye", seen);
+        doc_bind_texture(look, "backdrop", picture);
+      }
+    });
+  });
 }
 // doc_reading for a layer with effects: blend mode is applied after effects.
 void doc_sheet_reads(Doc& d, int layer, float way, Texture* picture) {

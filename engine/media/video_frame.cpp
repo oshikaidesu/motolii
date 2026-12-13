@@ -1,6 +1,5 @@
 // Presents decoded video frames via zero-copy Dawn shared surfaces or CPU fallback.
 
-#include <filament/TextureSampler.h>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -12,13 +11,12 @@
 namespace motolii {
 
 using filament::Texture;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
 
 void video_bind_placeholder(Stage& s, Video* v) {
-  v->look->setParameter("picture", white_point(s), TextureSampler());
+  stage_bind_texture(v->look, "picture", white_point(s));
 }
 
 void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
@@ -259,9 +257,6 @@ bool video_show_copied(Stage& s, Video* v) {
     return false;
   }
   const int cw = (w + 1) / 2, ch = (h + 1) / 2;
-  const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
-                              TextureSampler::MagFilter::LINEAR,
-                              TextureSampler::WrapMode::CLAMP_TO_EDGE);
   // Uploads one plane, packed without the decoder's row padding, reusing a
   // small per-video staging pool to avoid multi-MB mmap/munmap churn per frame.
   struct StagingReturn {
@@ -340,7 +335,8 @@ bool video_show_copied(Stage& s, Video* v) {
     }
     gst_video_frame_unmap(&frame);
     v->look->setParameter("filmed", 0.f);
-    v->look->setParameter("picture", v->cpuLight, smooth);
+    stage_bind_texture(v->look, "picture", v->cpuLight,
+                       StageSamplerMode::LinearClamp);
     if (!v->on) {
       v->look->setParameter("key", v->key);
       v->look->setParameter("keySoft", v->keySoft);
@@ -372,8 +368,10 @@ bool video_show_copied(Stage& s, Video* v) {
       return false;
     }
     gst_video_frame_unmap(&frame);
-    v->look->setParameter("picture", v->cpuLight, smooth);
-    v->look->setParameter("colours", v->cpuColour, smooth);
+    stage_bind_texture(v->look, "picture", v->cpuLight,
+                       StageSamplerMode::LinearClamp);
+    stage_bind_texture(v->look, "colours", v->cpuColour,
+                       StageSamplerMode::LinearClamp);
     // First frame: set the chroma key from now on.
     if (!v->on) {
       video_own_key(v, v->held);
@@ -507,11 +505,10 @@ bool video_show(Stage& s, Video* v) {
     if (id != v->shown && id != v->prevShown) video_end_access(planes);
     return video_show_copied(s, v);
   }
-  const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
-                              TextureSampler::MagFilter::LINEAR,
-                              TextureSampler::WrapMode::CLAMP_TO_EDGE);
-  v->look->setParameter("picture", planes.light, smooth);
-  v->look->setParameter("colours", planes.colour, smooth);
+  stage_bind_texture(v->look, "picture", planes.light,
+                     StageSamplerMode::LinearClamp);
+  stage_bind_texture(v->look, "colours", planes.colour,
+                     StageSamplerMode::LinearClamp);
   // Rotate the 2-frame retention window; defer CVPixelBuffer release behind a
   // Dawn queue fence so VideoToolbox cannot recycle an in-flight IOSurface.
   if (id != v->shown) {
@@ -562,7 +559,7 @@ bool video_show(Stage& s, Video* v) {
 
 void video_put(Stage& s, Video* v) {
   if (v->on == v->held || video_show(s, v) || s.by_clock) return;
-  s.engine->flushAndWait();
+  stage_flush_and_wait(s);
   video_show(s, v);
 }
 

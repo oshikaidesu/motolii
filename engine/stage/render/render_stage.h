@@ -11,6 +11,7 @@
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
 #include <filament/RenderTarget.h>
+#include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
 #include <filament/SwapChain.h>
@@ -114,13 +115,9 @@ struct Mesh {
   uint64_t revision = 0;
 };
 
-// Gives a sheet depth: its four corners are duplicated in front of it and
-// behind it, forming a box that its image is read through. See deep.glsl.
+// Gives a sheet depth for volumetric/extruded sampling (deep.glsl).
 void sheet_deep(Mesh* m, float deep);
-
-// Returns a descriptor holding a copy of `bytes` bytes from `from`. Filament
-// reads the buffer later on its own thread and frees it through the callback,
-// so the mesh may be rebuilt meanwhile.
+// Copies `bytes` for Filament's async upload thread.
 filament::backend::BufferDescriptor copied(const void* from, size_t bytes);
 
 // The state of one Filament engine and the stage it draws: scene, views,
@@ -538,6 +535,10 @@ struct Stage {
   SharedImage* outShared = nullptr;
   // SharedImage produced by `vizOver` for desk placement or direct readback.
   SharedImage* vizOut = nullptr;
+  // Lazily allocated Dawn-backed RGBA8 target for headless `draw(s, &pic)`.
+  WGPUTexture exportWgpu = nullptr;
+  filament::Texture* exportTex = nullptr;
+  filament::RenderTarget* exportRt = nullptr;
   // Incremented when a bent outline moves.
   // Shared atomics keep Stage movable while eliminating driver↔render races.
   struct BentSync {
@@ -732,6 +733,97 @@ void destroy_mesh_gpu(Stage& s, Mesh* m);
 // AABB of `pos`. Empty → {zero, zero} (Filament requires a bounding box).
 std::pair<filament::math::float3, filament::math::float3> pos_bounds(
     const std::vector<filament::math::float3>& pos);
+
+// --- Encapsulated Stage facade (keeps Filament headers out of callers) ---
+enum class StageSamplerMode : uint8_t {
+  NearestClamp = 0,
+  LinearClamp = 1,
+  LinearMipClamp = 2,
+  LinearRepeat = 3,
+  LinearMipRepeat = 4,
+};
+struct StageViewport {
+  int32_t x = 0, y = 0;
+  uint32_t width = 0, height = 0;
+};
+enum class StageLightType : uint8_t { Sun = 0, Spot = 1, Point = 2 };
+struct StageLightState {
+  StageLightType type = StageLightType::Point;
+  filament::math::float3 color{1.f, 1.f, 1.f};
+  bool colorLinear = false;
+  filament::math::float3 position{0.f, 0.f, 0.f};
+  filament::math::float3 direction{0.f, 0.f, -1.f};
+  float intensity = 1.f;
+  float falloff = 10.f;
+  bool castShadows = false;
+  float shadowSoftness = 0.f;
+  bool contactShadows = false;
+  int lightGroup = 0;
+  float sunAngularDeg = 1.09f;
+  float sunHalo = 10.f;
+  float spotConeDeg = 30.f;
+};
+void stage_bind_texture(filament::MaterialInstance* look, const char* name,
+                        filament::Texture* tex,
+                        StageSamplerMode mode = StageSamplerMode::NearestClamp);
+void stage_bind_texture_wrap(filament::MaterialInstance* look, const char* name,
+                             filament::Texture* tex, bool linear, int wrapS,
+                             int wrapT);
+StageViewport stage_view_viewport(const filament::View* v);
+void stage_set_view_viewport(filament::View* v, StageViewport vp);
+void stage_copy_view_viewport(filament::View* dst, const filament::View* src);
+bool stage_view_translucent(const filament::View* v);
+void stage_set_view_translucent(filament::View* v, bool translucent);
+void stage_set_dynamic_resolution(Stage& s, float scale);
+void stage_init_default_view(Stage& s, int wide, int high);
+void stage_flush_and_wait(Stage& s);
+bool stage_apply_color_grading(Stage& s, const std::string& toneName,
+                               const std::vector<std::string>& viewerJson);
+void stage_apply_view_options(Stage& s,
+                              const std::vector<std::string>& viewerJson);
+filament::ColorGrading* stage_build_linear_grading(
+    Stage& s, const std::string& toneName,
+    const std::vector<std::string>& viewerJson, bool hasJsonGrade);
+void stage_apply_view_json(filament::View* view,
+                           const std::vector<std::string>& viewerJson,
+                           bool* shadowOverride = nullptr,
+                           bool* dofOverride = nullptr);
+utils::Entity stage_create_light(Stage& s, const StageLightState& st);
+void stage_update_light(Stage& s, utils::Entity e, const StageLightState& st);
+void stage_sync_scene_lights(Stage& s, filament::Scene* dst,
+                             filament::IndirectLight* ownIbl, bool shareLights);
+void stage_copy_scene_lights(Stage& s, filament::Scene* into);
+filament::Skybox* stage_create_ktx_skybox(Stage& s, const uint8_t* data,
+                                          uint32_t size, float intensity,
+                                          bool showSun);
+void stage_set_scene_skybox(Stage& s, filament::Skybox* sky);
+float stage_indirect_light_intensity(const Stage& s);
+void stage_set_indirect_light_params(Stage& s, float intensity,
+                                     float rotateRad);
+void stage_set_backdrop_order(Stage& s, const Mesh* bm);
+void stage_entity_set_transform(Stage& s, utils::Entity e,
+                                const filament::math::mat4f& place);
+filament::math::mat4f stage_entity_world_transform(Stage& s, utils::Entity e);
+void stage_entity_for_each_material(
+    Stage& s, utils::Entity e,
+    const std::function<void(filament::MaterialInstance*)>& fn);
+void stage_entity_set_material_at(Stage& s, utils::Entity e, size_t prim,
+                                  filament::MaterialInstance* mi);
+filament::MaterialInstance* stage_entity_material_at(Stage& s, utils::Entity e,
+                                                     size_t prim);
+void stage_entity_set_shadows(Stage& s, utils::Entity e, bool cast,
+                              bool receive);
+void stage_entity_set_layer_mask(Stage& s, utils::Entity e, uint8_t select,
+                                 uint8_t values);
+void stage_entity_set_blend_order(Stage& s, utils::Entity e, size_t prim,
+                                  uint16_t order);
+void stage_entity_set_global_blend_order(Stage& s, utils::Entity e, size_t prim,
+                                         bool enable);
+void stage_render_continuous_vectors(Stage& s, filament::Scene* sc,
+                                     const filament::Camera& cam,
+                                     const filament::View* view);
+void stage_destroy_entity(Stage& s, utils::Entity e);
+void stage_destroy_material_instance(Stage& s, filament::MaterialInstance* mi);
 
 }  // namespace motolii
 

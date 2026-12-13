@@ -1,8 +1,6 @@
 // Stage-wide shared compiled shaders and transient GPU render-target pool.
 #include "stage/effects/screen_pool.h"
 
-#include <filament/Camera.h>
-#include <filament/Texture.h>
 #include <math/half.h>
 #include <webgpu/webgpu.h>
 

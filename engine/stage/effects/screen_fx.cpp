@@ -3,10 +3,6 @@
 
 #include "stage/effects/screen_fx.h"
 
-#include <filament/Engine.h>
-#include <filament/Texture.h>
-#include <filament/View.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

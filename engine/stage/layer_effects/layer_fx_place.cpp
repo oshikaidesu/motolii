@@ -1,9 +1,6 @@
 // Where the effect image of a layer or a solid is laid: the plane it is drawn
 // on, its face and its stand in the scene, and the cover that keeps what is
 // behind it.
-#include <filament/TextureSampler.h>
-#include <filament/Viewport.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -22,23 +19,16 @@
 namespace motolii {
 
 using filament::Camera;
-using filament::Renderer;
-using filament::RenderTarget;
-using filament::Scene;
 using filament::Texture;
-using filament::TextureSampler;
-using filament::View;
-using filament::Viewport;
 using filament::math::float2;
-using filament::math::float3;
 using filament::math::float4;
 using filament::math::mat4f;
-namespace backend = filament::backend;
 namespace math = filament::math;
 
 double thing_fx_ppp(const Stage& s) {
   return s.desk.w ? s.desk.scale
-                  : (double)s.view->getViewport().width / std::max(1, s.w);
+                  : (double)stage_view_viewport(s.view).width /
+                        std::max(1, s.w);
 }
 
 void thing_fx_work(const Stage& s, double* work) {
@@ -75,7 +65,8 @@ void thing_fx_aim(Stage& s, ThingFx& e, const double* said) {
   e.camera->setModelMatrix(c.getModelMatrix());
   e.camera->setExposure(c.getAperture(), c.getShutterSpeed(),
                         c.getSensitivity());
-  e.view->setViewport(
+  stage_set_view_viewport(
+      e.view,
       {0, 0, (uint32_t)std::max(1L, std::lround((box[2] - box[0]) * ppp)),
        (uint32_t)std::max(1L, std::lround((box[3] - box[1]) * ppp))});
   math::mat4f place;
@@ -110,8 +101,9 @@ void thing_fx_face(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   e.camera->setExposure(c.getAperture(), c.getShutterSpeed(),
                         c.getSensitivity());
   const double k = dense > 0.0 ? dense : 2048.0 / std::max(l + r, b + t);
-  e.view->setViewport({0, 0, (uint32_t)std::max(1L, std::lround(k * (l + r))),
-                       (uint32_t)std::max(1L, std::lround(k * (b + t)))});
+  stage_set_view_viewport(
+      e.view, {0, 0, (uint32_t)std::max(1L, std::lround(k * (l + r))),
+               (uint32_t)std::max(1L, std::lround(k * (b + t)))});
 }
 
 void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
@@ -313,14 +305,14 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   e.solidLook = add(s, m, look, {mat4f{}}, 1, true);
   if (!e.solidLook) return;
   // Give it an image from the start, as the sheet does.
-  e.solidLook->setParameter("image", white_point(s), TextureSampler());
+  stage_bind_texture(e.solidLook, "image", white_point(s));
   sync_surface();
 }
 
 void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
   Texture* const fromTex =
       e.st.rack.empty() ? e.st.shot : e.st.between[0];
-  const Viewport vp = e.view->getViewport();
+  const StageViewport vp = stage_view_viewport(e.view);
   if (!fromTex || !vp.width || !vp.height) return;
   const double every =
       (double)std::max(vp.width, vp.height) / std::max(2, cells);

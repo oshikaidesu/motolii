@@ -1,9 +1,5 @@
 #include "stage/live.h"
 
-#include <filament/Engine.h>
-#include <filament/Renderer.h>
-#include <filament/Texture.h>
-#include <filament/View.h>
 #include <include/core/SkCanvas.h>
 #include <include/core/SkColor.h>
 #include <include/core/SkPaint.h>
@@ -701,13 +697,13 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
 
 void live_close(Stage& s, Live* l) {
   if (!l) return;
-  if (s.engine) s.engine->flushAndWait();
+  stage_flush_and_wait(s);
   if (s.dawn) s.dawn->wait_idle();
   for (int i = 0; i < Live::N; ++i) {
     stage_destroy_rt(s, l->target[i]);
     stage_destroy_texture(s, l->seen[i]);
   }
-  if (s.engine) s.engine->flushAndWait();
+  stage_flush_and_wait(s);
   for (int i = 0; i < Live::N; ++i) {
     l->sharedImg[i].reset();
     l->shared[i] = nullptr;
@@ -743,16 +739,16 @@ void live_draw(Stage& s, Live* l) {
     // composition sub-rect with UV cropping so zoom/pan never distorts it.
     s.vizLastly = [&s, desk, j, rx, ry, rw, rh] {
       auto* savedRt = s.view->getRenderTarget();
-      const auto savedBlend = s.view->getBlendMode();
+      const bool savedTranslucent = stage_view_translucent(s.view);
       desk_lay(s, true);
       stage_fit_backdrop(s, s.camera);
-      if (s.continuousRasterize && s.scene && s.camera) {
+      if (s.scene && s.camera) {
         // Re-rasterize screen-space vector shapes/text against the widened desk
         // camera & viewport so artwork extending onto the pasteboard is not
         // cropped to the composition rect.
-        s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
+        stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);
       }
-      s.view->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
+      stage_set_view_translucent(s.view, true);
       s.view->setRenderTarget(desk->target[j]);
       s.renderer->renderStandaloneView(s.view);
       if (s.hasOverlay && s.view_overlay) {
@@ -762,14 +758,14 @@ void live_draw(Stage& s, Live* l) {
         overlayClear.discard = false;
         s.renderer->setClearOptions(overlayClear);
         s.view_overlay->setRenderTarget(desk->target[j]);
-        s.view_overlay->setViewport(s.view->getViewport());
+        stage_copy_view_viewport(s.view_overlay, s.view);
         s.view_overlay->setCamera(&s.view->getCamera());
         s.renderer->renderStandaloneView(s.view_overlay);
         s.renderer->setClearOptions(clearWas);
       }
       filament_sync_submit(s);
       s.view->setRenderTarget(savedRt);
-      s.view->setBlendMode(savedBlend);
+      stage_set_view_translucent(s.view, savedTranslucent);
       desk_lay(s, false);
       if (s.vizOut && desk->sharedImg[j]) {
         screen_place_shared(s, *s.vizOut, *desk->sharedImg[j],
@@ -784,9 +780,8 @@ void live_draw(Stage& s, Live* l) {
   // When drawing directly into the desk pasteboard (`desk && !placed`), keep
   // the surround transparent so Flutter's StageTokens.surround / checkerboard
   // shows cleanly outside the composition instead of solid black.
-  s.view->setBlendMode((s.transparentStage || (desk && !placed))
-                           ? filament::View::BlendMode::TRANSLUCENT
-                           : filament::View::BlendMode::OPAQUE);
+  stage_set_view_translucent(s.view,
+                             s.transparentStage || (desk && !placed));
   const bool drew = draw(s, nullptr, false);
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;

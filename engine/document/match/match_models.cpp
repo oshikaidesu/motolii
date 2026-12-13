@@ -1,6 +1,5 @@
 #include "document/match/match_models.h"
 
-#include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 
@@ -37,7 +36,6 @@ namespace motolii {
 
 using filament::Material;
 using filament::MaterialInstance;
-using filament::TextureSampler;
 using filament::math::float3;
 using filament::math::mat4f;
 
@@ -246,8 +244,8 @@ void built_in_model(LayerBuild& build, const ModelSurface& wear) {
   if (look && made.sketch)
     // Same as sketch.mat's picture samplers and sketch.cpp's PICTURES limit.
     for (int i = 0; i < 9; ++i)
-      look->setParameter(("picture" + std::to_string(i)).c_str(),
-                         white_point(s), TextureSampler());
+      stage_bind_texture(look, ("picture" + std::to_string(i)).c_str(),
+                         white_point(s));
   if (!look) {
     destroy_mesh_gpu(s, made.shape);
     delete made.shape;
@@ -387,12 +385,9 @@ void match_model(LayerBuild& build) {
   // nor receive shadows so invisible proxies never shadow the stage.
   if (shading == "shadow_catcher" || shading == "holdout") {
     const bool recv = shading == "shadow_catcher";
-    doc_parts(s, made,
-              [recv](filament::RenderableManager& rm,
-                     filament::RenderableManager::Instance inst) {
-                rm.setCastShadows(inst, false);
-                rm.setReceiveShadows(inst, recv);
-              });
+    doc_entities(s, made, [&](utils::Entity e) {
+      stage_entity_set_shadows(s, e, false, recv);
+    });
   }
   // The document sets its time.
   if (made.solid) s.playing.erase(made.solid);

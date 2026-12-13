@@ -1,8 +1,5 @@
 #include "document/evaluate/camera.h"
 
-#include <filament/Skybox.h>
-#include <image/Ktx1Bundle.h>
-#include <ktxreader/Ktx1Reader.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/quat.h>
@@ -10,7 +7,6 @@
 #include <math/vec3.h>
 #include <math/vec4.h>
 #include <sqlite3.h>
-#include <viewer/Settings.h>
 
 #include <algorithm>
 #include <cctype>
@@ -58,8 +54,6 @@ namespace motolii {
 
 namespace math = filament::math;
 using filament::Camera;
-using filament::ColorGrading;
-using filament::IndirectLight;
 using filament::Skybox;
 using filament::Texture;
 using filament::View;
@@ -600,72 +594,18 @@ void doc_look(Doc& d) {
     for (const std::string& t : told) key += t;
   }
   if (d.look.graded != key) {
-    bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
-    filament::viewer::Settings parsedGrade;
-    if (theirs) {
-      filament::viewer::JsonSerializer read;
-      for (const std::string& t : told)
-        read.readJson(t.c_str(), t.size(), &parsedGrade);
-      stageIsPbrNeutral =
-          parsedGrade.view.colorGrading.toneMapping ==
-          filament::viewer::ToneMapping::PBR_NEUTRAL;
-    }
-    ColorGrading* was = s.view_grading;
-    ColorGrading* now = nullptr;
-    if (theirs) {
-      now = filament::viewer::createColorGrading(parsedGrade.view.colorGrading,
-                                                 s.engine);
-    } else {
-      // Avoid calling adjustment setters (exposure/contrast/etc.) when using a
-      // plain tone mapper so LinearToneMapper keeps Filament's exact 1D LUT.
-      now = ColorGrading::Builder()
-                .quality(ColorGrading::QualityLevel::ULTRA)
-                .toneMapper(viewer_tone_mapper(tmWord))
-                .build(*s.engine);
-    }
-    s.view->setColorGrading(now);
-    s.view_grading = now;
-    if (was) s.engine->destroy(was);
+    d.look.stageIsPbrNeutral = stage_apply_color_grading(s, tmWord, told);
     d.look.graded = key;
-    d.look.stageIsPbrNeutral = stageIsPbrNeutral;
   }
   stage_set_tone_keep(s, d.look.stageIsPbrNeutral ? 1.f : 0.f);
   if (!d.look.viewInit || d.look.viewApplied != told) {
-    // Default view options: GTAO with bent normals and high low-pass smoothing
-    // for crisp 3D contact shading and specular occlusion. SSR stays off by
-    // default (single-frame SSR without TAA introduces grazing-plane stipple)
-    // and can be enabled via a Filament viewer .json file.
-    View::AmbientOcclusionOptions defaultAo{};
-    defaultAo.enabled = true;
-    defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
-    defaultAo.quality = View::QualityLevel::MEDIUM;
-    defaultAo.lowPassFilter = View::QualityLevel::HIGH;
-    defaultAo.bentNormals = true;
-    defaultAo.radius = 0.35f;
-    defaultAo.intensity = 0.85f;
-    defaultAo.power = 1.1f;
-    s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
-        s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
-        s.view->setScreenSpaceReflectionsOptions({}),
-        s.view->setTemporalAntiAliasingOptions({}),
-        s.view->setGuardBandOptions({});
-    s.view->setAntiAliasing(View::AntiAliasing::NONE);
-    s.view->setDithering(View::Dithering::TEMPORAL);
-    View::MultiSampleAntiAliasingOptions many =
-        s.view->getMultiSampleAntiAliasingOptions();
-    many.enabled = true;
-    many.sampleCount = 4;
-    s.view->setMultiSampleAntiAliasingOptions(many);
-    s.viewerShadowOverride = false;
-    s.viewerDofOverride = false;
-    viewer_apply_view(s.view, told, &s.viewerShadowOverride,
-                      &s.viewerDofOverride);
+    stage_apply_view_options(s, told);
     d.look.viewApplied = told;
     d.look.viewInit = true;
   }
   // Remember the intensity of the light that the canvas was opened with.
-  if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
-    d.look.roomLight = s.scene->getIndirectLight()->getIntensity();
+  if (d.look.roomLight <= 0.f)
+    d.look.roomLight = stage_indirect_light_intensity(s);
   const auto resolveFile = [&](const std::string& raw) -> std::string {
     if (raw.empty()) return "";
     std::filesystem::path p(raw);
@@ -714,12 +654,10 @@ void doc_look(Doc& d) {
     }
     d.look.roomIs = roomKey;
   }
-  if (IndirectLight* room = s.scene->getIndirectLight()) {
-    room->setIntensity(d.look.roomLight * 0.48f *
-                       (float)envNumber("environment", 1.0));
-    room->setRotation(math::mat3f::rotation(
-        (float)(envNumber("environment_rotate", 0.0) * (double)TAU / 360.0),
-        math::float3{0, 1, 0}));
+  if (s.scene->getIndirectLight()) {
+    stage_set_indirect_light_params(
+        s, d.look.roomLight * 0.48f * (float)envNumber("environment", 1.0),
+        (float)(envNumber("environment_rotate", 0.0) * (double)TAU / 360.0));
   }
   // Gives the canvas effects access to the analysis of a sound file.
   d.effects.screen.sounds = [&d](const std::string& file,
@@ -817,35 +755,18 @@ void doc_look(Doc& d) {
     if (!sky && hdrFile.empty()) {
       auto& kept = d.look.skyBytes;
       kept.push_back(read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
-      if (!kept.back().empty()) {
-        auto* bundle = new image::Ktx1Bundle(kept.back().data(),
-                                             (uint32_t)kept.back().size());
-        if (Texture* tex =
-                ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false))
-          sky = Skybox::Builder()
-                    .environment(tex)
-                    .intensity(d.look.roomLight)
-                    .showSun(true)
-                    .build(*s.engine);
-        else
-          delete bundle;
-      }
+      if (!kept.back().empty())
+        sky = stage_create_ktx_skybox(s, kept.back().data(),
+                                      (uint32_t)kept.back().size(),
+                                      d.look.roomLight, true);
     }
-    if (sky) sky->setLayerMask(0xFF, 0x01);
-    s.scene->setSkybox(sky);
+    stage_set_scene_skybox(s, sky);
   } else
-    s.scene->setSkybox(nullptr);
+    stage_set_scene_skybox(s, nullptr);
 
   // Stage backdrop (solid color, multi-stop gradient, or image): drawn first
   // with depth write/test off and matched to the active camera projection each
   // frame so it never clips or penetrates 2D/2.5D/3D layers.
-  const auto setBackdropOrder = [&](const Mesh* bm) {
-    auto& faces = s.engine->getRenderableManager();
-    for (const Stage::Renderable& made : s.renderables)
-      if (made.of == bm)
-        faces.setPriority(faces.getInstance(made.thing), 0),
-            faces.setChannel(faces.getInstance(made.thing), 0);
-  };
   const bool wantBackdrop =
       !s.transparentStage && !behindHdr &&
       (behindImage ? !bgMedia.empty() : !behind.empty());
@@ -889,7 +810,7 @@ void doc_look(Doc& d) {
       if ((d.look.backdrop =
                flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                     float3{0.f}, "opaque", float4{0.f}, fx))) {
-        setBackdropOrder(d.look.backdrop->sheet);
+        stage_set_backdrop_order(s, d.look.backdrop->sheet);
         d.look.backdrop->look->setDepthWrite(false),
             d.look.backdrop->look->setDepthCulling(false);
         d.look.backdropHigh = kRigBackdropHigh;
@@ -929,7 +850,7 @@ void doc_look(Doc& d) {
           m->idx = {0, 1, 2, 0, 2, 3};
           if (auto* look = add(s, m, "backdrop.filamat", {mat4f{}}, 1, false, 1,
                                4, false)) {
-            setBackdropOrder(m);
+            stage_set_backdrop_order(s, m);
             look->setDepthWrite(false);
             look->setDepthCulling(false);
             d.look.backdropMesh = m;
@@ -990,7 +911,7 @@ void doc_look(Doc& d) {
         if ((d.look.backdrop =
                  flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
                       baseColor, "opaque", float4{0.f}, fx))) {
-          setBackdropOrder(d.look.backdrop->sheet);
+          stage_set_backdrop_order(s, d.look.backdrop->sheet);
           d.look.backdrop->look->setDepthWrite(false),
               d.look.backdrop->look->setDepthCulling(false);
           d.look.backdropHigh = kRigBackdropHigh;

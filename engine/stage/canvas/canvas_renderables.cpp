@@ -2,10 +2,6 @@
 // and the images and animations that are drawn into it.
 #include "stage/canvas/canvas_renderables.h"
 
-#include <filament/Engine.h>
-#include <filament/MaterialInstance.h>
-#include <filament/Texture.h>
-#include <filament/TextureSampler.h>
 #include <thorvg.h>
 #include <thorvg_lottie.h>
 #include <webgpu/webgpu.h>
@@ -36,7 +32,6 @@
 namespace motolii {
 
 using filament::Texture;
-using filament::TextureSampler;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -53,26 +48,6 @@ float lottie_in(const char* file) {
   const auto it = doc.FindMember("ip");
   return it != doc.MemberEnd() && it->value.IsNumber() ? it->value.GetFloat()
                                                        : 0.f;
-}
-
-TextureSampler make_canvas_sampler(CanvasSamplerMode mode) {
-  if (mode == CanvasSamplerMode::Linear) {
-    return TextureSampler(TextureSampler::MinFilter::LINEAR,
-                          TextureSampler::MagFilter::LINEAR);
-  }
-  if (mode == CanvasSamplerMode::ContinuousClamp ||
-      mode == CanvasSamplerMode::ContinuousMipClamp) {
-    return TextureSampler(
-        mode == CanvasSamplerMode::ContinuousMipClamp
-            ? TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR
-            : TextureSampler::MinFilter::LINEAR,
-        TextureSampler::MagFilter::LINEAR,
-        TextureSampler::WrapMode::CLAMP_TO_EDGE);
-  }
-  TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
-                         TextureSampler::MagFilter::LINEAR);
-  sampler.setAnisotropy(8.0f);
-  return sampler;
 }
 
 }  // namespace
@@ -128,15 +103,20 @@ bool canvas_attach_sheet(Stage& s, Canvas2D* d, const mat4f& place,
               place),
           1, fx.lit, 1, 4, fx.together && d->letters.empty());
   if (!d->look) return false;
-  d->look->setParameter("picture", d->texture, make_canvas_sampler(sampler));
+  const StageSamplerMode mode =
+      (sampler == CanvasSamplerMode::ContinuousMipClamp ||
+       sampler == CanvasSamplerMode::TrilinearAniso)
+          ? StageSamplerMode::LinearMipClamp
+          : StageSamplerMode::LinearClamp;
+  stage_bind_texture(d->look, "picture", d->texture, mode);
   if (fx.thick) {
     d->look->setParameter("deep", float4{d->boxed, 0.f});
     d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
   }
   if (fx.bevel) {
     edge_make(s, d, edgeW, edgeH);
-    d->look->setParameter("edge", d->edge[2],
-                          make_canvas_sampler(CanvasSamplerMode::Linear));
+    stage_bind_texture(d->look, "edge", d->edge[2],
+                       StageSamplerMode::LinearClamp);
   }
   return true;
 }
@@ -155,7 +135,7 @@ bool canvas_attach_cut_mesh(Stage& s, Canvas2D* d, const mat4f& place,
   d->look = looks[0];
   d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
   for (filament::MaterialInstance* look : looks)
-    look->setParameter("picture", white_point(s), TextureSampler());
+    stage_bind_texture(look, "picture", white_point(s));
   d->look->setParameter("wash", d->wash);
   if (d->edgeLook)
     d->edgeLook->setParameter("wash",

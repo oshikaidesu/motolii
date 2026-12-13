@@ -265,14 +265,10 @@ void close_stage(Stage& s) {
   s.overlay_grading = nullptr;
   s.view_grading = nullptr;
   s.hasOverlay = false;
-  s.behind = nullptr;
-  s.behindDepth = nullptr;
-  s.swap = nullptr;
-  s.view = nullptr;
-  s.scene = nullptr;
-  s.renderer = nullptr;
-  s.engine = nullptr;
+  s.behind = nullptr, s.behindDepth = nullptr, s.exportTex = nullptr, s.exportRt = nullptr;
+  s.swap = nullptr, s.view = nullptr, s.scene = nullptr, s.renderer = nullptr, s.engine = nullptr;
   Engine::destroy(&e);
+  release_wgpu_texture(s.dawn.get(), s.exportWgpu);
   release_wgpu_texture(s.dawn.get(), s.whiteWgpu);
   release_wgpu_texture(s.dawn.get(), s.behindWgpu);
   release_wgpu_texture(s.dawn.get(), s.behindDepthWgpu);

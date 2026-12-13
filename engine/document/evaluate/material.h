@@ -3,7 +3,6 @@
 // Contains the material a layer wears and the helpers that reach the materials
 // and renderables of a layer on the stage.
 
-#include <filament/RenderableManager.h>
 #include <utils/Entity.h>
 
 #include <functional>

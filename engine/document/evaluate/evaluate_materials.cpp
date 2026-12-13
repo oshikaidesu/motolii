@@ -30,7 +30,6 @@
 namespace motolii {
 
 using filament::MaterialInstance;
-using filament::RenderableManager;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -220,19 +219,18 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
     const float dark = material == "bubble" ? vivid : at("dark", 4);
     const float3 surface{at("metallic", 0.0), at("roughness", 0.35),
                          at("reflectance", 0.5)};
-    doc_parts(
-        s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
-          for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-            if (MaterialInstance* look = faces.getMaterialInstanceAt(one, part);
-                look->getMaterial()->hasParameter("wearGlass")) {
-              look->setParameter("wear", coat),
-                  look->setParameter("wearGlass", glass),
-                  look->setParameter("wearDark", dark);
-              // For a video layer the surface values are set here, as for a
-              // drawn sheet above.
-              if (t.video) look->setParameter("surface", surface);
-            }
-        });
+    doc_entities(s, t, [&](utils::Entity e) {
+      stage_entity_for_each_material(s, e, [&](MaterialInstance* look) {
+        if (look->getMaterial()->hasParameter("wearGlass")) {
+          look->setParameter("wear", coat),
+              look->setParameter("wearGlass", glass),
+              look->setParameter("wearDark", dark);
+          // For a video layer the surface values are set here, as for a
+          // drawn sheet above.
+          if (t.video) look->setParameter("surface", surface);
+        }
+      });
+    });
   }
 }
 
@@ -309,11 +307,10 @@ void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
     // the effect's material.
     if (t.splatPlain && t.splatFx->finished() != t.splatDone) {
       t.splatDone = t.splatFx->finished();
-      doc_parts(s, t,
-                [&](RenderableManager& faces, RenderableManager::Instance one) {
-                  faces.setMaterialInstanceAt(
-                      one, 0, t.splatDone ? t.splatPlain : t.look);
-                });
+      doc_entities(s, t, [&](utils::Entity e) {
+        stage_entity_set_material_at(s, e, 0,
+                                     t.splatDone ? t.splatPlain : t.look);
+      });
     }
   }
 }

@@ -170,18 +170,15 @@ void take_layer_off(Doc& d, Stage& s,
     // instances so `take_off` destroys only `look` once without double-freeing.
     if (it->second.look &&
         (it->second.splatDone || !it->second.sketchPaints.empty())) {
-      auto& rm = s.engine->getRenderableManager();
       for (const Stage::Renderable& r : s.renderables) {
         if (r.of != it->second.shape) continue;
-        if (const auto ri = rm.getInstance(r.thing)) {
-          const size_t prims = rm.getPrimitiveCount(ri);
-          if (it->second.splatDone && prims > 0)
-            rm.setMaterialInstanceAt(ri, 0, it->second.look);
-          if (!it->second.sketchPaints.empty()) {
-            for (size_t k = 1; k < prims; ++k)
-              rm.setMaterialInstanceAt(ri, k, it->second.look);
-          }
-        }
+        size_t part = 0;
+        stage_entity_for_each_material(s, r.thing, [&](filament::MaterialInstance*) {
+          if ((part == 0 && it->second.splatDone) ||
+              (part > 0 && !it->second.sketchPaints.empty()))
+            stage_entity_set_material_at(s, r.thing, part, it->second.look);
+          ++part;
+        });
       }
     }
     s.playing.erase(it->second.shape);
@@ -530,18 +527,13 @@ void doc_teardown(Doc& d) {
   for (int i = 0; i < (int)s.mattes.size(); ++i) release_matte(s, i);
   // Release any remaining non-default MaterialInstances before Engine::destroy,
   // since FEngine::shutdown destroys mMaterials before leftover instances.
-  auto& rm = s.engine->getRenderableManager();
   std::vector<filament::MaterialInstance*> extras;
   for (const Stage::Renderable& r : s.renderables) {
-    if (const auto ri = rm.getInstance(r.thing)) {
-      const size_t n = rm.getPrimitiveCount(ri);
-      for (size_t k = 0; k < n; ++k) {
-        filament::MaterialInstance* mi = rm.getMaterialInstanceAt(ri, k);
-        if (!mi || mi == mi->getMaterial()->getDefaultInstance()) continue;
-        if (std::find(extras.begin(), extras.end(), mi) == extras.end())
-          extras.push_back(mi);
-      }
-    }
+    stage_entity_for_each_material(s, r.thing, [&](filament::MaterialInstance* mi) {
+      if (!mi || mi == mi->getMaterial()->getDefaultInstance()) return;
+      if (std::find(extras.begin(), extras.end(), mi) == extras.end())
+        extras.push_back(mi);
+    });
     s.scene->remove(r.thing);
     s.engine->destroy(r.thing);
     if (r.many) s.engine->destroy(r.many);

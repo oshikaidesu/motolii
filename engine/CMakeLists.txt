@@ -142,7 +142,7 @@ if(APPLE)
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl bluevk filabridge filaflat utils geometry smol-v
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer z
-    "-framework Cocoa" "-framework SceneKit" "-framework ModelIO" "-framework Metal" "-framework CoreVideo"
+    "-framework Cocoa" "-framework Metal" "-framework CoreVideo"
     "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework AVFoundation" "-framework CoreMedia"
     "-framework CoreGraphics" "-framework Accelerate" "-framework Vision")
 else()

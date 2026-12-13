@@ -1,11 +1,5 @@
 #include "entry/render_thread_loop.h"
 
-#include <filament/Camera.h>
-#include <filament/ColorGrading.h>
-#include <filament/Engine.h>
-#include <filament/Renderer.h>
-#include <filament/ToneMapper.h>
-#include <filament/View.h>
 #include <sqlite3.h>
 #ifdef __APPLE__
 #include <pthread.h>
@@ -56,9 +50,6 @@ namespace motolii {
 
 bool doc_carry_defer_take();
 
-using filament::Camera;
-using filament::ColorGrading;
-
 namespace {
 
 void surface_runtime_errors(Motolii* m, uint64_t& seen_runtime_errors,
@@ -92,19 +83,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   // A document that stores its own size is opened at that size.
   const bool says = doc_size(document.c_str(), &wide, &high);
   m->s = new Stage(open_stage(wide, high));
-  m->s->camera->lookAt({0.f, 0.f, 6.f}, {0.f, 0.f, 0.f}, {0, 1, 0});
-  m->s->camera->setProjection(30.0, double(wide) / double(high), 0.05, 60.0,
-                              Camera::Fov::VERTICAL);
-  // AO: so a plain solid reads as three-dimensional.
-  m->s->view->setAmbientOcclusionOptions({.enabled = true});
-  // Off: Filament's refraction pass draws sheets over transparent faces
-  // regardless of depth. The built-in glass does not use that pass.
-  m->s->view->setScreenSpaceRefractionEnabled(false);
-  // Linear tone map: video/photo/text keeps its original colors.
-  static filament::LinearToneMapper as_it_is;
-  m->s->view_grading =
-      ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine);
-  m->s->view->setColorGrading(m->s->view_grading);
+  stage_init_default_view(*m->s, wide, high);
   // Load IBL, then open the document.
   const bool ok =
       room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&
@@ -564,7 +543,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   // while the Engine is still alive so zero MaterialInstances remain when
   // FEngine::shutdown runs (it frees mMaterials before leftover instances).
   if (m->s && m->s->engine) {
-    m->s->engine->flushAndWait();
+    stage_flush_and_wait(*m->s);
     {
       std::lock_guard<std::mutex> hold(m->window.shown_lock);
       m->window.shown = nullptr;
@@ -595,7 +574,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
                                 m->s->fxCache = nullptr;
     if (m->s->edgeDrop) m->s->edgeDrop(*m->s), m->s->edgeDrop = nullptr;
     points_programs_drop(m->s->engine);
-    m->s->engine->flushAndWait();
+    stage_flush_and_wait(*m->s);
     release_wgpu_texture(m->s->dawn.get(), m->playback.cache.intoWgpu);
     release_wgpu_texture(m->s->dawn.get(), m->playback.cache.shown);
   }

@@ -2,11 +2,6 @@
 // lifecycle, and continuous scene rasterizer.
 #include "stage/canvas/canvas_vector_internal.h"
 
-#include <filament/Engine.h>
-#include <filament/MaterialInstance.h>
-#include <filament/RenderableManager.h>
-#include <filament/TextureSampler.h>
-#include <filament/TransformManager.h>
 #include <include/core/SkCanvas.h>
 #include <include/core/SkColor.h>
 #include <include/core/SkImage.h>
@@ -37,7 +32,6 @@ namespace motolii {
 using filament::Camera;
 using filament::Scene;
 using filament::Texture;
-using filament::TextureSampler;
 using filament::Viewport;
 using filament::math::float2;
 using filament::math::float3;
@@ -200,30 +194,18 @@ void flush_retired(Stage& s, VectorScene& v, bool force) {
   }
 }
 
-TextureSampler continuous_sampler(bool mipmapped) {
-  return TextureSampler(
-      mipmapped ? TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR
-                : TextureSampler::MinFilter::LINEAR,
-      TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::CLAMP_TO_EDGE);
-}
-
 void for_each_sheet_material(
     Stage& s, Canvas2D* d,
     const std::function<void(filament::MaterialInstance*)>& fn) {
   if (!d) return;
   if (d->look) fn(d->look);
   if (!d->sheet || !s.engine) return;
-  auto& rm = s.engine->getRenderableManager();
   for (const Stage::Renderable& r : s.renderables) {
     if (r.of != d->sheet) continue;
-    if (auto ri = rm.getInstance(r.thing)) {
-      const size_t n = rm.getPrimitiveCount(ri);
-      for (size_t k = 0; k < n; ++k) {
-        if (auto* mi = rm.getMaterialInstanceAt(ri, k); mi && mi != d->look) {
-          fn(mi);
-        }
-      }
-    }
+    stage_entity_for_each_material(s, r.thing,
+                                   [&](filament::MaterialInstance* mi) {
+                                     if (mi && mi != d->look) fn(mi);
+                                   });
   }
 }
 
@@ -263,9 +245,10 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
   v.allocW = wantW;
   v.allocH = wantH;
   v.allocMips = mips;
-  const TextureSampler samp = continuous_sampler(mips > 1);
+  const StageSamplerMode mode = mips > 1 ? StageSamplerMode::LinearMipClamp
+                                         : StageSamplerMode::LinearClamp;
   for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
-    mi->setParameter("picture", d->texture, samp);
+    stage_bind_texture(mi, "picture", d->texture, mode);
   });
 
   if (oldTex) stage_destroy_texture(s, oldTex);
@@ -621,7 +604,6 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                             Viewport vp) {
   if (!scene || s.continuousVectors.empty() || vp.width == 0 || vp.height == 0)
     return;
-  auto& tm = s.engine->getTransformManager();
   const mat4f viewProj = mat4f(cam.getProjectionMatrix() * cam.getViewMatrix());
   const float vpW = (float)vp.width;
   const float vpH = (float)vp.height;
@@ -638,11 +620,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     // Find entity belonging to `d->sheet` inside `scene`.
     std::vector<mat4f> worlds;
     for (const Stage::Renderable& r : s.renderables) {
-      if (r.of != d->sheet) continue;
-      if (!scene->hasEntity(r.thing)) continue;
-      if (auto ti = tm.getInstance(r.thing)) {
-        worlds.push_back(tm.getWorldTransform(ti));
-      }
+      if (r.of != d->sheet || !scene->hasEntity(r.thing)) continue;
+      worlds.push_back(stage_entity_world_transform(s, r.thing));
     }
     if (worlds.empty()) continue;
 

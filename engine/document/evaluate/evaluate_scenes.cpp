@@ -91,22 +91,25 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
       look->setDepthWrite(solid && !keepNoWrite);
     });
     if (solid)
-      doc_parts(
-          s, t, [](RenderableManager& faces, RenderableManager::Instance one) {
-            for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-              faces.setGlobalBlendOrderEnabledAt(one, part, false);
-          });
+      doc_entities(s, t, [&](utils::Entity e) {
+        size_t part = 0;
+        stage_entity_for_each_material(s, e, [&](MaterialInstance*) {
+          stage_entity_set_global_blend_order(s, e, part++, false);
+        });
+      });
     t.wasSolid = solid;
   }
-  if ((t.lies != (int)i || t.run < 0 || t.blendStride != stride) && !solid)
-    doc_parts(
-        s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
-          const uint16_t order =
-              (uint16_t)std::min<size_t>(32767, i * (size_t)stride);
-          for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-            faces.setBlendOrderAt(one, part, order),
-                faces.setGlobalBlendOrderEnabledAt(one, part, true);
-        });
+  if ((t.lies != (int)i || t.run < 0 || t.blendStride != stride) && !solid) {
+    const uint16_t order =
+        (uint16_t)std::min<size_t>(32767, i * (size_t)stride);
+    doc_entities(s, t, [&](utils::Entity e) {
+      size_t part = 0;
+      stage_entity_for_each_material(s, e, [&](MaterialInstance*) {
+        stage_entity_set_blend_order(s, e, part, order);
+        stage_entity_set_global_blend_order(s, e, part++, true);
+      });
+    });
+  }
   t.run = run, t.lies = (int)i, t.blendStride = stride;
 }
 

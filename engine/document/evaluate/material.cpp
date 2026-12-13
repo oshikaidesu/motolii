@@ -1,7 +1,5 @@
 #include "document/evaluate/material.h"
 
-#include <filament/TextureSampler.h>
-#include <filament/TransformManager.h>
 #include <utils/Entity.h>
 
 #include <algorithm>
@@ -82,21 +80,14 @@ float doc_blend_way_sample(Doc& d, int layer, double now) {
 void doc_material_instances(
     Stage& s, const DocShownLayer& t,
     const std::function<void(MaterialInstance*)>& each) {
-  auto& faces = s.engine->getRenderableManager();
   if (t.video) each(t.video->look);
   if (t.drawn) each(t.drawn->look);
   for (const Stage::Renderable& made : s.renderables)
-    if (t.shape && made.of == t.shape) {
-      const auto one = faces.getInstance(made.thing);
-      for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-        each(faces.getMaterialInstanceAt(one, part));
-    }
+    if (t.shape && made.of == t.shape)
+      stage_entity_for_each_material(s, made.thing, each);
   if (t.solid)
-    for (const utils::Entity e : t.solid->parts) {
-      const auto one = faces.getInstance(e);
-      for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-        each(faces.getMaterialInstanceAt(one, part));
-    }
+    for (const utils::Entity e : t.solid->parts)
+      stage_entity_for_each_material(s, e, each);
 }
 
 void doc_entities(Stage& s, const DocShownLayer& t,
@@ -119,60 +110,40 @@ void doc_parts(Stage& s, const DocShownLayer& t,
 void doc_bind_texture(MaterialInstance* look, const char* name,
                       filament::Texture* tex, bool linear, int wrapS,
                       int wrapT) {
-  if (!look || !tex) return;
-  using filament::TextureSampler;
-  constexpr TextureSampler::WrapMode wraps[] = {
-      TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
-      TextureSampler::WrapMode::MIRRORED_REPEAT};
-  const auto minF = linear ? TextureSampler::MinFilter::LINEAR
-                           : TextureSampler::MinFilter::NEAREST;
-  const auto magF = linear ? TextureSampler::MagFilter::LINEAR
-                           : TextureSampler::MagFilter::NEAREST;
-  TextureSampler sampler(minF, magF);
-  const int ws = std::clamp(wrapS, 0, 2);
-  const int wt = std::clamp(wrapT < 0 ? wrapS : wrapT, 0, 2);
-  sampler.setWrapModeS(wraps[ws]);
-  sampler.setWrapModeT(wraps[wt]);
-  look->setParameter(name, tex, sampler);
+  stage_bind_texture_wrap(look, name, tex, linear, wrapS, wrapT);
 }
 
 void doc_set_entity_transform(Stage& s, utils::Entity e,
                               const filament::math::mat4f& place) {
-  auto& tm = s.engine->getTransformManager();
-  tm.setTransform(tm.getInstance(e), place);
+  stage_entity_set_transform(s, e, place);
 }
 
 filament::math::mat4f doc_entity_world_transform(Stage& s, utils::Entity e) {
-  auto& tm = s.engine->getTransformManager();
-  return tm.getWorldTransform(tm.getInstance(e));
+  return stage_entity_world_transform(s, e);
 }
 
 void doc_unshape(Stage& s,
                  const std::function<bool(const Stage::Renderable&)>& which) {
-  auto& faces = s.engine->getRenderableManager();
   for (size_t i = s.renderables.size(); i-- > 0;) {
     if (!s.renderables[i].matte || !which(s.renderables[i])) continue;
     const utils::Entity e = s.renderables[i].thing;
-    MaterialInstance* look =
-        faces.getMaterialInstanceAt(faces.getInstance(e), 0);
+    MaterialInstance* look = stage_entity_material_at(s, e, 0);
     for (Stage::Matte& mt : s.mattes)
       if (mt.scene) mt.scene->remove(e);
-    s.engine->destroy(e);
-    s.engine->destroy(look);
+    stage_destroy_entity(s, e);
+    stage_destroy_material_instance(s, look);
     s.renderables.erase(s.renderables.begin() + (long)i);
   }
 }
 
 void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
   Stage& s = *d.stage;
-  auto& faces = s.engine->getRenderableManager();
   for (const Stage::Renderable& made : s.renderables) {
     if (made.of != m) continue;
     const auto found = d.copy_materials.looks.find(made.thing.getId());
     if (found == d.copy_materials.looks.end()) continue;
-    if (main)
-      faces.setMaterialInstanceAt(faces.getInstance(made.thing), 0, main);
-    s.engine->destroy(found->second);
+    if (main) stage_entity_set_material_at(s, made.thing, 0, main);
+    stage_destroy_material_instance(s, found->second);
     d.copy_materials.looks.erase(found);
     if (const auto edge = d.copy_materials.edges.find(made.thing.getId());
         edge != d.copy_materials.edges.end()) {
@@ -180,9 +151,8 @@ void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
       for (const auto& [id, one] : d.on_stage.shown)
         if (one.drawn && one.drawn->sheet == m) t = &one;
       if (t && t->drawn->edgeLook)
-        faces.setMaterialInstanceAt(faces.getInstance(made.thing), 1,
-                                    t->drawn->edgeLook);
-      s.engine->destroy(edge->second);
+        stage_entity_set_material_at(s, made.thing, 1, t->drawn->edgeLook);
+      stage_destroy_material_instance(s, edge->second);
       d.copy_materials.edges.erase(edge);
     }
   }

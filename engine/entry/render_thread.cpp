@@ -1,6 +1,5 @@
 #include "entry/render_thread.h"
 
-#include <filament/View.h>
 #include <math/vec2.h>
 
 #include <algorithm>
@@ -25,7 +24,6 @@
 
 namespace motolii {
 
-using filament::View;
 namespace math = filament::math;
 
 thread_local std::string why_asked;
@@ -353,10 +351,7 @@ void stage_scale(Motolii* m) {
       !(want == 1.0 && m->resolution.scale != 1.0))
     return;
   m->resolution.scale = want;
-  View::DynamicResolutionOptions o;
-  o.enabled = want < 1.0, o.minScale = o.maxScale = math::float2{(float)want},
-  o.quality = filament::QualityLevel::MEDIUM;
-  m->s->view->setDynamicResolutionOptions(o);
+  stage_set_dynamic_resolution(*m->s, (float)want);
 }
 int posted(Motolii* m, const std::string& kind, std::function<void()> does) {
   if (!m) return 0;

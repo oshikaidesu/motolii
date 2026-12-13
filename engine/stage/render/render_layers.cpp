@@ -2,7 +2,6 @@
 #include "stage/render/render_layers.h"
 
 #include <backend/DriverEnums.h>
-#include <backend/PixelBufferDescriptor.h>
 #include <filament/Camera.h>
 #include <filament/Color.h>
 #include <filament/Engine.h>
@@ -616,24 +615,47 @@ void stage_fit_backdrop(Stage& s, filament::Camera* cam) {
 
 bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   if (!begins(s)) return false;
-  textures_of(s);
   const bool vizHandlesOutput = (s.vizOver != nullptr);
-  if (pic && !vizHandlesOutput)
-    s.renderer->readPixels(
-        0, 0, (uint32_t)s.w, (uint32_t)s.h,
-        backend::PixelBufferDescriptor(pic->data(), pic->size(),
-                                       backend::PixelDataFormat::RGBA,
-                                       backend::PixelDataType::UBYTE));
+  RenderTarget* savedRt = nullptr;
+  WGPUTexture readTarget = nullptr;
+  if (pic && !vizHandlesOutput && s.dawn) {
+    savedRt = s.view->getRenderTarget();
+    if (savedRt) {
+      readTarget = stage_wgpu_of(s, savedRt);
+    } else {
+      if (!s.exportWgpu) {
+        s.exportWgpu = s.dawn->create_texture(
+            (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
+            WGPUTextureUsage_RenderAttachment |
+                WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc,
+            "stage_export");
+        s.exportTex = stage_import_texture(
+            s, s.exportWgpu, Texture::InternalFormat::RGBA8,
+            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+        if (s.exportTex) s.exportRt = stage_make_rt(s, s.exportTex);
+      }
+      if (s.exportRt) {
+        s.view->setRenderTarget(s.exportRt);
+        readTarget = s.exportWgpu;
+      }
+    }
+  }
+  textures_of(s);
+  if (pic && !vizHandlesOutput && !savedRt && s.exportRt)
+    s.view->setRenderTarget(nullptr);
   s.renderer->endFrame();
   s.inFilamentFrame = false;
   stage_run_viz(s);
   if (pic && vizHandlesOutput && s.vizOut && s.dawn) {
-    WGPUTexture tex = s.vizOut->begin_dawn(true);
-    if (tex) {
+    if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
       s.dawn->readback_rgba8(
           tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
           s.vizOut->origin() == SharedImageOrigin::BottomLeft);
     }
+  } else if (pic && readTarget && s.dawn) {
+    filament_sync_submit(s);
+    s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
+                           pic->data(), /*flip_y=*/false);
   } else if (wait) {
     if (s.vizOver || s.vizLastly) {
       if (s.dawn) s.dawn->wait_idle();
@@ -677,6 +699,159 @@ void take_off(Stage& s, Mesh* m) {
     s.engine->destroy(look);
   }
   destroy_mesh_gpu(s, m);
+}
+
+void stage_bind_texture(MaterialInstance* look, const char* name, Texture* tex,
+                        StageSamplerMode mode) {
+  if (!look || !tex) return;
+  TextureSampler samp;
+  switch (mode) {
+    case StageSamplerMode::LinearClamp:
+      samp = TextureSampler(TextureSampler::MinFilter::LINEAR,
+                            TextureSampler::MagFilter::LINEAR,
+                            TextureSampler::WrapMode::CLAMP_TO_EDGE);
+      break;
+    case StageSamplerMode::LinearMipClamp:
+      samp = TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
+                            TextureSampler::MagFilter::LINEAR,
+                            TextureSampler::WrapMode::CLAMP_TO_EDGE);
+      break;
+    case StageSamplerMode::LinearRepeat:
+      samp = TextureSampler(TextureSampler::MinFilter::LINEAR,
+                            TextureSampler::MagFilter::LINEAR,
+                            TextureSampler::WrapMode::REPEAT);
+      break;
+    case StageSamplerMode::LinearMipRepeat:
+      samp = TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
+                            TextureSampler::MagFilter::LINEAR,
+                            TextureSampler::WrapMode::REPEAT);
+      break;
+    default:
+      break;
+  }
+  look->setParameter(name, tex, samp);
+}
+
+void stage_bind_texture_wrap(MaterialInstance* look, const char* name,
+                             Texture* tex, bool linear, int wrapS, int wrapT) {
+  if (!look || !tex) return;
+  constexpr TextureSampler::WrapMode wraps[] = {
+      TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
+      TextureSampler::WrapMode::MIRRORED_REPEAT};
+  TextureSampler samp(
+      linear ? TextureSampler::MinFilter::LINEAR
+             : TextureSampler::MinFilter::NEAREST,
+      linear ? TextureSampler::MagFilter::LINEAR
+             : TextureSampler::MagFilter::NEAREST);
+  samp.setWrapModeS(wraps[std::clamp(wrapS, 0, 2)]);
+  samp.setWrapModeT(wraps[std::clamp(wrapT < 0 ? wrapS : wrapT, 0, 2)]);
+  look->setParameter(name, tex, samp);
+}
+
+StageViewport stage_view_viewport(const View* v) {
+  if (!v) return {};
+  const filament::Viewport vp = v->getViewport();
+  return {vp.left, vp.bottom, vp.width, vp.height};
+}
+
+void stage_set_view_viewport(View* v, StageViewport vp) {
+  if (v) v->setViewport({vp.x, vp.y, vp.width, vp.height});
+}
+
+void stage_copy_view_viewport(View* dst, const View* src) {
+  if (dst && src) dst->setViewport(src->getViewport());
+}
+
+bool stage_view_translucent(const View* v) {
+  return v && v->getBlendMode() == View::BlendMode::TRANSLUCENT;
+}
+
+void stage_set_view_translucent(View* v, bool translucent) {
+  if (v)
+    v->setBlendMode(translucent ? View::BlendMode::TRANSLUCENT
+                                : View::BlendMode::OPAQUE);
+}
+
+void stage_flush_and_wait(Stage& s) {
+  if (s.engine) s.engine->flushAndWait();
+}
+
+void stage_entity_set_transform(Stage& s, utils::Entity e, const mat4f& place) {
+  auto& tm = s.engine->getTransformManager();
+  tm.setTransform(tm.getInstance(e), place);
+}
+
+mat4f stage_entity_world_transform(Stage& s, utils::Entity e) {
+  auto& tm = s.engine->getTransformManager();
+  return tm.getWorldTransform(tm.getInstance(e));
+}
+
+void stage_entity_for_each_material(
+    Stage& s, utils::Entity e,
+    const std::function<void(MaterialInstance*)>& fn) {
+  auto& rm = s.engine->getRenderableManager();
+  const auto inst = rm.getInstance(e);
+  if (!inst) return;
+  for (size_t k = 0; k < rm.getPrimitiveCount(inst); ++k)
+    fn(rm.getMaterialInstanceAt(inst, k));
+}
+
+void stage_entity_set_material_at(Stage& s, utils::Entity e, size_t prim,
+                                  MaterialInstance* mi) {
+  auto& rm = s.engine->getRenderableManager();
+  if (const auto inst = rm.getInstance(e))
+    rm.setMaterialInstanceAt(inst, prim, mi);
+}
+
+MaterialInstance* stage_entity_material_at(Stage& s, utils::Entity e,
+                                           size_t prim) {
+  auto& rm = s.engine->getRenderableManager();
+  const auto inst = rm.getInstance(e);
+  return inst ? rm.getMaterialInstanceAt(inst, prim) : nullptr;
+}
+
+void stage_entity_set_shadows(Stage& s, utils::Entity e, bool cast,
+                              bool receive) {
+  auto& rm = s.engine->getRenderableManager();
+  if (const auto inst = rm.getInstance(e)) {
+    rm.setCastShadows(inst, cast);
+    rm.setReceiveShadows(inst, receive);
+  }
+}
+
+void stage_entity_set_layer_mask(Stage& s, utils::Entity e, uint8_t select,
+                                 uint8_t values) {
+  auto& rm = s.engine->getRenderableManager();
+  if (const auto inst = rm.getInstance(e))
+    rm.setLayerMask(inst, select, values);
+}
+
+void stage_entity_set_blend_order(Stage& s, utils::Entity e, size_t prim,
+                                  uint16_t order) {
+  auto& rm = s.engine->getRenderableManager();
+  if (const auto inst = rm.getInstance(e))
+    rm.setBlendOrderAt(inst, prim, order);
+}
+
+void stage_entity_set_global_blend_order(Stage& s, utils::Entity e, size_t prim,
+                                         bool enable) {
+  auto& rm = s.engine->getRenderableManager();
+  if (const auto inst = rm.getInstance(e))
+    rm.setGlobalBlendOrderEnabledAt(inst, prim, enable);
+}
+
+void stage_render_continuous_vectors(Stage& s, filament::Scene* sc,
+                                     const Camera& cam, const View* view) {
+  if (s.continuousRasterize && view)
+    s.continuousRasterize(s, sc, cam, view->getViewport());
+}
+
+void stage_destroy_entity(Stage& s, utils::Entity e) {
+  if (s.engine) s.engine->destroy(e);
+}
+
+void stage_destroy_material_instance(Stage& s, MaterialInstance* mi) {
+  if (s.engine && mi) s.engine->destroy(mi);
 }
 
 }  // namespace motolii

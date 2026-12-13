@@ -1,8 +1,5 @@
 #include "document/evaluate/evaluate_lights.h"
 
-#include <filament/IndirectLight.h>
-#include <filament/LightManager.h>
-#include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
@@ -33,7 +30,6 @@ namespace motolii {
 
 namespace math = filament::math;
 using filament::IndirectLight;
-using filament::LightManager;
 using filament::Scene;
 using filament::View;
 
@@ -105,12 +101,15 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
     ibl = room_light(s, ktx.c_str(), baseLight, cacheKey.c_str());
   }
   if (ibl) {
-    ibl->setIntensity(baseLight * 0.48f *
-                      (float)doc_number(d, layer, "environment", now, 1.0));
-    ibl->setRotation(math::mat3f::rotation(
+    IndirectLight* prev = s.scene->getIndirectLight();
+    s.scene->setIndirectLight(ibl);
+    stage_set_indirect_light_params(
+        s,
+        baseLight * 0.48f *
+            (float)doc_number(d, layer, "environment", now, 1.0),
         (float)(doc_number(d, layer, "environment_rotate", now, 0.0) *
-                (double)TAU / 360.0),
-        math::float3{0, 1, 0}));
+                (double)TAU / 360.0));
+    s.scene->setIndirectLight(prev);
   }
   return ibl;
 }
@@ -148,103 +147,55 @@ void evaluate_lights(const Evaluation& evaluation) {
     one.on ? (s.scene->hasEntity(e) ? void() : s.scene->addEntity(e))
            : s.scene->remove(e);
     if (!one.on) continue;
+    const std::string lfile = doc_word(d, one.layer, "file");
+    const bool isSun = lfile == "sun";
+    const bool isSpot = lfile == "spot";
     DocBuildTrackScope used_track(d.build_track, one.layer, nullptr,
                                   &one.shown->used);
     one.shown->eval_used = true;
-    auto& lights = s.engine->getLightManager();
-    const auto it = lights.getInstance(e);
     // Pass member=true so scripts attached to a Light layer drive its pose.
     const math::mat4 place = doc_place(d, one.layer, now, 0, 0, true);
-    lights.setPosition(it,
-                       math::float3((place * math::double4{0, 0, 0, 1}).xyz));
-    lights.setDirection(
-        it, normalize(math::float3((place * math::double4{0, 0, -1, 0}).xyz)));
+    StageLightState st;
+    st.position = math::float3((place * math::double4{0, 0, 0, 1}).xyz);
+    st.direction =
+        normalize(math::float3((place * math::double4{0, 0, -1, 0}).xyz));
     const std::string fill = doc_word_at(d, one.layer, "fill", now);
     float rgba[4] = {1.f, 1.f, 1.f, 1.f};
     if (!fill.empty()) parse_hex_rgba(fill, rgba);
-    lights.setColor(
-        it, canvas_srgb_to_linear(math::float3{rgba[0], rgba[1], rgba[2]}));
-    const auto ltype = lights.getType(it);
-    const float strong = (float)doc_number(d, one.layer, "intensity", now, 1);
-    // A sun light is in lux, like the stage's own light. Other lights are in
-    // candela, chosen so that at six units, where the stage's own camera
-    // stands, they are as bright as that light.
-    if (ltype == LightManager::Type::SUN)
-      lights.setIntensity(it, 42000.f * strong);
-    else {
-      lights.setIntensityCandela(it, 42000.f * 36.f * strong);
-      lights.setFalloff(it, (float)doc_number(d, one.layer, "falloff", now, 10));
-    }
-    const bool castShadows = doc_number(d, one.layer, "shadows", now, 0) > 0.5;
-    if (lights.isShadowCaster(it) != castShadows)
-      lights.setShadowCaster(it, castShadows);
-    const float soft = (float)doc_number(d, one.layer, "shadow_softness", now, 0);
-    const bool contact =
+    st.color = canvas_srgb_to_linear(math::float3{rgba[0], rgba[1], rgba[2]});
+    st.colorLinear = true;
+    st.intensity = (float)doc_number(d, one.layer, "intensity", now, 1);
+    if (!isSun)
+      st.falloff = (float)doc_number(d, one.layer, "falloff", now, 10);
+    st.castShadows = doc_number(d, one.layer, "shadows", now, 0) > 0.5;
+    st.shadowSoftness =
+        (float)doc_number(d, one.layer, "shadow_softness", now, 0);
+    st.contactShadows =
         doc_number(d, one.layer, "contact_shadows", now, 0) > 0.5;
-    const float bulb =
-        soft > 0.f ? (ltype == LightManager::Type::SUN ? 0.05f * soft
-                                                       : 0.5f * soft)
-                   : -1.f;
-    const LightManager::ShadowOptions& curShade = lights.getShadowOptions(it);
-    if (curShade.screenSpaceContactShadows != contact ||
-        std::fabs(curShade.shadowBulbRadius - bulb) > 1e-4f) {
-      LightManager::ShadowOptions nextShade = curShade;
-      nextShade.mapSize = 2048;
-      nextShade.screenSpaceContactShadows = contact;
-      nextShade.shadowBulbRadius = bulb;
-      lights.setShadowOptions(it, nextShade);
+    st.lightGroup =
+        (int)std::lround(doc_number(d, one.layer, "light_group", now, 0));
+    if (isSun) {
+      st.sunAngularDeg =
+          (float)doc_number(d, one.layer, "sun_size", now, 1.09);
+      st.sunHalo = (float)doc_number(d, one.layer, "sun_halo", now, 10);
     }
-    const int group =
-        std::clamp((int)std::lround(doc_number(d, one.layer, "light_group", now, 0)),
-                   0, 7);
-    lights.setLightChannel(it, 0, group == 0);
-    for (unsigned ch = 1; ch <= 7; ++ch)
-      lights.setLightChannel(it, ch, (int)ch == group);
-    if (ltype == LightManager::Type::SUN)
-      lights.setSunAngularRadius(
-          it, (float)doc_number(d, one.layer, "sun_size", now, 1.09) / 2.f),
-          lights.setSunHaloSize(
-              it, (float)doc_number(d, one.layer, "sun_halo", now, 10));
-    if (ltype == LightManager::Type::FOCUSED_SPOT) {
-      const float cone = (float)(doc_number(d, one.layer, "cone", now, 30) *
-                                 (double)TAU / 360.0);
-      lights.setSpotLightCone(it, 0.8f * cone, cone);
-    }
+    if (isSpot)
+      st.spotConeDeg = (float)doc_number(d, one.layer, "cone", now, 30);
+    stage_update_light(s, e, st);
   }
   // Then synchronize the up-to-date stage lights and per-layer IBL into every
   // offscreen layerFx scene once (eliminating the previous 2-pass stale sync).
-  std::vector<utils::Entity> stageLights;
-  s.scene->forEach([&](utils::Entity e) {
-    if (s.engine->getLightManager().hasComponent(e)) stageLights.push_back(e);
-  });
   for (const auto& [layer, fx] : d.effects.layerFx) {
     if (!fx.view || !fx.view->getScene()) continue;
-    Scene* sc = fx.view->getScene();
     IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
-    sc->setIndirectLight(ownIbl ? ownIbl : s.scene->getIndirectLight());
     const bool share =
         doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
-    std::vector<utils::Entity> existing;
-    sc->forEach([&](utils::Entity e) {
-      if (s.engine->getLightManager().hasComponent(e)) existing.push_back(e);
-    });
-    for (utils::Entity le : existing) {
-      const bool keep = share && std::find(stageLights.begin(),
-                                           stageLights.end(),
-                                           le) != stageLights.end();
-      if (!keep) sc->remove(le);
-    }
-    if (share) {
-      for (utils::Entity le : stageLights)
-        if (!sc->hasEntity(le)) sc->addEntity(le);
-    }
+    stage_sync_scene_lights(s, fx.view->getScene(), ownIbl, share);
   }
 }
 
 void doc_copy_stage_lights(Stage& s, Scene* into) {
-  s.scene->forEach([&](utils::Entity e) {
-    if (s.engine->getLightManager().hasComponent(e)) into->addEntity(e);
-  });
+  stage_copy_scene_lights(s, into);
 }
 
 }  // namespace motolii
