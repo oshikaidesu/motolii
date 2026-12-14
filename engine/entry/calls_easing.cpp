@@ -100,7 +100,8 @@ const char* motolii_easing_names(Motolii* m) {
 // in the project or in a file of the user.
 double motolii_easing_at(Motolii* m, const char* easing, double u) {
   Interp kind;
-  if (interp_said(easing, &kind) == 0) return interp_ease(kind, u);
+  if (const int r = interp_said(easing, &kind); r >= 0)
+    return r == 0 ? interp_ease(kind, u) : u;
   return by_look(m, [=] {
     Doc& d = *m->d;
     doc_core_refresh(d);

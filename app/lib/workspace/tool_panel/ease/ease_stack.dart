@@ -11,7 +11,12 @@ class EaseStack {
   EaseStack(this.ease, this.ws)
     : cards = easeIsLaid(said(ease))
           ? [for (final c in easeCards(said(ease))) easeCardFor(ws, c)]
-          : [ease];
+          : [
+              easeOther(ease) &&
+                      (ease.drawn == null || ease.drawn!.length <= easeSteps)
+                  ? easeCardFor(ws, said(ease))
+                  : ease,
+            ];
 
   /// The easing as it is now, and the workspace whose engine computes the kinds with no tile of their own.
   final Ease ease;
@@ -48,5 +53,5 @@ class EaseStack {
 
   /// The stack with the cards of [e] put in at place [i].
   Ease inserted(int i, Ease e) =>
-      easeLaid([...cards]..insertAll(i, _cardsOf(e)));
+      easeLaid([...cards]..insertAll(i.clamp(0, cards.length), _cardsOf(e)));
 }

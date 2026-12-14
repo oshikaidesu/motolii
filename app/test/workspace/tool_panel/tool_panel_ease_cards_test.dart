@@ -125,7 +125,7 @@ void main() {
           turned = easeCard('Reverse:Bezier~0.42~0.0~1.0~1.0', null);
       expect(
         (turned.name, turned.drawn?.length),
-        ('Reverse:Bezier~0.42~0.0~1.0~1.0', 193),
+        ('Reverse:Bezier~0.42~0.0~1.0~1.0', easeSteps + 1),
       );
       expect((turned.at(0), turned.at(1)), (0, 1));
       expect(turned.at(.25), closeTo(1 - slowStart.at(.75), 1e-9));
@@ -133,7 +133,7 @@ void main() {
 
     test('a stack is sampled as its cards laid one on another', () {
       final laid = easeCard('Hold×Linear', null);
-      expect((laid.name, laid.drawn?.length), ('Hold×Linear', 193));
+      expect((laid.name, laid.drawn?.length), ('Hold×Linear', easeSteps + 1));
       expect((laid.at(0), laid.at(.5), laid.at(1)), (0, 0, 1));
     });
   });

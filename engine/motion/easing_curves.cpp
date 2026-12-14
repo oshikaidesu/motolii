@@ -70,13 +70,13 @@ double interp_bezier(double x1, double y1, double x2, double y2, double x) {
     const double err = interp_sample(x1, x2, s) - x, inv = 1.0 - s,
                  d = 3.0 * inv * inv * x1 + 6.0 * inv * s * (x2 - x1) +
                      3.0 * s * s * (1.0 - x2);
-    if (std::fabs(err) < 1e-7) return interp_sample(y1, y2, s);
     if (std::fabs(d) < 1e-6) break;
-    s -= err / d;
+    if (std::fabs(err) < 1e-11) return interp_sample(y1, y2, s);
+    s = interp_clamp(s - err / d, 0.0, 1.0);
   }
   double lo = 0.0, hi = 1.0;
   s = interp_clamp(x, lo, hi);
-  while (hi - lo > 1e-7) {
+  for (int i = 0; i < 52 && hi - lo > 1e-11; ++i) {
     if (interp_sample(x1, x2, s) < x)
       lo = s;
     else

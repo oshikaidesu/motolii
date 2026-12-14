@@ -304,9 +304,12 @@ void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
   t.Key("effectNames"), t.String(motolii_effect_names(m));
   t.Key("easingCurves"), t.StartObject();
   for (const std::string& easing : snapshot_words(motolii_easing_names(m))) {
+    // Built-in kinds evaluate lock-free in motolii_easing_at; only custom/project easings need snapshot curves.
+    Interp kind;
+    if (interp_said(easing, &kind) >= 0) continue;
     t.Key(easing.c_str()), t.StartArray();
-    for (int i = 0; i <= 64; ++i)
-      t.Double(motolii_easing_at(m, easing.c_str(), i / 64.0));
+    for (int i = 0; i <= 256; ++i)
+      t.Double(motolii_easing_at(m, easing.c_str(), i / 256.0));
     t.EndArray();
   }
   t.EndObject();

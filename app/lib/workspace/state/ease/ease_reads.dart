@@ -1,6 +1,5 @@
 // Reads for the Ease tool: the keyframes at a frame, the easings the document defines that the tool's tiles do not
 // cover, the card a word makes, and the curve pasted from text. They come from the engine's snapshot.
-import 'package:flutter/widgets.dart' show Offset;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/ease/ease_curves.dart';
@@ -32,9 +31,7 @@ List<Ease> easingsWithoutTile(WorkspaceController ws) {
           !easeIsLaid(name) &&
           !easeIsTurned(name) &&
           easingPresets.every((p) => p.name != name))
-        Ease(EaseKind.bezier, Offset.zero, const Offset(1, 1), name, [
-          for (var i = 0; i <= 32; i++) m.easingAt(name, i / 32),
-        ]),
+        easeCard(name, m),
   ];
   _untiledOf[m] = (said, tiles);
   return tiles;

@@ -291,8 +291,8 @@ extension MotoliiDocument on Motolii {
   List<String> get easingNames => _documentOnce('easingNames', spaced);
 
   double easingAt(String easing, double u) {
-    // An easing stored in the project is sampled from its curve in the snapshot.
-    // One given by its numbers is evaluated by the engine, which does not read the project.
+    // Project/custom easings come from the snapshot curve; built-in kinds are
+    // omitted from easingCurves and evaluated lock-free in C++ (interp_ease).
     if ((documentSnapshot['easingCurves'] as Map<String, dynamic>?)?[easing]
         case final List<dynamic> c when c.length > 1) {
       final at = u.clamp(0.0, 1.0) * (c.length - 1),

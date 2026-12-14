@@ -8,6 +8,7 @@ import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 
+import 'dart:async' show scheduleMicrotask;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
@@ -58,6 +59,9 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
   String _cardOf = '';
   // What a tile dragged over the graph would produce, shown before it is dropped. Like skimming an effect in Final Cut Pro.
   Ease? _held;
+  // Preset hovering inside the outer graph/flow DragTarget, and any nested card index currently hovered.
+  Ease? _outerHover;
+  int? _cardHover;
   // True after the user clicks the empty slot in the card flow: the next pick is added there, like Bitwig's + button.
   bool _adding = false;
   // The shelf is open, and the shelf is built. It stays built until it has slid away.
@@ -91,7 +95,11 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       });
       return true;
     }
-    if (!writer.down && !isPullingEnd) {
+    if (!writer.down &&
+        !isPullingEnd &&
+        _held == null &&
+        _outerHover == null &&
+        _cardHover == null) {
       return false;
     }
     writer.down = false;
@@ -99,6 +107,9 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
     cancelEnd(_ws!);
     writer.giveUp(_ws!);
     setState(() {
+      _held = null;
+      _outerHover = null;
+      _cardHover = null;
       writer.pending = null;
       _cancelSeq++;
     });
@@ -158,8 +169,9 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         writer.told = null;
       }
       var ease = writer.pending ?? writer.told ?? writer.base ?? inDocument;
-      if (easeOther(ease) && ease.drawn == null) {
-        // There is no tile for this kind, so its curve is the one the engine computes for it now.
+      if (easeOther(ease) &&
+          (ease.drawn == null || ease.drawn!.length <= easeSteps)) {
+        // Ensure non-bezier cards always use full-resolution engine curves (never coarse tile samples).
         ease = easeCardFor(ws, said(ease));
       }
       void set(Ease e) {
@@ -176,9 +188,10 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         },
         onPointerUp: (_) {
           final cancelled = _cancelledDrag;
-          _cancelledDrag = false;
           writer.down = false;
           if (!cancelled) writer.settle(ws, span);
+          // Clear after pointer-router DragTarget.onAcceptWithDetails finishes in this same pointer-up turn.
+          scheduleMicrotask(() => _cancelledDrag = false);
         },
         onPointerCancel: (_) {
           _cancelledDrag = false;
@@ -421,12 +434,23 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         );
         final target = DragTarget<Object>(
           onWillAcceptWithDetails: (d) {
-            if (d.data case final Ease e) over(stack.laidOn(e));
+            if (d.data case final Ease e) {
+              _outerHover = e;
+              if (_cardHover == null) over(stack.laidOn(e));
+            }
             return true; // A card from the flow is accepted too, and stays where it is.
           },
-          onLeave: (d) => d is Ease ? over(null) : null,
+          onLeave: (d) {
+            if (d is Ease) {
+              _outerHover = null;
+              _cardHover = null;
+              over(null);
+            }
+          },
           onAcceptWithDetails: (d) {
             _held = null;
+            _outerHover = null;
+            _cardHover = null;
             if (d.data case final Ease e) {
               _card =
                   cards.length; // The card just added becomes the selected one.
@@ -477,11 +501,24 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
                     },
                     onLay: (e, i) {
                       _held = null;
-                      _card = i;
+                      _outerHover = null;
+                      _cardHover = null;
+                      _card = i.clamp(0, cards.length);
                       set(stack.inserted(i, e));
                     },
-                    onOver: (e, i) =>
-                        over(e == null ? null : stack.inserted(i, e)),
+                    onOver: (e, i) {
+                      if (e != null) {
+                        _cardHover = i;
+                        over(stack.inserted(i, e));
+                      } else {
+                        if (_cardHover == i) _cardHover = null;
+                        over(
+                          _outerHover != null
+                              ? stack.laidOn(_outerHover!)
+                              : null,
+                        );
+                      }
+                    },
                   ),
                 ),
               ],

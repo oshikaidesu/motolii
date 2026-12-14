@@ -21,9 +21,6 @@ import 'package:motolii/workspace/tool_panel/ease/ease_side.dart'
 
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
-// Each saved easing is parsed once, so fifty of them are not parsed again whenever a handle moves.
-final _tiles = <String, Ease>{};
-
 double get easeGripWide => Shape.z(8);
 
 /// The tab at the right edge that draws the shelf out, and at its side puts it away.
@@ -97,8 +94,6 @@ class EaseShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kept = easeKept();
-    final keptSet = kept.toSet();
-    _tiles.removeWhere((k, _) => !keptSet.contains(k));
     final across = SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: columns,
       mainAxisExtent: pitch,
@@ -137,7 +132,7 @@ class EaseShelf extends StatelessWidget {
                     )
                   : EaseHoverBox(
                       builder: (_, h) {
-                        final e = _tiles[kept[i]] ??= easeCardFor(ws, kept[i]);
+                        final e = easeCardFor(ws, kept[i]);
                         return Stack(
                           children: [
                             Positioned.fill(

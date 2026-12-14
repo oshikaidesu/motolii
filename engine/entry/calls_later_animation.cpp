@@ -95,62 +95,37 @@ int handle_drag_end(LaterContext& ctx) {
   return ok;
 }
 
-// Mid-drag preview: shows the open undo step without ending it.
-int handle_show(LaterContext& ctx) {
+int show_preview(LaterContext& ctx, bool keysOnly, bool multi) {
   Doc& d = doc(ctx.m);
   int ok = 1;
-  if (d.act.depth && d.act.unmatched)
-    d.act.unmatched = false, doc_forget(d),
-    ok = changes(ctx.m, (int)doc_match(d));
-  // Also update previews; what changed is known only when the step ends.
-  if (d.act.depth)
-    d.changes.changed.insert({ctx.layer, ""}), snapshot_update(ctx.m),
-        snapshot_time(ctx.m);
-  return ok;
-}
-
-// Like "show" but only keyframe times changed: scoped cache clear.
-int handle_show_keys(LaterContext& ctx) {
-  Doc& d = doc(ctx.m);
-  if (d.act.depth) {
+  if (!keysOnly && d.act.depth && d.act.unmatched) {
     d.act.unmatched = false;
-    doc_forget_keys(d, ctx.layer);
-    doc_evaluate(d, d.stage->now);
-    d.changes.changed.insert({ctx.layer, ""}), snapshot_update(ctx.m),
-        snapshot_time(ctx.m);
-  }
-  return 1;
-}
-
-int handle_show_layers(LaterContext& ctx) {
-  Doc& d = doc(ctx.m);
-  int ok = 1;
-  if (d.act.depth && d.act.unmatched)
-    d.act.unmatched = false, doc_forget(d),
+    doc_forget(d);
     ok = changes(ctx.m, (int)doc_match(d));
-  if (d.act.depth) {
-    std::istringstream in(ctx.word);
-    int t;
-    while (in >> t) d.changes.changed.insert({t, ""});
-    snapshot_update(ctx.m), snapshot_time(ctx.m);
   }
+  if (!d.act.depth) return ok;
+  if (keysOnly) d.act.unmatched = false;
+  auto mark = [&](int t) {
+    if (keysOnly) doc_forget_keys(d, t);
+    d.changes.changed.insert({t, ""});
+  };
+  if (multi) {
+    std::istringstream in(ctx.word);
+    for (int t; in >> t;) mark(t);
+  } else {
+    mark(ctx.layer);
+  }
+  if (keysOnly) doc_evaluate(d, d.stage->now);
+  snapshot_update(ctx.m);
+  snapshot_time(ctx.m);
   return ok;
 }
 
+int handle_show(LaterContext& ctx) { return show_preview(ctx, false, false); }
+int handle_show_keys(LaterContext& ctx) { return show_preview(ctx, true, false); }
+int handle_show_layers(LaterContext& ctx) { return show_preview(ctx, false, true); }
 int handle_show_keys_layers(LaterContext& ctx) {
-  Doc& d = doc(ctx.m);
-  if (d.act.depth) {
-    d.act.unmatched = false;
-    std::istringstream in(ctx.word);
-    int t;
-    while (in >> t) {
-      doc_forget_keys(d, t);
-      d.changes.changed.insert({t, ""});
-    }
-    doc_evaluate(d, d.stage->now);
-    snapshot_update(ctx.m), snapshot_time(ctx.m);
-  }
-  return 1;
+  return show_preview(ctx, true, true);
 }
 
 int handle_key_here(LaterContext& ctx) {
@@ -187,42 +162,66 @@ int handle_define(LaterContext& ctx) {
   return define_is(ctx.m, ctx.name.c_str(), ctx.word.c_str());
 }
 
+template <typename T>
+bool parse_num(const std::string& s, T& out) {
+  if (s.empty()) return false;
+  char* end = nullptr;
+  const double v = std::strtod(s.c_str(), &end);
+  if (!end || *end != '\0' || !std::isfinite(v)) return false;
+  if constexpr (std::is_integral_v<T>) {
+    long iv = std::strtol(s.c_str(), &end, 10);
+    if (!end || *end != '\0') return false;
+    out = (T)iv;
+  } else {
+    out = v;
+  }
+  return true;
+}
+
+template <typename Fn>
+void each_tab_row(const std::string& text, Fn&& fn) {
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) continue;
+    std::vector<std::string> cols;
+    for (size_t pos = 0;;) {
+      const size_t tab = line.find('\t', pos);
+      cols.push_back(tab == std::string::npos ? line.substr(pos)
+                                              : line.substr(pos, tab - pos));
+      if (tab == std::string::npos) break;
+      pos = tab + 1;
+    }
+    fn(cols);
+  }
+}
+
 // word: "layer\tprop\tfrom\tto\tvalue\teasing\n..." per line.
-// Two passes so overlapping target times never overwrite an unmoved key.
 int handle_slide_keys(LaterContext& ctx) {
   Doc& d = doc(ctx.m);
-  std::istringstream lines(ctx.word);
-  std::string line;
   std::vector<std::tuple<int, std::string, double, double, double, std::string>>
       entries;
-  while (std::getline(lines, line)) {
-    if (line.empty()) continue;
+  each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
-    char prop[128] = {}, easing[256] = {};
     double from = 0, to = 0, val = 0;
-    if (std::sscanf(line.c_str(), "%d\t%127[^\t]\t%lf\t%lf\t%lf\t%255[^\n]", &t,
-                    prop, &from, &to, &val, easing) >= 5) {
-      entries.emplace_back(t, prop, from, to, val, easing[0] ? easing : "");
-    }
-  }
+    if (c.size() >= 5 && parse_num(c[0], t) && parse_num(c[2], from) &&
+        parse_num(c[3], to) && parse_num(c[4], val))
+      entries.emplace_back(t, c[1], from, to, val, c.size() >= 6 ? c[5] : "");
+  });
   std::vector<bool> removed(entries.size(), false);
-  for (size_t i = 0; i < entries.size(); ++i) {
-    const auto& [t, prop, from, to, val, easing] = entries[i];
-    removed[i] = doc_unkey(d, t, prop.c_str(), from);
-  }
-  // Keep colliding target timestamps separated by a sub-frame epsilon so
-  // compressing multiple keys to the same frame never silently drops earlier keys.
+  for (size_t i = 0; i < entries.size(); ++i)
+    removed[i] =
+        doc_unkey(d, std::get<0>(entries[i]), std::get<1>(entries[i]).c_str(),
+                  std::get<2>(entries[i]));
   std::map<std::pair<int, std::string>, std::vector<double>> placed;
   for (size_t i = 0; i < entries.size(); ++i) {
     if (!removed[i]) continue;
     const auto& [t, prop, from, to, val, easing] = entries[i];
     auto& used = placed[{t, prop}];
     double target = to;
-    while (std::any_of(used.begin(), used.end(), [&](double u) {
-      return std::fabs(u - target) < 1e-6;
-    })) {
+    while (std::any_of(used.begin(), used.end(),
+                       [&](double u) { return std::fabs(u - target) < 1e-6; }))
       target += 1e-4;
-    }
     used.push_back(target);
     doc_key(d, t, prop.c_str(), target, val);
     if (!easing.empty()) doc_easing(d, t, prop.c_str(), target, easing.c_str());
@@ -233,52 +232,42 @@ int handle_slide_keys(LaterContext& ctx) {
 // word: "layer\tprop\tat\n..." per line.
 int handle_unkey_batch(LaterContext& ctx) {
   Doc& d = doc(ctx.m);
-  std::istringstream lines(ctx.word);
-  std::string line;
-  while (std::getline(lines, line)) {
-    if (line.empty()) continue;
+  each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
-    char prop[128] = {};
     double at = 0;
-    if (std::sscanf(line.c_str(), "%d\t%127[^\t]\t%lf", &t, prop, &at) >= 3)
-      doc_unkey(d, t, prop, at);
-  }
+    if (c.size() >= 3 && parse_num(c[0], t) && parse_num(c[2], at))
+      doc_unkey(d, t, c[1].c_str(), at);
+  });
   return 1;
 }
 
 // word: "layer\tprop\tat\tvalue[\teasing]\n..." per line.
 int handle_paste_keys(LaterContext& ctx) {
   Doc& d = doc(ctx.m);
-  std::istringstream lines(ctx.word);
-  std::string line;
-  while (std::getline(lines, line)) {
-    if (line.empty()) continue;
+  each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
-    char prop[128] = {}, easing[256] = {};
     double at = 0, val = 0;
-    if (std::sscanf(line.c_str(), "%d\t%127[^\t]\t%lf\t%lf\t%255[^\n]", &t,
-                    prop, &at, &val, easing) >= 4) {
-      doc_key(d, t, prop, at, val);
-      if (easing[0]) doc_easing(d, t, prop, at, easing);
+    if (c.size() >= 4 && parse_num(c[0], t) && parse_num(c[2], at) &&
+        parse_num(c[3], val)) {
+      doc_key(d, t, c[1].c_str(), at, val);
+      if (c.size() >= 5 && !c[4].empty())
+        doc_easing(d, t, c[1].c_str(), at, c[4].c_str());
     }
-  }
+  });
   return 1;
 }
 
 // word: "layer\tprop\tat\teasing\n..." per line.
 int handle_set_easings(LaterContext& ctx) {
-  std::istringstream lines(ctx.word);
-  std::string line;
-  while (std::getline(lines, line)) {
-    if (line.empty()) continue;
+  int ok = 1;
+  each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
-    char prop[128] = {}, easing[256] = {};
     double at = 0;
-    if (std::sscanf(line.c_str(), "%d\t%127[^\t]\t%lf\t%255[^\n]", &t, prop,
-                    &at, easing) >= 4)
-      easing_is(ctx.m, t, prop, at, easing);
-  }
-  return 1;
+    if (c.size() < 4 || !parse_num(c[0], t) || !parse_num(c[2], at) ||
+        !easing_is(ctx.m, t, c[1].c_str(), at, c[3].c_str()))
+      ok = 0;
+  });
+  return ok;
 }
 
 // word: "hold playheadTime". number: new speed.

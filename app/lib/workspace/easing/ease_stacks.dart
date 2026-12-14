@@ -50,8 +50,8 @@ List<(String, String)> easeDefines(String word) => [
   if (easeIsLaid(word)) (word, 'a + (b - a) * (${_goes(easeCards(word))})'),
 ];
 
-/// Samples per curve, enough to keep the peaks of a large curve intact.
-const easeSteps = 192;
+/// Samples per curve, fine enough to stay sub-pixel on the ease graph and keep high-frequency peaks intact.
+const easeSteps = 256;
 
 /// The cards stacked as one easing. A single card is returned as it is.
 /// The stack carries both the even samples (to fit the view) and an exact evaluator, so the curve is drawn as steeply as it

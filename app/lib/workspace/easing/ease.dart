@@ -26,12 +26,13 @@ class Ease {
       EaseKind.bezier =>
         !p1.dx.isFinite || !p1.dy.isFinite || !p2.dx.isFinite || !p2.dy.isFinite
             ? x.clamp(0.0, 1.0)
-            : Cubic(
+            : cubicBezierAt(
                 p1.dx.clamp(0.0, 1.0),
                 p1.dy,
                 p2.dx.clamp(0.0, 1.0),
                 p2.dy,
-              ).transform(x.clamp(0.0, 1.0)),
+                x.clamp(0.0, 1.0),
+              ),
       // Jumps to 1 at u == 1.0 for graph step drawing (matching doc_keys_at switching at the right keyframe).
       EaseKind.hold => x < 1 ? 0 : 1,
     };
@@ -55,6 +56,43 @@ class Ease {
       ((easeOther(this) || easeOther(other)) ? other.name == name : true);
   @override
   int get hashCode => Object.hash(kind, p1, p2, easeOther(this) ? name : null);
+}
+
+/// Evaluates a cubic Bezier curve from (0,0) to (1,1) at x using Newton-Raphson
+/// + bisection to 1e-11 parameter precision (matching engine/motion/easing_curves.cpp,
+/// avoiding Flutter Cubic's 0.001 error bound that causes visible jitter on steep/stacked curves).
+double cubicBezierAt(double x1, double y1, double x2, double y2, double x) {
+  if (!x.isFinite || x <= 0.0) return 0.0;
+  if (x >= 1.0) return 1.0;
+  final cx1 = x1.clamp(0.0, 1.0), cx2 = x2.clamp(0.0, 1.0);
+  double sample(double p1, double p2, double s) {
+    final inv = 1.0 - s;
+    return 3.0 * inv * inv * s * p1 + 3.0 * inv * s * s * p2 + s * s * s;
+  }
+
+  var s = x;
+  for (var i = 0; i < 8; i++) {
+    final err = sample(cx1, cx2, s) - x;
+    final inv = 1.0 - s;
+    final d =
+        3.0 * inv * inv * cx1 +
+        6.0 * inv * s * (cx2 - cx1) +
+        3.0 * s * s * (1.0 - cx2);
+    if (d.abs() < 1e-6) break;
+    if (err.abs() < 1e-11) return sample(y1, y2, s);
+    s = (s - err / d).clamp(0.0, 1.0);
+  }
+  var lo = 0.0, hi = 1.0;
+  s = x;
+  for (var i = 0; i < 52 && hi - lo > 1e-11; i++) {
+    if (sample(cx1, cx2, s) < x) {
+      lo = s;
+    } else {
+      hi = s;
+    }
+    s = 0.5 * (lo + hi);
+  }
+  return sample(y1, y2, s);
 }
 
 /// Interpolates the evenly spaced samples [ys] at [x], which is clamped to 0 to 1.

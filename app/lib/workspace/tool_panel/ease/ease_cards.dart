@@ -332,7 +332,6 @@ class _EaseHoverBoxState extends State<EaseHoverBox> {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    opaque: false,
     onEnter: (_) => setState(() => _hover = true),
     onExit: (_) => setState(() => _hover = false),
     child: widget.builder(context, _hover),
