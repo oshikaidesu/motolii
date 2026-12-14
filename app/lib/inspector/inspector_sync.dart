@@ -33,6 +33,7 @@ class InspectorSync {
   void start(InspectorValues doc, InspectorSnapshot snapshot) {
     _untaken.clear();
     _ownerSaid.clear();
+    doc.clearForced(numbers: true, strings: true);
     doc
       ..numbers.addAll(snapshot.numbers)
       ..strings.addAll(snapshot.words)
@@ -120,12 +121,16 @@ class InspectorSync {
     final live = doc.inGesture,
         changed = {
           for (final e in doc.numbers.entries)
-            if (_seen[e.key] != e.value) e.key: e.value,
+            if (_seen[e.key] != e.value || doc.isForcedNumber(e.key))
+              e.key: e.value,
         };
     final settled = live ? const <String>{} : changed.keys.toSet();
     final droppedNumbers = !live && changed.isEmpty && _live;
     if (changed.isNotEmpty) {
-      if (!live) _seen.addAll(changed);
+      if (!live) {
+        _seen.addAll(changed);
+        doc.clearForced(numbers: true);
+      }
       edits.onValues(changed, live: live);
     } else if (droppedNumbers) {
       edits.onDrop();
@@ -147,10 +152,13 @@ class InspectorSync {
       for (final e in doc.strings.entries)
         if (!InspectorRoute.isRouteKey(e.key) &&
             (live
-                ? (_liveWords[e.key] ?? _seenWords[e.key]) != e.value
-                : _seenWords[e.key] != e.value))
+                ? ((_liveWords[e.key] ?? _seenWords[e.key]) != e.value ||
+                      (!_liveWords.containsKey(e.key) &&
+                          doc.isForcedString(e.key)))
+                : (_seenWords[e.key] != e.value || doc.isForcedString(e.key))))
           e.key: e.value,
     };
+    if (!live) doc.clearForced(strings: true);
     live ? _liveWords.addAll(words) : _liveWords.clear();
     if (edits.onFlags case final tell?) {
       final flags = {

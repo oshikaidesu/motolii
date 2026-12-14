@@ -29,7 +29,8 @@ bool doc_unkey(Doc& d, int layer, const char* name, double at) {
       const std::string cur = doc_word_at(d, layer, name, exact);
       return doc_write_word(d, layer, name, cur.c_str());
     }
-    return doc_set(d, layer, name, doc_number(d, layer, name, exact, 0));
+    return doc_set(d, layer, name,
+                   doc_base_number(d, layer, name, exact, 0));
   }
   return doc_erase_key(d, layer, name, exact);
 }

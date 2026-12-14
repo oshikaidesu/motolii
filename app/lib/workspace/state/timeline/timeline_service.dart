@@ -311,7 +311,10 @@ int trimOrExtendEndToPlayhead(
   m.beginUndoGroup();
   for (final l in layers) {
     final startSec = l.inF / fps;
-    if (seconds > startSec + 1e-3) {
+    final endSec = l.outF / fps;
+    if (seconds > startSec + 1e-3 && seconds < endSec - 1e-3) {
+      m.timeAlignLater('trim_end ${l.id}', number: seconds);
+    } else if (seconds > startSec + 1e-3) {
       m.setLater(l.id, 'duration', math.max(1e-3, seconds - startSec));
     } else {
       m.timeAlignLater('playhead_end ${l.id}', number: seconds);

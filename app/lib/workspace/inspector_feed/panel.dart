@@ -1007,17 +1007,13 @@ class _InspectorPanelState extends State<InspectorPane> {
               : null,
           onPreviewSignals: (!own && !pinnedForeign) || l == null
               ? null
-              : (preview) {
-                  if (preview == null) {
-                    ws.live.endHover();
-                  } else {
-                    ws.live.holdHover(l.id);
-                    ws.live.updateHover('say:signals', word: preview);
-                  }
-                },
+              : (preview) => previewSignalsOnLayer(ws, l.id, preview),
           baseValueOf: l == null
               ? null
               : (prop) => signalBaseOf(ws, l.id, prop),
+          unitReadingOf: l == null
+              ? null
+              : (prop) => unitReadingOf(ws, l.id, prop),
           isCardPinned: l == null
               ? null
               : (name) => pinnedList.contains((layerId: l.id, cardName: name)),

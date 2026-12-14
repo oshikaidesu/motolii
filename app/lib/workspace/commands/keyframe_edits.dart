@@ -28,9 +28,8 @@ void removeKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   ws.after(groupEnd(ws), (_, _) => ws.reread());
 }
 
-/// The keyframes of the last copy: property, frames after the first one, value, easing.
-/// Empty when the last copy was a layer.
-List<(String, int, double, String)> copiedKeyframes = const [];
+/// The keyframes of the last copy. Empty when the last copy was a layer.
+List<CopiedKeyframe> copiedKeyframes = const [];
 
 /// Copies the selected keyframes, as Copy and Paste of keyframes do in After Effects.
 void copyKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
@@ -38,14 +37,19 @@ void copyKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   copiedKeyframes = keyframeCopies(ws, keys);
 }
 
-/// Pastes the copied keyframes onto the selected layer as one undo step, the first at the playhead, and selects them.
+/// Pastes the copied keyframes at the playhead as one undo step, and selects them.
 void pasteKeyframes(WorkspaceController ws) {
   final t = ws.selected;
   if (!projectOpen(ws) || t == null || copiedKeyframes.isEmpty) return;
+  final multiLayer = {for (final k in copiedKeyframes) k.layer}.length > 1;
   final closed = pasteKeyframeCopies(ws, t, copiedKeyframes);
   final pasted = {
     for (final k in copiedKeyframes)
-      (layer: t, frame: ws.frame + k.$2, property: k.$1),
+      (
+        layer: multiLayer ? k.layer : t,
+        frame: ws.frame + k.after,
+        property: k.name,
+      ),
   }.toList();
   ws.after(closed, (done, _) {
     ws.reread();

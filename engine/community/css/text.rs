@@ -1824,12 +1824,12 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         clean_words: String::new(),
         effective_size: size,
     };
-
     // Vertical-rl: column 0 sits at the rightmost x, progressing left by `col_pitch`.
     for (col_idx, col_chars) in columns.iter().enumerate() {
         let cx = (num_cols - 1 - col_idx) as f32 * col_pitch + 0.5 * size;
         let ch_total = col_height(col_chars);
-        let mut y = align * (tallest - ch_total).max(0.0);
+        let col_top = align * (tallest - ch_total).max(0.0);
+        let mut y = col_top;
         let mut pos = 0usize;
         while pos < col_chars.len() {
             let idx = col_chars[pos];
@@ -1976,7 +1976,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 }
             }
         }
-        out.lines.push([y, m.ascent, -m.descent, cx - 0.5 * size, size]);
+        out.lines.push([col_top, 0.0, (y - col_top).max(0.0), cx - 0.5 * size, size]);
     }
     Some(out)
 }
@@ -3447,8 +3447,8 @@ mod tests {
                          false, 0.0, true, "normal", false, "")
             .unwrap();
         // Column height shrinks when hiragana is scaled to 75%.
-        assert!(scaled.lines[0][0] < plain.lines[0][0] - 10.0, "plain={} scaled={}", plain.lines[0][0],
-                scaled.lines[0][0]);
+        assert!(scaled.lines[0][2] < plain.lines[0][2] - 10.0, "plain={} scaled={}", plain.lines[0][2],
+                scaled.lines[0][2]);
     }
 
     #[test]
@@ -3579,8 +3579,8 @@ mod tests {
         let styled = set("漢2026あ", "@/\\d+/ font-size: 150%; color: #ff8a3d", std::slice::from_ref(&jp), 100.0,
                          1.2, 0.0, 0.0, 0.0, false, 0.0, true, "normal", false, "")
             .unwrap();
-        assert!(styled.lines[0][0] > plain.lines[0][0] + 40.0, "plain={} styled={}", plain.lines[0][0],
-                styled.lines[0][0]);
+        assert!(styled.lines[0][2] > plain.lines[0][2] + 40.0, "plain={} styled={}", plain.lines[0][2],
+                styled.lines[0][2]);
         // Adjacent same-color digits ('2','0','2','6') merge into one color rect covering all four.
         assert_eq!(styled.colors.len(), 1, "{:?}", styled.colors);
         let digits_h: f32 = (1..=4).map(|idx| styled.letter_ys[idx][1]).sum();

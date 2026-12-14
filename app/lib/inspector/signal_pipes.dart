@@ -393,20 +393,28 @@ class SignalPipeMemory {
   }
 }
 
-/// Computes a safe default additive modulation amplitude for a parameter's natural range.
+/// Computes a safe default modulation range in engine units from display-unit bounds/current value.
 (double, double) defaultSignalRange({
   double? min,
   double? max,
   double? current,
   String op = '+',
+  double unitScale = 1.0,
+  double unitOffset = 0.0,
 }) {
   if (op == '*') return (0.5, 1.5);
+  final k = (unitScale.isFinite && unitScale.abs() > 1e-9) ? unitScale : 1.0;
+  final f = unitOffset.isFinite ? unitOffset : 0.0;
   if (min != null && max != null && (max - min).abs() > 1e-6) {
-    final span = (max - min) * 0.25;
-    if (op == '=') return (min, max);
+    if (op == '=') {
+      final a = (min - f) / k;
+      final b = (max - f) / k;
+      return a <= b ? (a, b) : (b, a);
+    }
+    final span = ((max - min).abs() * 0.25) / k.abs();
     return (0.0, _niceStep(span));
   }
-  final mag = math.max(10.0, (current ?? 0.0).abs() * 0.25);
+  final mag = math.max(10.0, (current ?? 0.0).abs() * 0.25) / k.abs();
   return (0.0, _niceStep(mag));
 }
 
@@ -414,7 +422,9 @@ double _niceStep(double v) {
   if (v <= 0 || !v.isFinite) return 1.0;
   if (v >= 10) return v.roundToDouble();
   if (v >= 1) return (v * 10).roundToDouble() / 10;
-  return (v * 100).roundToDouble() / 100;
+  if (v >= 0.1) return (v * 100).roundToDouble() / 100;
+  if (v >= 0.01) return (v * 1000).roundToDouble() / 1000;
+  return math.max(0.0001, (v * 10000).roundToDouble() / 10000);
 }
 
 /// Builds the default signal presets for [prop], with audio/layer refs tailored to the composition.
@@ -423,8 +433,16 @@ List<SignalPreset> signalPresetsFor({
   double? max,
   double? current,
   List<MacroLayerChoice> layers = const [],
+  double unitScale = 1.0,
+  double unitOffset = 0.0,
 }) {
-  final (lo, hi) = defaultSignalRange(min: min, max: max, current: current);
+  final (lo, hi) = defaultSignalRange(
+    min: min,
+    max: max,
+    current: current,
+    unitScale: unitScale,
+    unitOffset: unitOffset,
+  );
   final audioLayer = layers.where((l) => l.hasAudio).firstOrNull;
   final presets = <SignalPreset>[
     (
@@ -585,12 +603,72 @@ List<SignalPreset> signalPresetsFor({
       label: 'Ref · ${other.name} (x)',
       op: '+',
       source: 'ref',
-      args: ['${other.id}', 'x', '0', '100'],
+      args: ['${other.id}', 'x', '-1', '1'],
       lo: lo,
       hi: hi,
     ));
   }
   return presets;
+}
+
+/// Builds a [SignalPipe] from a [SignalPreset].
+SignalPipe pipeFromPreset(String prop, SignalPreset preset) => SignalPipe(
+  prop: prop,
+  muted: false,
+  op: preset.op,
+  lo: preset.lo,
+  hi: preset.hi,
+  source: preset.source,
+  args: preset.args,
+);
+
+/// Builds a [SignalPipe] from a remembered source with a newly computed range.
+SignalPipe buildSignalPipe(
+  String prop, {
+  required String op,
+  required double lo,
+  required double hi,
+  required String source,
+  required List<String> args,
+}) => SignalPipe(
+  prop: prop,
+  muted: false,
+  op: op,
+  lo: lo,
+  hi: hi,
+  source: source,
+  args: args,
+);
+
+/// Advances a numeric signal pipe's upper bound smoothly in engine units during horizontal drag.
+({double raw, double rounded}) stepSignalHi({
+  required double current,
+  required double deltaDx,
+  required double baseStep,
+  required bool isMultiply,
+  required double unitScale,
+}) {
+  final scale = (unitScale.isFinite && unitScale.abs() > 1e-9)
+      ? unitScale.abs()
+      : 1.0;
+  final step = isMultiply ? 0.01 : baseStep / scale;
+  final raw = current + deltaDx * step;
+  final prec = scale >= 10 ? 10000.0 : 100.0;
+  return (raw: raw, rounded: ((raw * prec).roundToDouble() / prec) + 0);
+}
+
+/// Formats a compact 1-line summary chip for a signal pipe in [ValuesCard]'s footer.
+String formatSignalChipLabel(
+  SignalPipe pipe, {
+  required String propLabel,
+  required Map<int, String> layerNames,
+  required Set<int> existingIds,
+  required double shownHi,
+}) {
+  final src = pipe.shortSource(layerNames);
+  if (pipe.isBroken(existingIds)) return '⚠ $propLabel · $src (Fix)';
+  final range = '${pipe.formatNumber(pipe.lo)}..${pipe.formatNumber(shownHi)}';
+  return '${pipe.muted ? '!' : ''}$propLabel ${pipe.op}$src $range';
 }
 
 /// Canonical keyframeable Amount / Evolution property names for a signal target or grouped axis key (`position`, `scale`, `rotate`, etc.).

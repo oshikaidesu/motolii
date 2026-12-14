@@ -4,10 +4,13 @@
 #include <math/vec4.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <sstream>
 
+#include "base/text_util.h"
 #include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -165,8 +168,8 @@ bool doc_key_here(Doc& d, int layer, const char* name, double at) {
     return doc_key_word(d, layer, name, at, cur.c_str(), "step");
   }
   return doc_key(d, layer, name, at,
-                 doc_number(d, layer, name, at,
-                            doc_usual_on(d, layer, name)));
+                 doc_base_number(d, layer, name, at,
+                                 doc_usual_on(d, layer, name)));
 }
 std::vector<int> doc_under(Doc& d, int group) {
   std::vector<int> all;
@@ -200,6 +203,52 @@ bool doc_raise(Doc& d, int layer, int places) {
     ok = doc_write_number(d, lie[i], "order", (double)(i + 1));
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
+}
+
+std::vector<DocExposedSlot> doc_exposed_slots(Doc& d, int group) {
+  std::vector<DocExposedSlot> out;
+  if (group <= 0) return out;
+  const std::string& raw = doc_word_ref(d, group, "exposed");
+  if (raw.empty()) return out;
+  std::istringstream lines(raw);
+  for (std::string line; std::getline(lines, line);) {
+    std::istringstream in(line);
+    DocExposedSlot s;
+    if (!(in >> s.slot_key >> s.child_layer >> s.child_prop)) continue;
+    if (s.slot_key.rfind("pub_", 0) != 0 || s.child_layer <= 0 ||
+        s.child_layer == group || s.child_prop.empty())
+      continue;
+    std::getline(in, s.label);
+    s.label = trim_ascii(s.label);
+    if (s.label.empty()) s.label = s.child_prop;
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+bool doc_exposed_source(Doc& d, int child, const char* prop, int* out_group,
+                        std::string* out_slot_key) {
+  if (child <= 0 || !prop || !*prop) return false;
+  doc_core_refresh(d);
+  int cur = child;
+  for (int depth = 0; depth < 16; ++depth) {
+    const core::Layer* cl = d.core.committed_layer(cur);
+    if (!cl) break;
+    const auto pit = cl->properties.find(std::string_view("parent"));
+    if (pit == cl->properties.end() || !pit->second.hasNumeric) break;
+    const int p = (int)std::lround(pit->second.key_value(0));
+    if (p <= 0 || p == cur || p == child) break;
+    cur = p;
+    if (doc_word_ref(d, p, "exposed").empty()) continue;
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, p)) {
+      if (slot.child_layer == child && slot.child_prop == prop) {
+        if (out_group) *out_group = p;
+        if (out_slot_key) *out_slot_key = slot.slot_key;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 }  // namespace motolii

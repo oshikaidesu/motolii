@@ -4,8 +4,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "community/absent_motion/absent_motion.h"
 
@@ -174,6 +176,37 @@ int interp_said(const std::string& text, Interp* is, std::string* why) {
     return 0;
   }
   return -1;
+}
+
+std::string interp_reverse_easing(const std::string& easing) {
+  std::istringstream in(easing);
+  std::vector<std::string> parts;
+  for (std::string tok; in >> tok;) parts.push_back(tok);
+  for (size_t i = 0; i + 4 < parts.size(); ++i) {
+    std::string low = parts[i];
+    for (char& ch : low)
+      if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+    if (low != "bezier") continue;
+    char *e1 = nullptr, *e2 = nullptr, *e3 = nullptr, *e4 = nullptr;
+    const double x1 = std::strtod(parts[i + 1].c_str(), &e1),
+                 y1 = std::strtod(parts[i + 2].c_str(), &e2),
+                 x2 = std::strtod(parts[i + 3].c_str(), &e3),
+                 y2 = std::strtod(parts[i + 4].c_str(), &e4);
+    if (!*e1 && !*e2 && !*e3 && !*e4) {
+      auto fmt = [](double v) {
+        char b[32];
+        std::snprintf(b, sizeof b, "%.6g", v);
+        return std::string(b);
+      };
+      parts[i + 1] = fmt(1.0 - x2), parts[i + 2] = fmt(1.0 - y2);
+      parts[i + 3] = fmt(1.0 - x1), parts[i + 4] = fmt(1.0 - y1);
+      std::string out;
+      for (size_t k = 0; k < parts.size(); ++k)
+        out += (k ? " " : "") + parts[k];
+      return out;
+    }
+  }
+  return easing;
 }
 
 }  // namespace motolii

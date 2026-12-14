@@ -112,25 +112,33 @@ std::string require_enc(std::string enc, const char* label) {
   return enc;
 }
 
+std::string format_rate(double r) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.6g", r);
+  return buf;
+}
+
 std::string build_film_way(std::string_view ending, const char* path,
-                           const FilmWay& said, int inputRate) {
+                           const FilmWay& said, double inputRate) {
   auto& q = shell_quoted;
   const std::string scale =
       said.high > 0 ? "scale=-2:" + std::to_string(said.high) + ":flags=lanczos" : "";
   const std::string mbps = std::to_string(said.mbps) + "M";
+  const std::string rateArg =
+      said.rate > 0.0 ? " -r " + format_rate(said.rate) : "";
   const std::string sr =
       (scale.empty() || ending == ".gif" ? "" : " -vf " + q(scale)) +
-      (said.rate > 0 && ending != ".gif" ? " -r " + std::to_string(said.rate) : "");
+      (ending != ".gif" ? rateArg : "");
   const std::string anSr = " -an" + sr;
   const std::string stem =
       std::filesystem::path(path).replace_extension().generic_string();
   if (ending == ".gif") {
-    const int fps = said.rate > 0 ? std::clamp(said.rate, 1, 50) : 15;
+    const double fps = said.rate > 0.0 ? std::clamp(said.rate, 1.0, 50.0) : 15.0;
     const char* pal =
         said.alpha
             ? "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=alpha_threshold=128\" "
             : "split[a][b];[a]palettegen[p];[b][p]paletteuse\" ";
-    return " -an -vf \"fps=" + std::to_string(fps) + "," +
+    return " -an -vf \"fps=" + format_rate(fps) + "," +
            (scale.empty() ? "" : scale + ",") + pal + q(path);
   }
   if (ending == ".apng") return anSr + " -f apng -plays 0 -c:v apng " + q(path);
@@ -141,25 +149,29 @@ std::string build_film_way(std::string_view ending, const char* path,
     const std::string webp = require_enc(webp_encoder_here(), "WebP");
     return webp.empty() ? "" : anSr + " -c:v " + webp + " -lossless 0 -q:v 85 -loop 0 " + q(path);
   }
-  if (ending == ".webm") {
-    const std::string webm = require_enc(webm_encoder_here(), "VP9/VP8");
-    if (webm.empty()) return {};
-    return sr + " -c:v " + webm + " " +
-           (said.mbps > 0.0 ? "-b:v " + mbps : std::string("-crf 24 -b:v 0")) +
-           (said.alpha ? " -pix_fmt yuva420p -auto-alt-ref 0 " : " -pix_fmt yuv420p ") + q(path);
-  }
-  if (ending == ".mov" && said.alpha)
-    // ProRes 4444 preserves alpha cross-platform; -vendor apl0 matches Apple players.
-    return sr + " -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor apl0 " + q(path);
-  // Tag HEVC/H.264 as BT.709 so transcoders preserve preview colors.
+  // Tag all YUV video outputs as BT.709 so transcoders and players preserve preview colors.
   const std::string sr709 =
       " -vf " + q(scale.empty() ? std::string("scale=trunc(iw/2)*2:trunc(ih/2)*2:"
                                               "out_color_matrix=bt709:out_range=tv")
                                 : (scale + ":out_color_matrix=bt709:out_range=tv")) +
-      (said.rate > 0 ? " -r " + std::to_string(said.rate) : "");
+      rateArg;
+  constexpr const char* kBt709Color =
+      " -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 ";
   constexpr const char* kBt709Tags =
       " -color_range tv -colorspace bt709 -color_primaries bt709 "
       "-color_trc bt709 -movflags +faststart ";
+  if (ending == ".webm") {
+    const std::string webm = require_enc(webm_encoder_here(), "VP9/VP8");
+    if (webm.empty()) return {};
+    return sr709 + " -c:v " + webm + " " +
+           (said.mbps > 0.0 ? "-b:v " + mbps : std::string("-crf 24 -b:v 0")) +
+           (said.alpha ? " -pix_fmt yuva420p -auto-alt-ref 0" : " -pix_fmt yuv420p") +
+           kBt709Color + q(path);
+  }
+  if (ending == ".mov" && said.alpha)
+    // ProRes 4444 preserves alpha cross-platform; -vendor apl0 matches Apple players.
+    return sr709 + " -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor apl0" +
+           kBt709Tags + q(path);
   if (ending == ".mov") {
     const std::string hevc = require_enc(hevc_encoder_here(), "HEVC");
     if (hevc.empty()) return {};
@@ -172,7 +184,8 @@ std::string build_film_way(std::string_view ending, const char* path,
   const std::string h264 = require_enc(h264_encoder_here(), "H.264");
   if (h264.empty()) return {};
   return sr709 + " -c:v " + h264 + h264_quality(h264, said.mbps) + "-g " +
-         std::to_string(inputRate) + " -pix_fmt yuv420p" + kBt709Tags + q(path);
+         std::to_string(std::max(1, (int)std::lround(inputRate))) +
+         " -pix_fmt yuv420p" + kBt709Tags + q(path);
 }
 
 const filament::ToneMapper* tone_mapper_by_name(std::string_view name) {
@@ -244,7 +257,7 @@ bool film(Stage& s, const char* path, int frameCount,
   else for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
   std::string ending = std::filesystem::path(path).extension().generic_string();
   for (char& c : ending) c = (char)std::tolower((unsigned char)c);
-  const int inputRate = said.rate > 0 ? said.rate : 60;
+  const double inputRate = said.rate > 0.0 ? said.rate : 60.0;
   const std::string way = build_film_way(ending, path, said, inputRate);
   if (way.empty()) return false;
   // Declared before FilmGuard so the temp WAV is deleted only after ffmpeg exits.
@@ -273,7 +286,7 @@ bool film(Stage& s, const char* path, int frameCount,
                      std::to_string(audioSeq.fetch_add(1, std::memory_order_relaxed)) +
                      ".wav"))
                        .generic_string();
-    const double durationSec = frameCount / (double)inputRate;
+    const double durationSec = frameCount / inputRate;
     if (said.render_audio(soundList, durationSec, tempWav.path))
       sound = " -i " + shell_quoted(tempWav.path) + " -map 0:v -map 1:a" +
               audioCodec + std::to_string(durationSec);
@@ -281,7 +294,7 @@ bool film(Stage& s, const char* path, int frameCount,
   const std::string cmd =
       "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " +
       std::to_string(s.w) + "x" + std::to_string(s.h) + " -r " +
-      std::to_string(inputRate) + " -i -" + sound + way;
+      format_rate(inputRate) + " -i -" + sound + way;
   // Ignore SIGPIPE so a failed ffmpeg exits cleanly via fwrite return value.
 #ifdef SIGPIPE
   std::signal(SIGPIPE, SIG_IGN);

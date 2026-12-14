@@ -145,6 +145,9 @@ double doc_stage_now(const Doc& d);
 bool doc_has_signals(Doc& d, int layer);
 bool doc_signal_base(Doc& d, int layer, const char* name, double at,
                      double otherwise, double* base_out);
+// Layer's own un-signaled base value (excludes local/Each signals and group slots).
+double doc_base_number(Doc& d, int layer, const char* name, double at,
+                       double otherwise);
 // Inverts active additive/multiplicative pipes so dragging edits Base(t).
 double doc_signal_own(Doc& d, int layer, const char* name, double at,
                       double shown);

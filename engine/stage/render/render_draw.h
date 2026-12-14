@@ -17,7 +17,8 @@ void move(Stage& s, const Mesh* m,
 
 // 0/false keeps defaults; alpha is supported for .png, .gif, and .mov (ProRes 4444).
 struct FilmWay {
-  int high = 0, rate = 0;
+  int high = 0;
+  double rate = 0.0;
   double mbps = 0.0;
   int blur = 0;
   bool alpha = false;

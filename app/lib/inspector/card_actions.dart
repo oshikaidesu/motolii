@@ -109,6 +109,7 @@ class CardActions {
     this.onUnlinkGroup,
     this.onPreviewSignals,
     this.baseValueOf,
+    this.unitReadingOf,
     this.isCardPinned,
     this.onToggleCardPin,
     this.pinnedSource,
@@ -295,6 +296,9 @@ class CardActions {
 
   /// Returns the pre-signal Base(t) value in inspector display units when [prop] has an active numeric signal pipe.
   final double? Function(String prop)? baseValueOf;
+
+  /// Returns `(scale, offset)` mapping engine value `v` to display `v * scale + offset` for [prop].
+  final (double, double) Function(String prop)? unitReadingOf;
 
   /// True when the card named [cardName] on the current layer is pinned to the top dock.
   final bool Function(String cardName)? isCardPinned;

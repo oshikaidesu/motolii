@@ -324,9 +324,9 @@ extension MotoliiDocument on Motolii {
         easings = partOf(layer, 'keyEasings', name) as List<dynamic>?;
     // Pick the keyframe nearest [at] within half a frame. Two can fall in one frame when a bar is stretched off the frame grid.
     var i = -1;
-    var near = .5 / rate;
+    var near = .5001 / rate;
     for (final (k, s) in keys.indexed) {
-      if ((s - at).abs() < near) (i, near) = (k, (s - at).abs());
+      if ((s - at).abs() <= near) (i, near) = (k, (s - at).abs());
     }
     return i < 0 || easings == null || i >= easings.length
         ? ''

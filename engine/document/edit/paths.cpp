@@ -182,37 +182,33 @@ int doc_pen(Doc& d, int layer, double x, double y, double hx, double hy) {
     const bool smooth = last == 3, handle = hx != 0.0 || hy != 0.0;
     const bool closes =
         stretches > 0 && last != 4 && length(first - math::double2{x, y}) < 8.0;
+    const bool hasFirstOut =
+        d.pen_out.has && d.pen_out.layer == layer && last == 1;
     char said[200] = "";
     if (path.empty()) {
       std::snprintf(said, sizeof said, "M%.4f %.4f", p.x, p.y);
-    } else if (closes && (smooth || handle)) {
-      const math::double2 c = handle ? plane.own(first.x - hx, first.y - hy)
-                                     : math::double2{fx, fy};
-      std::snprintf(said, sizeof said, " S%.4f %.4f %.4f %.4f Z", c.x, c.y, fx,
-                    fy);
-    } else if (closes) {
-      std::snprintf(said, sizeof said, " Z");
-    } else if (!smooth && !handle) {
-      std::snprintf(said, sizeof said, " L%.4f %.4f", p.x, p.y);
+      const math::double2 out = plane.own(x + hx, y + hy);
+      d.pen_out = {layer, out.x, out.y, handle};
     } else {
-      std::snprintf(said, sizeof said, " S%.4f %.4f %.4f %.4f", in.x, in.y, p.x,
-                    p.y);
+      const char* z = closes ? " Z" : "";
+      const math::double2 end = closes ? math::double2{fx, fy} : p;
+      const math::double2 c2 =
+          closes ? (handle ? plane.own(first.x - hx, first.y - hy) : end) : in;
+      if (hasFirstOut)
+        std::snprintf(said, sizeof said, " C%.4f %.4f %.4f %.4f %.4f %.4f%s",
+                      d.pen_out.ox, d.pen_out.oy, c2.x, c2.y, end.x, end.y, z);
+      else if (smooth || handle)
+        std::snprintf(said, sizeof said, " S%.4f %.4f %.4f %.4f%s", c2.x, c2.y,
+                      end.x, end.y, z);
+      else if (closes)
+        std::snprintf(said, sizeof said, " Z");
+      else
+        std::snprintf(said, sizeof said, " L%.4f %.4f", p.x, p.y);
+      d.pen_out.has = false;
     }
     if (!doc_say(d, layer, "path", (path + said).c_str())) layer = 0;
   }
   return finish_act(d, layer != 0) ? layer : 0;
-}
-
-int doc_extract_sound(Doc& d, int layer) {
-  if (!doc_knows(d, layer) || doc_word(d, layer, "kind") != "video")
-    return d.error = "only a video's sound is taken out", 0;
-  doc_act(d);
-  const int made = doc_duplicate(d, layer);
-  const bool ok =
-      made && doc_set(d, made, "visible", 0) &&
-      doc_say(d, made, "name", (doc_name(d, layer) + " (sound)").c_str()) &&
-      doc_set(d, layer, "volume", 0);
-  return finish_act(d, ok) ? made : 0;
 }
 
 int doc_curve(Doc& d, const char* said) {

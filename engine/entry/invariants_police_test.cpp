@@ -28,6 +28,7 @@
 #include "base/runtime_errors.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -39,6 +40,8 @@
 #include "document/evaluate/shown.h"
 #include "document/kinds.h"
 #include "document/match.h"
+#include "entry/calls_later_internal.h"
+#include "entry/motolii_handle.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -2525,6 +2528,116 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
 
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+TEST(InvariantPolice, AuditWavesPolice_ClearExportTextAlignAndSlidePasteKeys) {
+  PoliceCwdGuard cwd;
+  PoliceRig rig;
+  Doc& d = *rig.doc;
+  const uint64_t errBefore = runtime_error_count();
+
+  // 1. Clear export (`behind="clear"` + `transparentStage=true`) yields alpha==0 on background corners.
+  doc_say(d, 0, "behind", "clear");
+  rig.stage.transparentStage = true;
+  const int dot = doc_add(d, "shape", "circle");
+  doc_say(d, dot, "fill", "ef4444");
+  doc_say(d, dot, "stroke", "");
+  doc_set(d, dot, "size", 0.25);
+  const auto clearFrame = rig.Render(0.0);
+  EXPECT_EQ(clearFrame[3], 0u) << "Clear export corner must have alpha == 0";
+  const size_t centerIdx =
+      ((size_t)(PoliceRig::kH / 2) * PoliceRig::kW + PoliceRig::kW / 2) * 4u;
+  EXPECT_GT(clearFrame[centerIdx + 3], 200u);
+  rig.stage.transparentStage = false;
+  doc_say(d, 0, "behind", "colour");
+  doc_say(d, 0, "background", "ffffff");
+  doc_set(d, dot, "visible", 0.0);
+
+  // 2. Horizontal text `align=0` is left-aligned (continuous at 0 -> 0.001, no forced center jump).
+  const std::string fontPath = find_test_font();
+  if (!fontPath.empty()) {
+    const int tx = doc_add(d, "text", fontPath.c_str());
+    doc_say(d, tx, "text", "LEFT\nLONG LINE HERE");
+    doc_say(d, tx, "fill", "111827");
+    doc_set(d, tx, "size", 0.5);
+    doc_set(d, tx, "align", 0.0);
+    const auto a0 = rig.Render(0.0);
+    doc_set(d, tx, "align", 0.001);
+    const auto aEps = rig.Render(0.0);
+    const auto diff = compare_frames(a0, aEps);
+    EXPECT_LT(diff.meanAbs, 2.0)
+        << "Horizontal text align=0 jumped to center! mean=" << diff.meanAbs;
+    doc_set(d, tx, "visible", 0.0);
+  }
+
+  // 3. slide_keys & paste_keys preserve word keyframes, collision offsets, and clear Bezier on Linear paste.
+  auto runAnimCmd = [&](const char* cmd, int layer, const std::string& word) {
+    Motolii m{};
+    m.d = &d;
+    m.s = &rig.stage;
+    std::string name, said;
+    LaterContext ctx{&m, layer, name, word, 0.0, said};
+    for (const LaterEntry& e : later_animation_handlers()) {
+      if (e.cmd == cmd) return e.fn(ctx);
+    }
+    return 0;
+  };
+  const int l = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_key_word(d, l, "fill", 0.0, "ff0000", "step"));
+  ASSERT_TRUE(doc_key_word(d, l, "fill", 1.0, "00ff00", "step"));
+  // Slide word keyframe at t=1.0 -> t=2.0.
+  EXPECT_EQ(runAnimCmd("slide_keys", 0,
+                       std::to_string(l) + "\tfill\t1\t2\t0\tstep"),
+            1);
+  EXPECT_EQ(doc_word_at(d, l, "fill", 2.0), "00ff00");
+  // Paste word keyframes onto overlapping timestamps (0->2, 2->3): 2nd key must keep original value ("00ff00"), not overwritten "ff0000"!
+  EXPECT_EQ(runAnimCmd("paste_keys", 0,
+                       std::to_string(l) + "\tfill\t2\t0\tstep\t" +
+                           std::to_string(l) + ":0\n" + std::to_string(l) +
+                           "\tfill\t3\t0\tstep\t" + std::to_string(l) + ":2"),
+            1);
+  EXPECT_EQ(doc_word_at(d, l, "fill", 2.0), "ff0000");
+  EXPECT_EQ(doc_word_at(d, l, "fill", 3.0), "00ff00");
+
+  // Camera `target` doc_base_number stays step-held (never linearly interpolates layer IDs).
+  const int cam = doc_add(d, "camera", "camera");
+  const int tgtA = doc_add(d, "shape", "rect");
+  const int tgtB = doc_add(d, "shape", "circle");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_key(d, cam, "target", 0.0, (double)tgtA));
+  ASSERT_TRUE(doc_key(d, cam, "target", 1.0, (double)tgtB));
+  EXPECT_NEAR(doc_base_number(d, cam, "target", 0.5, 0.0), (double)tgtA, 1e-6);
+
+  // Slide two numeric keys onto the same target t=2.0: collision offset (+1e-4) must preserve both!
+  ASSERT_TRUE(doc_key(d, l, "x", 0.0, 0.1));
+  ASSERT_TRUE(doc_key(d, l, "x", 1.0, 0.9));
+  EXPECT_EQ(runAnimCmd("slide_keys", 0,
+                       std::to_string(l) + "\tx\t0\t2.0\t0.1\t\n" +
+                           std::to_string(l) + "\tx\t1\t2.0\t0.9\t"),
+            1);
+  const auto slid = doc_keys_of(d, l, "x");
+  ASSERT_EQ(slid.at.size(), 2u);
+  EXPECT_NEAR(slid.at[0], 2.0, 1e-6);
+  EXPECT_NEAR(slid.at[1], 2.0001, 1e-6);
+
+  // Paste Linear ("") over a Bezier keyframe must clear stale Bezier easing.
+  ASSERT_TRUE(doc_easing(d, l, "x", 2.0, "bezier 0.2 0.8 0.4 0.9"));
+  EXPECT_EQ(runAnimCmd("paste_keys", 0,
+                       std::to_string(l) + "\tx\t2.0\t0.25\t"),
+            1);
+  const auto pasted = doc_keys_of(d, l, "x");
+  ASSERT_FALSE(pasted.interp.empty());
+  EXPECT_EQ(pasted.interp[0].kind, Interp::Linear);
+
+  // 4. Pen 1st vertex outgoing Bezier handle is preserved as cubic C on 2nd click.
+  const int pen = doc_pen(d, 0, 100.0, 100.0, 40.0, -30.0);
+  ASSERT_GT(pen, 0);
+  ASSERT_GT(doc_pen(d, pen, 300.0, 100.0, 0.0, 0.0), 0);
+  const std::string pathWord = doc_word(d, pen, "path");
+  EXPECT_NE(pathWord.find('C'), std::string::npos)
+      << "First vertex outgoing handle was dropped: " << pathWord;
+
+  EXPECT_EQ(runtime_error_count(), errBefore);
 }
 
 }  // namespace

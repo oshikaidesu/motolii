@@ -585,7 +585,9 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       gp.setAntiAlias(true);
       set_paint_fill(gp, v.fillRgb, v.fx.ramp, v.fx.rampAt, v, 0.f, 0.f,
                      v.logicalW, v.logicalH, v.fillShaderCache);
-      c.drawRect(SkRect::MakeWH(v.logicalW, v.logicalH), gp);
+      SkRect fillRect = SkRect::MakeWH(v.logicalW, v.logicalH);
+      fillRect.join(v.path.getBounds());
+      c.drawRect(fillRect, gp);
       for (const auto& rc : v.textColors) {
         SkPaint rp;
         rp.setAntiAlias(true);

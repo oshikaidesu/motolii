@@ -53,6 +53,20 @@ double multiEditPeerValue({
 double drawnTime(WorkspaceController ws) =>
     documentNow(ws) ?? ws.frame / ws.composition.frameRate;
 
+/// Engine `(scale, offset)` mapping document value `v` to display `v * scale + offset`.
+(double, double) unitReadingOf(WorkspaceController ws, int t, String n) =>
+    ws.inside?.reading(t, n) ?? (1.0, 0.0);
+
+/// Live-previews a candidate `signals` string on [layer] without touching SQLite; null ends preview.
+void previewSignalsOnLayer(WorkspaceController ws, int layer, String? preview) {
+  if (preview == null) {
+    ws.live.endHover();
+  } else {
+    ws.live.holdHover(layer);
+    ws.live.updateHover('say:signals', word: preview);
+  }
+}
+
 /// Document value → inspector display number (see Motolii.reading).
 double shownNumber(WorkspaceController ws, int t, String n, double v) {
   final (k, f) = ws.inside!.reading(t, n);
@@ -194,9 +208,11 @@ void writeNumbers(
 }) {
   final m = ws.inside;
   if (m == null) return;
-  var t = id ?? 0;
+  final lead = id ?? 0;
+  var t = lead;
   final flags = RowFlags(ws);
-  if (t > 0 && flags.isEffectivelyLocked(t)) {
+  final leadLocked = t > 0 && flags.isEffectivelyLocked(t);
+  if (leadLocked) {
     if (singleTarget) return;
     final unlocked = activeInspectorPeers(ws, t);
     if (unlocked.isEmpty) return;
@@ -207,7 +223,7 @@ void writeNumbers(
   final said = {
     for (final e in changed.entries)
       if (InspectorKey.stripValue(e.key) case final prop?
-          when m.words(t, prop).isNotEmpty)
+          when m.words(lead, prop).isNotEmpty || m.words(t, prop).isNotEmpty)
         e.key: e.value,
   };
   if (said.isNotEmpty) {
@@ -216,7 +232,8 @@ void writeNumbers(
     m.beginUndoGroup();
     for (final e in said.entries) {
       final prop = InspectorKey.stripValue(e.key)!;
-      final ways = m.words(t, prop);
+      final leadWays = m.words(lead, prop);
+      final ways = leadWays.isNotEmpty ? leadWays : m.words(t, prop);
       for (final o in [t, ...peers]) {
         m.sayLater(o, prop, ways[e.value.round().clamp(0, ways.length - 1)]);
       }
@@ -253,27 +270,36 @@ void writeNumbers(
       also = peers,
       op = multiEditOpOf(ws);
   ws.live.scrubbing.value = live;
-  if (also.isNotEmpty && op == MultiEditOp.set) {
+  if ((also.isNotEmpty || leadLocked) && op == MultiEditOp.set) {
     String? why;
-    final carried = <String, double>{};
+    var hasAny = false;
+    final targets = [t, ...also];
+    final perTarget = <int, Map<String, double>>{};
     for (final e in changed.entries) {
-      final to = _asDocument(ws, t, e.key, e.value);
-      if (to != null) {
-        carried[to.$1] = to.$2;
-      } else {
+      final prop = InspectorKey.stripValue(e.key);
+      if (prop == null) {
         why ??= 'the document has no ${e.key}: ';
+        continue;
+      }
+      final isThing = m.shown(prop)?.look == 'thing';
+      final leadThing = isThing ? _asDocument(ws, lead, e.key, e.value) : null;
+      for (final target in targets) {
+        final to = isThing
+            ? leadThing
+            : _asDocument(ws, target, e.key, e.value);
+        if (to == null) continue;
+        if (isThing && to.$2.round() == target) continue;
+        if ((!leadLocked && target == t) ||
+            m.value(target, to.$1, now) != null) {
+          (perTarget[target] ??= <String, double>{})[to.$1] = to.$2;
+          hasAny = true;
+        }
       }
     }
-    final targets = [t, ...also];
     Iterable<int> writeAll(Motolii m) {
       for (final target in targets) {
-        final values = target == t
-            ? carried
-            : {
-                for (final MapEntry(:key, :value) in carried.entries)
-                  if (m.value(target, key, now) != null) key: value,
-              };
-        if (values.isNotEmpty) {
+        final values = perTarget[target];
+        if (values != null && values.isNotEmpty) {
           LiveEdit.queueAtomicDrag(m, target, values);
         }
       }
@@ -282,11 +308,11 @@ void writeNumbers(
 
     if (live) {
       if (ws.playing) ws.playing = false;
-      if (carried.isNotEmpty) ws.live.move(writeAll);
+      if (hasAny) ws.live.move(writeAll);
       if (why != null) tellRefusal(ws, why);
     } else {
       ws.live.done(
-        carried.isNotEmpty ? writeAll : null,
+        hasAny ? writeAll : null,
         (no) => tellRefusal(ws, why ?? no),
       );
     }
@@ -310,7 +336,51 @@ void writeNumbers(
   final carried = <String, double>{};
   final leadStart = <String, double>{};
   for (final e in changed.entries) {
-    final to = _asDocument(ws, t, e.key, e.value);
+    final prop = InspectorKey.stripValue(e.key);
+    final fact = prop == null ? null : shownFactOf(ws, prop);
+    var skipLockedProp = false;
+    (String, double)? to;
+    if (leadLocked && prop != null) {
+      final curT = m.value(t, prop, now);
+      if (curT == null) {
+        skipLockedProp = true;
+      } else if (fact?.look == 'thing') {
+        final resolved = _asDocument(ws, lead, e.key, e.value);
+        if (resolved != null && resolved.$2.round() != t) {
+          to = resolved;
+        } else {
+          skipLockedProp = true;
+        }
+      } else if (fact?.look == 'onoff') {
+        to = _asDocument(ws, t, e.key, e.value);
+      } else {
+        // Compute relative delta from the locked lead so unlocked peers shift rather than warp.
+        final leadTarget = _asDocument(ws, lead, e.key, e.value);
+        if (leadTarget != null) {
+          final leadBase = m.value(lead, prop, now) ?? leadTarget.$2;
+          final (kl, _) = m.reading(lead, prop);
+          final (kt, _) = m.reading(t, prop);
+          final ratio = (kt.isFinite && kt.abs() > 1e-9 && kl.isFinite)
+              ? (kl / kt)
+              : 1.0;
+          final deltaDoc = (leadTarget.$2 - leadBase) * ratio;
+          final tBase = ws.live.carryStart[prop] ??= curT;
+          to = (
+            prop,
+            multiEditPeerValue(
+              op: MultiEditOp.delta,
+              peerCurrent: tBase,
+              oldLead: 0,
+              newLead: deltaDoc,
+              range: m.range(t, prop),
+              open: fact?.open ?? false,
+            ),
+          );
+        }
+      }
+    } else {
+      to = _asDocument(ws, t, e.key, e.value);
+    }
     if (to != null) {
       final base = ws.live.carryStart[to.$1] ??=
           m.value(t, to.$1, now) ?? to.$2;
@@ -322,7 +392,7 @@ void writeNumbers(
         // Keep settled commits on the FIFO later queue so drag_start / drag_update / drag_end stay ordered.
         ws.live.updateLater(to.$1, to.$2);
       }
-    } else {
+    } else if (!skipLockedProp) {
       // A property the document has no value for reports that, instead of silently keeping the number.
       why ??= 'the document has no ${e.key}: ';
     }
@@ -348,6 +418,8 @@ void writeNumbers(
           if (peerCur == null) continue;
           final fact = shownFactOf(ws, key);
           if (fact?.look == 'thing') {
+            if (value.round() != o) peerValues[key] = value;
+          } else if (fact?.look == 'onoff') {
             peerValues[key] = value;
           } else {
             peerValues[key] = multiEditPeerValue(

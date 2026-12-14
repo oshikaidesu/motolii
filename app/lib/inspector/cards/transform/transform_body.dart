@@ -299,7 +299,7 @@ class TransformBody extends StatelessWidget {
 }
 
 /// After Effects' Scale with Constrain Proportions: a typed or dragged value sets its axis and moves the others by the
-/// same factor; from zero, every axis takes the value.
+/// same factor; during a drag, anchor on gesture start so crossing zero preserves aspect ratio.
 void _scaleLinked(
   InspectorValues doc,
   List<String> axes,
@@ -307,12 +307,16 @@ void _scaleLinked(
   double v,
   Map<String, Parameter> params,
 ) {
-  final old = doc.get(id) ?? 100;
+  final base = doc.gestureStart(id) ?? doc.get(id) ?? 100;
   doc.setMany({
     for (final a in axes)
       a: a == id
           ? v
-          : params[a]!.typed(old == 0 ? v : (doc.get(a) ?? 100) * v / old),
+          : params[a]!.typed(
+              base.abs() < 1e-9
+                  ? v
+                  : (doc.gestureStart(a) ?? doc.get(a) ?? 100) * v / base,
+            ),
   });
 }
 

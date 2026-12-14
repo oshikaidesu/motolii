@@ -26,7 +26,7 @@ bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
     }
   }
   const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
-  const double tol = 0.49 / fps;
+  const double tol = 0.5001 / fps;
   bool found = false;
   double bestDist = tol;
   double bestTime = at;
@@ -109,8 +109,8 @@ bool doc_put(Doc& d, int layer, const char* name, double at, double is) {
   // from the state before it to its end value along its bar; see the Jitter
   // Help Center, "Understand operations vs keyframes". A bar runs forward only,
   // so a change earlier than the start was handled above and keys only itself.
-  const double was =
-      doc_number(d, layer, name, d.keying.from, doc_usual_on(d, layer, name));
+  const double was = doc_base_number(d, layer, name, d.keying.from,
+                                     doc_usual_on(d, layer, name));
   doc_act(d);
   doc_key(d, layer, name, d.keying.from, was);
   doc_key(d, layer, name, at, is);

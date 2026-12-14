@@ -339,29 +339,42 @@ class DrawTools extends ChangeNotifier {
     final first = !_penning;
     final cut = first && _stage.tool.mask ? ws.selected : null;
     final before = first ? stageLayers(ws).length : 0;
-    _penning = true;
-    _penLast = a;
-    if (first) groupBegin(ws);
+    final prevSelected = _stage.selected;
+    final editingClosed =
+        first &&
+        cut == null &&
+        prevSelected != null &&
+        layerWord(ws, prevSelected, 'path').trimRight().endsWith('Z');
+    _penning = !editingClosed;
+    _penLast = editingClosed ? null : a;
+    if (first && !editingClosed) groupBegin(ws);
     var made = 0;
     ws.after(
       stagePenPoint(
         ws,
-        layer: first ? (cut != null ? 0 : (_stage.selected ?? 0)) : -1,
+        layer: first ? (cut != null ? 0 : (prevSelected ?? 0)) : -1,
         word: '${a.dx} ${a.dy} ${h.dx} ${h.dy}',
       ),
-      first
-          ? null
-          : (done, _) {
-              if (!done || made <= 0) return;
-              if (layerWord(ws, made, 'path').trimRight().endsWith('Z')) {
-                endPenPath();
-                ws.setView(StageViewKey.tool, 0);
-                notifyListeners();
-              }
-            },
+      (done, _) {
+        if (!done || made <= 0) return;
+        if (editingClosed && made != prevSelected) {
+          // Clicked empty space while a closed path was selected: engine created a new open path.
+          _penning = true;
+          _penLast = a;
+          applyChosenInks(ws, 'shape', 'path');
+          ws.select(made);
+          notifyListeners();
+          return;
+        }
+        if (layerWord(ws, made, 'path').trimRight().endsWith('Z')) {
+          endPenPath();
+          if (!first) ws.setView(StageViewKey.tool, 0);
+          notifyListeners();
+        }
+      },
       (t) => made = t,
     ); // On the first point a closed selected path gains or loses a point; otherwise a new path begins.
-    if (first) {
+    if (first && !editingClosed) {
       applyChosenInks(ws, 'shape', 'path');
       if (cut != null) {
         final all = stageLayers(ws);

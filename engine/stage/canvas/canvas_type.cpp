@@ -168,8 +168,11 @@ void slice_split_items(const std::string& lineStr,
                        const std::vector<std::array<float, N>>& each,
                        bool splitWords, float offset, float span, float outline,
                        VectorTextSpec& spec, MakeBox&& makeBox) {
-  std::vector<float2> inks;
-  float reach = 0.f;
+  struct Item {
+    float lo, hi;
+    bool hasInk;
+  };
+  std::vector<Item> items;
   size_t i = 0;
   for (const char* at = lineStr.c_str(); *at && i < each.size();) {
     const auto one = [&] {
@@ -181,27 +184,39 @@ void slice_split_items(const std::string& lineStr,
     const auto first = one();
     auto last = first;
     float from = first[2], to = first[3];
-    if (splitWords)
+    if (splitWords) {
       while (*at && *at != ' ' && i < each.size())
         if (last = one(); last[3] > last[2])
           from = to > from ? std::min(from, last[2]) : last[2],
           to = std::max(to, last[3]);
-    if (to > from) reach = std::max(reach, to);
-    inks.push_back({(reach + offset + 0.5f * outline) / span,
-                    to > from ? (to - from + outline) / span : 0.f});
+    } else if (first[1] <= 0.f && first[3] <= first[2] && !items.empty()) {
+      // Skip non-initial codepoints of a grapheme cluster (ZWJ emoji, modifiers, ligatures).
+      continue;
+    }
+    const bool hasInk = to > from;
+    items.push_back({(from + offset - 0.5f * outline) / span,
+                     (to + offset + 0.5f * outline) / span, hasInk});
     spec.boxes.push_back(makeBox(first, last));
     if (splitWords)
       while (*at == ' ') ++at, ++i;
   }
+  const size_t n = items.size();
+  spec.letters.assign(n, {0.f, 0.f});
+  std::vector<size_t> order;
+  order.reserve(n);
+  for (size_t k = 0; k < n; ++k)
+    if (items[k].hasInk) order.push_back(k);
+  std::stable_sort(order.begin(), order.end(),
+                   [&](size_t a, size_t b) { return items[a].lo < items[b].lo; });
   float was = 0.f;
-  for (size_t k = 0; k < inks.size(); ++k) {
-    const float end = std::max(was, inks[k].x);
+  for (size_t m = 0; m < order.size(); ++m) {
+    const size_t k = order[m];
+    const float end = std::max(was, items[k].hi);
     const float cut =
-        k + 1 < inks.size()
-            ? std::max(end, 0.5f * (end + std::max(end, inks[k + 1].x -
-                                                            inks[k + 1].y)))
+        m + 1 < order.size()
+            ? std::max(end, 0.5f * (end + std::max(end, items[order[m + 1]].lo)))
             : 1.f;
-    spec.letters.push_back({was, cut});
+    spec.letters[k] = {was, cut};
     was = cut;
   }
 }
@@ -428,8 +443,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
     spec.textWide = spec.w;
     spec.textAt = spec.dy;
     const float halfOutline = 0.5f * outline;
-    const float alignRatio =
-        (!fx.column && align > 0.f) ? std::clamp(align, 0.f, 1.f) : 0.5f;
+    const float alignRatio = fx.column ? 0.5f : std::clamp(align, 0.f, 1.f);
     spec.retype = [&s, set, fine, halfOutline, alignRatio](
                       Canvas2D* d, const std::string& now) {
       const Set again(set(now.c_str(), fine));
@@ -451,8 +465,11 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       }
       const float iw = rpc > 0 ? (maxX - minX) : 0.f;
       const float ih = rpc > 0 ? (maxY - minY) : 0.f;
-      d->outgrown = (iw + 2.f * halfOutline) > d->textWide + 0.5f ||
-                    (ih + 2.f * halfOutline) > d->plainHigh + 0.5f;
+      d->outgrown =
+          (iw + 2.f * halfOutline) > d->textWide + 0.5f ||
+          (ih + 2.f * halfOutline) > d->plainHigh + 0.5f ||
+          (rpc > 0 && (minY + d->textAt < halfOutline - 0.5f ||
+                       maxY + d->textAt > d->plainHigh - halfOutline + 0.5f));
       const float innerWide = std::max(0.f, d->textWide - 2.f * halfOutline);
       const float shiftX =
           rpc > 0 ? (halfOutline + alignRatio * (innerWide - iw) - minX) : 0.f;

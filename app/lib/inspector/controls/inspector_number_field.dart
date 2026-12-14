@@ -353,18 +353,21 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final layers = doc.actions.layerChoices?.call() ?? const [];
     final raw = doc.strings[InspectorKey.value('signals')] ?? '';
     final last = SignalPipeMemory.last;
-    final (lo, hi) = defaultSignalRange(
-      min: _p.min,
-      max: _p.max,
-      current: doc.get(widget.id),
-      op: last?.op ?? '+',
-    );
+    final (unitScale, unitOffset) =
+        doc.actions.unitReadingOf?.call(prop) ?? (1.0, 0.0);
     final SignalPipe pipe;
     final String label;
     if (last != null) {
-      pipe = SignalPipe(
-        prop: prop,
-        muted: false,
+      final (lo, hi) = defaultSignalRange(
+        min: _p.min,
+        max: _p.max,
+        current: doc.get(widget.id),
+        op: last.op,
+        unitScale: unitScale,
+        unitOffset: unitOffset,
+      );
+      pipe = buildSignalPipe(
+        prop,
         op: last.op,
         lo: lo,
         hi: hi,
@@ -378,16 +381,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         max: _p.max,
         current: doc.get(widget.id),
         layers: layers,
+        unitScale: unitScale,
+        unitOffset: unitOffset,
       ).first;
-      pipe = SignalPipe(
-        prop: prop,
-        muted: false,
-        op: first.op,
-        lo: first.lo,
-        hi: first.hi,
-        source: first.source,
-        args: first.args,
-      );
+      pipe = pipeFromPreset(prop, first);
       label = first.label;
     }
     SignalPipeMemory.remember(label, pipe);
@@ -481,6 +478,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
     if (lines.isNotEmpty) items.add(const ContextMenuItem.rule());
 
+    final (unitScale, unitOffset) =
+        doc.actions.unitReadingOf?.call(prop) ?? (1.0, 0.0);
     final last = SignalPipeMemory.last;
     if (last != null) {
       final (lo, hi) = defaultSignalRange(
@@ -488,10 +487,11 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         max: _p.max,
         current: doc.get(widget.id),
         op: last.op,
+        unitScale: unitScale,
+        unitOffset: unitOffset,
       );
-      final pipe = SignalPipe(
-        prop: prop,
-        muted: false,
+      final pipe = buildSignalPipe(
+        prop,
         op: last.op,
         lo: lo,
         hi: hi,
@@ -513,16 +513,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       max: _p.max,
       current: doc.get(widget.id),
       layers: layers,
+      unitScale: unitScale,
+      unitOffset: unitOffset,
     )) {
-      final pipe = SignalPipe(
-        prop: prop,
-        muted: false,
-        op: preset.op,
-        lo: preset.lo,
-        hi: preset.hi,
-        source: preset.source,
-        args: preset.args,
-      );
+      final pipe = pipeFromPreset(prop, preset);
       final next = appendSignalPipe(raw, pipe);
       items.add(
         previewItem(
@@ -728,6 +722,13 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
             if (mounted) setState(() {});
           }
           _x.doc.endGesture();
+        },
+        onCancel: () {
+          if (_dragging) {
+            _dragging = false;
+            if (mounted) setState(() {});
+          }
+          _x.doc.cancelGesture();
         },
         onReset: _reset,
         onPress: _press,

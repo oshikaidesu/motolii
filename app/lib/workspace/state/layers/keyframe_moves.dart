@@ -37,10 +37,10 @@ double? _nearestKeyTime(
   double halfFrame,
 ) {
   double? exactAt;
-  var bestDist = halfFrame;
+  var bestDist = halfFrame * 1.0002;
   for (final s in m.keyTimes(layer, prop)) {
     final d = (s - at).abs();
-    if (d < bestDist) {
+    if (d <= bestDist && (exactAt == null || d < bestDist)) {
       bestDist = d;
       exactAt = s;
     }
@@ -275,9 +275,9 @@ Iterable<int> duplicateCachedKeyMoves(
     if (targetFrame == e.frame) continue;
     final to = math.max(0, targetFrame) / frameRate;
     for (final p in e.props) {
-      buf.write('${e.layer}\t${p.name}\t$to\t${p.value}');
-      if (p.easing.isNotEmpty) buf.write('\t${p.easing}');
-      buf.writeln();
+      buf.writeln(
+        '${e.layer}\t${p.name}\t$to\t${p.value}\t${p.easing}\t${e.layer}:${p.at}',
+      );
     }
     layers.add(e.layer);
   }
@@ -309,8 +309,25 @@ void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   if (buf.isNotEmpty) m.later('unkey_batch', word: buf.toString());
 }
 
-/// The keyframes [keys] as a copy: property, frames after the first one, value, easing.
-List<(String, int, double, String)> keyframeCopies(
+typedef CopiedKeyframe = ({
+  int layer,
+  String name,
+  int after,
+  double value,
+  String easing,
+  double exactAt,
+  String? word,
+});
+
+String _escapeTabWord(String s) => s
+    .replaceAll('\\', '\\\\')
+    .replaceAll('\t', '\\t')
+    .replaceAll('\n', '\\n')
+    .replaceAll('\r', '\\r');
+
+/// The keyframes [keys] as a copy, preserving each key's source layer, timestamp,
+/// and word value (so multi-layer copies and Cut->Paste word keyframes stay lossless).
+List<CopiedKeyframe> keyframeCopies(
   WorkspaceController ws,
   Iterable<SelectedKeyframe> keys,
 ) {
@@ -319,41 +336,48 @@ List<(String, int, double, String)> keyframeCopies(
   final fps = ws.composition.frameRate;
   final halfFrame = 0.5 / fps;
   final first = keys.map((k) => k.frame).reduce((a, b) => a < b ? a : b);
-  final out = <(String, int, double, String)>[];
+  final out = <CopiedKeyframe>[];
   for (final k in keys) {
     final at = k.frame / fps;
     final names = k.property != null ? [k.property!] : m.moving(k.layer);
     for (final n in names) {
       final exactAt = _nearestKeyTime(m, k.layer, n, at, halfFrame);
       if (exactAt == null) continue;
+      final numVal = m.value(k.layer, n, exactAt);
       out.add((
-        n,
-        k.frame - first,
-        m.value(k.layer, n, exactAt) ?? 0,
-        m.easingOf(k.layer, n, exactAt),
+        layer: k.layer,
+        name: n,
+        after: k.frame - first,
+        value: numVal ?? 0,
+        easing: m.easingOf(k.layer, n, exactAt),
+        exactAt: exactAt,
+        word: numVal == null ? m.wordAt(k.layer, n, exactAt) : null,
       ));
     }
   }
   return out;
 }
 
-/// Queues [copies] on layer [t], the first at the playhead, in one FFI call.
-/// Returns the ticket that closes the undo step.
+/// Queues [copies] at the playhead in one FFI call.
+/// Single-layer copies target [t]; multi-layer copies restore onto their original layers.
 int pasteKeyframeCopies(
   WorkspaceController ws,
   int t,
-  List<(String, int, double, String)> copies,
+  List<CopiedKeyframe> copies,
 ) {
   final m = ws.inside;
   if (m == null) return 0;
+  final multiLayer = {for (final c in copies) c.layer}.length > 1;
   groupBegin(ws);
   final buf = StringBuffer();
   final fps = ws.composition.frameRate;
-  for (final (n, after, v, way) in copies) {
-    final at = (ws.frame + after) / fps;
-    buf.write('$t\t$n\t$at\t$v');
-    if (way.isNotEmpty) buf.write('\t$way');
-    buf.writeln();
+  for (final c in copies) {
+    final targetLayer = multiLayer ? c.layer : t;
+    final at = (ws.frame + c.after) / fps;
+    final payload = c.word != null ? _escapeTabWord(c.word!) : '${c.value}';
+    buf.writeln(
+      '$targetLayer\t${c.name}\t$at\t$payload\t${c.easing}\t${c.layer}:${c.exactAt}',
+    );
   }
   if (buf.isNotEmpty) m.later('paste_keys', word: buf.toString());
   return groupEnd(ws);

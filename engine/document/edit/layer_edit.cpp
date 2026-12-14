@@ -641,4 +641,17 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   return doc_acted(d);
 }
 
+int doc_extract_sound(Doc& d, int layer) {
+  if (!doc_knows(d, layer) || doc_word(d, layer, "kind") != "video")
+    return d.error = "only a video's sound is taken out", 0;
+  doc_act(d);
+  const int made = doc_duplicate(d, layer);
+  const bool ok =
+      made && doc_set(d, made, "visible", 0) &&
+      doc_say(d, made, "name", (doc_name(d, layer) + " (sound)").c_str()) &&
+      doc_set(d, layer, "volume", 0);
+  if (!ok) d.act.ok = false;
+  return (doc_acted(d) && ok) ? made : 0;
+}
+
 }  // namespace motolii

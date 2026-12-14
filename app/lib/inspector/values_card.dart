@@ -864,17 +864,15 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
     final existingIds = layerNames.keys.toSet();
     final broken = pipe.isBroken(existingIds);
 
-    ContextMenuItem item(
-      String id,
-      String label,
-      String candidate,
-      VoidCallback run,
-    ) => ContextMenuItem(
-      label,
-      run,
-      id: id,
-      onHover: preview == null ? null : (on) => preview(on ? candidate : null),
-    );
+    ContextMenuItem item(String id, String label, String candidate) =>
+        ContextMenuItem(
+          label,
+          () => _commit(candidate),
+          id: id,
+          onHover: preview == null
+              ? null
+              : (on) => preview(on ? candidate : null),
+        );
 
     final items = <ContextMenuItem>[];
     if (broken && widget.layers.isNotEmpty) {
@@ -886,7 +884,6 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
             'footer-fix-${line.index}-${other.id}',
             'Fix missing ref → ${other.name}',
             repaired,
-            () => _commit(repaired),
           ),
         );
       }
@@ -902,7 +899,6 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
         'footer-mute-${line.index}',
         pipe.muted ? 'Unmute' : 'Mute (!)',
         toggled,
-        () => _commit(toggled),
       ),
     );
     if (pipe.isNumeric) {
@@ -913,23 +909,11 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
         pipe.copyWith(op: nextOp),
       );
       items.add(
-        item(
-          'footer-op-${line.index}',
-          'Mode: ${pipe.op} → $nextOp',
-          cycled,
-          () => _commit(cycled),
-        ),
+        item('footer-op-${line.index}', 'Mode: ${pipe.op} → $nextOp', cycled),
       );
     }
     final removed = updateSignalLine(raw, line.index, null);
-    items.add(
-      item(
-        'footer-del-${line.index}',
-        'Remove signal',
-        removed,
-        () => _commit(removed),
-      ),
-    );
+    items.add(item('footer-del-${line.index}', 'Remove signal', removed));
     _menu.currentState?.show(at, items, onClose: () => preview?.call(null));
   }
 
@@ -970,16 +954,15 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
   ) {
     final pipe = line.pipe!;
     final param = widget.paramsById[pipe.prop];
-    final propLabel = param?.label ?? pipe.prop;
     final broken = pipe.isBroken(existingIds);
     final isDragging = _draggingLine == line.index;
-    final shownHi = isDragging ? _dragHi : pipe.hi;
-    final src = pipe.shortSource(layerNames);
-    final range =
-        '${pipe.formatNumber(pipe.lo)}..${pipe.formatNumber(shownHi)}';
-    final label = broken
-        ? '⚠ $propLabel · $src (Fix)'
-        : '${pipe.muted ? '!' : ''}$propLabel ${pipe.op}$src $range';
+    final label = formatSignalChipLabel(
+      pipe,
+      propLabel: param?.label ?? pipe.prop,
+      layerNames: layerNames,
+      existingIds: existingIds,
+      shownHi: isDragging ? _dragHi : pipe.hi,
+    );
 
     return Listener(
       onPointerDown: (e) {
@@ -1017,16 +1000,23 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
         onHorizontalDragUpdate: !pipe.isNumeric || broken
             ? null
             : (d) {
-                final step = param?.perPx ?? 0.5;
-                final nextHi = _dragHi + d.delta.dx * step;
-                final rounded = ((nextHi * 100).roundToDouble() / 100) + 0;
+                final (unitScale, _) =
+                    widget.doc.actions.unitReadingOf?.call(pipe.prop) ??
+                    (1.0, 0.0);
+                final moved = stepSignalHi(
+                  current: _dragHi,
+                  deltaDx: d.delta.dx,
+                  baseStep: param?.perPx ?? 0.5,
+                  isMultiply: pipe.op == '*',
+                  unitScale: unitScale,
+                );
                 final nextText = updateSignalLine(
                   widget.rawSignals,
                   line.index,
-                  pipe.copyWith(hi: rounded),
+                  pipe.copyWith(hi: moved.rounded),
                 );
                 setState(() {
-                  _dragHi = rounded;
+                  _dragHi = moved.raw;
                   _draft = nextText;
                 });
                 widget.doc.actions.onPreviewSignals?.call(nextText);

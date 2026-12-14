@@ -238,4 +238,34 @@ bool doc_size_is(sqlite3* file, int wide, int high) {
   return ok;
 }
 
+bool doc_ripple_markers(Doc& d, double in, double out) {
+  const double gap = out - in;
+  return doc_write_batch(d, [&] {
+    auto run2 = [&](const char* sql, double a, double b) {
+      sqlite3_stmt* st = nullptr;
+      if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) != SQLITE_OK)
+        return false;
+      sqlite3_bind_double(st, 1, a);
+      sqlite3_bind_double(st, 2, b);
+      const bool ok = sqlite3_step(st) == SQLITE_DONE;
+      sqlite3_finalize(st);
+      return ok;
+    };
+    if (!run2("DELETE FROM keyframe WHERE layer = 0 AND "
+              "name IN ('mark', 'mark_colour') AND at >= ? AND at < ?",
+              in - 1e-9, out - 1e-9) ||
+        !run2("UPDATE keyframe SET at = at + ? WHERE layer = 0 AND "
+              "name IN ('mark', 'mark_colour') AND at >= ?",
+              1e7 - gap, out - 1e-9))
+      return false;
+    if (sqlite3_exec(d.file,
+                     "UPDATE keyframe SET at = at - 1e7 WHERE layer = 0 AND "
+                     "name IN ('mark', 'mark_colour') AND at >= 5e6",
+                     nullptr, nullptr, nullptr) != SQLITE_OK)
+      return false;
+    doc_core_reload_layer(d, 0);
+    return true;
+  });
+}
+
 }  // namespace motolii

@@ -52,11 +52,11 @@ int motolii_export(Motolii* m, const char* mp4) {
     double from = 0.0, to = 0.0;
     // Only the work area is written.
     doc_work(*m->d, &from, &to);
-    const int wantedRate =
-        (int)(doc_number(*m->d, 0, "render_rate", 0, 0) > 0
-                  ? doc_number(*m->d, 0, "render_rate", 0, 0)
-                  : doc_number(*m->d, 0, "frame_rate", 0, 0));
-    const double exportRate = wantedRate > 0 ? (double)wantedRate : (double)RATE;
+    const double wantedRate =
+        doc_number(*m->d, 0, "render_rate", 0, 0) > 0
+            ? doc_number(*m->d, 0, "render_rate", 0, 0)
+            : doc_number(*m->d, 0, "frame_rate", 0, 0);
+    const double exportRate = wantedRate > 0.0 ? wantedRate : (double)RATE;
     const int frames = std::max(1, (int)std::lround((to - from) * exportRate));
     m->d->video_export.writing = true;
     m->d->video_export.written_from = from;
@@ -135,6 +135,7 @@ int motolii_export(Motolii* m, const char* mp4) {
         const bool canSmartRender =
             way.blur <= 1 && !way.alpha && !std::getenv("MOTOLII_KEEP_NONE") &&
             std::fabs(exportRate - compRate) < 1e-3 &&
+            std::fabs(exportRate - std::round(exportRate)) < 1e-4 &&
             std::fabs(from * exportRate - std::round(from * exportRate)) < 1e-4;
         if (canSmartRender) {
           const int rateInt = (int)std::lround(compRate);
@@ -202,7 +203,7 @@ int motolii_export(Motolii* m, const char* mp4) {
         };
         m->s->desk.w = 0;
         m->s->by_clock = false;
-        m->s->transparentStage = false;
+        m->s->transparentStage = way.alpha;
         m->d->isolated_group = 0;
         m->d->working_camera.asked = false;
         m->d->working_camera.on = false;

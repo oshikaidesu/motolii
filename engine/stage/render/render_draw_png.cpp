@@ -8,6 +8,7 @@
 #define STB_IMAGE_WRITE_STATIC
 #include <stb_image_write.h>
 
+#include "base/pixel_alpha.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -19,6 +20,7 @@ bool shoot(Stage& s, const char* path) {
   // This buffer belongs to the call, as in render_draw.mm.
   std::vector<uint8_t> pic((size_t)s.w * (size_t)s.h * 4);
   for (int i = 0; i < 3; ++i) draw(s, i == 2 ? &pic : nullptr);
+  unpremultiply_rgba8(pic.data(), pic.size());
   return stbi_write_png(path, s.w, s.h, 4, pic.data(), s.w * 4) != 0;
 }
 

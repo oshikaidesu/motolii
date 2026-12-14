@@ -59,7 +59,7 @@ bool doc_stay(Doc& d, int layer, const char* name, double at) {
     return doc_write_word(d, layer, name, cur.c_str());
   }
   return doc_set(d, layer, name,
-                 doc_number(d, layer, name, at, doc_usual(d, name)));
+                 doc_base_number(d, layer, name, at, doc_usual(d, name)));
 }
 
 namespace {

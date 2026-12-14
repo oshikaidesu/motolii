@@ -67,7 +67,7 @@ extension MotoliiMoment on Motolii {
       }
     }
     final keys = keyTimes(layer, name),
-        i = keys.indexWhere((k) => (k - at).abs() < .5 / rate);
+        i = keys.indexWhere((k) => (k - at).abs() <= .5001 / rate);
     if (i >= 0) {
       return ((partOf(layer, 'keyValues', name) as List<dynamic>?)?[i] as num?)
           ?.toDouble(); // [at] is on a keyframe, so use that keyframe's value.

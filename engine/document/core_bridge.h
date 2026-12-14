@@ -119,6 +119,7 @@ bool doc_erase_key(Doc& d, int layer, const char* name, double at);
 
 bool doc_write_easing(Doc& d, const char* name, const char* expression);
 
+void doc_apply_key_easing(core::Keyframe& kf, const std::string& easing);
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
                            double offset);
 bool doc_ripple_markers(Doc& d, double in, double out);

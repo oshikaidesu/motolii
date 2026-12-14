@@ -229,6 +229,11 @@ class TrackDrag extends ChangeNotifier {
   TimelineDragPhase get phase {
     if (_commit.isPending) return TimelineDragPhase.committing;
     if (_curveBend != null) return TimelineDragPhase.laneCurveBend;
+    if (_fadeDrag != null) {
+      return _fadeDrag!.isHead
+          ? TimelineDragPhase.barTrimHead
+          : TimelineDragPhase.barTrimTail;
+    }
     if (selectionBox != null) return TimelineDragPhase.marquee;
     if (_span.active) {
       return switch (_span.kind) {
@@ -249,9 +254,10 @@ class TrackDrag extends ChangeNotifier {
   /// True while a primary pointer is held on the tracks (before or during drag).
   bool get isPointerActive => _activePointer != null;
 
-  /// Whether any track drag (bar, keyframe slide/stretch, curve bend, or selection box) is active.
+  /// Whether any track drag (bar, fade, keyframe slide/stretch, curve bend, or selection box) is active.
   bool get isDragging =>
       (!_commit.isPending && _span.active) ||
+      _fadeDrag != null ||
       _curveBend != null ||
       selectionBox != null;
 

@@ -1377,7 +1377,7 @@ auto eval_held_curve(Doc& d, int layer, const char* name,
     if (const auto it = d.held.key_moves.find(layer);
         it != d.held.key_moves.end() && !it->second.empty()) {
       const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
-      const double tol = 0.49 / fps;
+      const double tol = 0.5001 / fps;
       bool any = false;
       for (const auto& mv : it->second) {
         if (!mv.property.empty() && mv.property != name) continue;
@@ -1412,7 +1412,8 @@ auto eval_held_curve(Doc& d, int layer, const char* name,
         if (is_word) shifted.word = p.word;
         shifted.loop = p.loop;
         shifted.keyframes.reserve(n);
-        for (const size_t j : idx) {
+        for (size_t pos = 0; pos < n; ++pos) {
+          const size_t j = idx[pos];
           core::Keyframe kf =
               p.keyframes.empty() ? core::Keyframe{} : p.keyframes[j];
           if (is_word) {
@@ -1422,6 +1423,12 @@ auto eval_held_curve(Doc& d, int layer, const char* name,
             kf.value = p.number;
           }
           kf.time = next_at[j];
+          // When keys cross during a reverse stretch, mirror the reversed span's
+          // easing onto the new leading key so live preview matches committed result.
+          if (pos + 1 < n && j > idx[pos + 1] && !p.keyframes.empty()) {
+            doc_apply_key_easing(
+                kf, interp_reverse_easing(doc_core_easing_word(p, idx[pos + 1])));
+          }
           shifted.keyframes.push_back(std::move(kf));
         }
         return eval_fn(shifted, stepped);
@@ -1608,16 +1615,66 @@ bool doc_has_signals(Doc& d, int layer) {
   return doc_layer_pipes_entry(d, layer).has_active;
 }
 
+double eval_held_target(Doc& d, int layer, const core::Property* p, double at,
+                        double otherwise) {
+  if (!p || !p->hasNumeric) return otherwise;
+  const size_t n = p->key_count();
+  const double stepped = doc_stepped_count(d, layer, n, at);
+  const bool shifted = d.held.bar_from_start.count(layer) != 0 &&
+                       std::fabs(d.held.bar_shift) > 1e-12;
+  const auto mvIt = d.held.key_moves.find(layer);
+  const bool hasMoves =
+      mvIt != d.held.key_moves.end() &&
+      std::any_of(mvIt->second.begin(), mvIt->second.end(), [](const auto& m) {
+        return m.property.empty() || m.property == "target";
+      });
+  if (!shifted && !hasMoves) return eval_step_held_int(*p, stepped);
+  std::vector<std::pair<double, double>> kvs;
+  kvs.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    double t = p->key_time(i);
+    if (shifted) t = std::max(0.0, t + d.held.bar_shift);
+    kvs.emplace_back(t, p->key_value(i));
+  }
+  if (hasMoves) {
+    for (const auto& m : mvIt->second) {
+      if (!m.property.empty() && m.property != "target") continue;
+      for (auto& kv : kvs) {
+        if (std::fabs(kv.first - m.from) <= 1e-4) {
+          kv.first = std::max(0.0, m.to);
+          break;
+        }
+      }
+    }
+  }
+  std::stable_sort(
+      kvs.begin(), kvs.end(),
+      [](const auto& a, const auto& b) { return a.first < b.first; });
+  double held = kvs.front().second;
+  for (const auto& kv : kvs) {
+    if (kv.first > stepped + 1e-9) break;
+    held = kv.second;
+  }
+  return (double)std::llround(held);
+}
+
+double doc_base_number(Doc& d, int layer, const char* name, double at,
+                       double otherwise) {
+  if (layer < 0 || !name || !*name) return otherwise;
+  if (double barVal = 0.0; lookup_held_bar_num(d, layer, name, barVal))
+    return barVal;
+  if (const double* tried = held_tried(d, layer, name)) return *tried;
+  const core::Property* p = doc_prop_of(d, layer, name);
+  if (!std::strcmp(name, "target"))
+    return eval_held_target(d, layer, p, at, otherwise);
+  return doc_eval_held_prop(d, layer, name, p, at, otherwise);
+}
+
 bool doc_signal_base(Doc& d, int layer, const char* name, double at,
                      double otherwise, double* base_out) {
   if (!base_out || layer < 0 || !name || !*name) return false;
   if (!has_active_num_pipe(doc_pipes_ref(d, layer, name))) return false;
-  if (const double* tried = held_tried(d, layer, name)) {
-    *base_out = *tried;
-    return true;
-  }
-  *base_out = doc_eval_held_prop(d, layer, name, doc_prop_of(d, layer, name),
-                                 at, otherwise);
+  *base_out = doc_base_number(d, layer, name, at, otherwise);
   return true;
 }
 
@@ -1633,22 +1690,16 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     s.a_num = s.b_num = barVal;
     return s;
   }
+  const core::Layer* coreLayer = nullptr;
   if (const std::string* said = held_said(d, layer, name)) {
     s.is_word = true;
     s.a_word = s.b_word = *said;
-    if (const auto pipes = doc_pipes_ref(d, layer, name))
-      apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
-    return s;
-  }
-  if (const double* tried = held_tried(d, layer, name)) {
+  } else if (const double* tried = held_tried(d, layer, name)) {
     s.a_num = s.b_num = *tried;
-    if (const auto pipes = doc_pipes_ref(d, layer, name))
-      apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
-    return s;
+  } else {
+    const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
+    s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
   }
-  const core::Layer* coreLayer = nullptr;
-  const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
-  s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
   if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
     apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
   // Delegate to ancestor group's published slot when exposed and overridden.
@@ -1915,58 +1966,20 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   const auto record = [&](double v) { return record_dep(d, layer, name, v); };
   if (double barVal = 0.0; lookup_held_bar_num(d, layer, name, barVal))
     return record(barVal);
+  double val = otherwise;
   if (const double* tried = held_tried(d, layer, name)) {
-    double v = *tried;
+    val = *tried;
     if (const auto pipes = doc_pipes_ref(d, layer, name))
-      v = apply_pipes_num(d, layer, name, *pipes, ctx, v);
-    return record(v);
+      val = apply_pipes_num(d, layer, name, *pipes, ctx, val);
+  } else {
+    const core::Layer* coreLayer = nullptr;
+    const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
+    if (name && !std::strcmp(name, "target"))
+      return record(eval_held_target(d, layer, p, at, otherwise));
+    val = doc_eval_held_prop(d, layer, name, p, at, otherwise);
+    if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
+      val = apply_pipes_num(d, layer, name, *pipes, ctx, val);
   }
-  const core::Layer* coreLayer = nullptr;
-  const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
-  if (name && !std::strcmp(name, "target")) {
-    if (!p || !p->hasNumeric) return record(otherwise);
-    const size_t n = p->key_count();
-    const double stepped = doc_stepped_count(d, layer, n, at);
-    const bool shifted = d.held.bar_from_start.count(layer) != 0 &&
-                         std::fabs(d.held.bar_shift) > 1e-12;
-    const auto mvIt = d.held.key_moves.find(layer);
-    const bool hasMoves =
-        mvIt != d.held.key_moves.end() &&
-        std::any_of(mvIt->second.begin(), mvIt->second.end(), [](const auto& m) {
-          return m.property.empty() || m.property == "target";
-        });
-    if (!shifted && !hasMoves) return record(eval_step_held_int(*p, stepped));
-    std::vector<std::pair<double, double>> kvs;
-    kvs.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-      double t = p->key_time(i);
-      if (shifted) t = std::max(0.0, t + d.held.bar_shift);
-      kvs.emplace_back(t, p->key_value(i));
-    }
-    if (hasMoves) {
-      for (const auto& m : mvIt->second) {
-        if (!m.property.empty() && m.property != "target") continue;
-        for (auto& kv : kvs) {
-          if (std::fabs(kv.first - m.from) <= 1e-4) {
-            kv.first = std::max(0.0, m.to);
-            break;
-          }
-        }
-      }
-    }
-    std::stable_sort(
-        kvs.begin(), kvs.end(),
-        [](const auto& a, const auto& b) { return a.first < b.first; });
-    double held = kvs.front().second;
-    for (const auto& kv : kvs) {
-      if (kv.first > stepped + 1e-9) break;
-      held = kv.second;
-    }
-    return record((double)std::llround(held));
-  }
-  double val = doc_eval_held_prop(d, layer, name, p, at, otherwise);
-  if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
-    val = apply_pipes_num(d, layer, name, *pipes, ctx, val);
   // Let an ancestor group's published control drive this child before Each-group modulation.
   static thread_local bool in_exposed_num = false;
   if (!in_exposed_num && layer > 0 && name && *name &&
@@ -2157,52 +2170,6 @@ bool doc_needs_match_for(Doc& d, int layer, const std::string& name) {
   if (d.on_stage.shown.find(layer) == d.on_stage.shown.end()) return true;
   for (const auto& [id, shown] : d.on_stage.shown)
     if (shown.deps.touches(id, layer, name)) return true;
-  return false;
-}
-
-std::vector<DocExposedSlot> doc_exposed_slots(Doc& d, int group) {
-  std::vector<DocExposedSlot> out;
-  if (group <= 0) return out;
-  const std::string& raw = doc_word_ref(d, group, "exposed");
-  if (raw.empty()) return out;
-  std::istringstream lines(raw);
-  for (std::string line; std::getline(lines, line);) {
-    std::istringstream in(line);
-    DocExposedSlot s;
-    if (!(in >> s.slot_key >> s.child_layer >> s.child_prop)) continue;
-    if (s.slot_key.rfind("pub_", 0) != 0 || s.child_layer <= 0 ||
-        s.child_layer == group || s.child_prop.empty())
-      continue;
-    std::getline(in, s.label);
-    s.label = trim_ascii(s.label);
-    if (s.label.empty()) s.label = s.child_prop;
-    out.push_back(std::move(s));
-  }
-  return out;
-}
-
-bool doc_exposed_source(Doc& d, int child, const char* prop, int* out_group,
-                        std::string* out_slot_key) {
-  if (child <= 0 || !prop || !*prop) return false;
-  doc_core_refresh(d);
-  int cur = child;
-  for (int depth = 0; depth < 16; ++depth) {
-    const core::Layer* cl = d.core.committed_layer(cur);
-    if (!cl) break;
-    const auto pit = cl->properties.find(std::string_view("parent"));
-    if (pit == cl->properties.end() || !pit->second.hasNumeric) break;
-    const int p = (int)std::lround(pit->second.key_value(0));
-    if (p <= 0 || p == cur || p == child) break;
-    cur = p;
-    if (doc_word_ref(d, p, "exposed").empty()) continue;
-    for (const DocExposedSlot& slot : doc_exposed_slots(d, p)) {
-      if (slot.child_layer == child && slot.child_prop == prop) {
-        if (out_group) *out_group = p;
-        if (out_slot_key) *out_slot_key = slot.slot_key;
-        return true;
-      }
-    }
-  }
   return false;
 }
 

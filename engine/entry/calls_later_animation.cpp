@@ -13,10 +13,12 @@
 #include <vector>
 
 #include "document/cards.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
 #include "document/edit/paths.h"
 #include "document/edit/time_edit.h"
@@ -196,35 +198,73 @@ void each_tab_row(const std::string& text, Fn&& fn) {
   }
 }
 
+std::string unescape_tab_word(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\\' && i + 1 < s.size()) {
+      const char n = s[++i];
+      out.push_back(n == 't' ? '\t' : n == 'n' ? '\n' : n == 'r' ? '\r' : n);
+    } else {
+      out.push_back(s[i]);
+    }
+  }
+  return out;
+}
+
 // word: "layer\tprop\tfrom\tto\tvalue\teasing\n..." per line.
 int handle_slide_keys(LaterContext& ctx) {
   Doc& d = doc(ctx.m);
-  std::vector<std::tuple<int, std::string, double, double, double, std::string>>
-      entries;
+  struct Entry {
+    int layer;
+    std::string prop, easing, word;
+    double from, to, val;
+    bool isWord;
+  };
+  std::vector<Entry> entries;
   each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
     double from = 0, to = 0, val = 0;
     if (c.size() >= 5 && parse_num(c[0], t) && parse_num(c[2], from) &&
-        parse_num(c[3], to) && parse_num(c[4], val))
-      entries.emplace_back(t, c[1], from, to, val, c.size() >= 6 ? c[5] : "");
+        parse_num(c[3], to) && parse_num(c[4], val)) {
+      const bool isWord = doc_is_word_prop(d, t, c[1].c_str());
+      std::string w;
+      if (isWord) {
+        double exact = from;
+        doc_resolve_key_at(d, t, c[1].c_str(), from, &exact);
+        w = doc_word_at(d, t, c[1].c_str(), exact);
+      }
+      entries.push_back({t, c[1], c.size() >= 6 ? c[5] : "", w, from, to, val,
+                         isWord});
+    }
   });
   std::vector<bool> removed(entries.size(), false);
   for (size_t i = 0; i < entries.size(); ++i)
-    removed[i] =
-        doc_unkey(d, std::get<0>(entries[i]), std::get<1>(entries[i]).c_str(),
-                  std::get<2>(entries[i]));
+    removed[i] = doc_unkey(d, entries[i].layer, entries[i].prop.c_str(),
+                           entries[i].from);
   std::map<std::pair<int, std::string>, std::vector<double>> placed;
   for (size_t i = 0; i < entries.size(); ++i) {
     if (!removed[i]) continue;
-    const auto& [t, prop, from, to, val, easing] = entries[i];
-    auto& used = placed[{t, prop}];
-    double target = to;
+    const Entry& e = entries[i];
+    auto& used = placed[{e.layer, e.prop}];
+    double target = std::clamp(e.to, 0.0, 1e6);
     while (std::any_of(used.begin(), used.end(),
                        [&](double u) { return std::fabs(u - target) < 1e-6; }))
       target += 1e-4;
     used.push_back(target);
-    doc_key(d, t, prop.c_str(), target, val);
-    if (!easing.empty()) doc_easing(d, t, prop.c_str(), target, easing.c_str());
+    const char* ease = e.easing.empty() ? "Linear" : e.easing.c_str();
+    const bool replaceStayed = doc_keys(d, e.layer, e.prop.c_str()) == 0;
+    // Write exact target timestamps so collision offsets are never snapped back onto an earlier key.
+    if (e.isWord) {
+      if (doc_knows(d, e.layer, e.prop.c_str(), nullptr, e.word.c_str(), false))
+        doc_write_word_key(d, e.layer, e.prop.c_str(), target, e.word.c_str(),
+                           ease, replaceStayed);
+    } else {
+      double v = e.val;
+      if (doc_knows(d, e.layer, e.prop.c_str(), &v, nullptr, true))
+        doc_write_key(d, e.layer, e.prop.c_str(), target, v, ease,
+                      replaceStayed);
+    }
   }
   return 1;
 }
@@ -241,19 +281,52 @@ int handle_unkey_batch(LaterContext& ctx) {
   return 1;
 }
 
-// word: "layer\tprop\tat\tvalue[\teasing]\n..." per line.
+// word: "layer\tprop\tat\tvalue[\teasing[\tsrcLayer:srcAt]]\n..." per line.
 int handle_paste_keys(LaterContext& ctx) {
   Doc& d = doc(ctx.m);
+  struct PasteEntry {
+    int layer;
+    std::string prop, word, easing;
+    double at, val;
+    bool isWord;
+  };
+  // Pass 1: resolve all source word values before any writes so overlapping
+  // timestamps (e.g. Alt-drag duplicate) never read back overwritten values.
+  std::vector<PasteEntry> entries;
   each_tab_row(ctx.word, [&](const auto& c) {
     int t = 0;
     double at = 0, val = 0;
-    if (c.size() >= 4 && parse_num(c[0], t) && parse_num(c[2], at) &&
-        parse_num(c[3], val)) {
-      doc_key(d, t, c[1].c_str(), at, val);
-      if (c.size() >= 5 && !c[4].empty())
-        doc_easing(d, t, c[1].c_str(), at, c[4].c_str());
+    if (c.size() < 4 || !parse_num(c[0], t) || !parse_num(c[2], at)) return;
+    const std::string easing = c.size() >= 5 ? c[4] : "";
+    if (doc_is_word_prop(d, t, c[1].c_str())) {
+      std::string w = unescape_tab_word(c[3]);
+      if (c.size() >= 6) {
+        const size_t sep = c[5].find(':');
+        int srcL = 0;
+        double srcT = 0;
+        double exact = 0;
+        if (sep != std::string::npos &&
+            parse_num(c[5].substr(0, sep), srcL) &&
+            parse_num(c[5].substr(sep + 1), srcT) && doc_knows(d, srcL) &&
+            doc_resolve_key_at(d, srcL, c[1].c_str(), srcT, &exact)) {
+          w = doc_word_at(d, srcL, c[1].c_str(), exact);
+        }
+      }
+      entries.push_back({t, c[1], std::move(w), easing, at, 0.0, true});
+    } else if (parse_num(c[3], val)) {
+      entries.push_back({t, c[1], "", easing, at, val, false});
     }
   });
+  // Pass 2: apply writes and explicitly set easing (clearing stale easing on Linear).
+  for (const PasteEntry& e : entries) {
+    if (e.isWord) {
+      if (doc_key_word(d, e.layer, e.prop.c_str(), e.at, e.word.c_str(),
+                       e.easing.c_str()))
+        doc_easing(d, e.layer, e.prop.c_str(), e.at, e.easing.c_str());
+    } else if (doc_key(d, e.layer, e.prop.c_str(), e.at, e.val)) {
+      doc_easing(d, e.layer, e.prop.c_str(), e.at, e.easing.c_str());
+    }
+  }
   return 1;
 }
 

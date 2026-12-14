@@ -435,7 +435,7 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
   }
   if (const auto kit = held.key_moves.find(lid);
       kit != held.key_moves.end() && !kit->second.empty()) {
-    const double tol = 0.49 / std::max(1.0, fps);
+    const double tol = 0.5001 / std::max(1.0, fps);
     std::vector<double> next_at;
     for (auto& [pname, prop] : props) {
       const size_t n = prop.key_count();
@@ -1098,6 +1098,15 @@ bool doc_write_easing(Doc& d, const char* name, const char* expression) {
   });
 }
 
+void doc_apply_key_easing(core::Keyframe& kf, const std::string& easing) {
+  const core::Keyframe parsed = make_core_keyframe(kf.time, kf.value, easing);
+  kf.easing = parsed.easing;
+  kf.transition = parsed.transition;
+  kf.interpKind = parsed.interpKind;
+  kf.interpParams = parsed.interpParams;
+  kf.ownEasing = parsed.ownEasing;
+}
+
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
                            double offset) {
   if (scale == 1.0 && offset == 0.0) return true;
@@ -1107,10 +1116,22 @@ bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
           std::vector<std::string> out;
           for (auto& [pname, p] : props) {
             if (!p.is_keyed()) continue;
+            if (scale < 0.0 && p.keyframes.size() >= 2) {
+              // Each segment easing belongs to its leading key; mirroring shifts
+              // it to the new leading key and flips Bezier handles.
+              std::vector<std::string> origE(p.keyframes.size());
+              for (size_t i = 0; i < p.keyframes.size(); ++i)
+                origE[i] = doc_core_easing_word(p, i);
+              for (size_t i = 0; i < p.keyframes.size(); ++i) {
+                const std::string rev =
+                    i > 0 ? interp_reverse_easing(origE[i - 1]) : "";
+                core::Keyframe& kf = p.keyframes[i];
+                kf = kf.isWord ? make_core_word_keyframe(kf.time, kf.word, rev)
+                               : make_core_keyframe(kf.time, kf.value, rev);
+              }
+            }
             for (core::Keyframe& kf : p.keyframes)
               kf.time = std::max(0.0, pivot + (kf.time - pivot) * scale + offset);
-            // Keep the latest-original key on timestamp collisions after clamping
-            // to 0.0 so SQLite PRIMARY KEY (layer, name, at) never conflicts.
             std::stable_sort(p.keyframes.begin(), p.keyframes.end(),
                              key_time_less);
             std::vector<core::Keyframe> dedup;
@@ -1133,35 +1154,6 @@ bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
       if (!flush_property_to_sqlite(d.file, layer, pname,
                                     find_layer_prop(d.core, layer, pname)))
         return false;
-    return true;
-  });
-}
-
-// Stage markers (`mark`) store per-timestamp text on layer 0 outside
-// core::Property's single-word model, so ripple updates SQLite and reloads 0.
-bool doc_ripple_markers(Doc& d, double in, double out) {
-  const double gap = out - in;
-  return doc_mutate_core(d, [&] {
-    auto run2 = [&](const char* sql, double a, double b) {
-      StmtGuard st;
-      if (!st.prepare(d.file, sql)) return false;
-      sqlite3_bind_double(st.st, 1, a);
-      sqlite3_bind_double(st.st, 2, b);
-      return st.step_done();
-    };
-    if (!run2("DELETE FROM keyframe WHERE layer = 0 AND "
-              "name IN ('mark', 'mark_colour') AND at >= ? AND at < ?",
-              in - 1e-9, out - 1e-9) ||
-        !run2("UPDATE keyframe SET at = at + ? WHERE layer = 0 AND "
-              "name IN ('mark', 'mark_colour') AND at >= ?",
-              1e7 - gap, out - 1e-9))
-      return false;
-    if (sqlite3_exec(d.file,
-                     "UPDATE keyframe SET at = at - 1e7 WHERE layer = 0 AND "
-                     "name IN ('mark', 'mark_colour') AND at >= 5e6",
-                     nullptr, nullptr, nullptr) != SQLITE_OK)
-      return false;
-    doc_core_reload_layer(d, 0);
     return true;
   });
 }

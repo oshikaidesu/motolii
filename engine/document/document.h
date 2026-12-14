@@ -97,6 +97,8 @@ struct Doc {
   DocCamera camera;
   // The layer being dragged (edit/hold.h).
   DocHeld held;
+  // First-vertex outgoing handle for pen paths (used when segment 1 is added).
+  struct { int layer = 0; double ox = 0, oy = 0; bool has = false; } pen_out;
   // Auto-tracks properties read during build_layer (evaluate/evaluate.h).
   DocBuildTrack build_track;
   // Unified in-memory core state and reactive dependency graph (engine/core/).

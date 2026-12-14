@@ -38,7 +38,8 @@ class NumberFieldState extends State<NumberField> {
       _focus = false,
       _drag = false,
       _moved = false,
-      _cancelled = false;
+      _cancelled = false,
+      _startedNull = false;
   Offset _down = Offset.zero;
   double _start = 0, _acc = 0, _sum = 0, _w = 0;
   DateTime? _lastUp;
@@ -89,12 +90,17 @@ class NumberFieldState extends State<NumberField> {
 
   // Esc during a drag restores the starting value and ignores the rest of the drag. A pointer cancel does the same.
   void _abort() {
-    widget.value() == null
-        ? widget.onBy?.call(-_sum)
-        : widget.onChange?.call(_start);
+    final oldSum = _sum;
+    final wasMoved = _moved;
     _cancelled = true;
     _sum = 0;
-    if (_moved) widget.onDrop?.call();
+    _moved = false;
+    if (widget.onCancel != null) {
+      if (wasMoved) widget.onCancel!();
+    } else {
+      _startedNull ? widget.onBy?.call(-oldSum) : widget.onChange?.call(_start);
+      if (wasMoved) widget.onDrop?.call();
+    }
     setState(() => _drag = false);
   }
 
@@ -112,7 +118,9 @@ class NumberFieldState extends State<NumberField> {
     _moved = false;
     _cancelled = false;
     _sum = 0;
-    _start = widget.value() ?? 0;
+    final cur = widget.value();
+    _startedNull = cur == null;
+    _start = cur ?? 0;
     _acc = _start;
     _drag = true;
   }
@@ -132,7 +140,7 @@ class NumberFieldState extends State<NumberField> {
       setState(() => _moved = true);
     }
     final d = e.delta.dx * widget.perPx! * dragRate();
-    if (widget.value() == null) {
+    if (_startedNull || widget.value() == null) {
       _sum += d;
       widget.onBy?.call(d);
     } else {

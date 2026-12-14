@@ -217,6 +217,7 @@ class RulerMarks extends ChangeNotifier {
         final d = p - _downPos!;
         if (d.dy.abs() > d.dx.abs() * 1.15) {
           _rulerZooming = true;
+          _timeSelecting = false;
           _zoomStartY = _downPos!.dy;
           _zoomStartLevel = _viewport.zoom;
           _zoomAnchorFrame = _viewport.view
@@ -450,6 +451,7 @@ class RulerMarks extends ChangeNotifier {
   void end() {
     if (_rulerZooming) {
       _rulerZooming = false;
+      _timeSelecting = false;
       _syncCursor();
       return;
     }

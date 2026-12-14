@@ -420,16 +420,10 @@ bool doc_let_go(Doc& d, bool keep) {
           (name == "start" || name == "duration" || name == "begin" ||
            name == "element_length"))
         continue;
-      const std::string base = doc_prop_base(name);
-      bool moves = false;
-      for (const DocValue& one : doc_values)
-        moves = moves || (one.moves && base == one.name);
-      // Names starting with js_ (including "<id>:js_...") are script/effect
-      // parameters; animatable ones take keyframes via doc_put.
-      if (!moves && base.rfind("js_", 0) == 0)
-        for (const DocScript* sc : doc_scripts_on(d, lid))
-          for (const DocValue& one : sc->values)
-            moves = moves || (one.moves && base == one.name);
+      const std::string savedErr = d.error;
+      const bool moves =
+          doc_knows(d, lid, name.c_str(), nullptr, nullptr, /*key=*/true);
+      d.error = savedErr;
       if (!(moves ? doc_put(d, lid, name.c_str(), at, is)
                   : doc_set(d, lid, name.c_str(), is)))
         return false;
@@ -475,10 +469,23 @@ bool doc_sequence(Doc& d, double overlap, double rate) {
   double at = frame(doc_number(d, order[0], "start", 0, 0));
   doc_act(d);
   bool ok = true;
+  auto shift_with_children = [&](int t, double to) {
+    const double was = doc_number(d, t, "start", 0, 0), delta = to - was;
+    if (std::fabs(delta) <= 1e-9) return true;
+    bool sOk = doc_set(d, t, "start", to) && doc_keys_by(d, t, delta);
+    for (const int child : doc_under(d, t)) {
+      if (!sOk) break;
+      if (doc_effectively_locked(d, child)) continue;
+      const double cw = doc_number(d, child, "start", 0, 0);
+      const double nextStart = std::max(0.0, cw + delta);
+      sOk = doc_set(d, child, "start", nextStart) &&
+            doc_keys_by(d, child, nextStart - cw);
+    }
+    return sOk;
+  };
   for (const int t : order) {
-    const double was = doc_number(d, t, "start", 0, 0), lasts = doc_lasts(d, t);
-    if (std::fabs(at - was) > 1e-9)
-      ok = ok && doc_set(d, t, "start", at) && doc_keys_by(d, t, at - was);
+    const double lasts = doc_lasts(d, t);
+    ok = ok && shift_with_children(t, at);
     at = std::max(at, frame(at + lasts - overlap));
   }
   if (!ok) d.act.ok = false;
@@ -569,8 +576,17 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
       break;
     }
     to = std::max(0.0, to);
-    if (std::fabs(to - was) > 1e-9)
-      ok = doc_set(d, t, "start", to) && doc_keys_by(d, t, to - was);
+    if (const double delta = to - was; std::fabs(delta) > 1e-9) {
+      ok = doc_set(d, t, "start", to) && doc_keys_by(d, t, delta);
+      for (const int child : doc_under(d, t)) {
+        if (!ok) break;
+        if (doc_effectively_locked(d, child)) continue;
+        const double cw = doc_number(d, child, "start", 0, 0);
+        const double nextStart = std::max(0.0, cw + delta);
+        ok = doc_set(d, child, "start", nextStart) &&
+             doc_keys_by(d, child, nextStart - cw);
+      }
+    }
   }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
@@ -591,14 +607,16 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
   const double at = hold == "start" ? start
                     : hold == "end" ? start + lasts
                                     : std::clamp(now, start, start + lasts);
-  const double newStart = std::max(0.0, at + (start - at) * f);
+  const double rawStart = at + (start - at) * f;
+  const double newStart = std::max(0.0, rawStart);
+  const double clampShift = newStart - rawStart;
   const double newLasts = std::max(core::kMinLayerDuration, lasts * f);
   const bool flipped = (oldSpeed < 0.0) != (speed < 0.0);
   doc_act(d);
   bool ok = doc_set(d, layer, "speed", speed) &&
             doc_set(d, layer, "start", newStart) &&
             doc_set(d, layer, "duration", newLasts) &&
-            doc_retime_layer_keys(d, layer, at, f, 0.0);
+            doc_retime_layer_keys(d, layer, at, f, clampShift);
   if (ok && flipped) {
     // Reversing playback direction mirrors keyframes across the clip span.
     ok = doc_retime_layer_keys(d, layer, newStart + 0.5 * newLasts, -1.0, 0.0);

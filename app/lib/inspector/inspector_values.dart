@@ -77,10 +77,26 @@ class InspectorValues extends ChangeNotifier {
 
   double? get(String id) => numbers[id];
 
+  final Set<String> _forcedNumbers = {};
+  final Set<String> _forcedStrings = {};
+
+  /// True when a Mixed numeric field was explicitly edited (even to the lead's value).
+  bool isForcedNumber(String id) => _forcedNumbers.contains(id);
+
+  /// True when a Mixed string field was explicitly edited (even to the lead's value).
+  bool isForcedString(String id) => _forcedStrings.contains(id);
+
+  /// Clears explicit Mixed-edit markers after [InspectorSync] settles them.
+  void clearForced({bool numbers = false, bool strings = false}) {
+    if (numbers) _forcedNumbers.clear();
+    if (strings) _forcedStrings.clear();
+  }
+
   /// A typed, dragged or reset value: notifies both the field's watcher (when changed) and listeners.
   void set(String id, double x) {
     final changed = numbers[id] != x;
     numbers[id] = x;
+    if (layer.mixed.contains(id)) _forcedNumbers.add(id);
     if (changed) _watched[id]?.value++;
     notifyListeners();
   }
@@ -94,17 +110,24 @@ class InspectorValues extends ChangeNotifier {
   }
 
   Map<String, double>? _gesture;
+  Map<String, String>? _gestureStrings;
 
   /// Whether a drag is in progress, between [beginGesture] and [endGesture]. The values shown are not final yet.
   bool get inGesture => _gesture != null;
 
+  /// Starting value of [id] when the current drag began, or null outside a gesture.
+  double? gestureStart(String id) => _gesture?[id];
+
   void beginGesture() {
-    _gesture ??= Map.of(numbers);
+    if (_gesture != null) return;
+    _gesture = Map.of(numbers);
+    _gestureStrings = Map.of(strings);
   }
 
   void endGesture() {
     final before = _gesture;
     _gesture = null;
+    _gestureStrings = null;
     // The drag ended. Listeners are notified, but the inspector does not rebuild: the field being dragged already shows its value.
     // Only the rows of changed values are notified, and the caller then reads the document back.
     ending = true;
@@ -112,6 +135,50 @@ class InspectorValues extends ChangeNotifier {
     ending = false;
     for (final e in numbers.entries) {
       if (before?[e.key] != e.value) _watched[e.key]?.value++;
+    }
+  }
+
+  /// Restores all values captured at [beginGesture] and ends the drag without committing.
+  void cancelGesture() {
+    final before = _gesture;
+    final beforeStr = _gestureStrings;
+    if (before == null) return;
+    _gesture = null;
+    _gestureStrings = null;
+    _forcedNumbers.clear();
+    _forcedStrings.clear();
+    final touched = <String>{};
+    for (final k in numbers.keys.toList()) {
+      if (!before.containsKey(k)) {
+        numbers.remove(k);
+        touched.add(k);
+      }
+    }
+    for (final e in before.entries) {
+      if (numbers[e.key] != e.value) {
+        numbers[e.key] = e.value;
+        touched.add(e.key);
+      }
+    }
+    if (beforeStr != null) {
+      for (final k in strings.keys.toList()) {
+        if (!beforeStr.containsKey(k)) {
+          strings.remove(k);
+          touched.add(k);
+        }
+      }
+      for (final e in beforeStr.entries) {
+        if (strings[e.key] != e.value) {
+          strings[e.key] = e.value;
+          touched.add(e.key);
+        }
+      }
+    }
+    ending = true;
+    notifyListeners();
+    ending = false;
+    for (final k in touched) {
+      _watched[k]?.value++;
     }
   }
 
@@ -151,6 +218,7 @@ class InspectorValues extends ChangeNotifier {
   /// preview, the other picked fields) while the drag goes on.
   void setMany(Map<String, double> xs) {
     for (final e in xs.entries) {
+      if (layer.mixed.contains(e.key)) _forcedNumbers.add(e.key);
       if (numbers[e.key] == e.value) continue;
       numbers[e.key] = e.value;
       _watched[e.key]?.value++;
@@ -165,6 +233,7 @@ class InspectorValues extends ChangeNotifier {
       final dv = numberDefaults[i] ?? 0;
       final changed = numbers[i] != dv;
       numbers[i] = dv;
+      if (layer.mixed.contains(i)) _forcedNumbers.add(i);
       if (changed) _watched[i]?.value++;
       final p = propOf(i);
       if (animateAll || (keys[p] ?? KeyframeState.off) != KeyframeState.off) {
@@ -202,6 +271,7 @@ class InspectorValues extends ChangeNotifier {
   void str(String id, String x) {
     final changed = strings[id] != x;
     strings[id] = x;
+    if (layer.mixed.contains(id)) _forcedStrings.add(id);
     if (changed) _watched[id]?.value++;
     notifyListeners();
   }

@@ -19,11 +19,13 @@
 #include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/elements.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/paths.h"
 #include "document/edit/presets.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/camera.h"
@@ -1366,6 +1368,122 @@ TEST(TimelineInvariants, GroupClipToBelowAndGroupAsMatteSource) {
   close_stage(stage);
   std::error_code ec;
   std::filesystem::current_path(prevCwd, ec);
+}
+
+TEST(TimelineInvariants, AuditPolice_HalfFrameStretchReverseAndGroupAlign) {
+  MessyCompDoc mc;
+  Doc& d = *mc.d;
+  ASSERT_TRUE(doc_set(d, 0, "frame_rate", 30.0));
+  const int l = doc_add(d, "shape", "rect");
+  ASSERT_GT(l, 0);
+
+  // 1. Half-frame boundary (0.5 / 30s) must resolve onto the existing key without zombie duplicates.
+  const double halfFrame = 0.5 / 30.0;
+  ASSERT_TRUE(doc_key(d, l, "x", 1.0, 0.1));
+  ASSERT_TRUE(doc_key(d, l, "x", 1.0 + halfFrame, 0.5));
+  EXPECT_EQ(doc_keys_of(d, l, "x").at.size(), 1u);
+  EXPECT_NEAR(doc_number(d, l, "x", 1.0, 0.0), 0.5, 1e-6);
+
+  // 2. doc_time_stretch 0-clamp keeps keyframes shifted into [0, newEnd] instead of negative drift.
+  ASSERT_TRUE(doc_set(d, l, "start", 1.0));
+  ASSERT_TRUE(doc_set(d, l, "duration", 2.0));
+  ASSERT_TRUE(doc_unkey(d, l, "x", 1.0));
+  ASSERT_TRUE(doc_key(d, l, "x", 1.0, 0.0));
+  ASSERT_TRUE(doc_key(d, l, "x", 2.0, 1.0));
+  ASSERT_TRUE(doc_time_stretch(d, l, 0.5, "end", 3.0)) << d.error;
+  EXPECT_NEAR(doc_number(d, l, "start", 0.0, 0.0), 0.0, 1e-6);
+  const auto clampedKeys = doc_keys_of(d, l, "x");
+  ASSERT_EQ(clampedKeys.at.size(), 2u);
+  EXPECT_GE(clampedKeys.at[0], -1e-6);
+  EXPECT_NEAR(clampedKeys.at[0], 0.0, 1e-6);
+  EXPECT_NEAR(clampedKeys.at[1], 2.0, 1e-6);
+
+  // 3. Negative-speed stretch reverses keyframes and mirrors segment Bezier easing onto the new leading key.
+  const int rev = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_set(d, rev, "start", 0.0));
+  ASSERT_TRUE(doc_set(d, rev, "duration", 2.0));
+  ASSERT_TRUE(doc_key(d, rev, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, rev, "x", 2.0, 1.0));
+  ASSERT_TRUE(doc_easing(d, rev, "x", 0.0, "bezier 0.2 0.8 0.4 0.9"));
+  ASSERT_TRUE(doc_time_stretch(d, rev, -1.0, "start", 0.0)) << d.error;
+  const auto rk = doc_keys_of(d, rev, "x");
+  ASSERT_EQ(rk.at.size(), 2u);
+  EXPECT_NEAR(rk.value[0], 1.0, 1e-6);
+  EXPECT_NEAR(rk.value[1], 0.0, 1e-6);
+  // Mirrored cubic-bezier(1-x2, 1-y2, 1-x1, 1-y1) = (0.6, 0.1, 0.8, 0.2) on leading key 0.
+  EXPECT_EQ(rk.interp[0].kind, Interp::Bezier);
+  EXPECT_NEAR(rk.interp[0].p[0], 0.6, 1e-3);
+  EXPECT_NEAR(rk.interp[0].p[1], 0.1, 1e-3);
+  EXPECT_NEAR(rk.interp[0].p[2], 0.8, 1e-3);
+  EXPECT_NEAR(rk.interp[0].p[3], 0.2, 1e-3);
+
+  // 4. doc_time_align on a Group shifts unlocked children and skips locked children without rolling back.
+  const int grp = doc_add(d, "shape", "null");
+  const int child = doc_add(d, "shape", "rect");
+  const int lockedChild = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_set(d, grp, "start", 0.0));
+  ASSERT_TRUE(doc_set(d, grp, "duration", 2.0));
+  ASSERT_TRUE(doc_set(d, child, "start", 0.5));
+  ASSERT_TRUE(doc_set(d, child, "duration", 1.0));
+  ASSERT_TRUE(doc_set(d, lockedChild, "start", 0.5));
+  ASSERT_TRUE(doc_set(d, lockedChild, "duration", 1.0));
+  ASSERT_TRUE(doc_parent(d, child, grp));
+  ASSERT_TRUE(doc_parent(d, lockedChild, grp));
+  ASSERT_TRUE(doc_set(d, lockedChild, "lock", 1.0));
+  ASSERT_TRUE(doc_time_align(d, {grp}, "playhead", 3.0)) << d.error;
+  EXPECT_NEAR(doc_number(d, grp, "start", 0.0, 0.0), 3.0, 1e-6);
+  EXPECT_NEAR(doc_number(d, child, "start", 0.0, 0.0), 3.5, 1e-6);
+  EXPECT_NEAR(doc_number(d, lockedChild, "start", 0.0, 0.0), 0.5, 1e-6);
+}
+
+TEST(TimelineInvariants, AuditPolice_SignalsBaseLetGoAndLiveHoldParity) {
+  MessyCompDoc mc;
+  Doc& d = *mc.d;
+  const int grp = doc_add(d, "shape", "null");
+  const int child = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_parent(d, child, grp));
+
+  // 1. doc_let_go preserves keyframes on _mod_* and pub_* properties.
+  const std::string exposed = "pub_x " + std::to_string(child) + " x X";
+  ASSERT_TRUE(doc_say(d, grp, "exposed", exposed.c_str()));
+  ASSERT_TRUE(doc_key(d, grp, "pub_x", 0.0, 0.1));
+  ASSERT_TRUE(doc_key(d, grp, "pub_x", 1.0, 0.9));
+  ASSERT_TRUE(doc_key(d, grp, "x_mod_amount", 0.0, 0.2));
+  ASSERT_TRUE(doc_key(d, grp, "x_mod_amount", 1.0, 0.8));
+  ASSERT_TRUE(doc_hold(d, grp));
+  ASSERT_TRUE(doc_carry(d, "pub_x", 0.4, 0.0));
+  ASSERT_TRUE(doc_carry(d, "x_mod_amount", 0.5, 0.0));
+  ASSERT_TRUE(doc_let_go(d, true)) << d.error;
+  EXPECT_EQ(doc_keys_of(d, grp, "pub_x").at.size(), 2u);
+  EXPECT_EQ(doc_keys_of(d, grp, "x_mod_amount").at.size(), 2u);
+
+  // 2. doc_key_here / doc_put / doc_unkey / doc_stay never bake active signal offset into Base(t).
+  const int sig = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_set(d, sig, "x", 0.25));
+  // Constant +0.5 signal via wave sine with lo=0.5 hi=0.5.
+  ASSERT_TRUE(doc_say(d, sig, "signals", "x + 0.5 0.5 wave sine 1 0 0"));
+  EXPECT_NEAR(doc_number(d, sig, "x", 0.0, 0.0), 0.75, 1e-6);
+  EXPECT_NEAR(doc_base_number(d, sig, "x", 0.0, 0.0), 0.25, 1e-6);
+  ASSERT_TRUE(doc_key_here(d, sig, "x", 0.0));
+  EXPECT_NEAR(doc_base_number(d, sig, "x", 0.0, 0.0), 0.25, 1e-6);
+  EXPECT_NEAR(doc_number(d, sig, "x", 0.0, 0.0), 0.75, 1e-6);
+  ASSERT_TRUE(doc_put(d, sig, "x", 1.0, 0.4));
+  ASSERT_TRUE(doc_unkey(d, sig, "x", 1.0));
+  EXPECT_NEAR(doc_base_number(d, sig, "x", 0.0, 0.0), 0.25, 1e-6);
+  ASSERT_TRUE(doc_stay(d, sig, "x", 0.0));
+  EXPECT_NEAR(doc_base_number(d, sig, "x", 0.0, 0.0), 0.25, 1e-6);
+  EXPECT_NEAR(doc_number(d, sig, "x", 0.0, 0.0), 0.75, 1e-6);
+
+  // 3. Live drag on a child with exposed pub_* slot matches committed evaluation (no early bypass).
+  ASSERT_TRUE(doc_set(d, grp, "pub_x", 0.6));
+  ASSERT_TRUE(doc_set(d, child, "x", 0.1));
+  const double committed = doc_number(d, child, "x", 0.0, 0.0);
+  ASSERT_TRUE(doc_hold(d, child));
+  ASSERT_TRUE(doc_carry(d, "x", 0.1, 0.0));
+  const double held = doc_number(d, child, "x", 0.0, 0.0);
+  EXPECT_NEAR(held, committed, 1e-6);
+  EXPECT_NEAR(held, 0.6, 1e-6);
+  ASSERT_TRUE(doc_let_go(d, false));
 }
 
 }  // namespace

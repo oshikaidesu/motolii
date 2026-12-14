@@ -54,6 +54,7 @@ class NumberField extends StatefulWidget {
     this.onType,
     this.onGrab,
     this.onDrop,
+    this.onCancel,
     this.onReset,
     this.perPx,
     this.step,
@@ -102,9 +103,9 @@ class NumberField extends StatefulWidget {
   /// [onChange]: every drag/nudge step. [onBy]: delta when value is null. [onType]: typed value.
   final ValueChanged<double>? onChange, onBy, onType;
 
-  /// [onGrab]/[onDrop]: bracket a drag as one undo step. Esc restores the starting value.
+  /// [onGrab]/[onDrop]: bracket a drag as one undo step. [onCancel]: Esc/cancel during a drag (defaults to restoring starting value + [onDrop]).
   /// [onReset]: double-click, or Delete/Backspace when [keys] is true.
-  final VoidCallback? onGrab, onDrop, onReset;
+  final VoidCallback? onGrab, onDrop, onCancel, onReset;
 
   /// [perPx]: value change per pixel. Null = no scrub. [step]: per arrow key. Null = no arrows.
   final double? perPx, step;

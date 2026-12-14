@@ -367,6 +367,9 @@ class StageDrag extends ChangeNotifier {
     _pulling = null;
   }
 
+  // Exact composition coordinate of the grabbed path vertex/handle (zoom-independent).
+  Offset? _pointGrip;
+
   /// Finds a handle or path point near [local] without starting a drag.
   (String, String?)? findHandle(StageViewport v, Offset local) {
     final ws = _stage.workspace;
@@ -375,6 +378,7 @@ class StageDrag extends ChangeNotifier {
       return null;
     }
     String? by, grip;
+    Offset? pointComp;
     var near = 10.0;
     if (_stage.editingPath) {
       for (final p in [
@@ -386,8 +390,11 @@ class StageDrag extends ChangeNotifier {
         near = d;
         by = 'point';
         grip = null;
+        pointComp = p;
       }
+      _pointGrip = pointComp;
     } else {
+      _pointGrip = null;
       return hitSelectionHandle(
         _stage.handles,
         local,
@@ -430,8 +437,10 @@ class StageDrag extends ChangeNotifier {
               ]
             : const <int>[];
         ws.live.hold(picked, peers: peers, onCancel: _clearDragUi);
-        // Canvas coordinates, which is what the engine expects.
-        final at = v.toComposition(local);
+        // For path vertices/handles send the exact composition point found in screen space
+        // so engine lookup stays accurate at any viewport zoom.
+        final at =
+            (by == 'point' ? _pointGrip : null) ?? v.toComposition(local);
         ws.live.update('grip', at.dx, at.dy);
         held = (from: local, moved: false, by: by);
         _cropStart = by.startsWith('crop ')
