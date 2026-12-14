@@ -45,6 +45,7 @@
 #include "gpu/angle_host.h"
 #include "gpu/dawn_host.h"
 #include "gpu/skia_graphite.h"
+#include "gpu/dawn_compositor.h"
 #include "gpu/dawn_pass.h"
 #include "gpu/shared_image.h"
 
@@ -419,8 +420,14 @@ struct Stage {
     std::vector<DeskCamera> cameras;
   } desk;
   std::function<void()> over;
-  // Viz Compositor post-process pass; runs outside Filament beginFrame/endFrame.
   std::function<void()> vizOver;
+  std::shared_ptr<DawnHost> compositorHost;
+  std::unique_ptr<DawnCompositor> compositor;
+  OwnedTexture dawnMatteTex;
+  uint32_t dawnMatteW = 0, dawnMatteH = 0;
+  std::function<bool(WGPUTexture target, uint32_t w, uint32_t h, bool deskMode)>
+      dawnCompose;
+  uint64_t dawnComposeCount = 0;
   std::map<const void*, std::function<void()>> once;
   struct SceneBody {
     int layerId = 0;

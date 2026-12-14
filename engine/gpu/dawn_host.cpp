@@ -397,6 +397,11 @@ struct DawnHost::Impl {
   wgpu::Queue queue;
   WGPUShaderModule fullscreen_vs = nullptr;
   WGPUShaderModule mesh_vs = nullptr;
+  WGPUShaderModule mip_fs = nullptr;
+  WGPUBindGroupLayout mip_bgl = nullptr;
+  WGPUPipelineLayout mip_pl = nullptr;
+  std::mutex mip_mu;
+  std::unordered_map<uint32_t, WGPURenderPipeline> mip_pipelines;
   WGPUSampler samplers[4] = {};
   WGPUSampler depth_sampler = nullptr;
   std::atomic<uint64_t> tex_gen{1};
@@ -406,6 +411,12 @@ DawnHost::DawnHost(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 DawnHost::~DawnHost() {
   if (!impl_) return;
+  for (auto& [_, p] : impl_->mip_pipelines)
+    if (p) wgpuRenderPipelineRelease(p);
+  impl_->mip_pipelines.clear();
+  if (impl_->mip_pl) wgpuPipelineLayoutRelease(impl_->mip_pl);
+  if (impl_->mip_bgl) wgpuBindGroupLayoutRelease(impl_->mip_bgl);
+  if (impl_->mip_fs) wgpuShaderModuleRelease(impl_->mip_fs);
   if (impl_->depth_sampler) wgpuSamplerRelease(impl_->depth_sampler);
   for (WGPUSampler s : impl_->samplers)
     if (s) wgpuSamplerRelease(s);
@@ -791,6 +802,134 @@ bool DawnHost::readback_rgba32f(WGPUTexture texture, uint32_t w, uint32_t h,
           }
         }
       });
+}
+
+bool DawnHost::generate_mipmaps(WGPUTexture texture) const {
+  if (!impl_ || !texture) return false;
+  const uint32_t mips = wgpuTextureGetMipLevelCount(texture);
+  if (mips <= 1u) return true;
+  if (wgpuTextureGetDimension(texture) != WGPUTextureDimension_2D ||
+      wgpuTextureGetSampleCount(texture) != 1u ||
+      (wgpuTextureGetUsage(texture) &
+       (WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding)) !=
+          (WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding))
+    return false;
+  WGPUDevice dev = impl_->device.Get();
+  WGPUQueue q = impl_->queue.Get();
+  if (!dev || !q || !impl_->fullscreen_vs || !impl_->samplers[0]) return false;
+  std::lock_guard<std::mutex> lock(impl_->mip_mu);
+  if (!impl_->mip_pl) {
+    static constexpr const char* kMipFs =
+        "@group(0) @binding(0) var t: texture_2d<f32>;"
+        "@group(0) @binding(1) var s: sampler;"
+        "@fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {"
+        " return textureSample(t, s, uv); }";
+    if (!impl_->mip_fs)
+      impl_->mip_fs = create_wgsl_module_raw(dev, kMipFs, "motolii_mip_fs");
+    if (!impl_->mip_bgl && impl_->mip_fs) {
+      WGPUBindGroupLayoutEntry bge[2] = {};
+      bge[0].binding = 0;
+      bge[0].visibility = WGPUShaderStage_Fragment;
+      bge[0].texture.sampleType = WGPUTextureSampleType_Float;
+      bge[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+      bge[1].binding = 1;
+      bge[1].visibility = WGPUShaderStage_Fragment;
+      bge[1].sampler.type = WGPUSamplerBindingType_Filtering;
+      WGPUBindGroupLayoutDescriptor bgld{};
+      bgld.entryCount = 2;
+      bgld.entries = bge;
+      impl_->mip_bgl = wgpuDeviceCreateBindGroupLayout(dev, &bgld);
+    }
+    if (impl_->mip_bgl) {
+      WGPUPipelineLayoutDescriptor pld{};
+      pld.bindGroupLayoutCount = 1;
+      pld.bindGroupLayouts = &impl_->mip_bgl;
+      impl_->mip_pl = wgpuDeviceCreatePipelineLayout(dev, &pld);
+    }
+    if (!impl_->mip_fs || !impl_->mip_bgl || !impl_->mip_pl) return false;
+  }
+  const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
+  WGPURenderPipeline& pipe = impl_->mip_pipelines[(uint32_t)fmt];
+  if (!pipe) {
+    WGPUColorTargetState ct{};
+    ct.format = fmt;
+    ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState fs{};
+    fs.module = impl_->mip_fs;
+    fs.entryPoint = {"fs_main", WGPU_STRLEN};
+    fs.targetCount = 1;
+    fs.targets = &ct;
+    WGPURenderPipelineDescriptor pd{};
+    pd.layout = impl_->mip_pl;
+    pd.vertex.module = impl_->fullscreen_vs;
+    pd.vertex.entryPoint = {"vs_main", WGPU_STRLEN};
+    pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    pd.multisample.count = 1;
+    pd.multisample.mask = ~0u;
+    pd.fragment = &fs;
+    pipe = wgpuDeviceCreateRenderPipeline(dev, &pd);
+    if (!pipe) return false;
+  }
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(dev, nullptr);
+  if (!enc) return false;
+  bool ok = true;
+  for (uint32_t lvl = 1; lvl < mips && ok; ++lvl) {
+    WGPUTextureViewDescriptor svd{};
+    svd.format = fmt;
+    svd.dimension = WGPUTextureViewDimension_2D;
+    svd.baseMipLevel = lvl - 1u;
+    svd.mipLevelCount = 1u;
+    svd.baseArrayLayer = 0u;
+    svd.arrayLayerCount = 1u;
+    svd.aspect = WGPUTextureAspect_All;
+    WGPUTextureView srcV = wgpuTextureCreateView(texture, &svd);
+    svd.baseMipLevel = lvl;
+    WGPUTextureView dstV = wgpuTextureCreateView(texture, &svd);
+    WGPUBindGroup grp = nullptr;
+    WGPURenderPassEncoder rp = nullptr;
+    if (srcV && dstV) {
+      WGPUBindGroupEntry bg[2] = {};
+      bg[0].binding = 0;
+      bg[0].textureView = srcV;
+      bg[1].binding = 1;
+      bg[1].sampler = impl_->samplers[0];
+      WGPUBindGroupDescriptor bgd{};
+      bgd.layout = impl_->mip_bgl;
+      bgd.entryCount = 2;
+      bgd.entries = bg;
+      grp = wgpuDeviceCreateBindGroup(dev, &bgd);
+      WGPURenderPassColorAttachment ca{};
+      ca.view = dstV;
+      ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+      ca.loadOp = WGPULoadOp_Clear;
+      ca.storeOp = WGPUStoreOp_Store;
+      WGPURenderPassDescriptor rpd{};
+      rpd.colorAttachmentCount = 1;
+      rpd.colorAttachments = &ca;
+      if (grp) rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+    }
+    if (rp) {
+      wgpuRenderPassEncoderSetPipeline(rp, pipe);
+      wgpuRenderPassEncoderSetBindGroup(rp, 0, grp, 0, nullptr);
+      wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+      wgpuRenderPassEncoderEnd(rp);
+      wgpuRenderPassEncoderRelease(rp);
+    } else {
+      ok = false;
+    }
+    if (grp) wgpuBindGroupRelease(grp);
+    if (srcV) wgpuTextureViewRelease(srcV);
+    if (dstV) wgpuTextureViewRelease(dstV);
+  }
+  WGPUCommandBuffer cmd = ok ? wgpuCommandEncoderFinish(enc, nullptr) : nullptr;
+  if (cmd) {
+    wgpuQueueSubmit(q, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+  } else {
+    ok = false;
+  }
+  wgpuCommandEncoderRelease(enc);
+  return ok;
 }
 
 const void* motolii_dawn_proc_table() {

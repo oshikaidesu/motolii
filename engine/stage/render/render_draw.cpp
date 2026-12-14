@@ -54,8 +54,6 @@ void move(Stage& s, const Mesh* m,
       tm.setTransform(tm.getInstance(d.thing), to(d.nth, d.place));
       continue;
     }
-    // A group drawn in one call: all its transforms are computed and set
-    // together.
     std::vector<mat4f> all((size_t)d.count);
     for (int k = 0; k < d.count; ++k) all[(size_t)k] = to(d.nth + k, d.place);
     if (eye)
@@ -69,43 +67,32 @@ void move(Stage& s, const Mesh* m,
 
 bool film(Stage& s, const char* path, int frameCount,
           const std::function<bool(double)>& pose, const FilmWay& said) {
-  const auto quoted = [](const std::string& name) {
-    return shell_quoted(name);
-  };
+  auto& quoted = shell_quoted;
   std::vector<Stage::Sound> soundList;
   if (said.hasSounds) {
     soundList = said.sounds;
   } else {
     for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
   }
-  std::string ending =
-      std::filesystem::path(path).extension().generic_string();
+  std::string ending = std::filesystem::path(path).extension().generic_string();
   for (char& c : ending) c = (char)std::tolower((unsigned char)c);
-  const bool usesH264 =
-      ending != ".gif" && ending != ".apng" && ending != ".webp" &&
-      ending != ".webm" && ending != ".png" && ending != ".jpg" &&
-      ending != ".mov";
+  const bool usesH264 = ending != ".gif" && ending != ".apng" &&
+                        ending != ".webp" && ending != ".webm" &&
+                        ending != ".png" && ending != ".jpg" && ending != ".mov";
   const std::string h264 = usesH264 ? h264_encoder_here() : "",
                     webm = ending == ".webm" ? webm_encoder_here() : "",
                     webp = ending == ".webp" ? webp_encoder_here() : "",
-                    hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here()
-                                                           : "";
-  if (usesH264 && h264.empty()) {
-    std::fprintf(stderr, "film: this ffmpeg lists no H.264 encoder\n");
+                    hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here() : "";
+  auto requireEnc = [](bool need, const std::string& enc, const char* label) {
+    if (!need || !enc.empty()) return true;
+    std::fprintf(stderr, "film: this ffmpeg lists no %s encoder\n", label);
     return false;
-  }
-  if (ending == ".mov" && !said.alpha && hevc.empty()) {
-    std::fprintf(stderr, "film: this ffmpeg lists no HEVC encoder\n");
+  };
+  if (!requireEnc(usesH264, h264, "H.264") ||
+      !requireEnc(ending == ".mov" && !said.alpha, hevc, "HEVC") ||
+      !requireEnc(ending == ".webm", webm, "VP9/VP8") ||
+      !requireEnc(ending == ".webp", webp, "WebP"))
     return false;
-  }
-  if (ending == ".webm" && webm.empty()) {
-    std::fprintf(stderr, "film: this ffmpeg lists no VP9/VP8 encoder\n");
-    return false;
-  }
-  if (ending == ".webp" && webp.empty()) {
-    std::fprintf(stderr, "film: this ffmpeg lists no WebP encoder\n");
-    return false;
-  }
   const int inputRate = said.rate > 0 ? said.rate : 60;
   const bool silent = ending == ".gif" || ending == ".webp" ||
                       ending == ".apng" || ending == ".png" ||
@@ -168,87 +155,63 @@ bool film(Stage& s, const char* path, int frameCount,
       said.alpha
           ? "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=alpha_threshold=128\" "
           : "split[a][b];[a]palettegen[p];[b][p]paletteuse\" ";
-  // Output arguments for each format. JPEG uses -q:v 2, which is nearly the
-  // best quality.
+  const std::string stem =
+      std::filesystem::path(path).replace_extension().generic_string();
   const std::string way =
       ending == ".gif"
           ? " -an -vf \"fps=" + std::to_string(gifFps) + "," +
                 (scale.empty() ? "" : scale + ",") + gifPalette + quoted(path)
       : ending == ".apng"
-          ? " -an" + sized + rate + " -f apng -plays 0 -c:v apng " +
-                quoted(path)
+          ? " -an" + sized + rate + " -f apng -plays 0 -c:v apng " + quoted(path)
       : ending == ".webp"
           ? " -an" + sized + rate + " -c:v " + webp +
                 " -lossless 0 -q:v 85 -loop 0 " + quoted(path)
       : ending == ".webm"
           ? sized + rate + " -c:v " + webm + " " +
-                (said.mbps > 0.0 ? "-b:v " + mbps
-                                 : std::string("-crf 24 -b:v 0")) +
+                (said.mbps > 0.0 ? "-b:v " + mbps : std::string("-crf 24 -b:v 0")) +
                 (said.alpha ? " -pix_fmt yuva420p -auto-alt-ref 0 "
                             : " -pix_fmt yuv420p ") +
                 quoted(path)
-      : ending == ".png" ? " -an" + sized + rate + " -c:v png " +
-                               quoted(std::filesystem::path(path)
-                                          .replace_extension()
-                                          .generic_string() +
-                                      "_%04d.png")
+      : ending == ".png"
+          ? " -an" + sized + rate + " -c:v png " + quoted(stem + "_%04d.png")
       : ending == ".jpg"
           ? " -an" + sized + rate + " -c:v mjpeg -q:v 2 -pix_fmt yuvj420p " +
-                quoted(std::filesystem::path(path)
-                           .replace_extension()
-                           .generic_string() +
-                       "_%04d.jpg")
+                quoted(stem + "_%04d.jpg")
       : ending == ".mov" && said.alpha
-          // Transparency in ProRes 4444, ffmpeg's own encoder: the same on
-          // every system, which HEVC with alpha is not (only Apple's
-          // VideoToolbox writes it). QuickTime and Final Cut read it; -vendor
-          // apl0 is how Apple's own files are marked. The file is larger than
-          // HEVC's.
+          // ProRes 4444 preserves alpha cross-platform; -vendor apl0 matches Apple players.
           ? sized + rate +
-                " -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor "
-                "apl0 " +
+                " -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor apl0 " +
                 quoted(path)
-          // HEVC and H.264 are tagged BT.709 (colorspace, primaries, transfer)
-          // so YouTube / Bilibili do not shift the colours when they transcode
-          // (UAT 215 / 376). Motolii's own stage draws in sRGB → BT.709
-          // transfer is close enough that most players give the preview and the
-          // exported file the same look.
+          // Tag HEVC/H.264 as BT.709 so transcoders preserve preview colors.
           : ending == ".mov"
                 ? sized709 + rate + " -c:v " + hevc +
                       (hevc == "hevc_mf" ? " -hw_encoding 1 " : " ") +
                       (said.mbps > 0.0               ? "-b:v " + mbps
                        : hevc == "hevc_videotoolbox" ? std::string("-q:v 65")
                                                      : std::string("-b:v 8M")) +
-                      (hevc == "hevc_mf" ? " -pix_fmt nv12"
-                                         : " -pix_fmt yuv420p") +
+                      (hevc == "hevc_mf" ? " -pix_fmt nv12" : " -pix_fmt yuv420p") +
                       " -tag:v hvc1 -color_range tv -colorspace bt709 "
-                      "-color_primaries bt709 -color_trc bt709 -movflags "
-                      "+faststart " +
+                      "-color_primaries bt709 -color_trc bt709 -movflags +faststart " +
                       quoted(path)
                 : sized709 + rate + " -c:v " + h264 +
                       h264_quality(h264, said.mbps) +
                       "-g " + std::to_string(inputRate) +
                       " -pix_fmt yuv420p -color_range tv -colorspace bt709 "
-                      "-color_primaries bt709 -color_trc bt709 -movflags "
-                      "+faststart " +
+                      "-color_primaries bt709 -color_trc bt709 -movflags +faststart " +
                       quoted(path);
   const std::string cmd =
       "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " +
       std::to_string(s.w) + "x" + std::to_string(s.h) + " -r " +
       std::to_string(inputRate) + " -i -" + sound + way;
-  // If ffmpeg gives up, writing to it fails and is reported by the return value
-  // instead of SIGPIPE ending this program.
+  // Ignore SIGPIPE so a failed ffmpeg exits cleanly via fwrite return value.
 #ifdef SIGPIPE
   std::signal(SIGPIPE, SIG_IGN);
 #endif
   FILE* to = popen(cmd.c_str(), "w");
   if (!to) return false;
-  // Filament keeps the alpha channel through post-processing only in
-  // translucent mode (see View.h); force OPAQUE when !said.alpha so editor
-  // transparent preview cannot leak into opaque exports, and always restore.
+  // Force blend mode to match said.alpha so preview transparency cannot leak into opaque exports.
   const View::BlendMode wasBlend = s.view->getBlendMode();
-  s.view->setBlendMode(said.alpha ? View::BlendMode::TRANSLUCENT
-                                  : View::BlendMode::OPAQUE);
+  s.view->setBlendMode(said.alpha ? View::BlendMode::TRANSLUCENT : View::BlendMode::OPAQUE);
   struct FilmGuard {
     Stage& s;
     View::BlendMode wasBlend;
@@ -258,27 +221,20 @@ bool film(Stage& s, const char* path, int frameCount,
       if (pipe) pclose(pipe), pipe = nullptr;
     }
   } filmGuard{s, wasBlend, to};
-  // Async 4-slot frame writer overlaps CPU unpremultiply + 8.3 MB/frame ffmpeg
-  // pipe writes with the GPU rendering the next frame (zero per-frame mallocs).
+  // 4-slot async writer overlaps CPU unpremultiply + pipe write with GPU rendering.
   struct AsyncPipeWriter {
     FILE* pipe = nullptr;
     bool alpha = false;
-    size_t frameBytes = 0;
     std::mutex mu;
-    std::condition_variable cvEmpty;
-    std::condition_variable cvFull;
-    std::deque<std::vector<uint8_t>> freeBufs;
-    std::deque<std::vector<uint8_t>> readyBufs;
-    bool stop = false;
-    bool writeFailed = false;
+    std::condition_variable cvEmpty, cvFull;
+    std::deque<std::vector<uint8_t>> freeBufs, readyBufs;
+    bool stop = false, writeFailed = false;
     std::thread worker;
 
-    AsyncPipeWriter(FILE* p, bool a, size_t bytes)
-        : pipe(p), alpha(a), frameBytes(bytes) {
-      for (int k = 0; k < 4; ++k) freeBufs.emplace_back(frameBytes);
+    AsyncPipeWriter(FILE* p, bool a, size_t bytes) : pipe(p), alpha(a) {
+      for (int k = 0; k < 4; ++k) freeBufs.emplace_back(bytes);
       worker = std::thread([this]() { run(); });
     }
-
     void run() {
       for (;;) {
         std::vector<uint8_t> buf;
@@ -290,8 +246,7 @@ bool film(Stage& s, const char* path, int frameCount,
           readyBufs.pop_front();
         }
         if (alpha) unpremultiply_rgba8(buf.data(), buf.size());
-        const bool ok =
-            std::fwrite(buf.data(), 1, buf.size(), pipe) == buf.size();
+        const bool ok = std::fwrite(buf.data(), 1, buf.size(), pipe) == buf.size();
         {
           std::lock_guard<std::mutex> lk(mu);
           if (!ok) writeFailed = true;
@@ -301,7 +256,6 @@ bool film(Stage& s, const char* path, int frameCount,
         if (!ok) break;
       }
     }
-
     std::vector<uint8_t> acquire(bool* failedOut) {
       std::unique_lock<std::mutex> lk(mu);
       cvEmpty.wait(lk, [&]() { return writeFailed || !freeBufs.empty(); });
@@ -313,34 +267,21 @@ bool film(Stage& s, const char* path, int frameCount,
       freeBufs.pop_front();
       return buf;
     }
-
     void submit(std::vector<uint8_t>&& buf) {
-      {
-        std::lock_guard<std::mutex> lk(mu);
-        readyBufs.push_back(std::move(buf));
-      }
+      { std::lock_guard<std::mutex> lk(mu); readyBufs.push_back(std::move(buf)); }
       cvFull.notify_one();
     }
-
     void recycle(std::vector<uint8_t>&& buf) {
       if (buf.empty()) return;
-      {
-        std::lock_guard<std::mutex> lk(mu);
-        freeBufs.push_back(std::move(buf));
-      }
+      { std::lock_guard<std::mutex> lk(mu); freeBufs.push_back(std::move(buf)); }
       cvEmpty.notify_one();
     }
-
     bool finish() {
-      {
-        std::lock_guard<std::mutex> lk(mu);
-        stop = true;
-      }
+      { std::lock_guard<std::mutex> lk(mu); stop = true; }
       cvFull.notify_all();
       if (worker.joinable()) worker.join();
       return !writeFailed;
     }
-
     ~AsyncPipeWriter() { finish(); }
   };
 
@@ -367,8 +308,6 @@ bool film(Stage& s, const char* path, int frameCount,
     }
     if (samples > 1) std::fill(sum.begin(), sum.end(), 0u);
     for (int k = 0; k < samples; ++k) {
-      // Time of this sample: the frame itself, or one of several around it for
-      // motion blur.
       const double at =
           samples > 1 ? std::max(0.0, i + 0.5 * ((k + 0.5) / samples - 0.5))
                       : (double)i;
@@ -399,7 +338,6 @@ bool film(Stage& s, const char* path, int frameCount,
   FILE* closePipe = to;
   to = nullptr;
   const bool ok = pclose(closePipe) == 0 && writeOk && !cancelled;
-  // Cancellation: the partial file on disk is not useful, so it is removed.
   if (cancelled) std::remove(path);
   return ok;
 }
@@ -407,10 +345,8 @@ bool film(Stage& s, const char* path, int frameCount,
 namespace {
 const filament::ToneMapper* stage_tone_mapper_by_name(const std::string& name) {
   static filament::PBRNeutralToneMapper pbrNeutral;
-  static filament::AgxToneMapper agxNone(
-      filament::AgxToneMapper::AgxLook::NONE);
-  static filament::AgxToneMapper agxPunchy(
-      filament::AgxToneMapper::AgxLook::PUNCHY);
+  static filament::AgxToneMapper agxNone(filament::AgxToneMapper::AgxLook::NONE);
+  static filament::AgxToneMapper agxPunchy(filament::AgxToneMapper::AgxLook::PUNCHY);
   static filament::ACESToneMapper aces;
   static filament::LinearToneMapper linear;
   if (name == "linear") return &linear;
@@ -418,6 +354,13 @@ const filament::ToneMapper* stage_tone_mapper_by_name(const std::string& name) {
   if (name == "agx_punchy") return &agxPunchy;
   if (name == "aces") return &aces;
   return &pbrNeutral;
+}
+
+filament::viewer::Settings parse_viewer_json(const std::vector<std::string>& json) {
+  filament::viewer::Settings out;
+  filament::viewer::JsonSerializer read;
+  for (const std::string& t : json) read.readJson(t.c_str(), t.size(), &out);
+  return out;
 }
 }  // namespace
 
@@ -438,9 +381,8 @@ void stage_init_default_view(Stage& s, int wide, int high) {
   s.view->setAmbientOcclusionOptions({.enabled = true});
   s.view->setScreenSpaceRefractionEnabled(false);
   static filament::LinearToneMapper as_it_is;
-  s.view_grading = filament::ColorGrading::Builder()
-                       .toneMapper(&as_it_is)
-                       .build(*s.engine);
+  s.view_grading =
+      filament::ColorGrading::Builder().toneMapper(&as_it_is).build(*s.engine);
   s.view->setColorGrading(s.view_grading);
 }
 
@@ -453,21 +395,17 @@ bool stage_apply_color_grading(Stage& s, const std::string& toneName,
   bool isPbrNeutral = !theirs && toneName == "pbr_neutral";
   filament::viewer::Settings parsedGrade;
   if (theirs) {
-    filament::viewer::JsonSerializer read;
-    for (const std::string& t : viewerJson)
-      read.readJson(t.c_str(), t.size(), &parsedGrade);
+    parsedGrade = parse_viewer_json(viewerJson);
     isPbrNeutral = parsedGrade.view.colorGrading.toneMapping ==
                    filament::viewer::ToneMapping::PBR_NEUTRAL;
   }
   filament::ColorGrading* was = s.view_grading;
   filament::ColorGrading* now =
-      theirs
-          ? filament::viewer::createColorGrading(parsedGrade.view.colorGrading,
-                                                 s.engine)
-          : filament::ColorGrading::Builder()
-                .quality(filament::ColorGrading::QualityLevel::ULTRA)
-                .toneMapper(stage_tone_mapper_by_name(toneName))
-                .build(*s.engine);
+      theirs ? filament::viewer::createColorGrading(parsedGrade.view.colorGrading, s.engine)
+             : filament::ColorGrading::Builder()
+                   .quality(filament::ColorGrading::QualityLevel::ULTRA)
+                   .toneMapper(stage_tone_mapper_by_name(toneName))
+                   .build(*s.engine);
   s.view->setColorGrading(now);
   s.view_grading = now;
   if (was) s.engine->destroy(was);
@@ -478,43 +416,35 @@ void stage_apply_view_json(filament::View* view,
                            const std::vector<std::string>& viewerJson,
                            bool* shadowOverride, bool* dofOverride) {
   if (!view || viewerJson.empty()) return;
+#define STAGE_VIEW_JSON_FIELDS(F)                                \
+  F(antiAliasing, AntiAliasing)                                  \
+  F(dithering, Dithering)                                        \
+  F(shadowType, ShadowType)                                      \
+  F(bloom, BloomOptions)                                         \
+  F(vignette, VignetteOptions)                                   \
+  F(fog, FogOptions)                                             \
+  F(ssao, AmbientOcclusionOptions)                               \
+  F(screenSpaceReflections, ScreenSpaceReflectionsOptions)       \
+  F(dof, DepthOfFieldOptions)                                    \
+  F(taa, TemporalAntiAliasingOptions)                            \
+  F(msaa, MultiSampleAntiAliasingOptions)                        \
+  F(vsmShadowOptions, VsmShadowOptions)                          \
+  F(guardBand, GuardBandOptions)                                 \
+  F(renderQuality, RenderQuality)
   filament::viewer::Settings in;
-  in.view.antiAliasing = view->getAntiAliasing();
-  in.view.dithering = view->getDithering();
-  in.view.shadowType = view->getShadowType();
-  in.view.bloom = view->getBloomOptions();
-  in.view.vignette = view->getVignetteOptions();
-  in.view.fog = view->getFogOptions();
-  in.view.ssao = view->getAmbientOcclusionOptions();
-  in.view.screenSpaceReflections = view->getScreenSpaceReflectionsOptions();
-  in.view.dof = view->getDepthOfFieldOptions();
-  in.view.taa = view->getTemporalAntiAliasingOptions();
-  in.view.msaa = view->getMultiSampleAntiAliasingOptions();
-  in.view.vsmShadowOptions = view->getVsmShadowOptions();
-  in.view.guardBand = view->getGuardBandOptions();
-  in.view.renderQuality = view->getRenderQuality();
+#define STAGE_READ_FIELD(field, method) in.view.field = view->get##method();
+  STAGE_VIEW_JSON_FIELDS(STAGE_READ_FIELD)
+#undef STAGE_READ_FIELD
   filament::viewer::JsonSerializer read;
   for (const std::string& t : viewerJson) {
     read.readJson(t.c_str(), t.size(), &in);
-    if (shadowOverride && t.find("\"shadowType\"") != std::string::npos)
-      *shadowOverride = true;
-    if (dofOverride && t.find("\"dof\"") != std::string::npos)
-      *dofOverride = true;
+    if (shadowOverride && t.find("\"shadowType\"") != std::string::npos) *shadowOverride = true;
+    if (dofOverride && t.find("\"dof\"") != std::string::npos) *dofOverride = true;
   }
-  view->setAntiAliasing(in.view.antiAliasing);
-  view->setDithering(in.view.dithering);
-  view->setShadowType(in.view.shadowType);
-  view->setBloomOptions(in.view.bloom);
-  view->setVignetteOptions(in.view.vignette);
-  view->setFogOptions(in.view.fog);
-  view->setAmbientOcclusionOptions(in.view.ssao);
-  view->setScreenSpaceReflectionsOptions(in.view.screenSpaceReflections);
-  view->setDepthOfFieldOptions(in.view.dof);
-  view->setTemporalAntiAliasingOptions(in.view.taa);
-  view->setMultiSampleAntiAliasingOptions(in.view.msaa);
-  view->setVsmShadowOptions(in.view.vsmShadowOptions);
-  view->setGuardBandOptions(in.view.guardBand);
-  view->setRenderQuality(in.view.renderQuality);
+#define STAGE_WRITE_FIELD(field, method) view->set##method(in.view.field);
+  STAGE_VIEW_JSON_FIELDS(STAGE_WRITE_FIELD)
+#undef STAGE_WRITE_FIELD
+#undef STAGE_VIEW_JSON_FIELDS
 }
 
 filament::ColorGrading* stage_build_linear_grading(
@@ -522,10 +452,7 @@ filament::ColorGrading* stage_build_linear_grading(
     const std::vector<std::string>& viewerJson, bool hasJsonGrade) {
   using namespace filament::color;
   if (hasJsonGrade) {
-    filament::viewer::Settings in;
-    filament::viewer::JsonSerializer read;
-    for (const std::string& t : viewerJson)
-      read.readJson(t.c_str(), t.size(), &in);
+    auto in = parse_viewer_json(viewerJson);
     in.view.colorGrading.colorspace = Rec709 - Linear - D65;
     return filament::viewer::createColorGrading(in.view.colorGrading, s.engine);
   }
@@ -545,27 +472,20 @@ void stage_apply_view_options(Stage& s,
   defaultAo.quality = View::QualityLevel::MEDIUM;
   defaultAo.lowPassFilter = View::QualityLevel::HIGH;
   defaultAo.bentNormals = true;
-  defaultAo.radius = 0.35f;
-  defaultAo.intensity = 0.85f;
-  defaultAo.power = 1.1f;
+  defaultAo.radius = 0.35f, defaultAo.intensity = 0.85f, defaultAo.power = 1.1f;
   s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
       s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
       s.view->setScreenSpaceReflectionsOptions({}),
-      s.view->setTemporalAntiAliasingOptions({}),
-      s.view->setGuardBandOptions({});
+      s.view->setTemporalAntiAliasingOptions({}), s.view->setGuardBandOptions({});
   s.view->setAntiAliasing(View::AntiAliasing::NONE);
   s.view->setDithering(View::Dithering::TEMPORAL);
   auto many = s.view->getMultiSampleAntiAliasingOptions();
-  many.enabled = true;
-  many.sampleCount = 4;
+  many.enabled = true, many.sampleCount = 4;
   s.view->setMultiSampleAntiAliasingOptions(many);
-  s.viewerShadowOverride = false;
-  s.viewerDofOverride = false;
-  stage_apply_view_json(s.view, viewerJson, &s.viewerShadowOverride,
-                        &s.viewerDofOverride);
+  s.viewerShadowOverride = false, s.viewerDofOverride = false;
+  stage_apply_view_json(s.view, viewerJson, &s.viewerShadowOverride, &s.viewerDofOverride);
 }
 
-// Deduplicated light channel & color helpers.
 namespace {
 void apply_light_channels(filament::LightManager& lm,
                           filament::LightManager::Instance inst, int group) {
@@ -682,14 +602,9 @@ filament::Skybox* stage_create_ktx_skybox(Stage& s, const uint8_t* data,
                                           bool showSun) {
   if (!data || !size || !s.engine) return nullptr;
   auto* bundle = new image::Ktx1Bundle(data, size);
-  if (auto* tex =
-          ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false)) {
+  if (auto* tex = ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false))
     return filament::Skybox::Builder()
-        .environment(tex)
-        .intensity(intensity)
-        .showSun(showSun)
-        .build(*s.engine);
-  }
+        .environment(tex).intensity(intensity).showSun(showSun).build(*s.engine);
   delete bundle;
   return nullptr;
 }
@@ -700,17 +615,15 @@ void stage_set_scene_skybox(Stage& s, filament::Skybox* sky) {
 }
 
 float stage_indirect_light_intensity(const Stage& s) {
-  return (s.scene && s.scene->getIndirectLight())
-             ? s.scene->getIndirectLight()->getIntensity()
-             : 0.f;
+  auto* ibl = s.scene ? s.scene->getIndirectLight() : nullptr;
+  return ibl ? ibl->getIntensity() : 0.f;
 }
 
-void stage_set_indirect_light_params(Stage& s, float intensity,
-                                     float rotateRad) {
+void stage_set_indirect_light_params(Stage& s, float intensity, float rotateRad) {
   if (auto* ibl = s.scene ? s.scene->getIndirectLight() : nullptr) {
     ibl->setIntensity(intensity);
-    ibl->setRotation(filament::math::mat3f::rotation(
-        rotateRad, filament::math::float3{0, 1, 0}));
+    ibl->setRotation(
+        filament::math::mat3f::rotation(rotateRad, filament::math::float3{0, 1, 0}));
   }
 }
 
@@ -719,8 +632,7 @@ void stage_set_backdrop_order(Stage& s, const Mesh* bm) {
   for (const Stage::Renderable& made : s.renderables)
     if (made.of == bm) {
       const auto inst = rm.getInstance(made.thing);
-      rm.setPriority(inst, 0);
-      rm.setChannel(inst, 0);
+      rm.setPriority(inst, 0), rm.setChannel(inst, 0);
     }
 }
 

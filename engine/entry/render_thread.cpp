@@ -149,7 +149,7 @@ void sync_desk_marks(Motolii* m) {
     }
     if (!ov.camMode && ov.pivots) {
       for (int id : layers) {
-        if (id == pick) continue;
+        if (id == pick || doc_literal_word(d, id, "space") == "2d") continue;
         double f[8] = {};
         if (doc_frame(d, id, now, f)) {
           dk.pivotPts.push_back((float)f[5]);

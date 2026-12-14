@@ -207,7 +207,7 @@ class DrawTools extends ChangeNotifier {
     final scene = _stage.scene;
     final hits = <int>[];
     for (final l in scene.layers) {
-      if (scene.isLocked(l.id)) continue;
+      if (scene.isLocked(l.id) || is2dLayer(ws, l.id)) continue;
       // Match C++ `doc_hits_at`: skip non-visual layers and invisible null groups.
       if (!l.kind.isVisual) continue;
       final b = scene.box(l.id);

@@ -382,6 +382,7 @@ target_link_libraries(motolii_community_after_effects PUBLIC motolii_flags motol
 add_library(motolii_gpu STATIC
   gpu/angle_host.cpp
   gpu/angle_prelude.cpp
+  gpu/dawn_compositor.cpp
   gpu/dawn_host.cpp
   gpu/dawn_pass.cpp
   gpu/shared_image.cpp

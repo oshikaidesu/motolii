@@ -1,22 +1,14 @@
-// Drawing an effect: its passes run one over another, the stack of effects of a
-// stage or layer, and the rebuild when the effect file is written over.
+// Effect pass execution, per-layer/stage stacks, and hot-reload sync.
 
 #include "stage/effects/screen_fx.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <functional>
-#include <map>
 #include <string>
-#include <system_error>
 #include <vector>
 
-#include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_compute.h"
@@ -25,15 +17,11 @@
 
 namespace motolii {
 
-using filament::RenderTarget;
 using filament::Texture;
 
-void screen_place(Stage& s, Texture* from, RenderTarget* to, uint32_t,
-                  uint32_t h, const int* at) {
-  if (!s.dawn) return;
-  WGPUTexture fromW = stage_wgpu_of(s, from);
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!fromW || !toW) return;
+void screen_place_wgpu(Stage& s, WGPUTexture fromW, WGPUTexture toW, uint32_t h,
+                       const int* at) {
+  if (!s.dawn || !fromW || !toW) return;
   if (at) {
     screen_place_texture(s, fromW, toW, (float)at[0],
                          (float)((int)h - at[1] - at[3]), (float)at[2],
@@ -50,27 +38,31 @@ void screen_tone_wgpu(Stage& s, WGPUTexture fromW, WGPUTexture toW,
     pass->draw(*s.dawn, &fromW, 1, toW);
 }
 
-void screen_tone(Stage& s, Texture* from, RenderTarget* to, uint32_t,
-                 uint32_t, bool toSrgb) {
-  screen_tone_wgpu(s, stage_wgpu_of(s, from), stage_wgpu_of(s, to), toSrgb);
-}
-
-Texture* screen_clear_texture(Stage& s, ScreenStack& st) {
-  if (!st.clear && s.dawn) {
+WGPUTexture screen_clear_wgpu(Stage& s, ScreenStack& st) {
+  if (!st.clearWgpu && s.dawn) {
     const uint32_t zero = 0;
     st.clearWgpu = s.dawn->create_texture(
         1, 1, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
         "screen_clear");
-    WGPUTexelCopyTextureInfo dst{};
-    dst.texture = st.clearWgpu;
-    WGPUTexelCopyBufferLayout layout{};
-    layout.bytesPerRow = 4;
-    layout.rowsPerImage = 1;
-    const WGPUExtent3D ext{1, 1, 1};
-    wgpuQueueWriteTexture(s.dawn_queue(), &dst, &zero, 4, &layout, &ext);
-    st.clear = stage_import_texture(s, st.clearWgpu, Texture::InternalFormat::RGBA8,
-                                    Texture::Usage::SAMPLEABLE);
+    if (st.clearWgpu) {
+      WGPUTexelCopyTextureInfo dst{};
+      dst.texture = st.clearWgpu;
+      WGPUTexelCopyBufferLayout layout{};
+      layout.bytesPerRow = 4;
+      layout.rowsPerImage = 1;
+      const WGPUExtent3D ext{1, 1, 1};
+      wgpuQueueWriteTexture(s.dawn_queue(), &dst, &zero, 4, &layout, &ext);
+    }
+  }
+  return st.clearWgpu;
+}
+
+Texture* screen_clear_texture(Stage& s, ScreenStack& st) {
+  if (!st.clear) {
+    if (WGPUTexture w = screen_clear_wgpu(s, st))
+      st.clear = stage_import_texture(s, w, Texture::InternalFormat::RGBA8,
+                                      Texture::Usage::SAMPLEABLE);
   }
   return st.clear;
 }
@@ -80,8 +72,11 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
                       uint32_t h, bool over) {
   screen_frame_begin(s);
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
+  if (fx.isCompute) {
+    screen_compute_wgpu(s, st, fx, fromW, toW, numbers, w, h, over);
+    return;
+  }
   if (!fx.gpuPass || !s.dawn || !fromW || !toW) return;
-  Texture* from = nullptr;
 
   const bool useOwn =
       fx.source ||
@@ -144,6 +139,12 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
         ++target;
       }
     }
+    const auto backdropSrgbW = [&]() -> WGPUTexture {
+      return st.backdropSrgbWgpu
+                 ? st.backdropSrgbWgpu
+                 : (st.backdropSrgb ? stage_wgpu_of(s, st.backdropSrgb)
+                                    : nullptr);
+    };
     for (size_t k = own; k < read.size(); ++k) {
       const size_t oi = k - own;
       if (fx.others[oi] == "backdrop") {
@@ -153,11 +154,9 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
             continue;
           }
         }
-        if (st.backdropSrgb) {
-          if (WGPUTexture bw = stage_wgpu_of(s, st.backdropSrgb)) {
-            read[k] = bw;
-            continue;
-          }
+        if (WGPUTexture bw = backdropSrgbW()) {
+          read[k] = bw;
+          continue;
         }
         if (s.behindWgpu) {
           read[k] = s.behindWgpu;
@@ -171,12 +170,11 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
       const bool end = fx.others[oi] == "endImage";
       Texture* explicitTex =
           oi < fx.othersNow.size() ? fx.othersNow[oi] : nullptr;
-      Texture* resolved =
-          explicitTex ? explicitTex
-          : end       ? (st.backdropSrgb ? st.backdropSrgb
-                                         : screen_clear_texture(s, st))
-                      : from;
-      WGPUTexture wtex = resolved ? stage_wgpu_of(s, resolved) : fromW;
+      WGPUTexture bw = end && !explicitTex ? backdropSrgbW() : nullptr;
+      WGPUTexture wtex =
+          explicitTex ? stage_wgpu_of(s, explicitTex)
+          : end       ? (bw ? bw : screen_clear_wgpu(s, st))
+                      : fromW;
       read[k] = wtex ? wtex : fromW;
     }
   };
@@ -247,57 +245,37 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   releaseAll();
 }
 
-void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
-                 RenderTarget* to, const ScreenNumbers& numbers, uint32_t w,
-                 uint32_t h, bool over) {
-  if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
-  if (fx.isCompute) {
-    screen_compute_draw(s, st, fx, from, to, numbers, w, h, over);
-    return;
-  }
-  screen_draw_wgpu(s, st, fx, stage_wgpu_of(s, from), stage_wgpu_of(s, to),
-                   numbers, w, h, over);
+namespace {
+void drop_fx_resources(Stage& s, ScreenFx& fx) {
+  fx.gpuPass = nullptr;
+  screen_compute_drop_instance(s, fx.computeInst);
+  fx.computeProg.reset();
+  screen_targets(s, fx, true);
+  release_wgpu_texture(s.dawn.get(), fx.history);
+  for (WGPUTexture& t : fx.imagesBuilt) release_wgpu_texture(s.dawn.get(), t);
+  fx.imagesBuilt.clear();
 }
 
-namespace {
 void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
-  screen_targets(s, fx, true);
-  fx.parameters = sh.proto.parameters;
-  fx.fields = sh.proto.fields;
-  fx.bytes = sh.proto.bytes;
-  fx.hasFrameRect = sh.proto.hasFrameRect;
-  fx.pointwise = sh.proto.pointwise;
-  fx.pointwiseSksl = sh.proto.pointwiseSksl;
-  fx.preservesZeroAlpha = sh.proto.preservesZeroAlpha;
-  fx.preservesAlpha = sh.proto.preservesAlpha;
-  fx.fillsAlpha = sh.proto.fillsAlpha;
-  fx.usesTime = sh.proto.usesTime;
-  fx.hasTimeFields = sh.proto.hasTimeFields;
-  fx.timeSkipBits = sh.proto.timeSkipBits;
-  fx.timeSkipMask = sh.proto.timeSkipMask;
-  fx.cachedNumbersKey =
-      fx.instance_id.empty() ? fx.file : fx.instance_id + ":" + fx.file;
-  fx.spillKind = sh.proto.spillKind;
-  fx.spillField = sh.proto.spillField;
-  fx.spillScale = sh.proto.spillScale;
-  fx.spillBase = sh.proto.spillBase;
-  fx.spillCap = sh.proto.spillCap;
-  fx.padSpec = sh.proto.padSpec;
-  fx.bypassParam = sh.proto.bypassParam;
-  fx.bypassField = sh.proto.bypassField;
-  fx.bypassBelow = sh.proto.bypassBelow;
-  fx.strengthField = sh.proto.strengthField;
-  fx.strengthNeutral = sh.proto.strengthNeutral;
-  fx.strengthScale = 1.f;
-  // Precompute document parameter keys ("js_<stem>_<param>" with optional
-  // instance prefix) once so per-frame evaluation never parses paths.
-  std::string stem = std::filesystem::path(fx.file).stem().generic_string();
+  const std::string file = fx.file;
+  const std::string id = fx.instance_id;
+  drop_fx_resources(s, fx);
+  fx = sh.proto;
+  fx.file = file;
+  fx.instance_id = id;
+  fx.cachedNumbersKey = id.empty() ? file : id + ":" + file;
+  fx.shared = &sh;
+  fx.gpuPass = sh.pass.get();
+  fx.computeProg = sh.computeProg;
+  fx.stamp = sh.stamp;
+  fx.seen = sh.seen;
+  // Precompute document parameter keys ("js_<stem>_<param>") once per reload.
+  std::string stem = std::filesystem::path(file).stem().generic_string();
   for (char& c : stem)
-    if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') &&
-        !(c >= 'a' && c <= 'z') && c != '_')
+    if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+          (c >= 'a' && c <= 'z') || c == '_'))
       c = '_';
-  const std::string pfx =
-      (fx.instance_id.empty() ? "" : fx.instance_id + ":") + "js_" + stem + "_";
+  const std::string pfx = (id.empty() ? "" : id + ":") + "js_" + stem + "_";
   for (ScreenFx::Field& f : fx.fields) {
     f.useCachedVal = false;
     if (f.kind == ScreenFx::FieldKind::Param) {
@@ -305,49 +283,6 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
         f.docParamKeys[i] = pfx + f.paramNames[i];
     }
   }
-  fx.paramValsFrame = 0;
-  fx.paramBufFrame = 0;
-  fx.wgsl = sh.proto.wgsl;
-  fx.uniformStruct = sh.proto.uniformStruct;
-  fx.uniformVar = sh.proto.uniformVar;
-  fx.sampleExpr = sh.proto.sampleExpr;
-  fx.shared = &sh;
-  fx.gpuPass = sh.pass.get();
-  fx.isCompute = sh.proto.isCompute;
-  fx.hasStepEntry = sh.proto.hasStepEntry;
-  fx.computeStateReadOnly = sh.proto.computeStateReadOnly;
-  fx.computeStateCount = sh.proto.computeStateCount;
-  fx.computeStateStride = sh.proto.computeStateStride;
-  fx.computeWgX = sh.proto.computeWgX;
-  fx.computeWgY = sh.proto.computeWgY;
-  fx.stepWgX = sh.proto.stepWgX;
-  fx.computeOutBinding = sh.proto.computeOutBinding;
-  fx.computeOutAccess = sh.proto.computeOutAccess;
-  fx.computeOutFormat = sh.proto.computeOutFormat;
-  fx.computeUniformBinding = sh.proto.computeUniformBinding;
-  fx.computeStateBinding = sh.proto.computeStateBinding;
-  fx.computeInTexBinding = sh.proto.computeInTexBinding;
-  fx.computeInSamplerBinding = sh.proto.computeInSamplerBinding;
-  fx.computeMainEntry = sh.proto.computeMainEntry;
-  fx.computeProg = sh.computeProg;
-  screen_compute_drop_instance(s, fx.computeInst);
-  fx.trouble = sh.proto.trouble;
-  fx.textureCount = sh.proto.textureCount;
-  fx.targets = sh.proto.targets;
-  fx.passes = sh.proto.passes;
-  fx.layered = sh.proto.layered;
-  fx.depthMask = sh.proto.depthMask;
-  fx.historyFrames = sh.proto.historyFrames;
-  fx.historyShare = sh.proto.historyShare;
-  fx.others = sh.proto.others;
-  fx.images = sh.proto.images;
-  fx.sounds = sh.proto.sounds;
-  fx.source = sh.proto.source;
-  fx.spill = sh.proto.spill;
-  fx.alpha = sh.proto.alpha;
-  fx.sampler = sh.proto.sampler;
-  fx.stamp = sh.stamp;
-  fx.seen = sh.seen;
 }
 }  // namespace
 
@@ -387,14 +322,7 @@ ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& entry) {
 void screen_stack_off(Stage& s, ScreenStack& st) {
   for (auto& [key, fx] : st.built) {
     if (!fx) continue;
-    fx->gpuPass = nullptr;
-    screen_compute_drop_instance(s, fx->computeInst);
-    fx->computeProg.reset();
-    screen_targets(s, *fx, true);
-    release_wgpu_texture(s.dawn.get(), fx->history);
-    for (WGPUTexture& t : fx->imagesBuilt)
-      release_wgpu_texture(s.dawn.get(), t);
-    fx->imagesBuilt.clear();
+    drop_fx_resources(s, *fx);
     delete fx;
   }
   st.built.clear();
@@ -424,16 +352,11 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     st.betweenTarget[0] = nullptr;
   }
   for (int k = 0; k < 2; ++k) {
-    if (st.betweenSlot[k]) {
-      screen_pool_release_layer(s, st.betweenSlot[k]);
-      st.betweenSlot[k] = nullptr;
-      st.between[k] = nullptr;
-      st.betweenTarget[k] = nullptr;
-    } else {
-      stage_destroy_rt(s, st.betweenTarget[k]);
-      stage_destroy_texture(s, st.between[k]);
-    }
+    stage_destroy_rt(s, st.betweenTarget[k]);
+    stage_destroy_texture(s, st.between[k]);
   }
+  st.backdropSrgb = nullptr;
+  st.backdropSrgbWgpu = nullptr;
   st.seen = nullptr;
   st.files.clear();
 }

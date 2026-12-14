@@ -831,5 +831,163 @@ TEST(StageDesk, TwoDLayerOnionOverlayAndProductionCameraMaster) {
   live_close(s, live);
 }
 
+TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+  const uint64_t errBefore = runtime_error_count();
+
+  ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
+  ASSERT_TRUE(doc_say(d, 0, "background", "000000"));
+  const int cam = doc_add(d, "camera", "camera");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 20.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_y", -25.0));
+  const int rect2d = doc_add(d, "shape", "rect");
+  ASSERT_GT(rect2d, 0);
+  ASSERT_TRUE(doc_say(d, rect2d, "space", "2d"));
+  ASSERT_TRUE(doc_say(d, rect2d, "fill", "ff0000"));
+  ASSERT_TRUE(doc_say(d, rect2d, "stroke", ""));
+
+  Live* live = live_open(s, 320, 180);
+  ASSERT_NE(live, nullptr);
+  live->desk = live_open(s, 400, 240);
+  ASSERT_NE(live->desk, nullptr);
+
+  auto drawCameraCenterR = [&]() -> int {
+    const uint64_t before = s.dawnComposeCount;
+    god_view(s, false);
+    s.desk.w = 0;
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    EXPECT_EQ(s.dawnComposeCount, before + 1);
+    const int slot = (live->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> rgba(320u * 180u * 4u, 0);
+    EXPECT_TRUE(s.dawn->readback_rgba8(live->shared[slot], 320, 180, rgba.data()));
+    return (int)rgba[(90u * 320u + 160u) * 4u + 0];
+  };
+
+  // 1. Boxcam 2D onion overlay (~28% / 0%) and Camera View master (100%).
+  d.working_camera.asked = true;
+  d.working_camera.show_2d_overlay = true;
+  env.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  const int onionR = drawCameraCenterR();
+  EXPECT_GT(onionR, 40);
+  EXPECT_LT(onionR, 200);
+
+  d.working_camera.show_2d_overlay = false;
+  env.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  EXPECT_LT(drawCameraCenterR(), 10);
+
+  d.working_camera.asked = false;
+  d.working_camera.show_2d_overlay = true;
+  env.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  EXPECT_GT(drawCameraCenterR(), 230);
+
+  // Export readback (`draw(s, &pic)`) also routes through pure DawnCompositor.
+  std::vector<uint8_t> expPic;
+  const uint64_t beforeExport = s.dawnComposeCount;
+  ASSERT_TRUE(draw(s, &expPic, true));
+  EXPECT_EQ(s.dawnComposeCount, beforeExport + 1);
+  const size_t expMid = (90u * 320u + 160u) * 4u;
+  EXPECT_GT(expPic[expMid + 0], 230);
+  EXPECT_LT(expPic[expMid + 1], 20);
+
+  // 2. Desk pasteboard off-stage 2.5D vector shape via pure DawnCompositor.
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 0.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_y", 0.0));
+  const int offRect = doc_add(d, "shape", "rect");
+  ASSERT_GT(offRect, 0);
+  ASSERT_TRUE(doc_say(d, offRect, "fill", "2060ff"));
+  ASSERT_TRUE(doc_say(d, offRect, "stroke", ""));
+  ASSERT_TRUE(doc_set(d, offRect, "wide", 1.8));
+  ASSERT_TRUE(doc_set(d, offRect, "size", 1.6));
+  ASSERT_TRUE(doc_set(d, offRect, "x", 2.6));
+  env.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  double offFrame[8] = {};
+  ASSERT_TRUE(doc_frame(d, offRect, 0.0, offFrame));
+  s.desk.w = 400;
+  s.desk.h = 240;
+  s.desk.x = 100.0;
+  s.desk.y = 60.0;
+  s.desk.scale = 0.5;
+  s.desk.point = 1.0;
+  const uint64_t beforeDesk = s.dawnComposeCount;
+  live_draw(s, live);
+  s.dawn->wait_idle();
+  EXPECT_EQ(s.dawnComposeCount, beforeDesk + 1);
+  const int deskSlot = (live->desk->next + Live::N - 1) % Live::N;
+  std::vector<uint8_t> deskRgba(400u * 240u * 4u, 0);
+  ASSERT_TRUE(s.dawn->readback_rgba8(live->desk->shared[deskSlot], 400, 240,
+                                     deskRgba.data()));
+  const int px = std::clamp(
+      (int)std::lround(100.0 + 0.5 * (320.0 + offFrame[0] + 0.5 * offFrame[2]) * 0.5),
+      264, 395);
+  const int py = std::clamp((int)std::lround(60.0 + offFrame[1] * 0.5), 60, 150);
+  const size_t pIdx = ((size_t)py * 400u + (size_t)px) * 4u;
+  EXPECT_GT(deskRgba[pIdx + 2], deskRgba[pIdx + 0] + 80)
+      << "expected pure-Dawn off-stage blue rect at (" << px << "," << py << ")";
+
+  live_close(s, live->desk);
+  live->desk = nullptr;
+  live_close(s, live);
+
+  // 3. Clip matte (`clip = 1`, alpha & inverted) via DawnCompositor::render_matte.
+  StageDoc mEnv(160, 160);
+  Stage& ms = mEnv.stage;
+  Doc& md = *mEnv.doc;
+  ASSERT_TRUE(doc_say(md, 0, "behind", "colour"));
+  ASSERT_TRUE(doc_say(md, 0, "background", "000000"));
+  const int maskCircle = doc_add(md, "shape", "circle");
+  const int fillRect = doc_add(md, "shape", "rect");
+  ASSERT_GT(maskCircle, 0);
+  ASSERT_GT(fillRect, 0);
+  ASSERT_TRUE(doc_say(md, maskCircle, "fill", "ffffff"));
+  ASSERT_TRUE(doc_say(md, maskCircle, "stroke", ""));
+  ASSERT_TRUE(doc_set(md, maskCircle, "size", 1.0));
+  ASSERT_TRUE(doc_say(md, fillRect, "fill", "20ff40"));
+  ASSERT_TRUE(doc_say(md, fillRect, "stroke", ""));
+  ASSERT_TRUE(doc_set(md, fillRect, "wide", 4.0));
+  ASSERT_TRUE(doc_set(md, fillRect, "size", 4.0));
+  ASSERT_TRUE(doc_set(md, fillRect, "clip", 1.0));
+  ASSERT_TRUE(doc_say(md, fillRect, "clip_matte", "alpha"));
+  mEnv.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+
+  std::vector<uint8_t> mPic;
+  const uint64_t beforeMatte = ms.dawnComposeCount;
+  ASSERT_TRUE(draw(ms, &mPic, true));
+  EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 1);
+  const size_t mMid = (80u * 160u + 80u) * 4u;
+  const size_t mCorner = (8u * 160u + 8u) * 4u;
+  EXPECT_GT(mPic[mMid + 1], 200);
+  EXPECT_LT(mPic[mMid + 0], 60);
+  EXPECT_LT(mPic[mCorner + 1], 20);
+
+  ASSERT_TRUE(doc_set(md, fillRect, "clip_invert", 1.0));
+  mEnv.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+  ASSERT_TRUE(draw(ms, &mPic, true));
+  EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 2);
+  EXPECT_GT(mPic[mCorner + 1], 200);
+  EXPECT_GT(mPic[mMid + 0], 200);
+
+  // 4. Stage post-FX cleanly clears `s.dawnCompose` to fall back to Filament.
+  const std::string fxPath =
+      find_repo_file(mEnv.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
+  ASSERT_FALSE(fxPath.empty());
+  ASSERT_TRUE(doc_say(md, 0, "script", fxPath.c_str()));
+  mEnv.Sync(0.0);
+  EXPECT_FALSE(static_cast<bool>(ms.dawnCompose));
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

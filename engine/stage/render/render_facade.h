@@ -131,20 +131,13 @@ filament::RenderTarget* stage_view_get_rt(const filament::View* v);
 void stage_view_set_layers(filament::View* v, uint8_t select, uint8_t values);
 void stage_view_set_post_process(filament::View* v, bool enabled);
 void stage_view_set_shadowing(filament::View* v, bool enabled);
-void stage_view_set_shadow_vsm(filament::View* v, bool vsm);
 void stage_view_set_shadow_pcss(filament::View* v, bool pcss);
 void stage_view_set_grading(filament::View* v, filament::ColorGrading* g);
 void stage_view_configure_layer_post(Stage& s, filament::View* v, bool enable,
                                      const std::vector<std::string>& viewerJson);
-void stage_view_set_dof(filament::View* v, bool enabled, float cocScale,
-                        int maxForegroundCoc, float nativeScale);
 void stage_view_set_dof_coc_scale(filament::View* v, float cocScale);
 void stage_view_set_dof_enabled(filament::View* v, bool enabled);
-void stage_view_set_ao_enabled(filament::View* v, bool enabled, float radius,
-                               float intensity, float power);
 void stage_view_set_ao_flag(filament::View* v, bool enabled);
-bool stage_view_ao_enabled(const filament::View* v);
-bool stage_view_dof_enabled(const filament::View* v);
 struct StageDynResState {
   bool enabled = false;
   float minX = 1.f, minY = 1.f, maxX = 1.f, maxY = 1.f;
@@ -193,8 +186,6 @@ filament::Texture* stage_tex_create_2d(Stage& s, uint32_t w, uint32_t h,
 filament::Texture* stage_tex_import_native(Stage& s, uint32_t w, uint32_t h,
                                            uint8_t levels, StageTexFormat fmt,
                                            uint32_t usageMask, intptr_t nativeId);
-void stage_tex_upload_2d(Stage& s, filament::Texture* tex, uint32_t w, uint32_t h,
-                         int channels, const void* pixels, size_t bytes);
 bool stage_tex_upload_2d_owned(Stage& s, filament::Texture* tex, uint32_t w,
                                uint32_t h, int channels, void* pixels,
                                size_t bytes,
@@ -203,7 +194,6 @@ bool stage_tex_upload_2d_owned(Stage& s, filament::Texture* tex, uint32_t w,
 uint32_t stage_tex_width(const filament::Texture* tex);
 uint32_t stage_tex_height(const filament::Texture* tex);
 uint8_t stage_tex_levels(const filament::Texture* tex);
-void stage_tex_gen_mips(Stage& s, filament::Texture* tex);
 
 void stage_renderer_end_frame(Stage& s);
 void stage_renderer_render(Stage& s, filament::View* v);

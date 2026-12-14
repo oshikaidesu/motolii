@@ -249,8 +249,8 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
   SharedImage* primary_in = ctx.inputShared;
   if (primary_in && primary_in->origin() == SharedImageOrigin::TopLeft &&
       run.has_image_inputs) {
-    oriented_in = screen_pool_acquire_layer(
-        s, w, h, false, primary_in->format() == SharedImageFormat::RGBA16F);
+    oriented_in = screen_pool_acquire_wgpu_slot(
+        s, w, h, primary_in->format() == SharedImageFormat::RGBA16F);
     if (oriented_in && oriented_in->shared &&
         screen_copy_shared(s, *primary_in, *oriented_in->shared,
                            SharedImageOrigin::BottomLeft)) {

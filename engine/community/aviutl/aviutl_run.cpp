@@ -490,7 +490,7 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
   r.worded.clear();
   WGPUTexture fromW = stage_wgpu_of(s, from);
   WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!r.place || !fromW || !toW) return screen_place(s, from, to, w, h, nullptr);
+  if (!r.place || !fromW || !toW) return screen_place_wgpu(s, fromW, toW, h);
   AviutlBuf in{fromW, w, h};
   // A script that draws itself gets the layer's image as its object, at the
   // size it is seen. The object sits at obj.x, obj.y measured from the middle

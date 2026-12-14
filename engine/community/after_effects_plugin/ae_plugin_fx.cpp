@@ -393,8 +393,10 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
                          uint32_t h) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   maybe_hot_reload(r);
-  if (!r.info.ok || !from || !w || !h)
-    return screen_place(s, from, to, w, h, nullptr);
+  const auto passthrough = [&]() {
+    screen_place_wgpu(s, stage_wgpu_of(s, from), stage_wgpu_of(s, to), h);
+  };
+  if (!r.info.ok || !from || !w || !h) return passthrough();
 
   const bool half = should_use_half_preview(s, r, w, h);
   const uint32_t ds_den = half ? 2u : 1u;
@@ -404,8 +406,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
   const bool exporting = s.desk.w == 0;
   const std::string cur_sig =
       build_param_signature(r, numbers, textures, rw, rh, ds_den, s.now);
-  if (!exporting && r.stuck && *r.stuck == cur_sig)
-    return screen_place(s, from, to, w, h, nullptr);
+  if (!exporting && r.stuck && *r.stuck == cur_sig) return passthrough();
 
   const auto fail = [&](const std::string& why) {
     r.trouble = why;
@@ -415,7 +416,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
       report_runtime_error("ae_plugin", "AE plugin " + r.file + ": " + why);
       r.reported = true;
     }
-    screen_place(s, from, to, w, h, nullptr);
+    passthrough();
   };
 
   if (!ensure_worker(r)) return fail(r.trouble);
@@ -428,7 +429,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
 
   std::vector<uint8_t> in_pixels;
   if (!read_texture_straight(s, r, from, rw, rh, f32, in_pixels))
-    return screen_place(s, from, to, w, h, nullptr);
+    return passthrough();
 
   std::vector<uint8_t> req;
   req.reserve(33 + param_bytes.size() + in_pixels.size());

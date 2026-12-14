@@ -1,22 +1,23 @@
+// GPU Jump-Flood signed distance field passes for bevelled canvas sheets.
 #include "stage/canvas/canvas_edge.h"
 
 #include <algorithm>
-#include <array>
 #include <map>
 #include <mutex>
 
 #include "base/file_read.h"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/render/render_layers.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
 using filament::Texture;
 
 namespace {
+
+constexpr WGPUTextureUsage kEdgeUsage =
+    WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
 
 const std::string& edge_wgsl(const char* name) {
   static std::mutex lock;
@@ -27,67 +28,28 @@ const std::string& edge_wgsl(const char* name) {
              doc_engine((std::string("stage/canvas/") + name).c_str()));
 }
 
-constexpr WGPUTextureUsage kEdgeUsage =
-    WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-
-}  // namespace
-
-void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
-  if (!s.dawn) return;
-  for (int k = 0; k < 3; k++) {
-    d->edgeWgpu[k] = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA16Float, kEdgeUsage, "canvas_edge");
-  }
-  d->edge[2] = canvas_import_edge_tex(s, d->edgeWgpu[2]);
-  d->edgeW = w, d->edgeH = h;
+Texture* alloc_edge_triplet(Stage& s, WGPUTexture wgpu[3], uint32_t w,
+                            uint32_t h, const char* label) {
+  for (int k = 0; k < 3; ++k)
+    wgpu[k] = s.dawn->create_texture(w, h, WGPUTextureFormat_RGBA16Float,
+                                     kEdgeUsage, label);
+  return canvas_import_edge_tex(s, wgpu[2]);
 }
 
-void edge_off(Stage& s, Canvas2D* d) {
-  s.once.erase(d);
-  bool anyTex = false;
-  for (int k = 0; k < 3; k++) {
-    if (d->edge[k]) stage_destroy_texture(s, d->edge[k]), anyTex = true;
-  }
-  if (anyTex) filament_sync_submit(s);
-  for (int k = 0; k < 3; k++) {
-    release_wgpu_texture(s.dawn.get(), d->edgeWgpu[k]);
-  }
-}
-
-void edge_cache_off(Stage& s) {
-  for (auto& sc : s.edge_screens) sc.reset();
-  if (s.edge_scratch.outTex) {
-    stage_destroy_texture(s, s.edge_scratch.outTex);
+void release_edge_scratch(Stage& s) {
+  auto& sc = s.edge_scratch;
+  if (sc.outTex) {
+    stage_destroy_texture(s, sc.outTex);
     filament_sync_submit(s);
   }
-  for (int k = 0; k < 3; ++k) {
-    release_wgpu_texture(s.dawn.get(), s.edge_scratch.wgpu[k]);
-  }
-  s.edge_scratch.w = s.edge_scratch.h = 0;
+  for (int k = 0; k < 3; ++k) release_wgpu_texture(s.dawn.get(), sc.wgpu[k]);
+  sc.w = sc.h = 0;
 }
 
-void edge_prepare(Stage& s) {
-  if (!s.dawn) return;
+void edge_run_jfa_wgpu(Stage& s, WGPUTexture src, WGPUTexture const wgpu[3],
+                       int reach) {
   auto& built = s.edge_screens;
-  if (!built[0]) {
-    s.edgeDrop = edge_cache_off;
-    built[0] = DawnPass::create(*s.dawn, "edge seeds",
-                                edge_wgsl("canvas_edge_seeds.wgsl").c_str(), 1,
-                                0);
-    built[1] = DawnPass::create(*s.dawn, "edge flood",
-                                edge_wgsl("canvas_edge_flood.wgsl").c_str(), 1,
-                                16);
-    built[2] = DawnPass::create(*s.dawn, "edge length",
-                                edge_wgsl("canvas_edge_length.wgsl").c_str(), 1,
-                                0);
-  }
-}
-
-static void edge_run_jfa_wgpu(Stage& s, WGPUTexture src,
-                              WGPUTexture const wgpu[3], int reach) {
-  if (!s.dawn || !src) return;
-  auto& built = s.edge_screens;
-  if (!built[0] || !built[1] || !built[2]) return;
+  if (!s.dawn || !src || !built[0] || !built[1] || !built[2]) return;
   built[0]->draw(*s.dawn, &src, 1, wgpu[0]);
   int front = 0, step = 1;
   while (step < std::max(reach, 8)) step *= 2;
@@ -99,6 +61,46 @@ static void edge_run_jfa_wgpu(Stage& s, WGPUTexture src,
   }
   WGPUTexture from = wgpu[front];
   built[2]->draw(*s.dawn, &from, 1, wgpu[2]);
+}
+
+}  // namespace
+
+void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
+  if (!s.dawn) return;
+  d->edge[2] = alloc_edge_triplet(s, d->edgeWgpu, w, h, "canvas_edge");
+  d->edgeW = w, d->edgeH = h;
+}
+
+void edge_off(Stage& s, Canvas2D* d) {
+  s.once.erase(d);
+  bool anyTex = false;
+  for (int k = 0; k < 3; ++k)
+    if (d->edge[k]) stage_destroy_texture(s, d->edge[k]), anyTex = true;
+  if (anyTex) filament_sync_submit(s);
+  for (int k = 0; k < 3; ++k)
+    release_wgpu_texture(s.dawn.get(), d->edgeWgpu[k]);
+}
+
+void edge_cache_off(Stage& s) {
+  for (auto& sc : s.edge_screens) sc.reset();
+  release_edge_scratch(s);
+}
+
+void edge_prepare(Stage& s) {
+  if (!s.dawn || s.edge_screens[0]) return;
+  s.edgeDrop = edge_cache_off;
+  static constexpr struct {
+    const char *label, *file;
+    uint32_t uniformBytes;
+  } kPasses[3] = {
+      {"edge seeds", "canvas_edge_seeds.wgsl", 0},
+      {"edge flood", "canvas_edge_flood.wgsl", 16},
+      {"edge length", "canvas_edge_length.wgsl", 0},
+  };
+  for (int i = 0; i < 3; ++i)
+    s.edge_screens[i] = DawnPass::create(
+        *s.dawn, kPasses[i].label, edge_wgsl(kPasses[i].file).c_str(), 1,
+        kPasses[i].uniformBytes);
 }
 
 void edge_ask(Stage& s, Canvas2D* d, int reach) {
@@ -117,23 +119,13 @@ Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
   WGPUTexture srcWgpu = stage_wgpu_of(s, src);
   if (!srcWgpu) return nullptr;
   edge_prepare(s);
-  auto& built = s.edge_screens;
-  if (!built[0] || !built[1] || !built[2]) return nullptr;
+  if (!s.edge_screens[0] || !s.edge_screens[1] || !s.edge_screens[2])
+    return nullptr;
   Stage::EdgeScratch& sc = s.edge_scratch;
   if (sc.w != w || sc.h != h || !sc.outTex) {
-    if (sc.outTex) {
-      stage_destroy_texture(s, sc.outTex);
-      filament_sync_submit(s);
-    }
-    for (int k = 0; k < 3; ++k) {
-      release_wgpu_texture(s.dawn.get(), sc.wgpu[k]);
-    }
+    release_edge_scratch(s);
     sc.w = w, sc.h = h;
-    for (int k = 0; k < 3; ++k) {
-      sc.wgpu[k] = s.dawn->create_texture(
-          w, h, WGPUTextureFormat_RGBA16Float, kEdgeUsage, "edge_scratch");
-    }
-    sc.outTex = canvas_import_edge_tex(s, sc.wgpu[2]);
+    sc.outTex = alloc_edge_triplet(s, sc.wgpu, w, h, "edge_scratch");
   }
   edge_run_jfa_wgpu(s, srcWgpu, sc.wgpu, reach);
   return sc.outTex;

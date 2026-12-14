@@ -138,7 +138,7 @@ class StageDrag extends ChangeNotifier {
       ys.add((g, g));
     }
     for (final MapEntry(:key, :value) in boxes.entries) {
-      if (moving.contains(key)) continue;
+      if (moving.contains(key) || is2dLayer(ws, key)) continue;
       final r = _bounds(value);
       others.add(r);
       xs.add((r.left, r.right));
@@ -388,67 +388,12 @@ class StageDrag extends ChangeNotifier {
         grip = null;
       }
     } else {
-      final handles = _stage.handles;
-      final c0 = handles['corner 0'];
-      final c1 = handles['corner 1'];
-      final c3 = handles['corner 3'];
-      final body = handles['body'];
-      // On tiny layers, prioritize whole-layer body movement near the center over cramped handles.
-      final tiny =
-          c0 != null &&
-          c1 != null &&
-          c3 != null &&
-          math.min((c1 - c0).distance, (c3 - c0).distance) < 24.0;
-      if (tiny && body != null && (body - local).distance <= 6.0) {
-        return null;
-      }
-      final alt = HardwareKeyboard.instance.isAltPressed;
-      for (final MapEntry(:key, :value) in handles.entries) {
-        final kind = switch (key.split(' ').first) {
-          'corner' => 'scale',
-          'side' => 'edge',
-          'turn' => 'turn',
-          'anchor' => 'pivot',
-          'crop' => key,
-          _ => null,
-        };
-        if (kind == null) continue;
-        // Prevent grabbing a centered anchor by accident during normal center drags; hold Alt to grab it.
-        if (kind == 'pivot' &&
-            !alt &&
-            body != null &&
-            (value - body).distance <= 14.0) {
-          continue;
-        }
-        final d = (value - local).distance;
-        if (d > near) continue;
-        near = math.min(near, d);
-        by = kind;
-        grip = key;
-      }
-      // Just outside a corner the drag rotates (14.58 px zone).
-      for (var i = 0; by == null && handles.containsKey('turn') && i < 4; i++) {
-        final (c, a, b) = (
-          handles['corner $i'],
-          handles['corner ${(i + 1) % 4}'],
-          handles['corner ${(i + 3) % 4}'],
-        );
-        if (c == null ||
-            a == null ||
-            b == null ||
-            (c - a).distance < 1 ||
-            (c - b).distance < 1) {
-          continue;
-        }
-        final p = local - c,
-            u = (c - a) / (c - a).distance,
-            w = (c - b) / (c - b).distance,
-            s = p.dx * u.dx + p.dy * u.dy,
-            r = p.dx * w.dx + p.dy * w.dy;
-        if (s >= 0 && r >= 0 && s <= 14.58 && r <= 14.58) {
-          (by, grip) = ('turn', 'turn');
-        }
-      }
+      return hitSelectionHandle(
+        _stage.handles,
+        local,
+        allowAnchor: true,
+        altPressed: HardwareKeyboard.instance.isAltPressed,
+      );
     }
     return by == null ? null : (by, grip);
   }
@@ -499,15 +444,9 @@ class StageDrag extends ChangeNotifier {
                 handleAt: _stage.handles[by] ?? local,
               )
             : null;
-        _edgeAxis = null;
-        if (by == 'edge' && grip != null) {
-          final gAt = _stage.handles[grip],
-              across = _stage
-                  .handles['side ${(int.parse(grip.substring(5)) + 2) % 4}'];
-          if (gAt != null && across != null && (gAt - across).distance > 1) {
-            _edgeAxis = (gAt - across) / (gAt - across).distance;
-          }
-        }
+        _edgeAxis = by == 'edge' && grip != null
+            ? edgeAxisForHandle(_stage.handles, grip)
+            : null;
         if (by == 'point') {
           _pointFalloff =
               (layerValue(ws, picked, 'path_falloff', documentNow(ws) ?? 0) ??

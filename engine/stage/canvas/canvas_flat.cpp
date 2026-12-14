@@ -1,9 +1,9 @@
+// Cut flat-shape meshes, path deformation pipeline, cut cache, and per-layer Lottie sheets.
 #include "stage/canvas/canvas_flat.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
-
-#include <webgpu/webgpu.h>
 
 #include "base/hash.h"
 #include "stage/canvas/canvas_edge.h"
@@ -21,56 +21,58 @@ using filament::math::mat4f;
 
 namespace {
 
-// The outline's path as ThorVG's arrays, to hand to the path operators.
 struct OutlinePath {
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
 };
+
 OutlinePath outline_path(tvg::Shape* o) {
   OutlinePath r;
   o->path(&r.cmds, &r.cmdsCnt, &r.pts, &r.ptsCnt);
   return r;
 }
 
-// Replaces the outline's path by `c` and `p`.
 void outline_put(tvg::Shape* o, const std::vector<tvg::PathCommand>& c,
                  const std::vector<tvg::Point>& p) {
   o->reset();
   o->appendPath(c.data(), (uint32_t)c.size(), p.data(), (uint32_t)p.size());
 }
 
-// Hashes a path's command and point arrays for cache keying.
+void outline_put_or_reset(tvg::Shape* o, const std::vector<tvg::PathCommand>& c,
+                          const std::vector<tvg::Point>& p) {
+  if (c.empty())
+    o->reset();
+  else
+    outline_put(o, c, p);
+}
+
 uint64_t path_hash(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                    const tvg::Point* pts, uint32_t ptsCnt) {
   uint64_t h = fnv1a64(&cmdsCnt, sizeof cmdsCnt);
-  h = fnv1a64(&ptsCnt, sizeof ptsCnt, h);
-  if (cmds && cmdsCnt)
-    h = fnv1a64(cmds, (size_t)cmdsCnt * sizeof(tvg::PathCommand), h);
-  if (pts && ptsCnt) h = fnv1a64(pts, (size_t)ptsCnt * sizeof(tvg::Point), h);
+  fnv1a64_mix(h, &ptsCnt, sizeof ptsCnt);
+  if (cmds && cmdsCnt) fnv1a64_mix(h, cmds, (size_t)cmdsCnt * sizeof(*cmds));
+  if (pts && ptsCnt) fnv1a64_mix(h, pts, (size_t)ptsCnt * sizeof(*pts));
   return h;
 }
 
-// Bytes held by all cached cuts, and the limit of 256 MiB.
 std::atomic<size_t> cuts_held{0};
 constexpr size_t cuts_most = 256ull << 20;
-// Returns a hash of every input a cut depends on.
+
 uint64_t cut_key(float3 trim, const std::array<float, 12>& bend,
                  const std::vector<PathOpStep>& steps,
                  const Canvas2D::Other& join, const Canvas2D::Other& morph,
                  const Canvas2D::Other& trace, float edgeWide, int zSlices) {
-  // FNV-1a over everything the cut depends on.
   uint64_t h = fnv1a64(&trim, sizeof trim);
-  h = fnv1a64(&edgeWide, sizeof edgeWide, h);
-  h = fnv1a64(&zSlices, sizeof zSlices, h);
-  h = fnv1a64(bend.data(), sizeof bend, h);
-  if (!steps.empty())
-    h = fnv1a64(steps.data(), steps.size() * sizeof(PathOpStep), h);
+  fnv1a64_mix(h, &edgeWide, sizeof edgeWide);
+  fnv1a64_mix(h, &zSlices, sizeof zSlices);
+  fnv1a64_mix(h, bend.data(), sizeof bend);
+  if (!steps.empty()) fnv1a64_mix(h, steps.data(), steps.size() * sizeof(PathOpStep));
   for (const Canvas2D::Other* o : {&join, &morph, &trace}) {
-    h = fnv1a64(&o->how, sizeof o->how, h);
-    h = fnv1a64(&o->much, sizeof o->much, h);
-    h = fnv1a64(o->by.data(), o->by.size() * sizeof(tvg::PathCommand), h);
-    h = fnv1a64(o->at.data(), o->at.size() * sizeof(tvg::Point), h);
+    fnv1a64_mix(h, &o->how, sizeof o->how);
+    fnv1a64_mix(h, &o->much, sizeof o->much);
+    fnv1a64_mix(h, o->by.data(), o->by.size() * sizeof(tvg::PathCommand));
+    fnv1a64_mix(h, o->at.data(), o->at.size() * sizeof(tvg::Point));
   }
   return h;
 }
@@ -87,63 +89,50 @@ bool apply_path_steps(tvg::Shape* outShape,
     if (pathBy.empty()) break;
     std::vector<tvg::PathCommand> nextBy;
     std::vector<tvg::Point> nextAt;
+    const auto* bc = pathBy.data();
+    const auto bn = (uint32_t)pathBy.size();
+    const auto* ap = pathAt.data();
+    const auto an = (uint32_t)pathAt.size();
+    auto bend = [&](int kind, float a, float b = 0.f, float c = 0.f) {
+      return tvg_bend_one(bc, bn, ap, an, kind, a, b, c, nextBy, nextAt);
+    };
     bool ok = false;
     switch (st.kind) {
-      case 0:  // round
+      case 0:
+        if (st.a > 0.f) ok = bend(0, std::clamp(st.a, 0.f, 0.5f) * side);
+        break;
+      case 1:
+        if (st.a != 0.f) ok = bend(1, 100.f * std::clamp(st.a, -4.f, 4.f));
+        break;
+      case 2:
+        if (st.a != 0.f)
+          ok = bend(2, std::clamp(st.a, -4.f, 4.f) * high, st.b, st.c);
+        break;
+      case 3:
+        if (st.a != 0.f) ok = bend(3, std::clamp(st.a, -4.f, 4.f) * high);
+        break;
+      case 4:
         if (st.a > 0.f)
-          ok = tvg_bend_one(pathBy.data(), (uint32_t)pathBy.size(),
-                            pathAt.data(), (uint32_t)pathAt.size(), 0,
-                            std::clamp(st.a, 0.f, 0.5f) * side, 0.f, 0.f,
-                            nextBy, nextAt);
-        break;
-      case 1:  // bloat
-        if (st.a != 0.f)
-          ok = tvg_bend_one(pathBy.data(), (uint32_t)pathBy.size(),
-                            pathAt.data(), (uint32_t)pathAt.size(), 1,
-                            100.f * std::clamp(st.a, -4.f, 4.f), 0.f, 0.f,
-                            nextBy, nextAt);
-        break;
-      case 2:  // zigzag
-        if (st.a != 0.f)
-          ok = tvg_bend_one(pathBy.data(), (uint32_t)pathBy.size(),
-                            pathAt.data(), (uint32_t)pathAt.size(), 2,
-                            std::clamp(st.a, -4.f, 4.f) * high, st.b, st.c,
-                            nextBy, nextAt);
-        break;
-      case 3:  // offset
-        if (st.a != 0.f)
-          ok = tvg_bend_one(pathBy.data(), (uint32_t)pathBy.size(),
-                            pathAt.data(), (uint32_t)pathAt.size(), 3,
-                            std::clamp(st.a, -4.f, 4.f) * high, 0.f, 0.f,
-                            nextBy, nextAt);
-        break;
-      case 4:  // rough
-        if (st.a > 0.f)
-          ok = sk_rough(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        (uint32_t)pathAt.size(), std::max(st.b, 0.005f) * high,
+          ok = sk_rough(bc, bn, ap, an, std::max(st.b, 0.005f) * high,
                         std::min(st.a, 0.5f) * high,
                         (uint32_t)std::max(0, (int)std::floor(st.c)), nextBy,
                         nextAt);
         break;
-      case 5:  // resample
+      case 5:
         if (st.a >= 2.f)
-          ok = sk_resample(pathBy.data(), (uint32_t)pathBy.size(),
-                           pathAt.data(), (uint32_t)pathAt.size(),
-                           std::min((int)st.a, 2048), nextBy, nextAt);
+          ok = sk_resample(bc, bn, ap, an, std::min((int)st.a, 2048), nextBy,
+                           nextAt);
         break;
-      case 6:  // voxel
+      case 6:
         if (st.a > 0.f) {
-          sk_voxel(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                   (uint32_t)pathAt.size(), st.a * high, nextBy, nextAt);
+          sk_voxel(bc, bn, ap, an, st.a * high, nextBy, nextAt);
           pathBy = std::move(nextBy), pathAt = std::move(nextAt);
           lastVoxel = !pathBy.empty();
           continue;
         }
         break;
-      case 7:  // smooth
-        if (st.a > 0.f)
-          ok = sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                         (uint32_t)pathAt.size(), st.a, nextBy, nextAt);
+      case 7:
+        if (st.a > 0.f) ok = sk_smooth(bc, bn, ap, an, st.a, nextBy, nextAt);
         break;
     }
     if (ok) {
@@ -163,33 +152,27 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
                     float high, float3 colour, const char* lay, float4 edge,
                     const Canvas2DFx& fx, float points, float inner,
                     float round) {
-  // The path is built in a space 1024 points high; the width follows from
-  // `wide`.
   const int h = 1024, w = std::max(2, (int)std::lround(1024.f * wide));
   Canvas2D* d = new Canvas2D;
   d->fx = fx, d->cutW = (float)w, d->sheetHigh = high, d->hollow = fx.hollow;
-  // Inset the path by half the edge width, rounded to a whole point, as `flat`
-  // does.
   const float in = std::round(
       0.5f * std::min(edge.w * (float)h, 0.5f * (float)std::min(w, h)));
   d->edgeWide = 2.f * in;
   d->outline = tvg::Shape::gen();
-  // Only curves are subdivided; straight lines stay whole.
+  // Negative fine subdivides curves only; straight lines stay whole.
   flat_path(d, d->outline, form, w, h, in, points, inner, round,
             -(float)h / 64.f);
   ++d->outlineRev;
   d->sheet = new Mesh;
-  // Give extruded 3D vector meshes per-attribute GPU buffer objects so 3D
-  // points modifiers (Simple Deform, Inflate, Jelly, Ripple...) deform them
-  // directly on the GPU.
+  // Per-attribute GPU buffers let 3D point modifiers deform extruded meshes on GPU.
   if (fx.thick) d->sheet->objects = true;
   const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
   d->cut = true, d->wideBy = wide;
   d->ownHalf = {0.5f * high * wide, 0.5f * high};
   if (fx.thick) d->boxed = float3{0.5f * high * wide, 0.5f * high, 0.1f * high};
-  if (!canvas_attach_cut_mesh(s, d, place, ends, colour, lay, edge, fx))
-    return nullptr;
-  return d;
+  return canvas_attach_cut_mesh(s, d, place, ends, colour, lay, edge, fx)
+             ? d
+             : nullptr;
 }
 
 bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
@@ -207,7 +190,6 @@ void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
                              const Canvas2D::Other& trace) {
   d->bentVoxel = false;
   const float high = d->plainHigh;
-  // When tracing, the traced path replaces the shape's own path.
   const bool traces = !trace.by.empty();
   std::vector<tvg::PathCommand> pathBy = traces ? trace.by : d->plain;
   std::vector<tvg::Point> pathAt = traces ? trace.at : d->plainAt;
@@ -230,36 +212,29 @@ void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
                      d->plainSide, high, d->fine);
   }
   if (morph.much > 0.f) {
-    // Morph toward the other path by morph.much; paths are walked at even
-    // steps and matched point to point.
     const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(target);
     const uint64_t hA = path_hash(cmds, cmdsCnt, pts, ptsCnt);
-    const uint64_t hB =
-        path_hash(morph.by.data(), (uint32_t)morph.by.size(), morph.at.data(),
-                  (uint32_t)morph.at.size());
+    const uint64_t hB = path_hash(morph.by.data(), (uint32_t)morph.by.size(),
+                                  morph.at.data(), (uint32_t)morph.at.size());
     if (!d->morphCache.valid || d->morphCache.hashA != hA ||
         d->morphCache.hashB != hB) {
       d->morphCache.prepared = sk_morph_prepare(
           cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
           (uint32_t)morph.by.size(), morph.at.data(),
           (uint32_t)morph.at.size());
-      d->morphCache.hashA = hA;
-      d->morphCache.hashB = hB;
+      d->morphCache.hashA = hA, d->morphCache.hashB = hB;
       d->morphCache.valid = true;
     }
     const PreparedMorph& prep = d->morphCache.prepared;
     std::vector<tvg::PathCommand> c;
     std::vector<tvg::Point> p;
     if (morph.how > 1) {
-      // A blend: steps from this path to the other, combined into one path.
       std::vector<tvg::PathCommand> all;
       std::vector<tvg::Point> at;
-      const size_t perStepCmds =
-          prep.contours.size() * (size_t)(PreparedMorph::kSamples + 1);
-      const size_t perStepPts =
-          prep.contours.size() * (size_t)PreparedMorph::kSamples;
-      all.reserve(perStepCmds * (size_t)morph.how);
-      at.reserve(perStepPts * (size_t)morph.how);
+      all.reserve(prep.contours.size() * (size_t)(PreparedMorph::kSamples + 1) *
+                  (size_t)morph.how);
+      at.reserve(prep.contours.size() * (size_t)PreparedMorph::kSamples *
+                 (size_t)morph.how);
       for (int k = 0; k < morph.how; ++k)
         if (sk_morph_eval(prep, (float)k / (float)(morph.how - 1), c, p))
           all.insert(all.end(), c.begin(), c.end()),
@@ -277,10 +252,7 @@ void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
     sk_op(join.how, cmds, cmdsCnt, pts, ptsCnt, join.by.data(),
           (uint32_t)join.by.size(), join.at.data(), (uint32_t)join.at.size(), c,
           p);
-    if (c.empty())
-      target->reset();
-    else
-      outline_put(target, c, p);
+    outline_put_or_reset(target, c, p);
     d->bentVoxel = false;
   }
   if (steps.empty() && normBend[9] > 0.f) {
@@ -288,10 +260,7 @@ void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
     std::vector<tvg::PathCommand> c;
     std::vector<tvg::Point> p;
     sk_voxel(cmds, cmdsCnt, pts, ptsCnt, normBend[9] * high, c, p);
-    if (c.empty())
-      target->reset();
-    else
-      outline_put(target, c, p);
+    outline_put_or_reset(target, c, p);
     d->bentVoxel = !c.empty();
   }
   ++d->outlineRev;
@@ -321,18 +290,14 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   const uint64_t key =
       cut_key(trim, normBend, steps, join, morph, trace, wantEdge, nextSlices);
   if (const auto cached = d->cuts.all.find(key); cached != d->cuts.all.end()) {
-    // This exact cut was made before; reuse it.
     const Canvas2D::Cut& c = cached->second;
     d->trimmed = trim, d->bent = normBend, d->bentSteps = steps,
     d->edgeWide = wantEdge, d->zSlices = nextSlices,
     d->bentVoxel = steps.empty() ? normBend[9] > 0.f
-                                 : (!steps.empty() && steps.back().kind == 6 &&
-                                    steps.back().a > 0.f),
+                                 : (steps.back().kind == 6 && steps.back().a > 0.f),
     d->joined = std::move(join), d->morphed = std::move(morph),
     d->traced = std::move(trace);
-    d->outline->reset(),
-        d->outline->appendPath(c.by.data(), (uint32_t)c.by.size(), c.at.data(),
-                               (uint32_t)c.at.size());
+    outline_put(d->outline, c.by, c.at);
     ++d->outlineRev;
     Mesh& m = *d->sheet;
     m.pos = c.pos, m.nrm = c.nrm, m.uv = c.uv, m.idx = c.idx;
@@ -341,9 +306,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
     return;
   }
   const bool refillTrim = !d->hollow && !(trim == d->trimmed);
-  d->trimmed = trim;
-  d->edgeWide = wantEdge;
-  d->zSlices = nextSlices;
+  d->trimmed = trim, d->edgeWide = wantEdge, d->zSlices = nextSlices;
   const bool rebend = normBend != d->bent || steps != d->bentSteps || joins,
              refill = rebend || refillTrim || slicesChanged;
   if (rebend) {
@@ -355,8 +318,6 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
               to = 1.f - std::clamp(trim.x, 0.f, 1.f) + trim.z;
   const std::vector<uint32_t> ends = shape_cut(d, from, to, refill);
   reshape(s, d->sheet, ends);
-  // Remember this cut while there is room, dropping the oldest cuts of this
-  // shape first.
   Canvas2D::Cut c;
   const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
   const Mesh& m = *d->sheet;
@@ -395,34 +356,21 @@ bool canvas_update_plain_svg(Stage& s, Canvas2D* d, const char* svgData) {
                                     : h));
   const float cx = 0.5f * w, cy = 0.5f * h;
   for (tvg::Point& at : p) at = {cx + at.x * h, cy + at.y * h};
-  d->plain = std::move(c);
-  d->plainAt = std::move(p);
-  d->morphCache.valid = false;
-  d->morphCache.hashA = 0;
-  d->morphCache.hashB = 0;
+  d->plain = std::move(c), d->plainAt = std::move(p);
+  d->morphCache = {};
   cuts_held -= d->cuts.bytes;
-  d->cuts.bytes = 0;
-  d->cuts.all.clear();
-  d->cuts.order.clear();
+  d->cuts.bytes = 0, d->cuts.all.clear(), d->cuts.order.clear();
   ++d->outlineRev;
-  if (d->cut && d->outline) {
-    const float3 trim = d->trimmed;
-    const std::array<float, 12> bend = d->bent;
-    const Canvas2D::Other join = d->joined;
-    const Canvas2D::Other morph = d->morphed;
-    const Canvas2D::Other trace = d->traced;
-    const std::vector<PathOpStep> steps = d->bentSteps;
-    const float edgeWide = d->edgeWide;
-    const int zSlices = d->zSlices;
-    // Force cut_at to rebend and retessellate against the replaced plain path.
-    d->bent[0] = -1.f;
-    cut_at(s, d, trim, bend, join, morph, trace, steps, edgeWide, zSlices);
-    return true;
-  }
-  const std::array<float, 12> bend = d->bent;
-  const std::vector<PathOpStep> steps = d->bentSteps;
+  const auto bend = d->bent;
+  const auto steps = d->bentSteps;
+  // Force rebend/retessellate against the replaced plain path.
   d->bent[0] = -1.f;
-  bend_at(s, d, bend[0], bend[1], bend[2], bend[3], bend[4], bend[5], steps);
+  if (d->cut && d->outline) {
+    cut_at(s, d, d->trimmed, bend, d->joined, d->morphed, d->traced, steps,
+           d->edgeWide, d->zSlices);
+  } else {
+    bend_at(s, d, bend[0], bend[1], bend[2], bend[3], bend[4], bend[5], steps);
+  }
   return true;
 }
 
@@ -430,11 +378,9 @@ Canvas2D* layer_canvas(Stage& s, const char* file, uint32_t id, float pixel,
                        float4* box) {
   if (!s.dawn_device()) return nullptr;
   float4 found{0.f};
-  // Measure the layer alone with ThorVG (CPU-only, no GPU driver stall).
   tvg::Initializer::init(0);
   tvg::Animation* look = tvg::LottieAnimation::gen();
-  // ThorVG builds a frame only when asked for one other than the current
-  // frame, so ask for frame 1 and then frame 0.
+  // ThorVG builds a frame only when switching frames, so visit frame 1 before 0.
   if (look->picture()->load(file) == tvg::Result::Success &&
       (look->frame(1.f), look->frame(0.f), true))
     if (const tvg::Paint* one = look->picture()->paint(id)) {
@@ -446,8 +392,6 @@ Canvas2D* layer_canvas(Stage& s, const char* file, uint32_t id, float pixel,
   delete look;
   if (found.z <= 0.f || found.w <= 0.f) return nullptr;
   *box = found;
-  // Draw at least 512 points high, however small the layer is in the
-  // composition.
   const float sharp = std::max(1.f, 512.f / found.w);
   return place_canvas(
       s,
@@ -455,9 +399,7 @@ Canvas2D* layer_canvas(Stage& s, const char* file, uint32_t id, float pixel,
         d->source = tvg::LottieAnimation::gen();
         if (d->source->picture()->load(file) != tvg::Result::Success)
           return nullptr;
-        // Ask for frame 1 first so that frame 0 is built when it is requested
-        // later.
-        d->source->frame(1.f);
+        d->source->frame(1.f);  // Force subsequent frame(0) to build.
         d->layerId = id;
         d->fit = tvg::Matrix{
             sharp, 0, -found.x * sharp, 0, sharp, -found.y * sharp, 0, 0, 1};
@@ -510,16 +452,11 @@ void canvas_off(Stage& s, Canvas2D* d) {
   s.playing.erase(d);
   vector_unregister(s, d);
   edge_off(s, d);
-  // take_off destroys all material instances on `d->sheet` (both fill `look`
-  // and stroke `edgeLook`), clears their scissors/cuts, and frees GPU buffers.
   take_off(s, d->sheet);
   delete d->sheet;
-  d->sheet = nullptr;
-  d->look = nullptr, d->edgeLook = nullptr;
+  d->sheet = nullptr, d->look = nullptr, d->edgeLook = nullptr;
   const bool hadCanvas = d->canvas != nullptr;
-  delete d->canvas;
-  delete d->source;
-  delete d->film;
+  delete d->canvas, delete d->source, delete d->film;
   if (!hadCanvas && d->shape) tvg::Paint::rel(d->shape), d->shape = nullptr;
   if (d->outline) tvg::Paint::rel(d->outline);
   d->canvas = nullptr, d->source = nullptr, d->film = nullptr,

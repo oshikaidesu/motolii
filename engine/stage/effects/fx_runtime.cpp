@@ -80,19 +80,16 @@ void register_fx_runtime(const FxRuntimeProvider* provider) {
   if (!provider) return;
   auto& reg = fx_runtime_registry();
   std::lock_guard<std::mutex> lock(reg.mu);
+  bool replaced = false;
   for (const FxRuntimeProvider*& existing : reg.providers) {
     if (existing == provider) return;
     if (existing->kind() == provider->kind()) {
       existing = provider;
-      std::stable_sort(reg.providers.begin(), reg.providers.end(),
-                       [](const FxRuntimeProvider* a,
-                          const FxRuntimeProvider* b) {
-                         return a->priority() > b->priority();
-                       });
-      return;
+      replaced = true;
+      break;
     }
   }
-  reg.providers.push_back(provider);
+  if (!replaced) reg.providers.push_back(provider);
   std::stable_sort(reg.providers.begin(), reg.providers.end(),
                    [](const FxRuntimeProvider* a, const FxRuntimeProvider* b) {
                      return a->priority() > b->priority();

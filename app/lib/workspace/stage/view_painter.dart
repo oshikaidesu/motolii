@@ -504,58 +504,17 @@ class ViewPainter extends CustomPainter {
 
   void _selection(Canvas c, ArtBox b, ArtLayer l) {
     final h = selectionHandles(
-          v.toScreen,
-          b,
-          knob: l.kind != LayerKind.camera,
-          crop: crop,
-        ),
-        pts = [for (var i = 0; i < 4; i++) h['corner $i']!];
-    final lit = WindowTokens.accent.withValues(alpha: 1);
-    c.drawPath(Path()..addPolygon(pts, true), linePaint(lit, 1.25));
-    final top = v.toScreen(b.top);
-    bool seen(String k) => grip == null || grip == k;
-    if (h['turn'] case final knob? when seen('turn')) {
-      c.drawLine(top, knob, linePaint(lit, 1.0));
-      final big = grip == 'turn' ? 1.35 : 1.0;
-      c.drawCircle(knob, 3.6 * big, Paint()..color = DarkGrey.g100);
-      c.drawCircle(knob, 3.6 * big, linePaint(lit, 1.25));
-    }
-    // Google Slides-style clean white-filled corner handles with crisp 1.25px accent rim (no black border).
-    for (final (i, p) in pts.indexed) {
-      final key = 'corner $i';
-      if (!seen(key)) continue;
-      final size = grip == key ? StageTokens.handle + 2.0 : StageTokens.handle;
-      final r = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: p, width: size, height: size),
-        const Radius.circular(1.5),
-      );
-      c.drawRRect(r, Paint()..color = grip == key ? lit : DarkGrey.g100);
-      c.drawRRect(r, linePaint(lit, 1.25));
-    }
-    // Slim edge-aligned pill side handles in the same clean style.
-    for (var i = 0; i < 4; i++) {
-      final key = 'side $i';
-      if (h[key] case final s? when seen(key)) {
-        final edge = i.isEven ? (pts[3] - pts[0]) : (pts[1] - pts[0]);
-        final angle = math.atan2(edge.dy, edge.dx);
-        final pillLen = grip == key ? 10.5 : 8.5;
-        final pillThk = grip == key ? 4.0 : 3.5;
-        c.save();
-        c.translate(s.dx, s.dy);
-        c.rotate(angle);
-        final r = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: pillLen, height: pillThk),
-          const Radius.circular(1.6),
-        );
-        c.drawRRect(r, Paint()..color = grip == key ? lit : DarkGrey.g100);
-        c.drawRRect(r, linePaint(lit, 1.25));
-        c.restore();
-      }
-    }
+      v.toScreen,
+      b,
+      knob: l.kind != LayerKind.camera,
+      crop: crop,
+    );
+    paintSelectionHandles(c, h, v.toScreen(b.top), grip: grip);
     _own(c, h);
     final a = h['anchor']!;
+    final lit = WindowTokens.accent.withValues(alpha: 1);
     // Quiet minimal anchor ring at rest; expands to clean crosshair when dragging anchor.
-    if (seen('anchor')) {
+    if (grip == null || grip == 'anchor') {
       if (grip == 'anchor') {
         c.drawCircle(a, 7.0, linePaint(lit, 1.25));
         for (final d in const [

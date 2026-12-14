@@ -65,6 +65,9 @@ class DawnHost {
                              const char* label = nullptr,
                              uint32_t depth_or_layers = 1) const;
 
+  // Generates all mip levels (1..N-1) from mip 0 on Dawn without Filament.
+  bool generate_mipmaps(WGPUTexture texture) const;
+
   // Reads a 2D RGBA8/BGRA8/RGBA16F/RGBA32F texture back to CPU RGBA8 (tests,
   // export, pixel queries). When `flip_y` is true, rows are copied bottom-to-top.
   bool readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,

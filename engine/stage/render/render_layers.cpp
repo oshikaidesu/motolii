@@ -107,19 +107,13 @@ MaterialInstance* solid_wear(Stage& s, Mesh* m, std::vector<mat4f> places,
 MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   if (!s.view_through) {
     s.through = Texture::Builder()
-                    .width(s.w)
-                    .height(s.h)
-                    .levels(1)
-                    .usage(Texture::Usage::COLOR_ATTACHMENT |
-                           Texture::Usage::SAMPLEABLE)
+                    .width(s.w).height(s.h).levels(1)
+                    .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
                     .format(Texture::InternalFormat::RGBA16F)
                     .build(*s.engine);
     s.through_depth = Texture::Builder()
-                          .width(s.w)
-                          .height(s.h)
-                          .levels(1)
-                          .usage(Texture::Usage::DEPTH_ATTACHMENT |
-                                 Texture::Usage::SAMPLEABLE)
+                          .width(s.w).height(s.h).levels(1)
+                          .usage(Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE)
                           .format(Texture::InternalFormat::DEPTH32F)
                           .build(*s.engine);
     s.view_through = s.engine->createView();
@@ -137,10 +131,7 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   MaterialInstance* back = add(s, m, "far_side.filamat", places, 8);
   MaterialInstance* look = add(s, m, "far_look.filamat", places, 16);
   MaterialInstance* front = add(s, m, "thick_glass.filamat", places, 2);
-  if (!back || !look || !front) {
-    take_off(s, m);
-    return nullptr;
-  }
+  if (!back || !look || !front) { take_off(s, m); return nullptr; }
   back->setCullingMode(backend::CullingMode::FRONT);
   look->setCullingMode(backend::CullingMode::FRONT);
   s.view_behind->setVisibleLayers(0x10, 0x10);
@@ -155,25 +146,21 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   front->setParameter("farSide", s.through, smooth);
   front->setParameter("farDepth", s.through_depth, exact);
   // Increase long-path threshold for lump-like solids so gem centers stay clear.
-  const float usual = usual_depth(m) * length(places[0][0].xyz);
+  const float scale = length(places[0][0].xyz);
+  const float usual = usual_depth(m) * scale;
   float3 mid{0.f};
   for (float3 p : m->pos) mid += p;
   mid = mid / (float)m->pos.size();
   float reach = 0.f;
   for (float3 p : m->pos) reach = std::max(reach, length(p - mid));
-  const float lump = usual / (2.f * reach * length(places[0][0].xyz));
+  const float lump = usual / (2.f * reach * scale);
   const float longFrom =
       1.f + 0.7f * std::min(std::max((lump - 0.3f) / 0.25f, 0.f), 1.f);
-  front->setParameter("ior", 1.5f);
-  front->setParameter("thickness", 0.8f * usual);
-  front->setParameter("swim", 0.5f);
-  front->setParameter("usual", usual);
-  front->setParameter("longFrom", longFrom);
-  front->setParameter("dark", 4.f);
-  front->setParameter("edgeFire", 13.f);
-  front->setParameter("split", 0.10f);
-  front->setParameter("samples", 6.f);
-  front->setParameter("vivid", 1.3f);
+  front->setParameter("ior", 1.5f);       front->setParameter("thickness", 0.8f * usual);
+  front->setParameter("swim", 0.5f);      front->setParameter("usual", usual);
+  front->setParameter("longFrom", longFrom); front->setParameter("dark", 4.f);
+  front->setParameter("edgeFire", 13.f);  front->setParameter("split", 0.10f);
+  front->setParameter("samples", 6.f);    front->setParameter("vivid", 1.3f);
   front->setParameter("roomGain", 1.f);
   return front;
 }
@@ -181,19 +168,16 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
 void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
-  if (!m.scene) return;  // already free
+  if (!m.scene) return;
   // Rebind surviving materials to white_point before destroying frameTexture (avoids Filament UAF).
-  static const char* const matteNames[] = {"matte0", "matte1", "matte2",
-                                           "matte3"};
+  static const char* const matteNames[] = {"matte0", "matte1", "matte2", "matte3"};
   Texture* wp = white_point(s);
   const TextureSampler wpSamp;
   for (const Stage::Cut& c : s.cuts) {
-    if (c.matte != slot || !c.look) continue;
-    if (c.look->getMaterial()->hasParameter("matteUse")) {
-      if (c.slot >= 0 && c.slot < 4)
-        c.look->setParameter(matteNames[c.slot], wp, wpSamp);
-      c.look->setParameter("matteUse", float4{0.f});
-    }
+    if (c.matte != slot || !c.look || !c.look->getMaterial()->hasParameter("matteUse"))
+      continue;
+    if (c.slot >= 0 && c.slot < 4) c.look->setParameter(matteNames[c.slot], wp, wpSamp);
+    c.look->setParameter("matteUse", float4{0.f});
   }
   std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   // View::setRenderTarget only replaces its pointer without destroying the old target.
@@ -209,7 +193,7 @@ void release_matte(Stage& s, int slot) {
     s.engine->destroyCameraComponent(m.eyeOwned);
     utils::EntityManager::get().destroy(m.eyeOwned);
   }
-  m = Stage::Matte{};  // scene = nullptr marks the slot free for reuse.
+  m = Stage::Matte{};
 }
 
 void matte_picture(Stage& s, int slot, Texture* frameTexture) {
@@ -222,11 +206,8 @@ void matte_picture(Stage& s, int slot, Texture* frameTexture) {
                               TextureSampler::MagFilter::LINEAR);
   for (const Stage::Renderable& r : s.renderables) {
     if (!r.matte || !m.scene->hasEntity(r.thing)) continue;
-    if (auto ri = rm.getInstance(r.thing)) {
-      if (auto* mi = rm.getMaterialInstanceAt(ri, 0)) {
-        mi->setParameter("picture", tex, linear);
-      }
-    }
+    if (auto ri = rm.getInstance(r.thing))
+      if (auto* mi = rm.getMaterialInstanceAt(ri, 0)) mi->setParameter("picture", tex, linear);
   }
 }
 
@@ -253,20 +234,17 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
           (float)std::max(s.w, s.h) / std::max(high.x - low.x, high.y - low.y);
       w = 2 * (uint32_t)std::lround(0.5f * fine * (high.x - low.x));
       h = 2 * (uint32_t)std::lround(0.5f * fine * (high.y - low.y));
-      built.on = d.thing;
-      built.onPlace = d.place;
+      built.on = d.thing; built.onPlace = d.place;
       break;
     }
     uint8_t levels = 1;
     while ((std::max(w, h) >> levels) > 0) ++levels;
     built.frameTexture =
         Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(levels)
+            .width(w).height(h).levels(levels)
             .format(Texture::InternalFormat::R8)
-            .usage(Texture::Usage::COLOR_ATTACHMENT |
-                   Texture::Usage::SAMPLEABLE | Texture::Usage::GEN_MIPMAPPABLE)
+            .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
+                   Texture::Usage::GEN_MIPMAPPABLE)
             .build(*s.engine);
     built.scene = s.engine->createScene();
     built.view = s.engine->createView();
@@ -281,17 +259,9 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
     // Reuse freed slots in place so existing Cut matte indices remain valid.
     int free = -1;
     for (int i = 0; i < (int)s.mattes.size(); ++i)
-      if (!s.mattes[(size_t)i].scene) {
-        free = i;
-        break;
-      }
-    if (free >= 0) {
-      s.mattes[(size_t)free] = built;
-      into = free;
-    } else {
-      s.mattes.push_back(built);
-      into = (int)s.mattes.size() - 1;
-    }
+      if (!s.mattes[(size_t)i].scene) { free = i; break; }
+    if (free >= 0) { s.mattes[(size_t)free] = built; into = free; }
+    else { s.mattes.push_back(built); into = (int)s.mattes.size() - 1; }
   }
   Stage::Matte& to = s.mattes[(size_t)into];
   MaterialInstance* shape = add(s, m, "matte.filamat", places);
@@ -299,16 +269,14 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
     if (createdSlot) release_matte(s, into);
     return -1;
   }
-  for (size_t i = s.renderables.size() - places.size();
-       i < s.renderables.size(); ++i) {
+  for (size_t i = s.renderables.size() - places.size(); i < s.renderables.size(); ++i) {
     s.scene->remove(s.renderables[i].thing);
     to.scene->addEntity(s.renderables[i].thing);
     s.renderables[i].matte = true;
     if (to.on.isNull()) continue;
     s.renderables[i].place = inverse(to.onPlace) * s.renderables[i].place;
     tm.setParent(tm.getInstance(s.renderables[i].thing), tm.getInstance(to.on));
-    tm.setTransform(tm.getInstance(s.renderables[i].thing),
-                    s.renderables[i].place);
+    tm.setTransform(tm.getInstance(s.renderables[i].thing), s.renderables[i].place);
   }
   shape->setParameter("picture", frameTexture ? frameTexture : white_point(s),
                       TextureSampler(TextureSampler::MinFilter::LINEAR,
@@ -382,37 +350,27 @@ void time_is(Stage& s, double seconds) {
 
 void filament_render_offscreen(Stage& s, View* view) {
   if (!s.renderer || !view) return;
-  if (s.inFilamentFrame) {
-    s.renderer->render(view);
-  } else {
-    s.renderer->renderStandaloneView(view);
-  }
+  if (s.inFilamentFrame) s.renderer->render(view);
+  else s.renderer->renderStandaloneView(view);
 }
 
 void filament_sync_submit(Stage& s) {
-  if (!s.engine) return;
-  // Flushes Filament's CPU command queue to Dawn without stalling for GPU completion.
-  filament::Fence::waitAndDestroy(s.engine->createFence(),
-                                  filament::Fence::Mode::FLUSH);
+  if (s.engine)
+    filament::Fence::waitAndDestroy(s.engine->createFence(), filament::Fence::Mode::FLUSH);
 }
 
 void stage_run_pre_passes(Stage& s) {
   if (s.continuousRasterize) {
     if (s.scene && s.camera && s.view)
       s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
-    if (s.hasOverlay && s.view_overlay && s.view_overlay->getScene() &&
-        s.camera && s.view) {
-      s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera,
-                            s.view->getViewport());
-    }
-    for (const Stage::Matte& m : s.mattes) {
+    if (s.hasOverlay && s.view_overlay && s.view_overlay->getScene() && s.camera && s.view)
+      s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, s.view->getViewport());
+    for (const Stage::Matte& m : s.mattes)
       if (m.scene && m.view && m.eye)
         s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
-    }
   }
   // Render mattes before backdrop/FX so they sample the current frame.
-  if (!s.mattes.empty() &&
-      (s.backdropRead || !s.once.empty() || !s.before.empty())) {
+  if (!s.mattes.empty() && (s.backdropRead || !s.once.empty() || !s.before.empty())) {
     for (Stage::Matte& m : s.mattes) {
       if (!m.view) continue;
       filament_render_offscreen(s, m.view);
@@ -434,8 +392,7 @@ void render_matte_views(Stage& s, bool standalone) {
   const auto clearWas = s.renderer->getClearOptions();
   filament::Renderer::ClearOptions matteClear{};
   matteClear.clearColor = {0.f, 0.f, 0.f, 0.f};
-  matteClear.clear = true;
-  matteClear.discard = true;
+  matteClear.clear = true; matteClear.discard = true;
   s.renderer->setClearOptions(matteClear);
   for (Stage::Matte& m : s.mattes) {
     if (!m.scene || !m.view || !m.eye) continue;
@@ -453,22 +410,19 @@ void render_matte_views(Stage& s, bool standalone) {
 
 void stage_update_mattes(Stage& s, bool renderStandalone) {
   if (!s.engine || s.mattes.empty()) return;
-  static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
-                                     "matteEye3"};
+  static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2", "matteEye3"};
   Camera* const activeCam = s.camera ? s.camera : s.film;
   for (Stage::Matte& m : s.mattes) {
     if (!m.scene || !m.view) continue;
     if (m.on.isNull() && activeCam && m.eye != activeCam) {
-      m.eye = activeCam;
-      m.view->setCamera(activeCam);
+      m.eye = activeCam; m.view->setCamera(activeCam);
     }
   }
   for (const Stage::Cut& c : s.cuts) {
     if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
     const Camera* eye = s.mattes[(size_t)c.matte].eye;
     if (!eye || !c.look) continue;
-    c.look->setParameter(
-        eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
+    c.look->setParameter(eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
   if (renderStandalone) render_matte_views(s, true);
 }
@@ -526,40 +480,29 @@ void textures_of(Stage& s) {
 }
 
 void stage_fit_backdrop(Stage& s, filament::Camera* cam) {
-  if (!s.backdropMesh || !cam || s.backdropHigh <= 0.f ||
-      s.backdropAspect <= 0.f)
+  if (!s.backdropMesh || !cam || s.backdropHigh <= 0.f || s.backdropAspect <= 0.f)
     return;
-  using filament::math::double3;
-  using filament::math::double4;
-  using filament::math::mat4;
-  using filament::math::mat4f;
-  const mat4 proj = cam->getProjectionMatrix();
-  const mat4 invProj = inverse(proj);
-  const double near = cam->getNear();
-  const double far = cam->getCullingFar();
-  const double depth =
-      std::clamp(6.0, near * 2.0, std::max(near * 4.0, far * 0.5));
+  using namespace filament::math;
+  const mat4 proj = cam->getProjectionMatrix(), invProj = inverse(proj);
+  const double near = cam->getNear(), far = cam->getCullingFar();
+  const double depth = std::clamp(6.0, near * 2.0, std::max(near * 4.0, far * 0.5));
   const double4 pClip = proj * double4{0.0, 0.0, -depth, 1.0};
   const double cz = pClip.z, cw = pClip.w;
   if (!std::isfinite(cz) || !std::isfinite(cw) || std::fabs(cw) < 1e-9) return;
-  const double4 q0 = invProj * double4{0.0, 0.0, cz, cw};
-  const double4 qR = invProj * double4{cw, 0.0, cz, cw};
-  const double4 qT = invProj * double4{0.0, cw, cz, cw};
-  if (std::fabs(q0.w) < 1e-9 || std::fabs(qR.w) < 1e-9 ||
-      std::fabs(qT.w) < 1e-9)
+  const double4 q0 = invProj * double4{0.0, 0.0, cz, cw},
+                qR = invProj * double4{cw, 0.0, cz, cw},
+                qT = invProj * double4{0.0, cw, cz, cw};
+  if (std::fabs(q0.w) < 1e-9 || std::fabs(qR.w) < 1e-9 || std::fabs(qT.w) < 1e-9)
     return;
-  const double cx = q0.x / q0.w;
-  const double cy = q0.y / q0.w;
-  const double halfW = std::fabs(qR.x / qR.w - cx);
-  const double halfH = std::fabs(qT.y / qT.w - cy);
+  const double cx = q0.x / q0.w, cy = q0.y / q0.w,
+               halfW = std::fabs(qR.x / qR.w - cx),
+               halfH = std::fabs(qT.y / qT.w - cy);
   if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(halfW) ||
       !std::isfinite(halfH) || halfW <= 0.0 || halfH <= 0.0)
     return;
-  const double sx = (2.0 * halfW * 1.002) /
-                    ((double)s.backdropHigh * (double)s.backdropAspect);
-  const double sy = (2.0 * halfH * 1.002) / (double)s.backdropHigh;
-  const mat4f world(cam->getModelMatrix() *
-                    mat4::translation(double3{cx, cy, -depth}) *
+  const double sx = (2.0 * halfW * 1.002) / ((double)s.backdropHigh * (double)s.backdropAspect),
+               sy = (2.0 * halfH * 1.002) / (double)s.backdropHigh;
+  const mat4f world(cam->getModelMatrix() * mat4::translation(double3{cx, cy, -depth}) *
                     mat4::scaling(double3{sx, sy, 1.0}));
   auto& tm = s.engine->getTransformManager();
   for (size_t idx : stage_renderables_for(s, s.backdropMesh)) {
@@ -569,11 +512,56 @@ void stage_fit_backdrop(Stage& s, filament::Camera* cam) {
   }
 }
 
+static WGPUTexture ensure_export_wgpu(Stage& s) {
+  if (s.exportWgpu && (wgpuTextureGetWidth(s.exportWgpu) != (uint32_t)s.w ||
+                       wgpuTextureGetHeight(s.exportWgpu) != (uint32_t)s.h)) {
+    const bool hadFilament = s.exportRt || s.exportTex;
+    stage_destroy_rt(s, s.exportRt);
+    stage_destroy_texture(s, s.exportTex);
+    if (hadFilament) filament_sync_submit(s);
+    release_wgpu_texture(s.dawn.get(), s.exportWgpu);
+  }
+  if (!s.exportWgpu)
+    s.exportWgpu = s.dawn->create_texture(
+        (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc,
+        "stage_export");
+  return s.exportWgpu;
+}
+
 bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   if (s.w <= 0 || s.h <= 0) return false;
   if (pic) {
     const size_t need = (size_t)s.w * (size_t)s.h * 4u;
     if (pic->size() < need) pic->resize(need);
+  }
+  if (s.dawnCompose && s.dawn && !s.vizOver && s.causalRollup && !s.rollingUp)
+    s.causalRollup();
+  if (s.dawnCompose && s.dawn && !s.vizOver) {
+    WGPUTexture target = nullptr;
+    uint32_t tw = (uint32_t)s.w, th = (uint32_t)s.h;
+    if (s.outShared) {
+      target = s.outShared->begin_dawn(false);
+      tw = s.outShared->width(); th = s.outShared->height();
+    } else if (s.view && s.view->getRenderTarget()) {
+      target = stage_wgpu_of(s, s.view->getRenderTarget());
+      if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
+    } else {
+      target = ensure_export_wgpu(s);
+    }
+    if (target && s.dawnCompose(target, tw, th, s.desk.active)) {
+      ++s.frameCount; ++s.dawnComposeCount;
+      if (s.outShared) {
+        s.outShared->set_origin(SharedImageOrigin::TopLeft);
+        s.outShared->set_cleared(true);
+      }
+      if (pic)
+        return s.dawn->readback_rgba8(target, (uint32_t)s.w, (uint32_t)s.h,
+                                      pic->data(), /*flip_y=*/false);
+      if (wait) s.dawn->wait_idle();
+      return true;
+    }
   }
   if (!begins(s)) return false;
   const bool vizHandlesOutput = (s.vizOver != nullptr);
@@ -584,38 +572,16 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     if (savedRt) {
       readTarget = stage_wgpu_of(s, savedRt);
     } else {
-      if (s.exportWgpu &&
-          (wgpuTextureGetWidth(s.exportWgpu) != (uint32_t)s.w ||
-           wgpuTextureGetHeight(s.exportWgpu) != (uint32_t)s.h)) {
-        stage_destroy_rt(s, s.exportRt);
-        stage_destroy_texture(s, s.exportTex);
-        release_wgpu_texture(s.dawn.get(), s.exportWgpu);
-      }
-      if (!s.exportRt) {
-        WGPUTexture w = s.dawn->create_texture(
-            (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
-            WGPUTextureUsage_RenderAttachment |
-                WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc,
-            "stage_export");
-        Texture* t = w ? stage_import_texture(
-                             s, w, Texture::InternalFormat::RGBA8,
-                             Texture::Usage::COLOR_ATTACHMENT |
-                                 Texture::Usage::SAMPLEABLE)
-                       : nullptr;
+      WGPUTexture w = ensure_export_wgpu(s);
+      if (!s.exportRt && w) {
+        Texture* t = stage_import_texture(
+            s, w, Texture::InternalFormat::RGBA8,
+            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
         RenderTarget* rt = t ? stage_make_rt(s, t) : nullptr;
-        if (rt) {
-          s.exportWgpu = w;
-          s.exportTex = t;
-          s.exportRt = rt;
-        } else {
-          stage_destroy_texture(s, t);
-          release_wgpu_texture(s.dawn.get(), w);
-        }
+        if (rt) { s.exportTex = t; s.exportRt = rt; }
+        else stage_destroy_texture(s, t);
       }
-      if (s.exportRt) {
-        s.view->setRenderTarget(s.exportRt);
-        readTarget = s.exportWgpu;
-      }
+      if (s.exportRt) { s.view->setRenderTarget(s.exportRt); readTarget = s.exportWgpu; }
     }
   }
   textures_of(s);
@@ -625,32 +591,28 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   s.inFilamentFrame = false;
   stage_run_viz(s);
   if (pic) {
-    bool readOk = false;
     if (vizHandlesOutput && s.vizOut && s.dawn) {
-      if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
-        readOk = s.dawn->readback_rgba8(
+      if (WGPUTexture tex = s.vizOut->begin_dawn(true))
+        return s.dawn->readback_rgba8(
             tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
             s.vizOut->origin() == SharedImageOrigin::BottomLeft);
-      }
     } else if (!vizHandlesOutput && readTarget && s.dawn) {
       filament_sync_submit(s);
-      readOk = s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
-                                      pic->data(), /*flip_y=*/false);
+      return s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
+                                    pic->data(), /*flip_y=*/false);
     }
-    return readOk;
+    return false;
   }
   if (wait) {
-    if (s.vizOver || s.vizLastly) {
-      if (s.dawn) s.dawn->wait_idle();
-    } else {
-      s.engine->flushAndWait();
-    }
+    if (s.vizOver || s.vizLastly) { if (s.dawn) s.dawn->wait_idle(); }
+    else s.engine->flushAndWait();
   }
   return true;
 }
 
 void take_off(Stage& s, Mesh* m) {
   if (!m) return;
+  s.dawnCompose = nullptr;
   auto& looks = s.engine->getRenderableManager();
   std::vector<MaterialInstance*> owned;
   for (size_t i = s.renderables.size(); i-- > 0;) {
@@ -685,31 +647,18 @@ void take_off(Stage& s, Mesh* m) {
 void stage_bind_texture(MaterialInstance* look, const char* name, Texture* tex,
                         StageSamplerMode mode) {
   if (!look || !tex) return;
-  TextureSampler samp;
-  switch (mode) {
-    case StageSamplerMode::LinearClamp:
-      samp = TextureSampler(TextureSampler::MinFilter::LINEAR,
-                            TextureSampler::MagFilter::LINEAR,
-                            TextureSampler::WrapMode::CLAMP_TO_EDGE);
-      break;
-    case StageSamplerMode::LinearMipClamp:
-      samp = TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
-                            TextureSampler::MagFilter::LINEAR,
-                            TextureSampler::WrapMode::CLAMP_TO_EDGE);
-      break;
-    case StageSamplerMode::LinearRepeat:
-      samp = TextureSampler(TextureSampler::MinFilter::LINEAR,
-                            TextureSampler::MagFilter::LINEAR,
-                            TextureSampler::WrapMode::REPEAT);
-      break;
-    case StageSamplerMode::LinearMipRepeat:
-      samp = TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
-                            TextureSampler::MagFilter::LINEAR,
-                            TextureSampler::WrapMode::REPEAT);
-      break;
-    default:
-      break;
-  }
+  using Min = TextureSampler::MinFilter;
+  using Mag = TextureSampler::MagFilter;
+  using Wrap = TextureSampler::WrapMode;
+  const bool mip = mode == StageSamplerMode::LinearMipClamp ||
+                   mode == StageSamplerMode::LinearMipRepeat;
+  const bool rep = mode == StageSamplerMode::LinearRepeat ||
+                   mode == StageSamplerMode::LinearMipRepeat;
+  const TextureSampler samp =
+      mode == StageSamplerMode::NearestClamp
+          ? TextureSampler{}
+          : TextureSampler(mip ? Min::LINEAR_MIPMAP_LINEAR : Min::LINEAR,
+                           Mag::LINEAR, rep ? Wrap::REPEAT : Wrap::CLAMP_TO_EDGE);
   look->setParameter(name, tex, samp);
 }
 
@@ -719,11 +668,10 @@ void stage_bind_texture_wrap(MaterialInstance* look, const char* name,
   constexpr TextureSampler::WrapMode wraps[] = {
       TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
       TextureSampler::WrapMode::MIRRORED_REPEAT};
-  TextureSampler samp(
-      linear ? TextureSampler::MinFilter::LINEAR
-             : TextureSampler::MinFilter::NEAREST,
-      linear ? TextureSampler::MagFilter::LINEAR
-             : TextureSampler::MagFilter::NEAREST);
+  TextureSampler samp(linear ? TextureSampler::MinFilter::LINEAR
+                             : TextureSampler::MinFilter::NEAREST,
+                      linear ? TextureSampler::MagFilter::LINEAR
+                             : TextureSampler::MagFilter::NEAREST);
   samp.setWrapModeS(wraps[std::clamp(wrapS, 0, 2)]);
   samp.setWrapModeT(wraps[std::clamp(wrapT < 0 ? wrapS : wrapT, 0, 2)]);
   look->setParameter(name, tex, samp);
@@ -734,103 +682,68 @@ StageViewport stage_view_viewport(const View* v) {
   const filament::Viewport vp = v->getViewport();
   return {vp.left, vp.bottom, vp.width, vp.height};
 }
-
 void stage_set_view_viewport(View* v, StageViewport vp) {
   if (v) v->setViewport({vp.x, vp.y, vp.width, vp.height});
 }
-
 void stage_copy_view_viewport(View* dst, const View* src) {
   if (dst && src) dst->setViewport(src->getViewport());
 }
-
 bool stage_view_translucent(const View* v) {
   return v && v->getBlendMode() == View::BlendMode::TRANSLUCENT;
 }
-
 void stage_set_view_translucent(View* v, bool translucent) {
-  if (v)
-    v->setBlendMode(translucent ? View::BlendMode::TRANSLUCENT
-                                : View::BlendMode::OPAQUE);
+  if (v) v->setBlendMode(translucent ? View::BlendMode::TRANSLUCENT : View::BlendMode::OPAQUE);
 }
-
-void stage_flush_and_wait(Stage& s) {
-  if (s.engine) s.engine->flushAndWait();
-}
+void stage_flush_and_wait(Stage& s) { if (s.engine) s.engine->flushAndWait(); }
 
 void stage_entity_set_transform(Stage& s, utils::Entity e, const mat4f& place) {
   auto& tm = s.engine->getTransformManager();
   tm.setTransform(tm.getInstance(e), place);
 }
-
 mat4f stage_entity_world_transform(Stage& s, utils::Entity e) {
   auto& tm = s.engine->getTransformManager();
   return tm.getWorldTransform(tm.getInstance(e));
 }
-
-void stage_entity_for_each_material(
-    Stage& s, utils::Entity e,
-    const std::function<void(MaterialInstance*)>& fn) {
+void stage_entity_for_each_material(Stage& s, utils::Entity e,
+                                    const std::function<void(MaterialInstance*)>& fn) {
   auto& rm = s.engine->getRenderableManager();
-  const auto inst = rm.getInstance(e);
-  if (!inst) return;
-  for (size_t k = 0; k < rm.getPrimitiveCount(inst); ++k)
-    fn(rm.getMaterialInstanceAt(inst, k));
+  if (const auto inst = rm.getInstance(e))
+    for (size_t k = 0; k < rm.getPrimitiveCount(inst); ++k)
+      fn(rm.getMaterialInstanceAt(inst, k));
 }
-
 void stage_entity_set_material_at(Stage& s, utils::Entity e, size_t prim,
                                   MaterialInstance* mi) {
   auto& rm = s.engine->getRenderableManager();
-  if (const auto inst = rm.getInstance(e))
-    rm.setMaterialInstanceAt(inst, prim, mi);
+  if (const auto inst = rm.getInstance(e)) rm.setMaterialInstanceAt(inst, prim, mi);
 }
-
-MaterialInstance* stage_entity_material_at(Stage& s, utils::Entity e,
-                                           size_t prim) {
+MaterialInstance* stage_entity_material_at(Stage& s, utils::Entity e, size_t prim) {
   auto& rm = s.engine->getRenderableManager();
   const auto inst = rm.getInstance(e);
   return inst ? rm.getMaterialInstanceAt(inst, prim) : nullptr;
 }
-
-void stage_entity_set_shadows(Stage& s, utils::Entity e, bool cast,
-                              bool receive) {
+void stage_entity_set_shadows(Stage& s, utils::Entity e, bool cast, bool receive) {
   auto& rm = s.engine->getRenderableManager();
   if (const auto inst = rm.getInstance(e)) {
-    rm.setCastShadows(inst, cast);
-    rm.setReceiveShadows(inst, receive);
+    rm.setCastShadows(inst, cast); rm.setReceiveShadows(inst, receive);
   }
 }
-
-void stage_entity_set_layer_mask(Stage& s, utils::Entity e, uint8_t select,
-                                 uint8_t values) {
+void stage_entity_set_layer_mask(Stage& s, utils::Entity e, uint8_t select, uint8_t values) {
   auto& rm = s.engine->getRenderableManager();
-  if (const auto inst = rm.getInstance(e))
-    rm.setLayerMask(inst, select, values);
+  if (const auto inst = rm.getInstance(e)) rm.setLayerMask(inst, select, values);
 }
-
-void stage_entity_set_blend_order(Stage& s, utils::Entity e, size_t prim,
-                                  uint16_t order) {
+void stage_entity_set_blend_order(Stage& s, utils::Entity e, size_t prim, uint16_t order) {
   auto& rm = s.engine->getRenderableManager();
-  if (const auto inst = rm.getInstance(e))
-    rm.setBlendOrderAt(inst, prim, order);
+  if (const auto inst = rm.getInstance(e)) rm.setBlendOrderAt(inst, prim, order);
 }
-
-void stage_entity_set_global_blend_order(Stage& s, utils::Entity e, size_t prim,
-                                         bool enable) {
+void stage_entity_set_global_blend_order(Stage& s, utils::Entity e, size_t prim, bool enable) {
   auto& rm = s.engine->getRenderableManager();
-  if (const auto inst = rm.getInstance(e))
-    rm.setGlobalBlendOrderEnabledAt(inst, prim, enable);
+  if (const auto inst = rm.getInstance(e)) rm.setGlobalBlendOrderEnabledAt(inst, prim, enable);
 }
-
-void stage_render_continuous_vectors(Stage& s, filament::Scene* sc,
-                                     const Camera& cam, const View* view) {
-  if (s.continuousRasterize && view)
-    s.continuousRasterize(s, sc, cam, view->getViewport());
+void stage_render_continuous_vectors(Stage& s, filament::Scene* sc, const Camera& cam,
+                                     const View* view) {
+  if (s.continuousRasterize && view) s.continuousRasterize(s, sc, cam, view->getViewport());
 }
-
-void stage_destroy_entity(Stage& s, utils::Entity e) {
-  if (s.engine) s.engine->destroy(e);
-}
-
+void stage_destroy_entity(Stage& s, utils::Entity e) { if (s.engine) s.engine->destroy(e); }
 void stage_destroy_material_instance(Stage& s, MaterialInstance* mi) {
   if (s.engine && mi) s.engine->destroy(mi);
 }

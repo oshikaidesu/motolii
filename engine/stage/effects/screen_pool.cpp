@@ -16,23 +16,83 @@
 
 namespace motolii {
 
-using filament::RenderTarget;
 using filament::Texture;
 
 namespace {
+
+constexpr const char* kToSrgbFn =
+    "fn to_srgb(c: vec3f) -> vec3f {\n"
+    "  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, "
+    "c <= vec3f(0.0031308));\n"
+    "}\n";
+
+constexpr const char* kToLinFn =
+    "fn to_lin(c: vec3f) -> vec3f {\n"
+    "  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, "
+    "c <= vec3f(0.04045));\n"
+    "}\n";
+
+// Adaptive box-filter downsample on minification so mipmap-less targets never alias.
+constexpr const char* kBoxSampleFn = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+fn sample_box(uv: vec2f) -> vec4f {
+  let dx = dpdx(uv);
+  let dy = dpdy(uv);
+  let foot = max(abs(dx) + abs(dy), vec2f(0.0)) * vec2f(textureDimensions(source, 0));
+  let scale = max(foot.x, foot.y);
+  if (scale <= 1.25) { return textureSampleLevel(source, near, uv, 0.0); }
+  let taps = clamp(i32(ceil(scale * 0.5)), 2, 4);
+  let inv = 1.0 / f32(taps);
+  var sum = vec4f(0.0);
+  for (var j = 0; j < taps; j = j + 1) {
+    let oy = (f32(j) + 0.5) * inv - 0.5;
+    for (var i = 0; i < taps; i = i + 1) {
+      let ox = (f32(i) + 0.5) * inv - 0.5;
+      sum += textureSampleLevel(source, near, uv + dx * ox + dy * oy, 0.0);
+    }
+  }
+  return sum * (inv * inv);
+}
+)";
 
 uint64_t size_key(uint32_t w, uint32_t h) {
   return (uint64_t(w) << 32) | uint64_t(h);
 }
 
+bool ensure_slot_filament(Stage& s, PooledLayerSlot& slot, bool withDepth) {
+  if (!s.engine || !slot.shared) return false;
+  if (!slot.tex) {
+    WGPUTexture wgpuTex = slot.shared->begin_dawn(false);
+    if (!wgpuTex) return false;
+    slot.tex = stage_import_texture(
+        s, wgpuTex,
+        slot.hdr ? Texture::InternalFormat::RGBA16F
+                 : Texture::InternalFormat::RGBA8,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
+            Texture::Usage::BLIT_SRC);
+  }
+  if (!slot.tex) return false;
+  if (!slot.colorTarget) slot.colorTarget = stage_make_rt(s, slot.tex);
+  if (!slot.colorTarget) return false;
+  if (withDepth && !slot.depthTarget) {
+    Texture* depth = screen_pool_depth(s, slot.w, slot.h);
+    if (!depth) return false;
+    slot.depthTarget = stage_make_rt(s, slot.tex, depth);
+    if (!slot.depthTarget) return false;
+    slot.withDepth = true;
+  }
+  return true;
+}
+
 void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
+  const bool hadFilament = slot.tex || slot.colorTarget || slot.depthTarget;
   stage_destroy_rt(s, slot.depthTarget);
   stage_destroy_rt(s, slot.colorTarget);
   stage_destroy_texture(s, slot.tex);
   if (slot.shared) {
-    // Wait for FEngine::loop to execute destroyTexture before releasing the
-    // SharedImage (0 ms GPU wait).
-    filament_sync_submit(s);
+    // Wait for FEngine::loop to execute destroyTexture before releasing SharedImage.
+    if (hadFilament) filament_sync_submit(s);
     slot.shared.reset();
     if (s.dawn) s.dawn->bump_texture_gen();
   }
@@ -44,15 +104,52 @@ void destroy_target(Stage& s, PooledTarget& t) {
   t = PooledTarget{};
 }
 
+void upload_r16f_texture(Stage& s, WGPUTexture tex, const float* data,
+                         uint32_t w, uint32_t h) {
+  std::vector<filament::math::half> halves(data, data + (size_t)w * h);
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = tex;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = w * (uint32_t)sizeof(filament::math::half);
+  layout.rowsPerImage = h;
+  const WGPUExtent3D ext{w, h, 1};
+  wgpuQueueWriteTexture(s.dawn_queue(), &dst, halves.data(),
+                        halves.size() * sizeof(filament::math::half), &layout,
+                        &ext);
+}
+
+void clear_wgpu_texture(const DawnHost& dawn, WGPUTexture dst) {
+  WGPUTextureView tv = wgpuTextureCreateView(dst, nullptr);
+  if (!tv) return;
+  WGPURenderPassColorAttachment ca{};
+  ca.view = tv;
+  ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+  ca.loadOp = WGPULoadOp_Clear;
+  ca.storeOp = WGPUStoreOp_Store;
+  ca.clearValue = {0.0, 0.0, 0.0, 0.0};
+  WGPURenderPassDescriptor rpd{};
+  rpd.colorAttachmentCount = 1;
+  rpd.colorAttachments = &ca;
+  WGPUCommandEncoder enc =
+      wgpuDeviceCreateCommandEncoder(dawn.device(), nullptr);
+  WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+  wgpuRenderPassEncoderEnd(rp);
+  wgpuRenderPassEncoderRelease(rp);
+  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+  wgpuQueueSubmit(dawn.queue(), 1, &cmd);
+  wgpuCommandBufferRelease(cmd);
+  wgpuCommandEncoderRelease(enc);
+  wgpuTextureViewRelease(tv);
+}
+
 void invalidate_fused_for(Stage&, StageFxCache& cache,
                           const std::string& file) {
   for (auto it = cache.fused.begin(); it != cache.fused.end();) {
     const auto& files = it->second.files;
-    if (std::find(files.begin(), files.end(), file) != files.end()) {
+    if (std::find(files.begin(), files.end(), file) != files.end())
       it = cache.fused.erase(it);
-    } else {
+    else
       ++it;
-    }
   }
 }
 
@@ -62,20 +159,22 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   std::string code;
   WgslAnalysis analysis;
   bool hasAnalysis = false;
+  auto fail = [&] {
+    if (!sh.pass && !sh.computeProg)
+      sh.proto = std::move(next);
+    else
+      sh.proto.trouble = std::move(next.trouble);
+  };
   if (!screen_read(next, code, &analysis, &hasAnalysis)) {
     std::fprintf(stderr, "%s\n", next.trouble.c_str());
-    if (!sh.pass && !sh.computeProg) sh.proto = std::move(next);
-    else sh.proto.trouble = std::move(next.trouble);
-    return;
+    return fail();
   }
   if (next.isCompute) {
     auto prog = screen_compute_compile(s, next, code, next.trouble);
     if (!prog) {
       std::fprintf(stderr, "the compute effect %s is not taken: %s\n",
                    sh.file.c_str(), next.trouble.c_str());
-      if (!sh.pass && !sh.computeProg) sh.proto = std::move(next);
-      else sh.proto.trouble = std::move(next.trouble);
-      return;
+      return fail();
     }
     sh.pass.reset();
     sh.computeProg = std::move(prog);
@@ -94,9 +193,7 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   if (!built) {
     std::fprintf(stderr, "the effect %s is not taken: %s\n", sh.file.c_str(),
                  next.trouble.c_str());
-    if (!sh.pass && !sh.computeProg) sh.proto = std::move(next);
-    else sh.proto.trouble = std::move(next.trouble);
-    return;
+    return fail();
   }
   sh.computeProg.reset();
   sh.pass = std::move(built);
@@ -130,17 +227,14 @@ void screen_cache_off(Stage& s) {
   for (auto& [k, snd] : cache->sounds) release_wgpu_texture(dawn, snd.tex);
   release_wgpu_texture(dawn, cache->audioLink.tex);
   for (PooledTarget& t : cache->targets) destroy_target(s, t);
+  for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
   if (s.engine) {
-    for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
     bool anyDepth = false;
-    for (auto& [k, d] : cache->depths) {
+    for (auto& [k, d] : cache->depths)
       if (d.first) stage_destroy_texture(s, d.first), anyDepth = true;
-    }
     if (anyDepth) filament_sync_submit(s);
-    for (auto& [k, d] : cache->depths) {
-      release_wgpu_texture(dawn, d.second);
-    }
   }
+  for (auto& [k, d] : cache->depths) release_wgpu_texture(dawn, d.second);
   if (s.dawn) s.dawn->bump_texture_gen();
   cache->placeCopy.reset();
   for (int k = 0; k < 2; ++k) {
@@ -225,34 +319,11 @@ DawnPass* screen_shared_copy(Stage& s) {
   if (!s.dawn) return nullptr;
   StageFxCache& cache = screen_cache(s);
   if (!cache.placeCopy) {
-    // Adaptive box-filter downsample when minifying (e.g. 2560x1440 -> 39% desk)
-    // so mipmap-less stage targets never alias or produce moire; 1:1 stays 1 tap.
-    static const char* const same = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let dx = dpdx(uv);
-  let dy = dpdy(uv);
-  let texSize = vec2f(textureDimensions(source, 0));
-  let foot = max(abs(dx) + abs(dy), vec2f(0.0)) * texSize;
-  let scale = max(foot.x, foot.y);
-  if (scale <= 1.25) {
-    return textureSampleLevel(source, near, uv, 0.0);
-  }
-  let taps = clamp(i32(ceil(scale * 0.5)), 2, 4);
-  let inv = 1.0 / f32(taps);
-  var sum = vec4f(0.0);
-  for (var j = 0; j < taps; j = j + 1) {
-    let oy = (f32(j) + 0.5) * inv - 0.5;
-    for (var i = 0; i < taps; i = i + 1) {
-      let ox = (f32(i) + 0.5) * inv - 0.5;
-      sum += textureSampleLevel(source, near, uv + dx * ox + dy * oy, 0.0);
-    }
-  }
-  return sum * (inv * inv);
-}
-)";
-    cache.placeCopy = DawnPass::create(*s.dawn, "place", same, 1, 0);
+    const std::string code =
+        std::string(kBoxSampleFn) +
+        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
+        "vec2f) -> @location(0) vec4f { return sample_box(uv); }\n";
+    cache.placeCopy = DawnPass::create(*s.dawn, "place", code.c_str(), 1, 0);
   }
   return cache.placeCopy.get();
 }
@@ -261,36 +332,16 @@ static DawnPass* screen_shared_place_rect(Stage& s) {
   if (!s.dawn) return nullptr;
   StageFxCache& cache = screen_cache(s);
   if (!cache.placeRect) {
-    static const char* const kPlaceRectWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-struct PlaceRect { uvRect: vec4f };
-@group(0) @binding(2) var<uniform> u: PlaceRect;
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let suv = u.uvRect.xy + uv * u.uvRect.zw;
-  let dx = dpdx(suv);
-  let dy = dpdy(suv);
-  let texSize = vec2f(textureDimensions(source, 0));
-  let foot = max(abs(dx) + abs(dy), vec2f(0.0)) * texSize;
-  let scale = max(foot.x, foot.y);
-  if (scale <= 1.25) {
-    return textureSampleLevel(source, near, suv, 0.0);
-  }
-  let taps = clamp(i32(ceil(scale * 0.5)), 2, 4);
-  let inv = 1.0 / f32(taps);
-  var sum = vec4f(0.0);
-  for (var j = 0; j < taps; j = j + 1) {
-    let oy = (f32(j) + 0.5) * inv - 0.5;
-    for (var i = 0; i < taps; i = i + 1) {
-      let ox = (f32(i) + 0.5) * inv - 0.5;
-      sum += textureSampleLevel(source, near, suv + dx * ox + dy * oy, 0.0);
-    }
-  }
-  return sum * (inv * inv);
-}
-)";
-    cache.placeRect = DawnPass::create(*s.dawn, "place_rect", kPlaceRectWgsl, 1,
-                                       16);
+    const std::string code =
+        std::string(kBoxSampleFn) +
+        "struct PlaceRect { uvRect: vec4f };\n"
+        "@group(0) @binding(2) var<uniform> u: PlaceRect;\n"
+        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
+        "vec2f) -> @location(0) vec4f {\n"
+        "  return sample_box(u.uvRect.xy + uv * u.uvRect.zw);\n"
+        "}\n";
+    cache.placeRect =
+        DawnPass::create(*s.dawn, "place_rect", code.c_str(), 1, 16);
   }
   return cache.placeRect.get();
 }
@@ -300,32 +351,21 @@ DawnPass* screen_shared_tone(Stage& s, bool toSrgb) {
   StageFxCache& cache = screen_cache(s);
   std::unique_ptr<DawnPass>& pass = cache.placeTone[toSrgb ? 1 : 0];
   if (!pass) {
-    static const char* const kToSrgbWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-fn tone(c: vec3f) -> vec3f {
-  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
-}
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let p = textureSampleLevel(source, near, uv, 0.0);
-  if (p.a <= 0.0) { return vec4f(0.0); }
-  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
-}
-)";
-    static const char* const kToLinearWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-fn tone(c: vec3f) -> vec3f {
-  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
-}
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let p = textureSampleLevel(source, near, uv, 0.0);
-  if (p.a <= 0.0) { return vec4f(0.0); }
-  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
-}
-)";
+    const std::string code =
+        std::string(
+            "@group(0) @binding(0) var source: texture_2d<f32>;\n"
+            "@group(0) @binding(1) var near: sampler;\n") +
+        (toSrgb ? kToSrgbFn : kToLinFn) +
+        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
+        "vec2f) -> @location(0) vec4f {\n"
+        "  let p = textureSampleLevel(source, near, uv, 0.0);\n"
+        "  if (p.a <= 0.0) { return vec4f(0.0); }\n"
+        "  return vec4f(" +
+        std::string(toSrgb ? "to_srgb" : "to_lin") +
+        "(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);\n"
+        "}\n";
     pass = DawnPass::create(*s.dawn, toSrgb ? "to sRGB" : "to linear",
-                            toSrgb ? kToSrgbWgsl : kToLinearWgsl, 1, 0);
+                            code.c_str(), 1, 0);
   }
   return pass.get();
 }
@@ -347,46 +387,36 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
 }
 
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
-                                           bool withDepth, bool hdr) {
-  if (!s.engine || w == 0 || h == 0) return nullptr;
+                                           bool withDepth, bool hdr,
+                                           bool forFilament) {
+  const bool needFilament = forFilament || withDepth;
+  if (!s.dawn || (needFilament && !s.engine) || w == 0 || h == 0)
+    return nullptr;
   StageFxCache& cache = screen_cache(s);
   for (PooledLayerSlot& slot : cache.layerSlots) {
     if (!slot.inUse && slot.w == w && slot.h == h && slot.hdr == hdr) {
-      if (withDepth && !slot.depthTarget) {
-        slot.depthTarget =
-            stage_make_rt(s, slot.tex, screen_pool_depth(s, w, h));
-        slot.withDepth = true;
-      }
-      slot.inUse = true;
-      slot.lastUsedFrame = s.frameCount;
       if (slot.shared) {
         slot.shared->set_origin(SharedImageOrigin::TopLeft);
-        slot.shared->begin_dawn(false);
+        if (!slot.shared->begin_dawn(false)) continue;
       }
+      if (needFilament && !ensure_slot_filament(s, slot, withDepth))
+        return nullptr;
+      slot.inUse = true;
+      slot.lastUsedFrame = s.frameCount;
       return &slot;
     }
   }
-  if (!s.dawn) return nullptr;
   const SharedImageFormat fmt =
       hdr ? SharedImageFormat::RGBA16F : SharedImageFormat::BGRA8;
   auto shared = SharedImage::create(*s.dawn, w, h, fmt);
-  if (!shared) return nullptr;
-  WGPUTexture wgpu_tex = shared->begin_dawn(false);
-  if (!wgpu_tex) return nullptr;
-  Texture* tex = stage_import_texture(
-      s, wgpu_tex,
-      hdr ? Texture::InternalFormat::RGBA16F : Texture::InternalFormat::RGBA8,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
-          Texture::Usage::BLIT_SRC);
+  if (!shared || !shared->begin_dawn(false)) return nullptr;
   PooledLayerSlot slot;
-  slot.w = w, slot.h = h, slot.withDepth = withDepth, slot.hdr = hdr,
-  slot.inUse = true;
+  slot.w = w, slot.h = h, slot.hdr = hdr, slot.inUse = true;
   slot.lastUsedFrame = s.frameCount;
   slot.shared = std::shared_ptr<SharedImage>(std::move(shared));
-  slot.tex = tex;
-  slot.colorTarget = stage_make_rt(s, tex);
-  if (withDepth) {
-    slot.depthTarget = stage_make_rt(s, tex, screen_pool_depth(s, w, h));
+  if (needFilament && !ensure_slot_filament(s, slot, withDepth)) {
+    destroy_layer_slot(s, slot);
+    return nullptr;
   }
   cache.layerSlots.push_back(std::move(slot));
   return &cache.layerSlots.back();
@@ -433,59 +463,24 @@ bool screen_place_texture(Stage& s, WGPUTexture src, WGPUTexture dst, float x,
   const float tw = (float)wgpuTextureGetWidth(dst);
   const float th = (float)wgpuTextureGetHeight(dst);
   if (tw <= 0.f || th <= 0.f) return false;
-  if (clearDst) {
-    // Clear the full destination first so pixels outside the visible sub-rect
-    // never keep stale content from a previous frame.
-    WGPUTextureViewDescriptor vd{};
-    vd.format = wgpuTextureGetFormat(dst);
-    vd.dimension = WGPUTextureViewDimension_2D;
-    vd.baseMipLevel = 0;
-    vd.mipLevelCount = 1;
-    vd.baseArrayLayer = 0;
-    vd.arrayLayerCount = 1;
-    vd.aspect = WGPUTextureAspect_All;
-    if (WGPUTextureView tv = wgpuTextureCreateView(dst, &vd)) {
-      WGPURenderPassColorAttachment ca{};
-      ca.view = tv;
-      ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-      ca.loadOp = WGPULoadOp_Clear;
-      ca.storeOp = WGPUStoreOp_Store;
-      ca.clearValue = {0.0, 0.0, 0.0, 0.0};
-      WGPURenderPassDescriptor rpd{};
-      rpd.colorAttachmentCount = 1;
-      rpd.colorAttachments = &ca;
-      WGPUCommandEncoder enc =
-          wgpuDeviceCreateCommandEncoder(s.dawn->device(), nullptr);
-      WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-      wgpuRenderPassEncoderEnd(rp);
-      wgpuRenderPassEncoderRelease(rp);
-      WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-      wgpuQueueSubmit(s.dawn->queue(), 1, &cmd);
-      wgpuCommandBufferRelease(cmd);
-      wgpuCommandEncoderRelease(enc);
-      wgpuTextureViewRelease(tv);
-    }
-  }
   const int cx0 = std::max(0, std::min((int)tw, (int)std::floor(x)));
   const int cy0 = std::max(0, std::min((int)th, (int)std::floor(y)));
   const int cx1 = std::max(0, std::min((int)tw, (int)std::ceil(x + w)));
   const int cy1 = std::max(0, std::min((int)th, (int)std::ceil(y + h)));
-  if (cx1 <= cx0 || cy1 <= cy0) return true;
+  if (cx1 <= cx0 || cy1 <= cy0) {
+    if (clearDst) clear_wgpu_texture(*s.dawn, dst);
+    return true;
+  }
   DawnPass* pass = screen_shared_place_rect(s);
   if (!pass) return false;
-  const float u0 = ((float)cx0 - x) / w;
-  const float u1 = ((float)cx1 - x) / w;
-  const float v0 = ((float)cy0 - y) / h;
-  const float v1 = ((float)cy1 - y) / h;
-  const float uvRect[4] = {
-      u0,
-      flipY ? (1.f - v0) : v0,
-      u1 - u0,
-      flipY ? (v0 - v1) : (v1 - v0),
-  };
+  const float u0 = ((float)cx0 - x) / w, u1 = ((float)cx1 - x) / w;
+  const float v0 = ((float)cy0 - y) / h, v1 = ((float)cy1 - y) / h;
+  const float uvRect[4] = {u0, flipY ? (1.f - v0) : v0, u1 - u0,
+                           flipY ? (v0 - v1) : (v1 - v0)};
   const int vp[4] = {cx0, cy0, cx1 - cx0, cy1 - cy0};
-  return pass->draw(*s.dawn, &src, 1, dst, uvRect, sizeof uvRect,
-                    /*clear_target=*/false, /*flip_y=*/false, vp);
+  // WebGPU LoadOp_Clear clears the full attachment regardless of viewport.
+  return pass->draw(*s.dawn, &src, 1, dst, uvRect, sizeof uvRect, clearDst,
+                    /*flip_y=*/false, vp);
 }
 
 bool screen_place_shared(Stage& s, SharedImage& src, SharedImage& dst,
@@ -553,16 +548,7 @@ WGPUTexture screen_pool_sound(Stage& s, const std::string& key, bool fft,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
         "pool_sound");
   }
-  std::vector<filament::math::half> halves(v.begin(), v.end());
-  WGPUTexelCopyTextureInfo dst{};
-  dst.texture = entry.tex;
-  WGPUTexelCopyBufferLayout layout{};
-  layout.bytesPerRow = entry.w * (uint32_t)sizeof(filament::math::half);
-  layout.rowsPerImage = 1;
-  const WGPUExtent3D ext{entry.w, 1, 1};
-  wgpuQueueWriteTexture(s.dawn_queue(), &dst, halves.data(),
-                        halves.size() * sizeof(filament::math::half), &layout,
-                        &ext);
+  upload_r16f_texture(s, entry.tex, v.data(), entry.w, 1);
   entry.frame = s.frameCount;
   return entry.tex;
 }
@@ -629,92 +615,60 @@ WGPUTexture screen_pool_audiolink(
   al.grid[6 * W + 0] = std::clamp(energy, 0.f, 1.f);
   al.grid[7 * W + 0] = std::max(onset, al.grid[7 * W + 1] * 0.78f);
 
-  std::vector<filament::math::half> halves(al.grid, al.grid + W * H);
-  WGPUTexelCopyTextureInfo dst{};
-  dst.texture = al.tex;
-  WGPUTexelCopyBufferLayout layout{};
-  layout.bytesPerRow = W * (uint32_t)sizeof(filament::math::half);
-  layout.rowsPerImage = H;
-  const WGPUExtent3D ext{W, H, 1};
-  wgpuQueueWriteTexture(s.dawn_queue(), &dst, halves.data(),
-                        halves.size() * sizeof(filament::math::half), &layout,
-                        &ext);
+  upload_r16f_texture(s, al.tex, al.grid, W, H);
   al.frame = s.frameCount;
   return al.tex;
 }
 
-void screen_blit_flat(Stage& s, Texture* from, RenderTarget* to, uint32_t,
-                      uint32_t, const float rect[4], const float wash[4],
-                      bool toLinear) {
-  if (!from || !to || !s.dawn) return;
-  WGPUTexture fromWgpu = stage_wgpu_of(s, from);
-  WGPUTexture toWgpu = stage_wgpu_of(s, to);
-  if (!fromWgpu || !toWgpu) return;
+void screen_blit_flat_wgpu(Stage& s, WGPUTexture fromWgpu, WGPUTexture toWgpu,
+                           const float rect[4], const float wash[4],
+                           bool toLinear) {
+  if (!fromWgpu || !toWgpu || !s.dawn) return;
   StageFxCache& cache = screen_cache(s);
-  const int mode = toLinear ? 1 : 0;
-  std::unique_ptr<DawnPass>& sh = cache.flatBlit[mode];
+  std::unique_ptr<DawnPass>& sh = cache.flatBlit[toLinear ? 1 : 0];
   if (!sh) {
     const std::string code =
-        "@group(0) @binding(0) var source: texture_2d<f32>;\n"
-        "@group(0) @binding(1) var near: sampler;\n"
-        "struct FlatU { rect: vec4<f32>, wash: vec4<f32> };\n"
-        "@group(0) @binding(2) var<uniform> u: FlatU;\n"
-        "fn to_lin(c: vec3<f32>) -> vec3<f32> {\n"
-        "  return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, "
-        "c <= vec3<f32>(0.04045));\n"
-        "}\n"
-        "fn to_srgb(c: vec3<f32>) -> vec3<f32> {\n"
-        "  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * "
-        "12.92, c <= vec3<f32>(0.0031308));\n"
-        "}\n"
-        "@fragment fn main(@builtin(position) frag: vec4<f32>, @location(0) "
-        "uv: vec2<f32>) -> @location(0) vec4<f32> {\n"
+        std::string(
+            "@group(0) @binding(0) var source: texture_2d<f32>;\n"
+            "@group(0) @binding(1) var near: sampler;\n"
+            "struct FlatU { rect: vec4f, wash: vec4f };\n"
+            "@group(0) @binding(2) var<uniform> u: FlatU;\n") +
+        kToLinFn + kToSrgbFn +
+        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) "
+        "uv: vec2f) -> @location(0) vec4f {\n"
         "  let luv = (uv - u.rect.xy) * u.rect.zw;\n"
-        "  if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) {\n"
-        "    return vec4<f32>(0.0);\n"
-        "  }\n"
+        "  if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) "
+        "{ return vec4f(0.0); }\n"
         "  let d = textureSampleLevel(source, near, luv, 0.0);\n"
-        "  if (d.a < 0.004) { return vec4<f32>(0.0); }\n" +
+        "  if (d.a < 0.004) { return vec4f(0.0); }\n" +
         std::string(
             toLinear
                 ? "  var lin = to_lin(d.rgb) * d.a;\n"
                   "  if (u.wash.a > 0.0) { lin = mix(lin, u.wash.rgb * d.a, "
                   "u.wash.a); }\n"
-                  "  return vec4<f32>(lin, d.a);\n"
+                  "  return vec4f(lin, d.a);\n"
                 : "  if (u.wash.a > 0.0) {\n"
                   "    let lin = mix(to_lin(d.rgb) * d.a, u.wash.rgb * d.a, "
                   "u.wash.a);\n"
-                  "    let rgb = clamp(lin / d.a, vec3<f32>(0.0), "
-                  "vec3<f32>(1.0));\n"
-                  "    return vec4<f32>(to_srgb(rgb) * d.a, d.a);\n"
+                  "    let rgb = clamp(lin / d.a, vec3f(0.0), vec3f(1.0));\n"
+                  "    return vec4f(to_srgb(rgb) * d.a, d.a);\n"
                   "  }\n"
-                  "  return vec4<f32>(d.rgb * d.a, d.a);\n") +
+                  "  return vec4f(d.rgb * d.a, d.a);\n") +
         "}\n";
     sh = DawnPass::create(*s.dawn,
                           toLinear ? "flat_blit_linear" : "flat_blit_srgb",
                           code.c_str(), 1, 32);
   }
   if (!sh) return;
-  float u[8] = {rect[0],
-                rect[1],
-                rect[2],
-                rect[3],
-                wash ? wash[0] : 0.f,
-                wash ? wash[1] : 0.f,
-                wash ? wash[2] : 0.f,
-                wash ? wash[3] : 0.f};
+  float u[8] = {rect[0], rect[1], rect[2], rect[3], 0.f, 0.f, 0.f, 0.f};
+  if (wash) std::memcpy(u + 4, wash, 4 * sizeof(float));
   sh->draw(*s.dawn, &fromWgpu, 1, toWgpu, u, sizeof u);
 }
 
-void screen_composite(Stage& s, Texture* src, Texture* fxOut, Texture* extMask,
-                      RenderTarget* to, uint32_t, uint32_t,
-                      const StepComposite& comp, bool autoSelf) {
-  if (!src || !fxOut || !to || !s.dawn) return;
-  WGPUTexture srcW = stage_wgpu_of(s, src);
-  WGPUTexture fxW = stage_wgpu_of(s, fxOut);
-  WGPUTexture maskW = extMask ? stage_wgpu_of(s, extMask) : srcW;
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!srcW || !fxW || !toW) return;
+void screen_composite_wgpu(Stage& s, WGPUTexture srcW, WGPUTexture fxW,
+                           WGPUTexture maskW, WGPUTexture toW,
+                           const StepComposite& comp, bool autoSelf) {
+  if (!srcW || !fxW || !toW || !s.dawn) return;
   if (!maskW) maskW = srcW;
   StageFxCache& cache = screen_cache(s);
   std::unique_ptr<DawnPass>& sh = cache.fxComposite;
@@ -726,34 +680,27 @@ void screen_composite(Stage& s, Texture* src, Texture* fxOut, Texture* extMask,
 @group(0) @binding(3) var fxSamp: sampler;
 @group(0) @binding(4) var maskTex: texture_2d<f32>;
 @group(0) @binding(5) var maskSamp: sampler;
-struct CompU {
-  flags: vec4<f32>,
-  bg: vec4<f32>,
-  mixp: vec4<f32>,
-  h0: vec4<f32>,
-  h1: vec4<f32>,
-  h2: vec4<f32>,
-};
+struct CompU { flags: vec4f, bg: vec4f, mixp: vec4f, h0: vec4f, h1: vec4f, h2: vec4f };
 @group(0) @binding(6) var<uniform> u: CompU;
 
-fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
-  if (mode == 1) { return min(a + b, vec3<f32>(1.0)); }
-  if (mode == 2) { return vec3<f32>(1.0) - (vec3<f32>(1.0) - a) * (vec3<f32>(1.0) - b); }
+fn blend_rgb(a: vec3f, b: vec3f, mode: i32) -> vec3f {
+  if (mode == 1) { return min(a + b, vec3f(1.0)); }
+  if (mode == 2) { return vec3f(1.0) - (vec3f(1.0) - a) * (vec3f(1.0) - b); }
   if (mode == 3) { return a * b; }
   if (mode == 4) {
     let lo = 2.0 * a * b;
-    let hi = vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - a) * (vec3<f32>(1.0) - b);
-    return select(hi, lo, a < vec3<f32>(0.5));
+    let hi = vec3f(1.0) - 2.0 * (vec3f(1.0) - a) * (vec3f(1.0) - b);
+    return select(hi, lo, a < vec3f(0.5));
   }
   return b;
 }
 
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+@fragment fn main(@builtin(position) frag: vec4f,
+                  @location(0) uv: vec2f) -> @location(0) vec4f {
   let src = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
   let fx = textureSampleLevel(fxTex, fxSamp, uv, 0.0);
-  let srcRgb = select(vec3<f32>(0.0), src.rgb / max(src.a, 1e-4), src.a > 1e-4);
-  let fxRgb = select(vec3<f32>(0.0), fx.rgb / max(fx.a, 1e-4), fx.a > 1e-4);
+  let srcRgb = select(vec3f(0.0), src.rgb / max(src.a, 1e-4), src.a > 1e-4);
+  let fxRgb = select(vec3f(0.0), fx.rgb / max(fx.a, 1e-4), fx.a > 1e-4);
 
   let outMode = i32(u.flags.x + 0.5);
   let maskMode = i32(u.flags.y + 0.5);
@@ -762,45 +709,38 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
   let maskInvert = (bits & 1u) != 0u;
   let outInvert = (bits & 2u) != 0u;
 
-  // Step 1: interpret effect output (effect / luma_mask / alpha_mask / key_black).
   var eff = fx;
   if (outMode == 1) {
-    let luma = dot(clamp(fxRgb, vec3<f32>(0.0), vec3<f32>(1.0)),
-                   vec3<f32>(0.2126, 0.7152, 0.0722)) * clamp(fx.a, 0.0, 1.0);
-    let m = select(luma, 1.0 - luma, outInvert);
-    eff = src * m;
+    let luma = dot(clamp(fxRgb, vec3f(0.0), vec3f(1.0)),
+                   vec3f(0.2126, 0.7152, 0.0722)) * clamp(fx.a, 0.0, 1.0);
+    eff = src * select(luma, 1.0 - luma, outInvert);
   } else if (outMode == 2) {
     let a = clamp(fx.a, 0.0, 1.0);
-    let m = select(a, 1.0 - a, outInvert);
-    eff = src * m;
+    eff = src * select(a, 1.0 - a, outInvert);
   } else if (outMode == 3) {
-    // Unmult-style black keying: pure saturated hues keep full alpha while black becomes transparent.
+    // Unmult-style black keying: saturated hues keep alpha while black turns transparent.
     let key = max(fxRgb.r, max(fxRgb.g, fxRgb.b)) * clamp(fx.a, 0.0, 1.0);
     let m = select(key, 1.0 - key, outInvert);
-    let rgb = select(vec3<f32>(0.0), clamp(fx.rgb / max(key, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0)), key > 1e-4);
-    eff = vec4<f32>(rgb * m, m);
+    let rgb = select(vec3f(0.0), clamp(fx.rgb / max(key, 1e-4), vec3f(0.0), vec3f(1.0)), key > 1e-4);
+    eff = vec4f(rgb * m, m);
   }
 
-  // Step 2: optional background fill behind the effect output.
   if (u.bg.a > 1e-4) {
-    let bgPm = vec4<f32>(u.bg.rgb * u.bg.a, u.bg.a);
+    let bgPm = vec4f(u.bg.rgb * u.bg.a, u.bg.a);
     eff = eff + bgPm * (1.0 - clamp(eff.a, 0.0, 1.0));
   }
 
-  // Step 3: blend with pre-effect input.
   var blended = eff;
   if (blendMode > 0) {
     let effA = clamp(eff.a, 0.0, 1.0);
     let srcA = clamp(src.a, 0.0, 1.0);
-    let effRgb = select(vec3<f32>(0.0), eff.rgb / max(effA, 1e-4), effA > 1e-4);
-    let b = blend_rgb(clamp(srcRgb, vec3<f32>(0.0), vec3<f32>(1.0)),
-                      clamp(effRgb, vec3<f32>(0.0), vec3<f32>(1.0)), blendMode);
-    let outRgb = src.rgb * (1.0 - effA) + eff.rgb * (1.0 - srcA) + srcA * effA * b;
-    let outA = effA + srcA * (1.0 - effA);
-    blended = vec4<f32>(outRgb, outA);
+    let effRgb = select(vec3f(0.0), eff.rgb / max(effA, 1e-4), effA > 1e-4);
+    let b = blend_rgb(clamp(srcRgb, vec3f(0.0), vec3f(1.0)),
+                      clamp(effRgb, vec3f(0.0), vec3f(1.0)), blendMode);
+    blended = vec4f(src.rgb * (1.0 - effA) + eff.rgb * (1.0 - srcA) + srcA * effA * b,
+                    effA + srcA * (1.0 - effA));
   }
 
-  // Step 4: clip/mask and mix opacity.
   let opacity = clamp(u.mixp.x, 0.0, 1.0);
   if (maskMode == 1 || maskMode == 2) {
     var m = 0.0;
@@ -808,34 +748,27 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
     if (maskMode == 1) {
       let sa = clamp(src.a, 0.0, 1.0);
       if (maskEdge == 0u && !maskInvert) {
-        // Clip effect output to the object's shape without double-multiplying anti-aliased edges.
+        // Clip effect output without double-multiplying anti-aliased edges.
         let scale = select(0.0, min(blended.a, sa) / max(blended.a, 1e-4), blended.a > 1e-4);
-        let clipped = blended * scale;
-        return mix(src, clipped, opacity);
+        return mix(src, blended * scale, opacity);
       }
       m = select(sa, 1.0 - sa, maskInvert);
     } else {
-      let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
-      let lx = dot(u.h0.xyz, ndc);
-      let ly = dot(u.h1.xyz, ndc);
+      let ndc = vec3f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
       let lw = dot(u.h2.xyz, ndc);
       if (abs(lw) > 1e-6) {
-        let px = lx / lw;
-        let py = ly / lw;
-        let muv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
+        let muv = vec2f((dot(u.h0.xyz, ndc) / lw) * 0.5 + 0.5,
+                        0.5 - (dot(u.h1.xyz, ndc) / lw) * 0.5);
         if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
-          let mc = textureSampleLevel(maskTex, maskSamp, muv, 0.0);
-          m = clamp(mc.a, 0.0, 1.0);
+          m = clamp(textureSampleLevel(maskTex, maskSamp, muv, 0.0).a, 0.0, 1.0);
         }
       }
       if (maskInvert) { m = 1.0 - m; }
     }
-    let p = clamp(m * opacity, 0.0, 1.0);
     if (maskEdge == 1u) {
-      let thr = mix(1.001, 0.5, opacity);
-      return select(src, blended, m >= thr);
+      return select(src, blended, m >= mix(1.001, 0.5, opacity));
     }
-    return mix(src, blended, p);
+    return mix(src, blended, clamp(m * opacity, 0.0, 1.0));
   }
   return mix(src, blended, opacity);
 }
@@ -848,114 +781,76 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
     }
   }
   const StepComposite::MaskMode effMask = comp.resolvedMask(autoSelf);
-  const uint32_t bits =
-      (comp.maskInvert ? 1u : 0u) | (comp.outputInvert ? 2u : 0u) |
-      (((uint32_t)(comp.maskEdgeMode & 7u)) << 2u);
+  const uint32_t bits = (comp.maskInvert ? 1u : 0u) |
+                        (comp.outputInvert ? 2u : 0u) |
+                        (((uint32_t)(comp.maskEdgeMode & 7u)) << 2u);
   float u[24] = {
-      (float)comp.outputMode,
-      (float)effMask,
-      (float)comp.blendMode,
-      (float)bits,
-      comp.bgColor[0],
-      comp.bgColor[1],
-      comp.bgColor[2],
-      comp.bgOpacity,
-      comp.opacity,
-      0.f,
-      0.f,
-      1.f,
-      comp.maskHomography[0],
-      comp.maskHomography[1],
-      comp.maskHomography[2],
-      comp.maskHomography[3],
-      comp.maskHomography[4],
-      comp.maskHomography[5],
-      comp.maskHomography[6],
-      comp.maskHomography[7],
-      comp.maskHomography[8],
-      comp.maskHomography[9],
-      comp.maskHomography[10],
-      comp.maskHomography[11],
+      (float)comp.outputMode, (float)effMask, (float)comp.blendMode, (float)bits,
+      comp.bgColor[0], comp.bgColor[1], comp.bgColor[2], comp.bgOpacity,
+      comp.opacity, 0.f, 0.f, 1.f,
   };
+  std::memcpy(u + 12, comp.maskHomography, 12 * sizeof(float));
   WGPUTexture texs[3] = {srcW, fxW, maskW};
   sh->draw(*s.dawn, texs, 3, toW, u, sizeof u);
 }
 
-void screen_project_backdrop(Stage& s, Texture* backdrop, RenderTarget* to,
-                             uint32_t, uint32_t, const float hMat[12],
-                             float toneKeep) {
-  if (!backdrop || !to || !s.dawn) return;
-  WGPUTexture backW = stage_wgpu_of(s, backdrop);
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!backW || !toW) return;
+void screen_project_backdrop_wgpu(Stage& s, WGPUTexture backW, WGPUTexture toW,
+                                  const float hMat[12], float toneKeep) {
+  if (!backW || !toW || !s.dawn) return;
   StageFxCache& cache = screen_cache(s);
   std::unique_ptr<DawnPass>& sh = cache.backdropProject;
   if (!sh) {
-    static const char* const kCode = R"(
-@group(0) @binding(0) var srcTex: texture_2d<f32>;
-@group(0) @binding(1) var srcSamp: sampler;
-struct ProjU {
-  h0: vec4<f32>,
-  h1: vec4<f32>,
-  h2: vec4<f32>,
-};
-@group(0) @binding(2) var<uniform> u: ProjU;
-
-fn tone(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055,
-                c * 12.92, c <= vec3<f32>(0.0031308));
-}
-
-// Forward Khronos PBR Neutral tone mapper (exact inverse of `toneKeepLinear`),
-// recovering linear sRGB from `view_behind` before the sheet reapplies toneKeep.
-fn undo_tone_keep(x: vec3<f32>) -> vec3<f32> {
+    const std::string code =
+        std::string(
+            "@group(0) @binding(0) var srcTex: texture_2d<f32>;\n"
+            "@group(0) @binding(1) var srcSamp: sampler;\n"
+            "struct ProjU { h0: vec4f, h1: vec4f, h2: vec4f };\n"
+            "@group(0) @binding(2) var<uniform> u: ProjU;\n") +
+        kToSrgbFn + R"(
+// Forward Khronos PBR Neutral tone mapper (exact inverse of toneKeepLinear).
+fn undo_tone_keep(x: vec3f) -> vec3f {
   let sRGBTo2020 = mat3x3<f32>(
-    vec3<f32>(0.6274039, 0.0690973, 0.0163914),
-    vec3<f32>(0.3292830, 0.9195404, 0.0880133),
-    vec3<f32>(0.0433131, 0.0113623, 0.8955953)
+    vec3f(0.6274039, 0.0690973, 0.0163914),
+    vec3f(0.3292830, 0.9195404, 0.0880133),
+    vec3f(0.0433131, 0.0113623, 0.8955953)
   );
   let rec2020ToSRGB = mat3x3<f32>(
-    vec3<f32>( 1.6604910, -0.1245505, -0.0181508),
-    vec3<f32>(-0.5876411,  1.1328999, -0.1005789),
-    vec3<f32>(-0.0728499, -0.0083494,  1.1187297)
+    vec3f( 1.6604910, -0.1245505, -0.0181508),
+    vec3f(-0.5876411,  1.1328999, -0.1005789),
+    vec3f(-0.0728499, -0.0083494,  1.1187297)
   );
-  var c = max(sRGBTo2020 * max(x, vec3<f32>(0.0)), vec3<f32>(0.0));
+  var c = max(sRGBTo2020 * max(x, vec3f(0.0)), vec3f(0.0));
   let xMin = min(c.r, min(c.g, c.b));
   let off = select(0.04, xMin - 6.25 * xMin * xMin, xMin < 0.08);
-  c = max(c - vec3<f32>(off), vec3<f32>(0.0));
+  c = max(c - vec3f(off), vec3f(0.0));
   let peak = max(c.r, max(c.g, c.b));
   if (peak > 0.76) {
     let d = 0.24;
     let newPeak = 1.0 - (d * d) / (peak + d - 0.76);
     c = c * (newPeak / peak);
-    let g = 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0);
-    c = mix(c, vec3<f32>(newPeak), g);
+    c = mix(c, vec3f(newPeak), 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0));
   }
-  return max(rec2020ToSRGB * c, vec3<f32>(0.0));
+  return max(rec2020ToSRGB * c, vec3f(0.0));
 }
 
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
-  let cx = dot(u.h0.xyz, ndc);
-  let cy = dot(u.h1.xyz, ndc);
+@fragment fn main(@builtin(position) frag: vec4f,
+                  @location(0) uv: vec2f) -> @location(0) vec4f {
+  let ndc = vec3f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
   let cw = dot(u.h2.xyz, ndc);
-  if (abs(cw) <= 1e-6) { return vec4<f32>(0.0); }
-  let buv = vec2<f32>((cx / cw) * 0.5 + 0.5, 0.5 - (cy / cw) * 0.5);
-  if (buv.x < 0.0 || buv.x > 1.0 || buv.y < 0.0 || buv.y > 1.0) {
-    return vec4<f32>(0.0);
-  }
+  if (abs(cw) <= 1e-6) { return vec4f(0.0); }
+  let buv = vec2f((dot(u.h0.xyz, ndc) / cw) * 0.5 + 0.5,
+                  0.5 - (dot(u.h1.xyz, ndc) / cw) * 0.5);
+  if (buv.x < 0.0 || buv.x > 1.0 || buv.y < 0.0 || buv.y > 1.0) { return vec4f(0.0); }
   let p = textureSampleLevel(srcTex, srcSamp, buv, 0.0);
-  if (p.a <= 0.0) { return vec4<f32>(0.0); }
-  var lin = max(p.rgb / p.a, vec3<f32>(0.0));
-  if (u.h0.w > 0.5) {
-    lin = undo_tone_keep(lin);
-  }
-  return vec4<f32>(tone(clamp(lin, vec3<f32>(0.0), vec3<f32>(1.0))) * p.a, p.a);
+  if (p.a <= 0.0) { return vec4f(0.0); }
+  var lin = max(p.rgb / p.a, vec3f(0.0));
+  if (u.h0.w > 0.5) { lin = undo_tone_keep(lin); }
+  return vec4f(to_srgb(clamp(lin, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
 }
 )";
     std::string why;
-    sh = DawnPass::create(*s.dawn, "backdrop_project", kCode, 1, 48, {}, &why);
+    sh = DawnPass::create(*s.dawn, "backdrop_project", code.c_str(), 1, 48, {},
+                          &why);
     if (!sh) {
       std::fprintf(stderr, "backdrop_project compile failed: %s\n", why.c_str());
       return;
@@ -967,22 +862,19 @@ fn undo_tone_keep(x: vec3<f32>) -> vec3<f32> {
   sh->draw(*s.dawn, &backW, 1, toW, u, sizeof u);
 }
 
-bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
-                             const filament::math::mat4f& place,
-                             filament::Camera* cam, RenderTarget* to,
-                             uint32_t w, uint32_t h) {
-  if (!mesh || mesh->pos.empty() || mesh->idx.empty() || !cam || !to || !s.dawn)
+bool screen_render_mesh_mask_wgpu(Stage& s, const Mesh* mesh,
+                                  const filament::math::mat4f& place,
+                                  filament::Camera* cam, WGPUTexture toW,
+                                  uint32_t w, uint32_t h) {
+  if (!mesh || mesh->pos.empty() || mesh->idx.empty() || !cam || !toW ||
+      !s.dawn)
     return false;
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!toW) return false;
   StageFxCache& cache = screen_cache(s);
   if (!cache.meshMask) {
-    static const char* const kMaskWgsl = R"(
-@fragment fn main(@builtin(position) frag: vec4<f32>, @location(0) uv: vec2<f32>,
-                  @location(1) colour: vec4<f32>) -> @location(0) vec4<f32> {
-  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
-}
-)";
+    static const char* const kMaskWgsl =
+        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
+        "vec2f, @location(1) colour: vec4f) -> @location(0) vec4f { "
+        "return vec4f(1.0); }\n";
     DawnPassOptions popts{};
     popts.mesh = true;
     cache.meshMask =
@@ -990,8 +882,7 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
   }
   if (!cache.meshMask) return false;
 
-  // Filament's getProjectionMatrix() already maps to inverted [0, w] clip Z,
-  // matching WebGPU NDC directly.
+  // Filament's getProjectionMatrix() already maps to inverted [0, w] clip Z, matching WebGPU NDC.
   const filament::math::mat4 mvp =
       stage_cam_proj(cam) * stage_cam_view(cam) *
       filament::math::mat4(place);

@@ -738,29 +738,38 @@ void live_draw(Stage& s, Live* l) {
     // `s.view` never collides with itself), then place `vizOut` into the exact
     // composition sub-rect with UV cropping so zoom/pan never distorts it.
     s.vizLastly = [&s, desk, j, rx, ry, rw, rh] {
-      auto* savedRt = stage_view_get_rt(s.view);
-      const bool savedTranslucent = stage_view_translucent(s.view);
       desk_lay(s, true);
-      stage_fit_backdrop(s, s.camera);
-      stage_update_mattes(s, true);
-      if (s.scene && s.camera) {
-        // Re-rasterize screen-space vector shapes/text against the widened desk
-        // camera & viewport so artwork extending onto the pasteboard is not
-        // cropped to the composition rect.
-        stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);
+      const bool dawnDesk =
+          s.dawnCompose && desk->shared[j] &&
+          s.dawnCompose(desk->shared[j], desk->w, desk->h, true);
+      if (dawnDesk) {
+        ++s.frameCount;
+        ++s.dawnComposeCount;
+        if (desk->sharedImg[j]) {
+          desk->sharedImg[j]->set_origin(SharedImageOrigin::TopLeft);
+          desk->sharedImg[j]->set_cleared(true);
+        }
+      } else {
+        auto* savedRt = stage_view_get_rt(s.view);
+        const bool savedTranslucent = stage_view_translucent(s.view);
+        stage_fit_backdrop(s, s.camera);
+        stage_update_mattes(s, true);
+        if (s.scene && s.camera) {
+          stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);
+        }
+        stage_set_view_translucent(s.view, true);
+        stage_view_set_rt(s.view, desk->target[j]);
+        stage_renderer_render_standalone(s, s.view);
+        if (s.hasOverlay && s.view_overlay) {
+          stage_view_set_rt(s.view_overlay, desk->target[j]);
+          stage_copy_view_viewport(s.view_overlay, s.view);
+          stage_view_set_camera(s.view_overlay, stage_view_get_camera(s.view));
+          stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
+        }
+        filament_sync_submit(s);
+        stage_view_set_rt(s.view, savedRt);
+        stage_set_view_translucent(s.view, savedTranslucent);
       }
-      stage_set_view_translucent(s.view, true);
-      stage_view_set_rt(s.view, desk->target[j]);
-      stage_renderer_render_standalone(s, s.view);
-      if (s.hasOverlay && s.view_overlay) {
-        stage_view_set_rt(s.view_overlay, desk->target[j]);
-        stage_copy_view_viewport(s.view_overlay, s.view);
-        stage_view_set_camera(s.view_overlay, stage_view_get_camera(s.view));
-        stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
-      }
-      filament_sync_submit(s);
-      stage_view_set_rt(s.view, savedRt);
-      stage_set_view_translucent(s.view, savedTranslucent);
       desk_lay(s, false);
       if (s.vizOut && desk->sharedImg[j]) {
         screen_place_shared(s, *s.vizOut, *desk->sharedImg[j],
@@ -777,7 +786,9 @@ void live_draw(Stage& s, Live* l) {
   // shows cleanly outside the composition instead of solid black.
   stage_set_view_translucent(s.view,
                              s.transparentStage || (desk && !placed));
+  const uint64_t dawnBefore = s.dawnComposeCount;
   const bool drew = draw(s, nullptr, false);
+  const bool usedDawn = (s.dawnComposeCount != dawnBefore);
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
   if (!drew) {
@@ -789,7 +800,7 @@ void live_draw(Stage& s, Live* l) {
   }
   if (desk) {
     // Ensure Filament submitted the frame before Skia Graphite draws directly on Dawn.
-    if (!hasOver) filament_sync_submit(s);
+    if (!hasOver && !usedDawn) filament_sync_submit(s);
     desk_marks(s, desk, desk->next);
   }
   int deskSlot = -1;
@@ -800,7 +811,7 @@ void live_draw(Stage& s, Live* l) {
   }
   const int mainSlot = (desk && !placed) ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
-  live_submit_flight(s, l, mainSlot, deskSlot, !desk && !hasOver);
+  live_submit_flight(s, l, mainSlot, deskSlot, !desk && !hasOver && !usedDawn);
   if (!hasOver) {
     stage_view_set_rt(s.view, nullptr);
   }

@@ -180,21 +180,12 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
     return;
   }
 
-  fx.pointwise = false;
-  fx.pointwiseSksl = false;
-  fx.preservesZeroAlpha = false;
-  fx.preservesAlpha = false;
-  fx.usesTime = false;
+  fx.pointwise = fx.pointwiseSksl = fx.preservesZeroAlpha = fx.preservesAlpha =
+      fx.usesTime = false;
   fx.spillKind = ScreenFx::SpillKind::Unbounded;
-  fx.spillField = -1;
-  fx.spillScale = 1.f;
-  fx.spillBase = 0.f;
-  fx.spillCap = 0.f;
-  fx.bypassField = -1;
-  fx.bypassBelow = 0.f;
-  fx.strengthField = -1;
-  fx.strengthNeutral = 0.f;
-  fx.strengthScale = 1.f;
+  fx.spillField = fx.bypassField = fx.strengthField = -1;
+  fx.spillScale = fx.strengthScale = 1.f;
+  fx.spillBase = fx.spillCap = fx.bypassBelow = fx.strengthNeutral = 0.f;
   fx.sampleExpr.clear();
 
   if (parsed) {
@@ -338,17 +329,14 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
                   !fx.preservesAlpha;
 }
 
-bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
-                       size_t count, bool foldToSrgb, bool foldToLinear,
-                       filament::Texture* from, filament::RenderTarget* to,
-                       const ScreenNumbers& numbers, uint32_t w, uint32_t h,
-                       bool over, const float* flatRect,
-                       const float* flatWash) {
-  if (count == 0 || !s.dawn) return false;
+bool screen_draw_fused_wgpu(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
+                            size_t count, bool foldToSrgb, bool foldToLinear,
+                            WGPUTexture fromW, WGPUTexture toW,
+                            const ScreenNumbers& numbers, uint32_t w,
+                            uint32_t h, bool over, const float* flatRect,
+                            const float* flatWash) {
+  if (count == 0 || !s.dawn || !fromW || !toW) return false;
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
-  WGPUTexture fromW = stage_wgpu_of(s, from);
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!fromW || !toW) return false;
   const bool foldFlat = flatRect != nullptr;
   FusedScreen* fused =
       get_or_build_fused(s, nodes, count, foldToSrgb, foldToLinear, foldFlat);

@@ -1,33 +1,20 @@
-// Putting a ThorVG drawing on the stage: the texture, the sheet that shows it,
-// and the images and animations that are drawn into it.
+// ThorVG/Dawn canvas textures, stage sheet attachment, and image/Lottie loaders.
 #include "stage/canvas/canvas_renderables.h"
 
-#include <thorvg.h>
 #include <thorvg_lottie.h>
 #include <webgpu/webgpu.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <functional>
-#include <iterator>
 #include <string>
-#include <system_error>
-#include <utility>
 #include <vector>
 
 #include "base/file_read.h"
 #include "base/json.h"
-#include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
-#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_vector.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -39,8 +26,7 @@ using filament::math::mat4f;
 
 namespace {
 
-// Returns the first frame of a Lottie file, which is the "ip" key at the top
-// level of the file. ThorVG does not report it.
+// ThorVG does not expose Lottie's top-level "ip" in-point.
 float lottie_in(const char* file) {
   const std::string all = read_text(file);
   rapidjson::Document doc;
@@ -53,8 +39,7 @@ float lottie_in(const char* file) {
 }  // namespace
 
 void canvas_refresh_mips(Stage& s, Canvas2D* d) {
-  if (d && d->texture && stage_tex_levels(d->texture) > 1)
-    stage_tex_gen_mips(s, d->texture);
+  if (d && d->target && s.dawn) s.dawn->generate_mipmaps(d->target);
 }
 
 bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
@@ -95,13 +80,11 @@ bool canvas_attach_sheet(Stage& s, Canvas2D* d, const mat4f& place,
                          CanvasSamplerMode sampler, uint32_t edgeW,
                          uint32_t edgeH) {
   d->inLight = fx.lit;
-  d->look =
-      add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-          std::vector<mat4f>(
-              (size_t)std::max(1, d->letters.empty() ? fx.copies
-                                                     : (int)d->letters.size()),
-              place),
-          1, fx.lit, 1, 4, fx.together && d->letters.empty());
+  const int count =
+      std::max(1, d->letters.empty() ? fx.copies : (int)d->letters.size());
+  d->look = add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+                std::vector<mat4f>((size_t)count, place), 1, fx.lit, 1, 4,
+                fx.together && d->letters.empty());
   if (!d->look) return false;
   const StageSamplerMode mode =
       (sampler == CanvasSamplerMode::ContinuousMipClamp ||
@@ -166,43 +149,32 @@ Canvas2D* place_canvas(
   tvg::Paint* loose = nullptr;
   bool owned = false;
   int w = 0, h = 0;
-  float own = high;
-  // ThorVG draws directly on DawnHost (ImplicitDeviceSynchronization enabled).
-  auto build_on_dawn = [&]() {
+  do {
     tvg::Initializer::init(0);
     tvg::Paint* p = paints(d, &w, &h);
-    if (!p || w <= 0 || h <= 0) return;
-    // Scale the sheet for multi-line text, so that `high` stays the height of
-    // one line.
-    high *= d->tallBy, own = high;
-    d->ownHalf = {0.5f * own * (float)w / (float)h, 0.5f * own};
-    // Limit the texture to 4096 points on its longer side, which leaves room to
-    // spare on the device. The drawing is scaled down and the sheet keeps its
-    // size.
+    if (!p || w <= 0 || h <= 0) break;
+    // Scale sheet for multi-line text so `high` stays the height of one line.
+    high *= d->tallBy;
+    d->ownHalf = {0.5f * high * (float)w / (float)h, 0.5f * high};
     if (const float most = (float)std::max(w, h); most > 4096.f) {
       const float scale = 4096.f / most;
       tvg::Scene* smaller = tvg::Scene::gen();
       smaller->add(p);
       smaller->scale(scale);
       p = smaller;
-      w = std::max(2, (int)std::floor((float)w * scale)),
+      w = std::max(2, (int)std::floor((float)w * scale));
       h = std::max(2, (int)std::floor((float)h * scale));
     }
     d->canvasHigh = (float)h, d->canvasWide = (float)w;
-    // If no animation owns the paint, release it here in case the canvas never
-    // takes it.
     loose = d->film ? nullptr : p;
-    const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
     WGPUTextureDescriptor like{};
     like.size = {(uint32_t)w, (uint32_t)h, 1};
-    // ThorVG's last step writes BGRA.
-    like.format = WGPUTextureFormat_BGRA8Unorm;
-    // CopyDst: frames cached on disk are uploaded into the texture.
+    like.format = WGPUTextureFormat_BGRA8Unorm;  // ThorVG writes BGRA.
     like.usage = WGPUTextureUsage_RenderAttachment |
                  WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
-                 WGPUTextureUsage_CopyDst;
+                 WGPUTextureUsage_CopyDst;  // CopyDst for disk-cached frames.
     like.dimension = WGPUTextureDimension_2D;
-    like.mipLevelCount = mipLevels;
+    like.mipLevelCount = canvas_mip_levels((uint32_t)w, (uint32_t)h);
     like.sampleCount = 1;
     built = wgpuDeviceCreateTexture(s.dawn_device(), &like);
     d->target = built;
@@ -212,7 +184,7 @@ Canvas2D* place_canvas(
                           built, (uint32_t)w, (uint32_t)h,
                           tvg::ColorSpace::ABGR8888S,
                           1) != tvg::Result::Success)
-      return;
+      break;
     if (ground.x >= 0.f) {
       tvg::Shape* under = tvg::Shape::gen();
       under->appendRect(0, 0, (float)w, (float)h);
@@ -223,55 +195,46 @@ Canvas2D* place_canvas(
     owned = true;
     if (d->film)
       d->frames = d->film->totalFrame(), d->seconds = d->film->duration();
-    // If a marker selects a range, play only that range: scale the duration to
-    // match.
     if (d->film && d->toFrame > d->fromFrame && d->frames > 0.f)
       d->seconds *= (d->toFrame - d->fromFrame) / d->frames,
           d->frames = d->toFrame - d->fromFrame;
     d->canvas->update();
     d->canvas->draw(true);
     d->canvas->sync();
-  };
-  build_on_dawn();
-  // Setup failed: release whatever was created.
+  } while (false);
   if (!built || !owned) {
     if (loose) tvg::Paint::rel(loose);
-    delete d->canvas;
-    delete d->film;
+    delete d->canvas, delete d->film;
     release_wgpu_texture(s.dawn.get(), built);
     delete d;
     return nullptr;
   }
   canvas_import_rgba8(s, d, built, true);
   canvas_refresh_mips(s, d);
-  // The sheet is a quad centered on the origin whose width follows the
-  // texture's aspect ratio; thick sheets get depth 0.1 * height each side.
   d->sheet = canvas_make_quad(high, (float)w / (float)h, fx.thick, &d->boxed);
-  // An animation advances by itself with the stage's time and loops.
   if (d->frames > 1.f)
     s.playing[d] = [&s, d](double now) {
       canvas_at(s, d, std::fmod((float)now + d->starts, d->seconds));
     };
   if (!shown) return d;
-  if (!canvas_attach_sheet(s, d, place, lay, fx,
-                           CanvasSamplerMode::TrilinearAniso, (uint32_t)w,
-                           (uint32_t)h))
-    return nullptr;
-  return d;
+  return canvas_attach_sheet(s, d, place, lay, fx,
+                             CanvasSamplerMode::TrilinearAniso, (uint32_t)w,
+                             (uint32_t)h)
+             ? d
+             : nullptr;
 }
 
 Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
                        float high, float3 ground, bool shown, const char* lay,
                        const Canvas2DFx& fx, const char* marker) {
-  // ThorVG ends the program when given a folder, so accept regular files only.
+  // ThorVG aborts on directories.
   if (!std::filesystem::is_regular_file(file)) return nullptr;
   const std::string ext =
       std::filesystem::path(file).extension().generic_string();
   const bool lottie = ext == ".json" || ext == ".lot";
-  if (ext == ".svg") {
-    const std::string text = read_text(file);
-    return vector_svg(s, file, text, place, high, ground, shown, lay, fx);
-  }
+  if (ext == ".svg")
+    return vector_svg(s, file, read_text(file), place, high, ground, shown, lay,
+                      fx);
   float lottieSrcW = 0.f, lottieSrcH = 0.f;
   Canvas2D* built = place_canvas(
       s,
@@ -287,33 +250,25 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
           return nullptr;
         if (lottie) lottieSrcW = fw, lottieSrcH = fh;
         const float first = lottie ? lottie_in(file) : 0.f;
-        // Where each named range begins. A range of zero length runs to the
-        // next start, or to the end.
         std::vector<float> starts;
         for (uint32_t i = 0; own && i < own->markersCnt(); ++i) {
           float from = 0.f, to = 0.f;
           if (own->marker(i, &from, &to)) starts.push_back(from);
         }
-        // Read each marker's name and pick the one to play.
         for (uint32_t i = 0; own && i < own->markersCnt(); ++i) {
           float from = 0.f, to = 0.f;
           const char* name = own->marker(i, &from, &to);
           if (!name || !*name) continue;
           std::string word(name);
-          // A name is one word: strip whitespace, so "End\r\n" becomes "End".
-          word.erase(std::remove_if(
-                         word.begin(), word.end(),
-                         [](char c) { return std::isspace((unsigned char)c); }),
-                     word.end());
+          std::erase_if(word,
+                        [](char c) { return std::isspace((unsigned char)c); });
           d->markers.push_back(word);
-          // A marker with no length runs to the next marker or to the end.
           if (to <= from) {
             to = 1e9f;
             for (float b : starts)
               if (b > from) to = std::min(to, b);
           }
-          // A marker counts the file's own frames, which begin at its in point.
-          // ThorVG counts from 0.
+          // Markers count from file in-point `ip`; ThorVG counts from 0.
           if (marker && *marker && word == marker)
             d->fromFrame = from - first,
             d->toFrame = std::min(to - first, d->film->totalFrame());
@@ -325,16 +280,14 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
         return p;
       },
       place, high, ground, shown, lay, fx);
-  if (built && lottie && lottieSrcW > 0.f && lottieSrcH > 0.f) {
+  if (built && lottie && lottieSrcW > 0.f && lottieSrcH > 0.f)
     vector_attach_lottie(s, built, lottieSrcW, lottieSrcH, high, ground, fx);
-  }
   return built;
 }
 
 float canvas_aspect(Stage&, const char* file) {
-  if (file && std::filesystem::path(file).extension() == ".svg") {
+  if (file && std::filesystem::path(file).extension() == ".svg")
     if (const float a = vector_svg_aspect(file); a > 0.f) return a;
-  }
   float pw = 0.f, ph = 0.f;
   tvg::Initializer::init(0);
   tvg::Picture* pic = tvg::Picture::gen();

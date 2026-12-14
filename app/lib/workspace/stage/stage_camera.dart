@@ -1,20 +1,38 @@
 // The Camera View tab: authentic production camera output with direct 2D layer editing.
-import 'dart:math' as math;
-
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey, SystemMouseCursors;
+    show
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        KeyRepeatEvent,
+        KeyUpEvent,
+        LogicalKeyboardKey,
+        SystemMouseCursors;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show isEditableTextFocused;
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
+import 'package:motolii/widgets/overlays/context_menu.dart'
+    show ContextMenu, ContextMenuState;
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/primitives/panel_header.dart' show PanelHeader;
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/selection_handles.dart'
-    show selectionHandles;
-import 'package:motolii/workspace/stage/stage_tokens.dart';
+    show
+        edgeAxisForHandle,
+        hitSelectionHandle,
+        paintSelectionHandles,
+        selectionHandles;
+import 'package:motolii/workspace/stage/stage_overlays.dart'
+    show directionalResizeCursor, handleCursorAxis;
+import 'package:motolii/workspace/stage/stage_shortcuts.dart'
+    show showStageContextMenu;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/stage/art_scene.dart';
@@ -32,13 +50,23 @@ class CameraView extends StatefulWidget {
 }
 
 typedef _CamHold = ({Offset from, bool moved, String? by, String? grip});
+typedef _CamSnap = ({
+  Rect box,
+  List<(double, double)> xs,
+  List<(double, double)> ys,
+});
 
 class _CameraViewState extends State<CameraView> {
   final _told = CameraViewLink();
   final _focus = FocusNode(debugLabel: 'camera-view');
+  final _menu = GlobalKey<ContextMenuState>();
   int? _hover;
   _CamHold? _held;
   Offset? _edgeAxis;
+  Offset? _lastLocal;
+  double _lastScale = 1.0;
+  _CamSnap? _snapTo;
+  (double?, double?) _snapMet = (null, null);
   MouseCursor _cursor = MouseCursor.defer;
 
   @override
@@ -66,15 +94,24 @@ class _CameraViewState extends State<CameraView> {
   }
 
   void _clearDrag() {
-    if (_held == null && _edgeAxis == null) return;
+    final had =
+        _held != null ||
+        _edgeAxis != null ||
+        _snapTo != null ||
+        _snapMet != (null, null);
+    _lastLocal = null;
+    _snapTo = null;
+    if (!had) return;
     if (!mounted) {
       _held = null;
       _edgeAxis = null;
+      _snapMet = (null, null);
       return;
     }
     setState(() {
       _held = null;
       _edgeAxis = null;
+      _snapMet = (null, null);
       _cursor = MouseCursor.defer;
     });
   }
@@ -88,6 +125,112 @@ class _CameraViewState extends State<CameraView> {
     } else {
       ws.live.cancel();
     }
+  }
+
+  Rect _boxBounds(ArtBox b) {
+    final p = b.corners;
+    return p
+        .skip(1)
+        .fold(
+          Rect.fromPoints(p[0], p[0]),
+          (r, q) => r.expandToInclude(Rect.fromPoints(q, q)),
+        );
+  }
+
+  void _prepareSnap(
+    WorkspaceController ws,
+    ArtScene scene,
+    int hit,
+    List<int> peers,
+  ) {
+    final grabbed = ArtGeometry.boxOf(scene, hit);
+    if (grabbed == null || !projectOpen(ws)) {
+      _snapTo = null;
+      return;
+    }
+    final moving = <int>{hit, ...peers};
+    final byId = {for (final l in ws.layers) l.id: l};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final l in ws.layers) {
+        if (moving.contains(l.id)) continue;
+        if (l.parent != null && moving.contains(l.parent)) {
+          moving.add(l.id);
+          grew = true;
+        }
+      }
+      for (final mId in moving.toList()) {
+        final links = byId[mId]?.groupLinks;
+        if (links == null || links.isEmpty) continue;
+        for (final lid in links) {
+          if (moving.add(lid)) grew = true;
+        }
+      }
+    }
+    final comp = ws.composition.size;
+    final xs = <(double, double)>[(0, comp.width)];
+    final ys = <(double, double)>[(0, comp.height)];
+    for (final MapEntry(:key, :value) in scene.boxes.entries) {
+      if (moving.contains(key) ||
+          scene.isLocked(key) ||
+          byId[key]?.hidden == true ||
+          !is2dLayer(ws, key)) {
+        continue;
+      }
+      final r = _boxBounds(value);
+      xs.add((r.left, r.right));
+      ys.add((r.top, r.bottom));
+    }
+    _snapTo = (box: _boxBounds(grabbed), xs: xs, ys: ys);
+  }
+
+  Offset _snapped(Offset by, double scale, {int axis = 0}) {
+    final to = _snapTo;
+    final keys = HardwareKeyboard.instance;
+    final active = keys.isMetaPressed || keys.isControlPressed;
+    if (to == null || !active) {
+      if (_snapMet != (null, null)) {
+        setState(() => _snapMet = (null, null));
+      }
+      return by;
+    }
+    final tol = Gestures.snapStage / scale;
+    (double, double?) snapAxis({
+      required bool horizontal,
+      required double d,
+      required List<(double, double)> lines,
+    }) {
+      final lo = horizontal ? to.box.left : to.box.top;
+      final size = horizontal ? to.box.width : to.box.height;
+      double? bestDiff;
+      double? bestLine;
+      for (final (a, b) in lines) {
+        for (final line in [a, (a + b) / 2, b]) {
+          for (final mine in [lo + d, lo + d + size / 2, lo + d + size]) {
+            final diff = line - mine;
+            if (diff.abs() <= tol &&
+                (bestDiff == null || diff.abs() < bestDiff.abs())) {
+              bestDiff = diff;
+              bestLine = line;
+            }
+          }
+        }
+      }
+      return bestDiff == null ? (d, null) : (d + bestDiff, bestLine);
+    }
+
+    final (x, mx) = axis == 2
+        ? (by.dx, null)
+        : snapAxis(horizontal: true, d: by.dx, lines: to.xs);
+    final (y, my) = axis == 1
+        ? (by.dy, null)
+        : snapAxis(horizontal: false, d: by.dy, lines: to.ys);
+    final nextMet = (mx, my);
+    if (nextMet != _snapMet) {
+      setState(() => _snapMet = nextMet);
+    }
+    return Offset(x, y);
   }
 
   List<int> _hits2dAt(
@@ -126,57 +269,16 @@ class _CameraViewState extends State<CameraView> {
     return selectionHandles((p) => p * scale, b, knob: true);
   }
 
-  (String, String)? _findHandle(Map<String, Offset> handles, Offset local) {
-    if (handles.isEmpty) return null;
-    final c0 = handles['corner 0'];
-    final c1 = handles['corner 1'];
-    final c3 = handles['corner 3'];
-    final body = handles['body'];
-    final tiny =
-        c0 != null &&
-        c1 != null &&
-        c3 != null &&
-        math.min((c1 - c0).distance, (c3 - c0).distance) < 24.0;
-    if (tiny && body != null && (body - local).distance <= 6.0) return null;
-    var near = 10.0;
-    String? by, grip;
-    for (final MapEntry(:key, :value) in handles.entries) {
-      final kind = switch (key.split(' ').first) {
-        'corner' => 'scale',
-        'side' => 'edge',
-        'turn' => 'turn',
-        _ => null,
-      };
-      if (kind == null) continue;
-      final d = (value - local).distance;
-      if (d > near) continue;
-      near = d;
-      by = kind;
-      grip = key;
-    }
-    for (var i = 0; by == null && handles.containsKey('turn') && i < 4; i++) {
-      final c = handles['corner $i'];
-      final a = handles['corner ${(i + 1) % 4}'];
-      final b = handles['corner ${(i + 3) % 4}'];
-      if (c == null ||
-          a == null ||
-          b == null ||
-          (c - a).distance < 1 ||
-          (c - b).distance < 1) {
-        continue;
-      }
-      final p = local - c;
-      final u = (c - a) / (c - a).distance;
-      final w = (c - b) / (c - b).distance;
-      final s = p.dx * u.dx + p.dy * u.dy;
-      final r = p.dx * w.dx + p.dy * w.dy;
-      if (s >= 0 && r >= 0 && s <= 14.58 && r <= 14.58) {
-        by = 'turn';
-        grip = 'turn';
-      }
-    }
-    return by == null || grip == null ? null : (by, grip);
-  }
+  List<int> _editable2dPeers(
+    WorkspaceController ws,
+    ArtScene scene,
+    int primary,
+  ) => ws.many.length > 1 && ws.many.contains(primary)
+      ? [
+          for (final id in ws.many)
+            if (id != primary && is2dLayer(ws, id) && !scene.isLocked(id)) id,
+        ]
+      : const <int>[];
 
   MouseCursor _cursorFor(
     (String, String)? handle,
@@ -184,19 +286,10 @@ class _CameraViewState extends State<CameraView> {
     Map<String, Offset> handles,
   ) {
     if (_held != null) return SystemMouseCursors.grabbing;
-    if (handle != null) {
-      if (handle.$1 == 'turn') return SystemMouseCursors.grab;
-      if (handle.$1 == 'scale') {
-        final idx = int.tryParse(handle.$2.substring(7)) ?? 0;
-        return idx.isEven
-            ? SystemMouseCursors.resizeUpLeftDownRight
-            : SystemMouseCursors.resizeUpRightDownLeft;
-      }
-      if (handle.$1 == 'edge') {
-        final idx = int.tryParse(handle.$2.substring(5)) ?? 0;
-        return idx.isEven
-            ? SystemMouseCursors.resizeLeftRight
-            : SystemMouseCursors.resizeUpDown;
+    if (handle case (final by, final grip)) {
+      if (by == 'turn') return SystemMouseCursors.grab;
+      if (handleCursorAxis(grip, handles) case final axis?) {
+        return directionalResizeCursor(axis);
       }
     }
     return hit != null ? SystemMouseCursors.move : MouseCursor.defer;
@@ -210,7 +303,7 @@ class _CameraViewState extends State<CameraView> {
   ) {
     if (_held != null) return;
     final handles = _selectedHandles(ws, scene, scale);
-    final handle = _findHandle(handles, local);
+    final handle = hitSelectionHandle(handles, local);
     final hit = handle != null
         ? null
         : _hits2dAt(ws, scene, local, scale).firstOrNull;
@@ -224,40 +317,46 @@ class _CameraViewState extends State<CameraView> {
   }
 
   void _onPointerDown(
+    BuildContext context,
     WorkspaceController ws,
     ArtScene scene,
     PointerDownEvent e,
     double scale,
   ) {
+    if ((e.buttons & kSecondaryButton) != 0) {
+      if (_held != null) _endDrag(ws, keep: false);
+      _focus.requestFocus();
+      showStageContextMenu(
+        context: context,
+        menu: _menu.currentState,
+        ws: ws,
+        localPosition: e.localPosition,
+        hits: _hits2dAt(ws, scene, e.localPosition, scale),
+        hasEditablePath: (_) => false,
+        editingPath: null,
+        onTogglePathEdit: (_) {},
+      );
+      return;
+    }
     if ((e.buttons & kPrimaryButton) == 0 || scale <= 1e-6) return;
     _focus.requestFocus();
     final local = e.localPosition;
     final handles = _selectedHandles(ws, scene, scale);
-    final found = _findHandle(handles, local);
+    final found = hitSelectionHandle(handles, local);
     if (found != null && ws.selected != null) {
       final picked = ws.selected!;
       final (by, grip) = found;
-      final peers = ws.many.length > 1 && ws.many.contains(picked)
-          ? [
-              for (final id in ws.many)
-                if (id != picked && is2dLayer(ws, id) && !scene.isLocked(id))
-                  id,
-            ]
-          : const <int>[];
+      final peers = _editable2dPeers(ws, scene, picked);
       ws.live.hold(picked, peers: peers, onCancel: _clearDrag);
       final comp = local / scale;
       ws.live.update('grip', comp.dx, comp.dy);
-      Offset? axis;
-      if (by == 'edge') {
-        final gAt = handles[grip];
-        final across =
-            handles['side ${(int.parse(grip.substring(5)) + 2) % 4}'];
-        if (gAt != null && across != null && (gAt - across).distance > 1) {
-          axis = (gAt - across) / (gAt - across).distance;
-        }
-      }
+      final axis = by == 'edge' ? edgeAxisForHandle(handles, grip) : null;
+      _snapTo = null;
+      _lastLocal = local;
+      _lastScale = scale;
       setState(() {
         _edgeAxis = axis;
+        _snapMet = (null, null);
         _held = (from: local, moved: false, by: by, grip: grip);
         _cursor = SystemMouseCursors.grabbing;
       });
@@ -291,28 +390,24 @@ class _CameraViewState extends State<CameraView> {
       applyLayerSelection(ws, [hit], lead: hit);
     }
     if (!projectOpen(ws)) return;
-    final peers = ws.many.length > 1 && ws.many.contains(hit)
-        ? [
-            for (final id in ws.many)
-              if (id != hit && is2dLayer(ws, id) && !scene.isLocked(id)) id,
-          ]
-        : const <int>[];
+    final peers = _editable2dPeers(ws, scene, hit);
     ws.live.hold(hit, peers: peers, onCancel: _clearDrag);
+    _prepareSnap(ws, scene, hit, peers);
+    _lastLocal = local;
+    _lastScale = scale;
     setState(() {
       _edgeAxis = null;
+      _snapMet = (null, null);
       _held = (from: local, moved: false, by: null, grip: null);
       _cursor = SystemMouseCursors.grabbing;
     });
   }
 
-  void _onPointerMove(
-    WorkspaceController ws,
-    PointerMoveEvent e,
-    double scale,
-  ) {
+  void _applyDrag(WorkspaceController ws, Offset local, double scale) {
     final h = _held;
     if (h == null || !projectOpen(ws) || scale <= 1e-6) return;
-    final local = e.localPosition;
+    _lastLocal = local;
+    _lastScale = scale;
     var delta = (local - h.from) / scale;
     final keys = HardwareKeyboard.instance;
     if (h.by case final way?) {
@@ -330,18 +425,78 @@ class _CameraViewState extends State<CameraView> {
         delta.dy,
       );
     } else {
-      if (keys.isShiftPressed) {
-        delta = delta.dx.abs() >= delta.dy.abs()
-            ? Offset(delta.dx, 0)
-            : Offset(0, delta.dy);
-      }
-      ws.live.update('place', delta.dx, delta.dy);
+      final axis = keys.isShiftPressed
+          ? (delta.dx.abs() >= delta.dy.abs() ? 1 : 2)
+          : 0;
+      final constrained = switch (axis) {
+        1 => Offset(delta.dx, 0),
+        2 => Offset(0, delta.dy),
+        _ => delta,
+      };
+      final by = _snapped(constrained, scale, axis: axis);
+      ws.live.update('place', by.dx, by.dy);
     }
     if (!h.moved) {
       setState(
         () => _held = (from: h.from, moved: true, by: h.by, grip: h.grip),
       );
     }
+  }
+
+  KeyEventResult _onKeyEvent(WorkspaceController ws, KeyEvent e) {
+    final key = e.logicalKey;
+    if (e is KeyDownEvent &&
+        key == LogicalKeyboardKey.escape &&
+        _held != null) {
+      _endDrag(ws, keep: false);
+      return KeyEventResult.handled;
+    }
+    // Re-evaluate active drag immediately when Cmd/Shift/Alt changes mid-drag.
+    if (_held != null &&
+        _lastLocal != null &&
+        (e is KeyDownEvent || e is KeyUpEvent) &&
+        (key == LogicalKeyboardKey.shiftLeft ||
+            key == LogicalKeyboardKey.shiftRight ||
+            key == LogicalKeyboardKey.altLeft ||
+            key == LogicalKeyboardKey.altRight ||
+            key == LogicalKeyboardKey.metaLeft ||
+            key == LogicalKeyboardKey.metaRight ||
+            key == LogicalKeyboardKey.controlLeft ||
+            key == LogicalKeyboardKey.controlRight)) {
+      _applyDrag(ws, _lastLocal!, _lastScale);
+      return KeyEventResult.ignored;
+    }
+    if (_held == null &&
+        (e is KeyDownEvent || e is KeyRepeatEvent) &&
+        !ModalCard.isAnyOpen &&
+        !isEditableTextFocused()) {
+      final keys = HardwareKeyboard.instance;
+      if (!keys.isMetaPressed && !keys.isControlPressed && !keys.isAltPressed) {
+        final step = keys.isShiftPressed ? Gestures.nudgeShift.toDouble() : 1.0;
+        final delta = switch (key) {
+          LogicalKeyboardKey.arrowLeft => Offset(-step, 0),
+          LogicalKeyboardKey.arrowRight => Offset(step, 0),
+          LogicalKeyboardKey.arrowUp => Offset(0, -step),
+          LogicalKeyboardKey.arrowDown => Offset(0, step),
+          _ => null,
+        };
+        final picked = ws.selected;
+        if (delta != null &&
+            picked != null &&
+            projectOpen(ws) &&
+            is2dLayer(ws, picked)) {
+          final scene = ArtScene.of(ws, camera: true);
+          if (!scene.isLocked(picked)) {
+            final peers = _editable2dPeers(ws, scene, picked);
+            ws.live.hold(picked, peers: peers);
+            ws.live.update('place', delta.dx, delta.dy);
+            ws.live.letGo(keep: true);
+            return KeyEventResult.handled;
+          }
+        }
+      }
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -364,15 +519,7 @@ class _CameraViewState extends State<CameraView> {
     final comp = ws.composition.size;
     return Focus(
       focusNode: _focus,
-      onKeyEvent: (_, e) {
-        if (e is KeyDownEvent &&
-            e.logicalKey == LogicalKeyboardKey.escape &&
-            _held != null) {
-          _endDrag(ws, keep: false);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+      onKeyEvent: (_, e) => _onKeyEvent(ws, e),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -415,58 +562,72 @@ class _CameraViewState extends State<CameraView> {
                                   is2dLayer(ws, _hover)
                               ? ArtGeometry.boxOf(scene, _hover)
                               : null;
-                          return MouseRegion(
-                            cursor: _cursor,
-                            onHover: (e) =>
-                                _onHover(ws, scene, e.localPosition, scale),
-                            onExit: (_) {
-                              if (_hover != null ||
-                                  (_held == null &&
-                                      _cursor != MouseCursor.defer)) {
-                                setState(() {
-                                  _hover = null;
-                                  if (_held == null) {
-                                    _cursor = MouseCursor.defer;
-                                  }
-                                });
-                              }
-                            },
-                            child: Listener(
-                              key: const ValueKey('ws-camera-view-surface'),
-                              behavior: HitTestBehavior.opaque,
-                              onPointerDown: (e) =>
-                                  _onPointerDown(ws, scene, e, scale),
-                              onPointerMove: (e) =>
-                                  _onPointerMove(ws, e, scale),
-                              onPointerUp: (_) => _endDrag(ws, keep: true),
-                              onPointerCancel: (_) => _endDrag(ws, keep: false),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  if (id == null)
-                                    Center(
-                                      child: Text(
-                                        'No preview frame yet',
-                                        style: TextStyles.micro(Grey.g56),
+                          final showOverlay =
+                              pickedBox != null ||
+                              hoverBox != null ||
+                              _snapMet != (null, null);
+                          return ContextMenu(
+                            key: _menu,
+                            child: MouseRegion(
+                              cursor: _cursor,
+                              onHover: (e) =>
+                                  _onHover(ws, scene, e.localPosition, scale),
+                              onExit: (_) {
+                                if (_hover != null ||
+                                    (_held == null &&
+                                        _cursor != MouseCursor.defer)) {
+                                  setState(() {
+                                    _hover = null;
+                                    if (_held == null) {
+                                      _cursor = MouseCursor.defer;
+                                    }
+                                  });
+                                }
+                              },
+                              child: Listener(
+                                key: const ValueKey('ws-camera-view-surface'),
+                                behavior: HitTestBehavior.opaque,
+                                onPointerDown: (e) => _onPointerDown(
+                                  context,
+                                  ws,
+                                  scene,
+                                  e,
+                                  scale,
+                                ),
+                                onPointerMove: (e) =>
+                                    _applyDrag(ws, e.localPosition, scale),
+                                onPointerUp: (_) => _endDrag(ws, keep: true),
+                                onPointerCancel: (_) =>
+                                    _endDrag(ws, keep: false),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (id == null)
+                                      Center(
+                                        child: Text(
+                                          'No preview frame yet',
+                                          style: TextStyles.micro(Grey.g56),
+                                        ),
+                                      )
+                                    else
+                                      Texture(
+                                        textureId: id,
+                                        filterQuality: FilterQuality.medium,
                                       ),
-                                    )
-                                  else
-                                    Texture(
-                                      textureId: id,
-                                      filterQuality: FilterQuality.medium,
-                                    ),
-                                  if (pickedBox != null || hoverBox != null)
-                                    IgnorePointer(
-                                      child: CustomPaint(
-                                        painter: _Camera2dOverlayPainter(
-                                          scale: scale,
-                                          selected: pickedBox,
-                                          hovered: hoverBox,
-                                          grip: _held?.grip,
+                                    if (showOverlay)
+                                      IgnorePointer(
+                                        child: CustomPaint(
+                                          painter: _Camera2dOverlayPainter(
+                                            scale: scale,
+                                            selected: pickedBox,
+                                            hovered: hoverBox,
+                                            grip: _held?.grip,
+                                            snapMet: _snapMet,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );
@@ -480,7 +641,13 @@ class _CameraViewState extends State<CameraView> {
           ),
         ],
       ),
-    ).withHints(const [ActionHint.space('play')]);
+    ).withHints(const [
+      ActionHint.lmb('select'),
+      ActionHint.drag('move'),
+      ActionHint.cmd('snap'),
+      ActionHint.rmb('menu'),
+      ActionHint.space('play'),
+    ]);
   }
 }
 
@@ -490,12 +657,14 @@ class _Camera2dOverlayPainter extends CustomPainter {
     required this.selected,
     required this.hovered,
     required this.grip,
+    required this.snapMet,
   });
 
   final double scale;
   final ArtBox? selected;
   final ArtBox? hovered;
   final String? grip;
+  final (double?, double?) snapMet;
 
   Paint _stroke(Color color, double width) => Paint()
     ..color = color
@@ -507,6 +676,14 @@ class _Camera2dOverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     Offset toScreen(Offset p) => p * scale;
     final accent = WindowTokens.accent;
+    if (snapMet.$1 case final sx?) {
+      final x = sx * scale;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), _stroke(accent, 1));
+    }
+    if (snapMet.$2 case final sy?) {
+      final y = sy * scale;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), _stroke(accent, 1));
+    }
     if (hovered case final b?) {
       final pts = [for (final p in b.corners) toScreen(p)];
       canvas.drawPath(
@@ -516,51 +693,7 @@ class _Camera2dOverlayPainter extends CustomPainter {
     }
     if (selected case final b?) {
       final h = selectionHandles(toScreen, b, knob: true);
-      final pts = [for (var i = 0; i < 4; i++) h['corner $i']!];
-      canvas.drawPath(Path()..addPolygon(pts, true), _stroke(accent, 1.25));
-      bool seen(String k) => grip == null || grip == k;
-      if (h['turn'] case final knob? when seen('turn')) {
-        canvas.drawLine(toScreen(b.top), knob, _stroke(accent, 1.0));
-        final r = grip == 'turn' ? 4.8 : 3.6;
-        canvas.drawCircle(knob, r, Paint()..color = DarkGrey.g100);
-        canvas.drawCircle(knob, r, _stroke(accent, 1.25));
-      }
-      for (final (i, p) in pts.indexed) {
-        final key = 'corner $i';
-        if (!seen(key)) continue;
-        final sz = grip == key ? StageTokens.handle + 2.0 : StageTokens.handle;
-        final rr = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: p, width: sz, height: sz),
-          const Radius.circular(1.5),
-        );
-        canvas.drawRRect(
-          rr,
-          Paint()..color = grip == key ? accent : DarkGrey.g100,
-        );
-        canvas.drawRRect(rr, _stroke(accent, 1.25));
-      }
-      for (var i = 0; i < 4; i++) {
-        final key = 'side $i';
-        if (h[key] case final s? when seen(key)) {
-          final edge = i.isEven ? (pts[3] - pts[0]) : (pts[1] - pts[0]);
-          final angle = math.atan2(edge.dy, edge.dx);
-          final lit = grip == key;
-          canvas.save();
-          canvas.translate(s.dx, s.dy);
-          canvas.rotate(angle);
-          final rr = RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset.zero,
-              width: lit ? 12.0 : 10.0,
-              height: lit ? 4.5 : 3.5,
-            ),
-            const Radius.circular(2.0),
-          );
-          canvas.drawRRect(rr, Paint()..color = lit ? accent : DarkGrey.g100);
-          canvas.drawRRect(rr, _stroke(accent, 1.15));
-          canvas.restore();
-        }
-      }
+      paintSelectionHandles(canvas, h, toScreen(b.top), grip: grip);
     }
   }
 
@@ -569,5 +702,6 @@ class _Camera2dOverlayPainter extends CustomPainter {
       old.scale != scale ||
       old.selected != selected ||
       old.hovered != hovered ||
-      old.grip != grip;
+      old.grip != grip ||
+      old.snapMet != snapMet;
 }

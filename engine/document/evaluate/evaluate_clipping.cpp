@@ -23,17 +23,12 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-namespace {
 
-using filament::MaterialInstance;
-using filament::Scene;
-using filament::math::mat4f;
-
-bool is_null_group(Doc& d, int layer) {
+bool doc_is_null_group(Doc& d, int layer) {
   return layer > 0 && doc_word(d, layer, "shape") == "null";
 }
 
-bool is_descendant_of(Doc& d, int layer, int ancestor) {
+bool doc_is_descendant_of(Doc& d, int layer, int ancestor) {
   for (int cur = layer, depth = 0; cur > 0 && ancestor > 0 && depth < 16; ++depth) {
     const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
     if (p <= 0 || p == cur) return false;
@@ -43,30 +38,26 @@ bool is_descendant_of(Doc& d, int layer, int ancestor) {
   return false;
 }
 
-bool is_clip_candidate(Doc& d, int layer) {
-  const auto it = d.on_stage.shown.find(layer);
-  if (it == d.on_stage.shown.end()) return false;
-  const DocShownLayer& t = it->second;
-  return t.in && !t.camera && !t.environment && t.light.isNull();
-}
-
-std::map<int, int> mask_group_tops(Doc& d, const std::vector<int>& lie) {
+std::map<int, int> doc_mask_group_tops(Doc& d, const std::vector<int>& lie) {
   std::map<int, int> tops;
   for (int layer : lie) {
     const int g = (int)std::lround(doc_number(d, layer, "parent", 0, 0));
     if (g <= 0) continue;
-    const std::string& how = doc_word(d, g, "group_mask");
+    const std::string how = doc_word(d, g, "group_mask");
     if (how == "mask" || how == "exclude") tops[g] = layer;
   }
   return tops;
 }
 
-// Nearest preceding layer/group in `lie` that is not a descendant of `layer`.
-std::map<int, int> compute_before_map(Doc& d, const std::vector<int>& lie) {
+std::map<int, int> doc_compute_before_map(Doc& d, const std::vector<int>& lie) {
   std::map<int, int> beforeOf;
   for (size_t i = 0; i < lie.size(); ++i) {
     for (size_t j = i; j-- > 0;) {
-      if (is_clip_candidate(d, lie[j]) && !is_descendant_of(d, lie[j], lie[i])) {
+      const auto it = d.on_stage.shown.find(lie[j]);
+      if (it == d.on_stage.shown.end()) continue;
+      const DocShownLayer& t = it->second;
+      if (t.in && !t.camera && !t.environment && t.light.isNull() &&
+          !doc_is_descendant_of(d, lie[j], lie[i])) {
         beforeOf[lie[i]] = lie[j];
         break;
       }
@@ -75,60 +66,10 @@ std::map<int, int> compute_before_map(Doc& d, const std::vector<int>& lie) {
   return beforeOf;
 }
 
-struct MatteSource {
-  int layer = 0;
-  const Canvas2D* drawn = nullptr;
-  filament::Texture* tex = nullptr;
-};
-
-// Expands a single layer or a null group into all active matte-drawable shapes.
-std::vector<MatteSource> collect_matte_sources(Doc& d, Stage& s, int by,
-                                               const std::vector<int>& lie) {
-  std::vector<MatteSource> out;
-  if (by <= 0) return out;
-  auto pushIf = [&](int id) {
-    const auto it = d.on_stage.shown.find(id);
-    if (it == d.on_stage.shown.end() || !it->second.in || !it->second.drawn ||
-        !it->second.drawn->sheet)
-      return;
-    const auto fx = d.effects.layerFx.find(id);
-    filament::Texture* tex =
-        fx != d.effects.layerFx.end() ? thing_fx_seen(fx->second.st) : nullptr;
-    if (!tex) tex = it->second.drawn->texture ? it->second.drawn->texture : white_point(s);
-    out.push_back({id, it->second.drawn, tex});
-  };
-  if (!is_null_group(d, by)) {
-    pushIf(by);
-  } else {
-    for (int id : lie)
-      if (id != by && !is_null_group(d, id) && is_descendant_of(d, id, by)) pushIf(id);
-  }
-  return out;
-}
-
-void unmatte(Stage& s, MaterialInstance* look, bool there) {
-  if (!look) return;
-  if (there) unmatte_look(s, look);
-  else std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
-}
-
-void drop_matte_shapes(Stage& s, int slot) {
-  if (slot < 0 || slot >= (int)s.mattes.size()) return;
-  if (Scene* sc = s.mattes[(size_t)slot].scene)
-    doc_unshape(s, [sc](const Stage::Renderable& r) { return stage_scene_has(sc, r.thing); });
-}
-
-struct ClipSpec {
-  int by = 0;
-  double invert = 0.0, feather = 0.0;
-  std::string matteMode;
-  bool active = false, isMaskSelf = false;
-};
-
 // Walks self -> ancestors so `clip = 1` on a layer/group and `group_mask` share one path.
-ClipSpec resolve_clip(Doc& d, int layer, const std::map<int, int>& tops,
-                      const std::map<int, int>& beforeOf, double now) {
-  ClipSpec spec{};
+DocClipSpec doc_resolve_clip(Doc& d, int layer, const std::map<int, int>& tops,
+                             const std::map<int, int>& beforeOf, double now) {
+  DocClipSpec spec{};
   for (int cur = layer, depth = 0; cur > 0 && depth < 16; ++depth) {
     if (doc_number(d, cur, "clip", now, 0) > 0.5) {
       if (const auto it = beforeOf.find(cur); it != beforeOf.end()) {
@@ -158,7 +99,55 @@ ClipSpec resolve_clip(Doc& d, int layer, const std::map<int, int>& tops,
   return spec;
 }
 
-bool layer_matted(Doc& d, int layer, DocShownLayer& t, const ClipSpec& spec,
+namespace {
+
+using filament::MaterialInstance;
+using filament::Scene;
+using filament::math::mat4f;
+
+struct MatteSource {
+  int layer = 0;
+  const Canvas2D* drawn = nullptr;
+  filament::Texture* tex = nullptr;
+};
+
+std::vector<MatteSource> collect_matte_sources(Doc& d, Stage& s, int by,
+                                               const std::vector<int>& lie) {
+  std::vector<MatteSource> out;
+  if (by <= 0) return out;
+  auto pushIf = [&](int id) {
+    const auto it = d.on_stage.shown.find(id);
+    if (it == d.on_stage.shown.end() || !it->second.in || !it->second.drawn ||
+        !it->second.drawn->sheet)
+      return;
+    const auto fx = d.effects.layerFx.find(id);
+    filament::Texture* tex =
+        fx != d.effects.layerFx.end() ? thing_fx_seen(fx->second.st) : nullptr;
+    if (!tex) tex = it->second.drawn->texture ? it->second.drawn->texture : white_point(s);
+    out.push_back({id, it->second.drawn, tex});
+  };
+  if (!doc_is_null_group(d, by)) {
+    pushIf(by);
+  } else {
+    for (int id : lie)
+      if (id != by && !doc_is_null_group(d, id) && doc_is_descendant_of(d, id, by)) pushIf(id);
+  }
+  return out;
+}
+
+void unmatte(Stage& s, MaterialInstance* look, bool there) {
+  if (!look) return;
+  if (there) unmatte_look(s, look);
+  else std::erase_if(s.cuts, [&](const Stage::Cut& c) { return c.look == look; });
+}
+
+void drop_matte_shapes(Stage& s, int slot) {
+  if (slot < 0 || slot >= (int)s.mattes.size()) return;
+  if (Scene* sc = s.mattes[(size_t)slot].scene)
+    doc_unshape(s, [sc](const Stage::Renderable& r) { return stage_scene_has(sc, r.thing); });
+}
+
+bool layer_matted(Doc& d, int layer, DocShownLayer& t, const DocClipSpec& spec,
                   const std::vector<int>& lie, double now) {
   Stage& s = *d.stage;
   const auto sources =
@@ -259,8 +248,8 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t, const std::map<int, int>
     for (const char* k : {"clip", "clip_matte", "clip_invert", "clip_feather"})
       doc_note_used(d.build_track, layer, k);
   }
-  if (is_null_group(d, layer)) return;
-  const ClipSpec spec = t.in ? resolve_clip(d, layer, tops, beforeOf, now) : ClipSpec{};
+  if (doc_is_null_group(d, layer)) return;
+  const DocClipSpec spec = t.in ? doc_resolve_clip(d, layer, tops, beforeOf, now) : DocClipSpec{};
   if (spec.isMaskSelf) {
     if (MaterialInstance* look = t.video ? t.video->look : t.drawn ? t.drawn->look : nullptr)
       stage_param_float(look, "opacity", 0.f);
@@ -297,8 +286,8 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t, const std::map<int, int>
 
 void evaluate_clipping(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
-  const auto tops = mask_group_tops(d, evaluation.lie);
-  const auto beforeOf = compute_before_map(d, evaluation.lie);
+  const auto tops = doc_mask_group_tops(d, evaluation.lie);
+  const auto beforeOf = doc_compute_before_map(d, evaluation.lie);
   for (int layer : evaluation.lie) {
     const auto found = d.on_stage.shown.find(layer);
     if (found == d.on_stage.shown.end()) continue;

@@ -39,27 +39,9 @@ struct ScreenFx {
   }
   std::vector<ScriptParameter> parameters;
   enum class FieldKind : uint8_t {
-    Param = 0,
-    Time,
-    ClipTime,
-    FrameRect,
-    PassRect,
-    Aspect,
-    Resolution,
-    Screen,
-    Duration,
-    Layer,
-    Width,
-    Height,
-    Frame,
-    PassIndex,
-    HistoryHead,
-    HistoryCount,
-    CameraNear,
-    CameraFar,
-    CameraFov,
-    CameraPos,
-    CameraForward,
+    Param = 0, Time, ClipTime, FrameRect, PassRect, Aspect, Resolution, Screen,
+    Duration, Layer, Width, Height, Frame, PassIndex, HistoryHead, HistoryCount,
+    CameraNear, CameraFar, CameraFov, CameraPos, CameraForward,
   };
   struct Field {
     std::string name;
@@ -236,6 +218,7 @@ struct ScreenStack {
   bool isAdjustmentLayer = false;
   filament::Texture* backdropTex = nullptr;
   filament::Texture* backdropSrgb = nullptr;
+  WGPUTexture backdropSrgbWgpu = nullptr;
   bool hasBackdropHomography = false;
   float backdropHomography[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
   bool wide = false;
@@ -267,7 +250,6 @@ struct ScreenStack {
   filament::RenderTarget* betweenTarget[2] = {nullptr, nullptr};
   struct PooledLayerSlot* shotSlot = nullptr;
   struct PooledLayerSlot* outSlot = nullptr;
-  struct PooledLayerSlot* betweenSlot[2] = {nullptr, nullptr};
   std::vector<std::shared_ptr<FxPlugin>> rack;
   std::vector<std::string> stepIds;
   std::vector<StepComposite> stepComposites;
@@ -304,23 +286,17 @@ struct ScreenStack {
                             const std::string& def)>
       words;
 };
+WGPUTexture screen_clear_wgpu(Stage& s, ScreenStack& st);
 filament::Texture* screen_clear_texture(Stage& s, ScreenStack& st);
 inline double screen_rate(const Stage& s) {
   return s.frames > 0.0 ? s.frames : 60.0;
 }
-void screen_place(Stage& s, filament::Texture* from, filament::RenderTarget* to,
-                  uint32_t w, uint32_t h, const int* at);
+void screen_place_wgpu(Stage& s, WGPUTexture from, WGPUTexture to,
+                       uint32_t h = 0, const int* at = nullptr);
 // Layer images are linear (PP off); effects expect sRGB (unpremul -> convert -> premul).
-void screen_tone(Stage& s, filament::Texture* from, filament::RenderTarget* to,
-                 uint32_t w, uint32_t h, bool toSrgb);
 void screen_tone_wgpu(Stage& s, WGPUTexture from, WGPUTexture to, bool toSrgb);
-void screen_upscale(Stage& s, filament::Texture* from,
-                    filament::RenderTarget* to, uint32_t w, uint32_t h,
-                    float sharpness = 0.2f);
-void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx,
-                 filament::Texture* from, filament::RenderTarget* to,
-                 const ScreenNumbers& numbers, uint32_t w = 0, uint32_t h = 0,
-                 bool over = false);
+void screen_upscale_wgpu(Stage& s, WGPUTexture from, WGPUTexture to, uint32_t w,
+                         uint32_t h, float sharpness = 0.2f);
 void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture from,
                       WGPUTexture to, const ScreenNumbers& numbers,
                       uint32_t w = 0, uint32_t h = 0, bool over = false);

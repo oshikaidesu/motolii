@@ -55,7 +55,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(more_parts)                                                                \
   M(reshape)                                                                   \
   M(destroy_mesh_gpu)                                                          \
-  M(pos_bounds)                                                                \
   M(stage_bind_texture)                                                        \
   M(stage_bind_texture_wrap)                                                   \
   M(stage_view_viewport)                                                       \
@@ -69,7 +68,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(stage_apply_color_grading)                                                 \
   M(stage_apply_view_options)                                                  \
   M(stage_build_linear_grading)                                                \
-  M(stage_apply_view_json)                                                     \
   M(stage_create_light)                                                        \
   M(stage_update_light)                                                        \
   M(stage_sync_scene_lights)                                                   \
@@ -103,7 +101,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(time_is)                                                                   \
   M(filament_render_offscreen)                                                 \
   M(filament_sync_submit)                                                      \
-  M(stage_run_pre_passes)                                                      \
   M(stage_update_mattes)                                                       \
   M(stage_run_viz)                                                             \
   M(begins)                                                                    \
@@ -188,17 +185,12 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(stage_view_set_layers)                                                     \
   M(stage_view_set_post_process)                                               \
   M(stage_view_set_shadowing)                                                  \
-  M(stage_view_set_shadow_vsm)                                                 \
   M(stage_view_set_shadow_pcss)                                                \
   M(stage_view_set_grading)                                                    \
   M(stage_view_configure_layer_post)                                           \
-  M(stage_view_set_dof)                                                        \
   M(stage_view_set_dof_coc_scale)                                              \
   M(stage_view_set_dof_enabled)                                                \
-  M(stage_view_set_ao_enabled)                                                 \
   M(stage_view_set_ao_flag)                                                    \
-  M(stage_view_ao_enabled)                                                     \
-  M(stage_view_dof_enabled)                                                    \
   M(stage_view_get_dyn_res)                                                    \
   M(stage_view_set_dyn_res)                                                    \
   M(stage_entity_create)                                                       \
@@ -217,12 +209,10 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(stage_entity_set_geometry)                                                 \
   M(stage_tex_create_2d)                                                       \
   M(stage_tex_import_native)                                                   \
-  M(stage_tex_upload_2d)                                                       \
   M(stage_tex_upload_2d_owned)                                                 \
   M(stage_tex_width)                                                           \
   M(stage_tex_height)                                                          \
   M(stage_tex_levels)                                                          \
-  M(stage_tex_gen_mips)                                                        \
   M(stage_renderer_end_frame)                                                  \
   M(stage_renderer_render)                                                     \
   M(stage_renderer_render_standalone)                                          \

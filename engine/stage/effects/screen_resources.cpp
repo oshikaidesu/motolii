@@ -1,6 +1,4 @@
-// What an effect's passes read and write: the pictures and sounds it takes as
-// inputs, the uniform struct of its parameters, and the textures of its
-// targets.
+// Effect input images/sounds, uniform parameter packing, and persistent targets.
 
 #include <thorvg.h>
 
@@ -120,52 +118,28 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
     float v[4] = {0, 0, 0, 0};
     using K = ScreenFx::FieldKind;
     switch (f.kind) {
-      case K::Time:
-        v[0] = (float)s.now;
-        break;
-      case K::ClipTime:
-        v[0] = (float)numbers(key, "clip_time", 0);
-        break;
+      case K::Time: v[0] = (float)s.now; break;
+      case K::ClipTime: v[0] = (float)numbers(key, "clip_time", 0); break;
       case K::FrameRect:
         for (int i = 0; i < 4; ++i) v[i] = (float)fx.frame[i];
         break;
       case K::PassRect:
         for (int i = 0; i < 4; ++i) v[i] = (float)fx.pass[i];
         break;
-      case K::Aspect:
-        v[0] = (float)(w / h);
-        break;
-      case K::Resolution:
-        v[0] = (float)w, v[1] = (float)h;
-        break;
-      case K::Screen:
-        v[2] = (float)w, v[3] = (float)h;
-        break;
-      case K::Duration:
-        v[0] = (float)numbers(key, "clip_length", 0);
-        break;
+      case K::Aspect: v[0] = (float)(w / h); break;
+      case K::Resolution: v[0] = (float)w, v[1] = (float)h; break;
+      case K::Screen: v[2] = (float)w, v[3] = (float)h; break;
+      case K::Duration: v[0] = (float)numbers(key, "clip_length", 0); break;
       case K::Layer:
         v[0] = (float)std::max(1.0, numbers(key, "layerRect_z", w));
         v[1] = (float)std::max(1.0, numbers(key, "layerRect_w", h));
         break;
-      case K::Width:
-        v[0] = (float)w;
-        break;
-      case K::Height:
-        v[0] = (float)h;
-        break;
-      case K::Frame:
-        v[0] = (float)std::lround(s.now * screen_rate(s));
-        break;
-      case K::PassIndex:
-        v[0] = (float)pass;
-        break;
-      case K::HistoryHead:
-        v[0] = (float)std::max(0, fx.head);
-        break;
-      case K::HistoryCount:
-        v[0] = (float)fx.historyFrames;
-        break;
+      case K::Width: v[0] = (float)w; break;
+      case K::Height: v[0] = (float)h; break;
+      case K::Frame: v[0] = (float)std::lround(s.now * screen_rate(s)); break;
+      case K::PassIndex: v[0] = (float)pass; break;
+      case K::HistoryHead: v[0] = (float)std::max(0, fx.head); break;
+      case K::HistoryCount: v[0] = (float)fx.historyFrames; break;
       case K::CameraNear:
         v[0] = s.camera ? (float)stage_cam_near(s.camera) : 0.1f;
         break;

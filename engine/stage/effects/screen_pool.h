@@ -54,6 +54,7 @@ struct PooledLayerSlot {
   filament::Texture* tex = nullptr;
   filament::RenderTarget* colorTarget = nullptr;
   filament::RenderTarget* depthTarget = nullptr;
+  WGPUTexture wgpu() const { return shared ? shared->dawn_texture() : nullptr; }
 };
 
 struct PooledTarget {
@@ -111,7 +112,13 @@ DawnPass* screen_shared_tone(Stage& s, bool toSrgb);
 
 filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
-                                           bool withDepth, bool hdr = false);
+                                           bool withDepth, bool hdr = false,
+                                           bool forFilament = true);
+inline PooledLayerSlot* screen_pool_acquire_wgpu_slot(Stage& s, uint32_t w,
+                                                      uint32_t h,
+                                                      bool hdr = false) {
+  return screen_pool_acquire_layer(s, w, h, false, hdr, false);
+}
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
 SharedImage* screen_pool_find_shared(Stage& s, filament::Texture* tex);
 bool screen_tone_shared(
@@ -142,31 +149,27 @@ WGPUTexture screen_pool_sound(
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
                               const WgslAnalysis* precomputed = nullptr);
 
-void screen_blit_flat(Stage& s, filament::Texture* from,
-                      filament::RenderTarget* to, uint32_t w, uint32_t h,
-                      const float rect[4], const float wash[4], bool toLinear);
-
-void screen_composite(Stage& s, filament::Texture* src,
-                      filament::Texture* fxOut, filament::Texture* extMask,
-                      filament::RenderTarget* to, uint32_t w, uint32_t h,
-                      const StepComposite& comp, bool autoSelf);
-
+void screen_blit_flat_wgpu(Stage& s, WGPUTexture from, WGPUTexture to,
+                           const float rect[4], const float wash[4],
+                           bool toLinear);
+void screen_composite_wgpu(Stage& s, WGPUTexture src, WGPUTexture fxOut,
+                           WGPUTexture extMask, WGPUTexture to,
+                           const StepComposite& comp, bool autoSelf);
 // When toneKeep > 0.5, undoes view_behind toneKeepLinear to avoid double application.
-void screen_project_backdrop(Stage& s, filament::Texture* backdrop,
-                             filament::RenderTarget* to, uint32_t w, uint32_t h,
-                             const float hMat[12], float toneKeep = 0.f);
-
-bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
-                             const filament::math::mat4f& place,
-                             filament::Camera* cam, filament::RenderTarget* to,
-                             uint32_t w, uint32_t h);
-
-bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
-                       size_t count, bool foldToSrgb, bool foldToLinear,
-                       filament::Texture* from, filament::RenderTarget* to,
-                       const ScreenNumbers& numbers, uint32_t w, uint32_t h,
-                       bool over = false, const float* flatRect = nullptr,
-                       const float* flatWash = nullptr);
+void screen_project_backdrop_wgpu(Stage& s, WGPUTexture backdrop,
+                                  WGPUTexture to, const float hMat[12],
+                                  float toneKeep = 0.f);
+bool screen_render_mesh_mask_wgpu(Stage& s, const Mesh* mesh,
+                                  const filament::math::mat4f& place,
+                                  filament::Camera* cam, WGPUTexture to,
+                                  uint32_t w, uint32_t h);
+bool screen_draw_fused_wgpu(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
+                            size_t count, bool foldToSrgb, bool foldToLinear,
+                            WGPUTexture from, WGPUTexture to,
+                            const ScreenNumbers& numbers, uint32_t w,
+                            uint32_t h, bool over = false,
+                            const float* flatRect = nullptr,
+                            const float* flatWash = nullptr);
 
 }  // namespace motolii
 

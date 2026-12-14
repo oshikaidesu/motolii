@@ -1,5 +1,4 @@
-// Host-level GPU spatial upscaler using external AMD FSR 1.0 WGSL shaders
-// (`fsr1_easu.wgsl` and `fsr1_rcas.wgsl` beside this file).
+// Pure Dawn GPU spatial upscaler using external AMD FSR 1.0 WGSL shaders.
 
 #include <cstdint>
 #include <string>
@@ -12,45 +11,29 @@
 
 namespace motolii {
 
-using filament::RenderTarget;
-using filament::Texture;
-
 namespace {
-const std::string& fsr_wgsl(const char* name) {
-  if (std::string(name) == "fsr1_easu.wgsl") {
-    static const std::string easu =
-        read_text(doc_engine("stage/effects/fsr1_easu.wgsl"));
-    return easu;
+bool ensure_fsr(Stage& s, int idx, const char* label, const char* relPath,
+                uint32_t uBytes) {
+  if (!s.place_fsr[idx]) {
+    screen_cache(s);
+    const std::string code = read_text(doc_engine(relPath));
+    if (!code.empty())
+      s.place_fsr[idx] =
+          DawnPass::create(*s.dawn, label, code.c_str(), 1, uBytes);
   }
-  static const std::string rcas =
-      read_text(doc_engine("stage/effects/fsr1_rcas.wgsl"));
-  return rcas;
+  return s.place_fsr[idx] != nullptr;
 }
 }  // namespace
 
-void screen_upscale(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
-                    uint32_t h, float sharpness) {
-  if (!from || !s.dawn || !w || !h) return;
-  WGPUTexture fromWgpu = stage_wgpu_of(s, from);
-  WGPUTexture toWgpu = stage_wgpu_of(s, to);
-  if (!fromWgpu || !toWgpu ||
-      (wgpuTextureGetWidth(fromWgpu) >= w && wgpuTextureGetHeight(fromWgpu) >= h))
-    return screen_place(s, from, to, w, h, nullptr);
+void screen_upscale_wgpu(Stage& s, WGPUTexture fromWgpu, WGPUTexture toWgpu,
+                         uint32_t w, uint32_t h, float sharpness) {
+  if (!fromWgpu || !toWgpu || !s.dawn || !w || !h) return;
+  if (wgpuTextureGetWidth(fromWgpu) >= w && wgpuTextureGetHeight(fromWgpu) >= h)
+    return screen_place_wgpu(s, fromWgpu, toWgpu);
 
-  if (!s.place_fsr[0]) {
-    screen_cache(s);
-    const std::string& easu = fsr_wgsl("fsr1_easu.wgsl");
-    if (!easu.empty())
-      s.place_fsr[0] = DawnPass::create(*s.dawn, "fsr1_easu", easu.c_str(), 1, 0);
-  }
-  if (!s.place_fsr[1]) {
-    screen_cache(s);
-    const std::string& rcas = fsr_wgsl("fsr1_rcas.wgsl");
-    if (!rcas.empty())
-      s.place_fsr[1] = DawnPass::create(*s.dawn, "fsr1_rcas", rcas.c_str(), 1, 16);
-  }
-  if (!s.place_fsr[0] || !s.place_fsr[1])
-    return screen_place(s, from, to, w, h, nullptr);
+  if (!ensure_fsr(s, 0, "fsr1_easu", "stage/effects/fsr1_easu.wgsl", 0) ||
+      !ensure_fsr(s, 1, "fsr1_rcas", "stage/effects/fsr1_rcas.wgsl", 16))
+    return screen_place_wgpu(s, fromWgpu, toWgpu);
 
   if (!s.fsr_mid_wgpu || s.fsr_mid_w != w || s.fsr_mid_h != h) {
     s.dawn->release_texture(s.fsr_mid_wgpu);
