@@ -631,11 +631,11 @@ void doc_look(Doc& d) {
             }
         return doc_number(d, 0, paramKey.c_str(), d.stage->now, usual);
       },
-      [&d](const std::string& file, const std::string& name) -> Texture* {
+      [&d](const std::string& file, const std::string& name) -> WGPUTexture {
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
         const std::string key =
             doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
-        return doc_layer_picture_texture(
+        return doc_layer_picture_wgpu(
             d, (int)std::lround(doc_number(d, 0, key.c_str(), d.stage->now, 0)));
       });
   const std::string behindMode = envWord("behind");

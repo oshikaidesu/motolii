@@ -20,7 +20,7 @@ class VisionPlugin final : public FxPlugin {
   FxCaps caps() const override { return {}; }
   void process(const FxProcessContext& ctx) override {
     if (!run_) return;
-    vision_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+    vision_fx_draw_step(ctx.stage, *run_, ctx.inputWgpu, ctx.outputWgpu,
                         ctx.numbers, ctx.width, ctx.height, ctx.inputShared,
                         ctx.outputShared);
   }

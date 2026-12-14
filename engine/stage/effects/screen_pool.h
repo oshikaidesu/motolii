@@ -120,7 +120,7 @@ inline PooledLayerSlot* screen_pool_acquire_wgpu_slot(Stage& s, uint32_t w,
   return screen_pool_acquire_layer(s, w, h, false, hdr, false);
 }
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
-SharedImage* screen_pool_find_shared(Stage& s, filament::Texture* tex);
+SharedImage* screen_pool_find_shared(Stage& s, WGPUTexture wtex);
 bool screen_tone_shared(
     Stage& s, SharedImage& src, SharedImage& dst, bool toSrgb,
     SharedImageOrigin out_origin = SharedImageOrigin::TopLeft);

@@ -12,8 +12,6 @@
 
 namespace motolii {
 
-using filament::Texture;
-
 namespace {
 
 constexpr WGPUTextureUsage kEdgeUsage =
@@ -28,20 +26,15 @@ const std::string& edge_wgsl(const char* name) {
              doc_engine((std::string("stage/canvas/") + name).c_str()));
 }
 
-Texture* alloc_edge_triplet(Stage& s, WGPUTexture wgpu[3], uint32_t w,
-                            uint32_t h, const char* label) {
+void alloc_edge_wgpu(Stage& s, WGPUTexture wgpu[3], uint32_t w, uint32_t h,
+                     const char* label) {
   for (int k = 0; k < 3; ++k)
     wgpu[k] = s.dawn->create_texture(w, h, WGPUTextureFormat_RGBA16Float,
                                      kEdgeUsage, label);
-  return canvas_import_edge_tex(s, wgpu[2]);
 }
 
 void release_edge_scratch(Stage& s) {
   auto& sc = s.edge_scratch;
-  if (sc.outTex) {
-    stage_destroy_texture(s, sc.outTex);
-    filament_sync_submit(s);
-  }
   for (int k = 0; k < 3; ++k) release_wgpu_texture(s.dawn.get(), sc.wgpu[k]);
   sc.w = sc.h = 0;
 }
@@ -67,7 +60,8 @@ void edge_run_jfa_wgpu(Stage& s, WGPUTexture src, WGPUTexture const wgpu[3],
 
 void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
   if (!s.dawn) return;
-  d->edge[2] = alloc_edge_triplet(s, d->edgeWgpu, w, h, "canvas_edge");
+  alloc_edge_wgpu(s, d->edgeWgpu, w, h, "canvas_edge");
+  d->edge[2] = canvas_import_edge_tex(s, d->edgeWgpu[2]);
   d->edgeW = w, d->edgeH = h;
 }
 
@@ -107,28 +101,26 @@ void edge_ask(Stage& s, Canvas2D* d, int reach) {
   d->stale = false;
   s.once[d] = [&s, d, reach] {
     edge_prepare(s);
-    WGPUTexture src = stage_wgpu_of(s, d->texture);
-    if (!src && d->target) src = static_cast<WGPUTexture>(d->target);
+    WGPUTexture src = d->target ? d->target : stage_wgpu_of(s, d->texture);
     edge_run_jfa_wgpu(s, src, d->edgeWgpu, reach);
   };
 }
 
-Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
-                      int reach) {
+WGPUTexture edge_compute_wgpu(Stage& s, WGPUTexture src, uint32_t w, uint32_t h,
+                              int reach) {
   if (!src || !s.dawn || w == 0 || h == 0) return nullptr;
-  WGPUTexture srcWgpu = stage_wgpu_of(s, src);
-  if (!srcWgpu) return nullptr;
   edge_prepare(s);
   if (!s.edge_screens[0] || !s.edge_screens[1] || !s.edge_screens[2])
     return nullptr;
   Stage::EdgeScratch& sc = s.edge_scratch;
-  if (sc.w != w || sc.h != h || !sc.outTex) {
+  if (sc.w != w || sc.h != h || !sc.wgpu[2]) {
     release_edge_scratch(s);
     sc.w = w, sc.h = h;
-    sc.outTex = alloc_edge_triplet(s, sc.wgpu, w, h, "edge_scratch");
+    alloc_edge_wgpu(s, sc.wgpu, w, h, "edge_scratch");
   }
-  edge_run_jfa_wgpu(s, srcWgpu, sc.wgpu, reach);
-  return sc.outTex;
+  if (!sc.wgpu[0] || !sc.wgpu[1] || !sc.wgpu[2]) return nullptr;
+  edge_run_jfa_wgpu(s, src, sc.wgpu, reach);
+  return sc.wgpu[2];
 }
 
 }  // namespace motolii

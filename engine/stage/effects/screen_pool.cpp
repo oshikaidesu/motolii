@@ -432,10 +432,10 @@ void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot) {
   slot->lastUsedFrame = s.frameCount;
 }
 
-SharedImage* screen_pool_find_shared(Stage& s, Texture* tex) {
-  if (!s.fxCache || !tex) return nullptr;
+SharedImage* screen_pool_find_shared(Stage& s, WGPUTexture wtex) {
+  if (!s.fxCache || !wtex) return nullptr;
   for (PooledLayerSlot& slot : s.fxCache->layerSlots)
-    if (slot.tex == tex) return slot.shared.get();
+    if (slot.wgpu() == wtex) return slot.shared.get();
   return nullptr;
 }
 

@@ -3,11 +3,6 @@
 
 // Layer effect adapter for .vision and .onnx recognition models (stackable in `fx`).
 
-namespace filament {
-class RenderTarget;
-class Texture;
-}  // namespace filament
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -45,9 +40,9 @@ struct VisionFxRun {
 
 std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s, const std::string& entry);
 
-void vision_fx_draw_step(Stage& s, VisionFxRun& r, filament::Texture* from,
-                         filament::RenderTarget* to,
-                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
+void vision_fx_draw_step(Stage& s, VisionFxRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h,
                          SharedImage* inputShared = nullptr,
                          SharedImage* outputShared = nullptr);
 

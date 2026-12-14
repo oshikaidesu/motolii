@@ -171,16 +171,17 @@ bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
 }
 
 bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
-                         Texture*& outTex, const Canvas2D*& outCanvas,
-                         float outH[12]) {
-  outTex = nullptr, outCanvas = nullptr;
+                         WGPUTexture& outWgpu, const Canvas2D*& outCanvas,
+                         const ScreenStack*& outStack, float outH[12]) {
+  outWgpu = nullptr, outCanvas = nullptr, outStack = nullptr;
   if (refLayer <= 0 || !dst.camera || !d.stage) return false;
   const Stage& s = *d.stage;
   math::mat4 refModel;
   bool haveModel = false;
   if (ThingFx* refFx = layer_fx_of(d, refLayer)) {
-    if (Texture* pic = thing_fx_seen(refFx->st)) {
-      outTex = pic;
+    if (thing_fx_seen_wgpu(refFx->st) ||
+        stage_wgpu_of(s, thing_fx_seen(refFx->st))) {
+      outStack = &refFx->st;
       if (refFx->world) {
         if (!thing_fx_ortho_model(*refFx, refModel)) return false;
         haveModel = true;
@@ -221,9 +222,11 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
     if (sh->drawn && sh->drawn->target) {
       outCanvas = sh->drawn;
     } else {
-      outTex = doc_layer_picture_texture(d, refLayer);
-      if (!outTex && sh->drawn && sh->drawn->sheet) outTex = white_point(*d.stage);
-      if (!outTex) return false;
+      outWgpu = doc_layer_picture_wgpu(d, refLayer);
+      if (!outWgpu && sh->drawn && sh->drawn->sheet)
+        outWgpu = d.stage->whiteWgpu ? d.stage->whiteWgpu
+                                     : stage_wgpu_of(*d.stage, white_point(*d.stage));
+      if (!outWgpu) return false;
     }
     const Mesh* mesh = sh->drawn ? sh->drawn->sheet : (sh->video ? sh->video->sheet : nullptr);
     float2 shHalf{0.f};
@@ -310,27 +313,22 @@ std::string build_layer_fx_steps(Doc& d, int layer, double now, ThingFx* outFx =
 }
 }  // namespace
 
-Texture* doc_layer_picture_texture(Doc& d, int refLayer) {
+WGPUTexture doc_layer_picture_wgpu(Doc& d, int refLayer) {
   if (refLayer <= 0) return nullptr;
-  if (ThingFx* fx = layer_fx_of(d, refLayer))
-    if (Texture* pic = thing_fx_seen(fx->st)) return pic;
+  if (ThingFx* fx = layer_fx_of(d, refLayer)) {
+    if (WGPUTexture w = thing_fx_seen_wgpu(fx->st)) return w;
+    if (Texture* pic = thing_fx_seen(fx->st); pic && d.stage)
+      if (WGPUTexture w = stage_wgpu_of(*d.stage, pic)) return w;
+  }
   const DocShownLayer* sh = shown_of(d, refLayer);
   if (!sh) return nullptr;
-  const auto syncBefore = [&](const void* key) {
-    if (d.stage)
-      if (const auto bf = d.stage->beforeFilament.find(key);
-          bf != d.stage->beforeFilament.end() && bf->second)
-        bf->second();
-  };
-  if (sh->drawn) {
-    if (!sh->drawn->texture && sh->drawn->target) syncBefore(sh->drawn);
-    return sh->drawn->texture;
-  }
-  if (!sh->video) return nullptr;
-  syncBefore(sh->video);
-  const auto p = sh->video->seen.find(sh->video->shown);
-  return (p != sh->video->seen.end() && p->second.light) ? p->second.light
-                                                         : sh->video->cpuLight;
+  if (sh->drawn)
+    return sh->drawn->target ? sh->drawn->target
+                             : (d.stage ? stage_wgpu_of(*d.stage, sh->drawn->texture) : nullptr);
+  if (!sh->video || !sh->video->shown) return nullptr;
+  if (const auto p = sh->video->seen.find(sh->video->shown); p != sh->video->seen.end() && p->second.inAccess)
+    if (WGPUTexture w = p->second.shared.load(std::memory_order_acquire)) return w;
+  return (d.stage && sh->video->cpuLight) ? stage_wgpu_of(*d.stage, sh->video->cpuLight) : nullptr;
 }
 
 bool doc_holds_fx(Doc& d, int layer) {
@@ -642,7 +640,8 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
     if (c.maskAuto || c.maskMode != StepComposite::MaskExternal) continue;
     const std::string& sid = si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
     const int ref = resolve_effect_mask_layer(d, layer, sid, now, aimCache.belowMap);
-    c.externalMask = nullptr, c.externalMaskCanvas = nullptr, c.externalMaskMesh = nullptr;
+    c.externalMaskWgpu = nullptr;
+    c.externalMaskCanvas = nullptr, c.externalMaskStack = nullptr, c.externalMaskMesh = nullptr;
     if (ref <= 0 || ref == layer) continue;
     const DocShownLayer* refSh = shown_of(d, ref);
     // Rasterize textureless cut shapes directly through e.camera for crisp masks.
@@ -653,8 +652,8 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
       c.externalMaskPlace = mat4f(doc_shown_at(d, ref, now));
       std::copy(kIdentityH, kIdentityH + 12, c.maskHomography);
       hasExternalEffectMask = true;
-    } else if (doc_mask_homography(d, e, ref, now, c.externalMask, c.externalMaskCanvas,
-                                   c.maskHomography)) {
+    } else if (doc_mask_homography(d, e, ref, now, c.externalMaskWgpu, c.externalMaskCanvas,
+                                   c.externalMaskStack, c.maskHomography)) {
       hasExternalEffectMask = true;
     }
   }
@@ -933,18 +932,18 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e, const FrameAimCache& 
 }
 
 ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
-  return [&d, layer, &e](const std::string& file, const std::string& name) -> Texture* {
+  return [&d, layer, &e](const std::string& file, const std::string& name) -> WGPUTexture {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     if (name == "sdf") {
       const DocShownLayer* sh = shown_of(d, layer);
-      return (sh && sh->drawn) ? sh->drawn->edge[2] : nullptr;
+      return (sh && sh->drawn) ? sh->drawn->edgeWgpu[2] : nullptr;
     }
     const std::string paramKey =
         doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
     const int ref = (int)std::lround(
         doc_number(d, layer, paramKey.c_str(), d.stage->now, 0));
-    return (name == "endImage" && ref < 0) ? screen_clear_texture(*d.stage, e.st)
-                                           : doc_layer_picture_texture(d, ref);
+    return (name == "endImage" && ref < 0) ? screen_clear_wgpu(*d.stage, e.st)
+                                           : doc_layer_picture_wgpu(d, ref);
   };
 }
 
@@ -1051,7 +1050,7 @@ void doc_layers_read(Doc& d, const std::vector<std::pair<int, DocShownLayer*>>& 
   };
   for (auto r = d.effects.reads.begin(); r != d.effects.reads.end();) {
     if (d.on_stage.shown.count(r->first) && reads(r->first)) { ++r; continue; }
-    if (ThingFx* fx = layer_fx_of(d, r->first)) fx->st.backdropTex = nullptr;
+    if (ThingFx* fx = layer_fx_of(d, r->first)) fx->st.backdropWgpu = nullptr;
     if (DocShownLayer* sh = shown_of(d, r->first)) doc_reading(s, *sh, 0.f, 0.f, white_point(s));
     doc_sheet_reads(d, r->first, 0.f, white_point(s));
     destroy_read_resources(s, r->second);
@@ -1125,7 +1124,7 @@ void doc_layers_read(Doc& d, const std::vector<std::pair<int, DocShownLayer*>>& 
       ensure_read_target(s, r, rw, rh);
       const float way = doc_blend_way_sample(d, layer, s.now);
       ThingFx* fx = layer_fx_of(d, layer);
-      if (fx) fx->st.backdropTex = r.seen;
+      if (fx) fx->st.backdropWgpu = r.seenWgpu;
       doc_reading(s, *laid[i].second, fx ? 0.f : way,
                   doc_word(d, layer, "fill") == "behind" ? 1.f : 0.f, r.seen);
       doc_sheet_reads(d, layer, way, r.seen);

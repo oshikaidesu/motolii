@@ -308,7 +308,6 @@ struct Stage {
   struct EdgeScratch {
     uint32_t w = 0, h = 0;
     WGPUTexture wgpu[3] = {nullptr, nullptr, nullptr};
-    filament::Texture* outTex = nullptr;
   } edge_scratch;
   StageOpaquePtr<void> solids;
   StageOpaquePtr<void> solidMaterials;
@@ -532,6 +531,10 @@ inline WGPUTexture stage_wgpu_of(const Stage& s, const void* handle) {
   if (!handle) return nullptr;
   auto it = s.wgpuTextures.find(handle);
   return it != s.wgpuTextures.end() ? it->second : nullptr;
+}
+inline void stage_run_before_filament(Stage& s) {
+  for (const auto& [_, fn] : s.beforeFilament)
+    if (fn) fn();
 }
 filament::Texture* stage_import_texture(
     Stage& s, WGPUTexture wgpu, filament::Texture::InternalFormat fmt,

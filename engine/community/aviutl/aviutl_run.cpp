@@ -475,8 +475,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
   return r;
 }
 
-void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
-                      filament::RenderTarget* to, const ScreenNumbers& numbers,
+void aviutl_draw_step(Stage& s, AviutlRun& r, WGPUTexture from,
+                      WGPUTexture to, const ScreenNumbers& numbers,
                       uint32_t w, uint32_t h) {
   r.s = &s, r.target = "framebuffer", r.blend = "none", r.sampler.clear(),
   r.drew = false, r.font = {}, r.numbers = &numbers,
@@ -488,10 +488,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
     } else
       ++at;
   r.worded.clear();
-  WGPUTexture fromW = stage_wgpu_of(s, from);
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!r.place || !fromW || !toW) return screen_place_wgpu(s, fromW, toW, h);
-  AviutlBuf in{fromW, w, h};
+  if (!r.place || !from || !to) return screen_place_wgpu(s, from, to, h);
+  AviutlBuf in{from, w, h};
   // A script that draws itself gets the layer's image as its object, at the
   // size it is seen. The object sits at obj.x, obj.y measured from the middle
   // of the frame, and the frame is the stage. This matches AviUtl2, where
@@ -723,10 +721,10 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
     if (r.said.insert(trouble).second)
       report_runtime_error("luajit", "AviUtl2 script " + r.file +
                                          " stopped: " + trouble.substr(0, 400));
-    return aviutl_lay(r, in, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+    return aviutl_lay(r, in, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
   }
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
-  aviutl_lay(r, r.bufs["framebuffer"], toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
+  aviutl_lay(r, r.bufs["framebuffer"], to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
              0, 0);
 }
 

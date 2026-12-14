@@ -2,13 +2,10 @@
 // Python runner describe/render/reload/analyze, and 1080p round-trip timing).
 #include "community/worker/worker_fx.h"
 
-#include <backend/PixelBufferDescriptor.h>
-#include <filament/Engine.h>
-#include <filament/RenderTarget.h>
-#include <filament/Renderer.h>
-#include <filament/Texture.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -16,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "shelf/shelf_folders.h"
@@ -349,52 +347,38 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   EXPECT_FALSE(d_bars.needs_input);
 
   Stage s = open_stage(300, 120);
-  if (!s.engine || !s.dawn_device()) {
+  if (!s.dawn || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
-  std::vector<WGPUTexture> owned_wgpu;
-  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
-                         filament::RenderTarget*& rt) {
-    WGPUTexture wtex = s.dawn->create_texture(
+  auto make_target = [&](uint32_t w, uint32_t h) {
+    return s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
             WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
         "test_worker_target");
-    owned_wgpu.push_back(wtex);
-    tex = stage_import_texture(
-        s, wtex, filament::Texture::InternalFormat::RGBA8,
-        filament::Texture::Usage::COLOR_ATTACHMENT |
-            filament::Texture::Usage::SAMPLEABLE |
-            filament::Texture::Usage::BLIT_SRC);
-    rt = stage_make_rt(s, tex);
   };
 
-  auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
+  auto read_tex = [&](WGPUTexture wtex, uint32_t w, uint32_t h) {
     std::vector<uint8_t> px((size_t)w * h * 4, 0);
-    if (WGPUTexture wtex = stage_wgpu_of(s, rt))
-      s.dawn->readback_rgba8(wtex, w, h, px.data());
+    if (wtex) s.dawn->readback_rgba8(wtex, w, h, px.data());
     return px;
   };
 
   // 1. Generator -> Motolii GPU zero-copy (verify RGB channel order, zero SHM).
-  filament::Texture* mid_tex = nullptr;
-  filament::RenderTarget* mid_rt = nullptr;
-  filament::Texture* out_tex = nullptr;
-  filament::RenderTarget* out_rt = nullptr;
-  make_target(300, 120, mid_tex, mid_rt);
-  make_target(300, 120, out_tex, out_rt);
+  WGPUTexture mid_wgpu = make_target(300, 120);
+  WGPUTexture out_wgpu = make_target(300, 120);
 
   {
     auto run_bars = worker_fx_open(s, bars_py);
     auto run_wave = worker_fx_open(s, wave_py);
     s.now = 0.0;
-    worker_fx_draw_step(s, *run_bars, nullptr, mid_rt, {}, 300, 120);
+    worker_fx_draw_step(s, *run_bars, nullptr, mid_wgpu, {}, 300, 120);
     EXPECT_TRUE(run_bars->last_used_gpu);
     EXPECT_TRUE(run_bars->shm.path().empty());
 
-    const auto mid_px = read_rt(mid_rt, 300, 120);
+    const auto mid_px = read_tex(mid_wgpu, 300, 120);
     auto px_at = [&](const std::vector<uint8_t>& buf, uint32_t x, uint32_t y) {
       const size_t o = ((size_t)y * 300u + x) * 4u;
       return std::array<int, 4>{buf[o], buf[o + 1], buf[o + 2], buf[o + 3]};
@@ -411,10 +395,10 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     EXPECT_LT(right[0], 120);
 
     // 2. Motolii GPU -> gpuIn shared surface -> Python -> gpuOut shared surface -> Motolii GPU.
-    worker_fx_draw_step(s, *run_wave, mid_tex, out_rt, {}, 300, 120);
+    worker_fx_draw_step(s, *run_wave, mid_wgpu, out_wgpu, {}, 300, 120);
     EXPECT_TRUE(run_wave->last_used_gpu);
     EXPECT_TRUE(run_wave->shm.path().empty());
-    const auto out_px = read_rt(out_rt, 300, 120);
+    const auto out_px = read_tex(out_wgpu, 300, 120);
     const auto out_left = px_at(out_px, 40, 60);
     const auto out_right = px_at(out_px, 260, 60);
     EXPECT_GT(out_left[0], 200);
@@ -436,19 +420,17 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
         "    else:\n"
         "      ctx.external_gpu_out['name'] = ctx.gpu_in['name']\n");
     auto run_ext = worker_fx_open(s, ext_py.file.generic_string());
-    worker_fx_draw_step(s, *run_ext, mid_tex, out_rt, {}, 300, 120);
+    worker_fx_draw_step(s, *run_ext, mid_wgpu, out_wgpu, {}, 300, 120);
     EXPECT_TRUE(run_ext->last_used_gpu);
     EXPECT_TRUE(run_ext->gpu_ext.valid());
-    const auto ext_px = read_rt(out_rt, 300, 120);
+    const auto ext_px = read_tex(out_wgpu, 300, 120);
     EXPECT_GT(px_at(ext_px, 40, 60)[0], 200);
     EXPECT_GT(px_at(ext_px, 150, 60)[1], 200);
     EXPECT_GT(px_at(ext_px, 260, 60)[2], 200);
   }
 
-  s.engine->destroy(mid_rt);
-  s.engine->destroy(mid_tex);
-  s.engine->destroy(out_rt);
-  s.engine->destroy(out_tex);
+  s.dawn->release_texture(mid_wgpu);
+  s.dawn->release_texture(out_wgpu);
 
   // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + surface lock + GPU draw).
   TempPy bench_py(
@@ -464,24 +446,22 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
 
   for (auto [bw, bh, label] : std::vector<std::tuple<uint32_t, uint32_t, const char*>>{
            {1920u, 1080u, "1080p"}, {3840u, 2160u, "4K"}}) {
-    filament::Texture* btex = nullptr;
-    filament::RenderTarget* brt = nullptr;
-    make_target(bw, bh, btex, brt);
+    WGPUTexture b_wgpu = make_target(bw, bh);
     {
       auto run = worker_fx_open(s, bench_py.file.generic_string());
       // Warmup (process startup + surface allocation + Dawn import).
       s.now = 0.0;
-      worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+      worker_fx_draw_step(s, *run, nullptr, b_wgpu, {}, bw, bh);
       ASSERT_TRUE(run->last_used_gpu);
-      s.engine->flushAndWait();
+      s.dawn->wait_idle();
 
       constexpr int kFrames = 20;
       const auto t0 = std::chrono::steady_clock::now();
       for (int i = 1; i <= kFrames; ++i) {
         s.now = i / 120.0;
-        worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+        worker_fx_draw_step(s, *run, nullptr, b_wgpu, {}, bw, bh);
       }
-      s.engine->flushAndWait();
+      s.dawn->wait_idle();
       const double avg_ms =
           std::chrono::duration<double, std::milli>(
               std::chrono::steady_clock::now() - t0)
@@ -495,8 +475,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       // 120fps budget is 8.33 ms/frame!
       EXPECT_LT(avg_ms, 8.33);
     }
-    s.engine->destroy(brt);
-    s.engine->destroy(btex);
+    s.dawn->release_texture(b_wgpu);
   }
 
   // 4. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
@@ -510,26 +489,24 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   EXPECT_TRUE(d_tsl.supports_gpu_surface);
   EXPECT_GE(d_tsl.params.size(), 4u);
   {
-    filament::Texture* tsl_tex = nullptr;
-    filament::RenderTarget* tsl_rt = nullptr;
-    make_target(1920, 1080, tsl_tex, tsl_rt);
+    WGPUTexture tsl_wgpu = make_target(1920, 1080);
     {
       auto run_tsl = worker_fx_open(s, tsl_js);
       // Warmup + first frame via shared-surface zero-copy.
       s.now = 0.5;
-      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_wgpu, {}, 1920, 1080);
       ASSERT_TRUE(run_tsl->last_used_gpu);
       ASSERT_TRUE(run_tsl->shm.path().empty());
-      s.engine->flushAndWait();
+      s.dawn->wait_idle();
 
       // Differential node cache: repeated draw at identical time/params must
       // reuse the cached GPU texture without hitting the worker subprocess.
       const uint64_t hits_before = run_tsl->cache_hits;
-      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_wgpu, {}, 1920, 1080);
       EXPECT_EQ(run_tsl->cache_hits, hits_before + 1);
-      s.engine->flushAndWait();
+      s.dawn->wait_idle();
 
-      const auto tsl_px = read_rt(tsl_rt, 1920, 1080);
+      const auto tsl_px = read_tex(tsl_wgpu, 1920, 1080);
       int lit = 0;
       int transparent_bg = 0;
       for (size_t i = 0; i < tsl_px.size(); i += 64) {
@@ -547,9 +524,9 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       const auto t_tsl0 = std::chrono::steady_clock::now();
       for (int i = 1; i <= kTslFrames; ++i) {
         s.now = i / 120.0;
-        worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+        worker_fx_draw_step(s, *run_tsl, nullptr, tsl_wgpu, {}, 1920, 1080);
       }
-      s.engine->flushAndWait();
+      s.dawn->wait_idle();
       const double tsl_ms =
           std::chrono::duration<double, std::milli>(
               std::chrono::steady_clock::now() - t_tsl0)
@@ -562,8 +539,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
           tsl_ms, tsl_ms > 0.0 ? 1000.0 / tsl_ms : 0.0);
       EXPECT_LT(tsl_ms, 8.33);
     }
-    s.engine->destroy(tsl_rt);
-    s.engine->destroy(tsl_tex);
+    s.dawn->release_texture(tsl_wgpu);
   }
 
   close_stage(s);
@@ -581,34 +557,21 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
   ASSERT_TRUE(std::filesystem::is_regular_file(tsl_js));
 
   Stage s = open_stage(256, 256);
-  if (!s.engine || !s.dawn_device()) {
+  if (!s.dawn || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
-  std::vector<WGPUTexture> owned_wgpu;
-  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
-                         filament::RenderTarget*& rt) {
-    WGPUTexture wtex = s.dawn->create_texture(
+  auto make_target = [&](uint32_t w, uint32_t h) {
+    return s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
             WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
         "test_worker_multi");
-    owned_wgpu.push_back(wtex);
-    tex = stage_import_texture(
-        s, wtex, filament::Texture::InternalFormat::RGBA8,
-        filament::Texture::Usage::COLOR_ATTACHMENT |
-            filament::Texture::Usage::SAMPLEABLE |
-            filament::Texture::Usage::BLIT_SRC);
-    rt = stage_make_rt(s, tex);
   };
 
-  filament::Texture* tex1 = nullptr;
-  filament::RenderTarget* rt1 = nullptr;
-  filament::Texture* tex2 = nullptr;
-  filament::RenderTarget* rt2 = nullptr;
-  make_target(256, 256, tex1, rt1);
-  make_target(256, 256, tex2, rt2);
+  WGPUTexture wtex1 = make_target(256, 256);
+  WGPUTexture wtex2 = make_target(256, 256);
 
   {
     // Three layers in the same trusted directory must share ONE Node+Dawn PID.
@@ -617,15 +580,15 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
     auto r3 = worker_fx_open(s, "layer3:" + tsl_js);
 
     s.now = 0.2;
-    worker_fx_draw_step(s, *r1, nullptr, rt1, {}, 256, 256);
+    worker_fx_draw_step(s, *r1, nullptr, wtex1, {}, 256, 256);
     ASSERT_TRUE(r1->last_used_gpu);
     ASSERT_GT(r1->last_worker_pid, 0);
 
     const auto t_add0 = std::chrono::steady_clock::now();
     s.now = 0.7;
-    worker_fx_draw_step(s, *r2, nullptr, rt2, {}, 256, 256);
+    worker_fx_draw_step(s, *r2, nullptr, wtex2, {}, 256, 256);
     s.now = 1.2;
-    worker_fx_draw_step(s, *r3, nullptr, rt1, {}, 256, 256);
+    worker_fx_draw_step(s, *r3, nullptr, wtex1, {}, 256, 256);
     const double add_ms =
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t_add0)
@@ -649,15 +612,13 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
         "export function render() {}\n");
     auto r_other = worker_fx_open(s, other_tsl.file.generic_string());
     s.now = 0.0;
-    worker_fx_draw_step(s, *r_other, nullptr, rt2, {}, 256, 256);
+    worker_fx_draw_step(s, *r_other, nullptr, wtex2, {}, 256, 256);
     ASSERT_GT(r_other->last_worker_pid, 0);
     EXPECT_NE(r_other->last_worker_pid, r1->last_worker_pid);
   }
 
-  s.engine->destroy(rt1);
-  s.engine->destroy(tex1);
-  s.engine->destroy(rt2);
-  s.engine->destroy(tex2);
+  s.dawn->release_texture(wtex1);
+  s.dawn->release_texture(wtex2);
   close_stage(s);
 }
 
@@ -679,31 +640,14 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
 
   constexpr uint32_t kW = 256, kH = 256;
   Stage s = open_stage(kW, kH);
-  if (!s.engine || !s.dawn_device()) {
+  if (!s.dawn || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
-  std::vector<WGPUTexture> owned_wgpu;
-  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
-                         filament::RenderTarget*& rt) {
-    WGPUTexture wtex = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA8Unorm,
-        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
-            WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
-        "test_worker_fb");
-    owned_wgpu.push_back(wtex);
-    tex = stage_import_texture(
-        s, wtex, filament::Texture::InternalFormat::RGBA8,
-        filament::Texture::Usage::COLOR_ATTACHMENT |
-            filament::Texture::Usage::SAMPLEABLE |
-            filament::Texture::Usage::BLIT_SRC);
-    rt = stage_make_rt(s, tex);
-  };
-  auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
+  auto read_tex = [&](WGPUTexture wtex, uint32_t w, uint32_t h) {
     std::vector<uint8_t> px((size_t)w * h * 4, 0);
-    if (WGPUTexture wtex = stage_wgpu_of(s, rt))
-      s.dawn->readback_rgba8(wtex, w, h, px.data());
+    if (wtex) s.dawn->readback_rgba8(wtex, w, h, px.data());
     return px;
   };
 
@@ -711,13 +655,11 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
       kW, kH, WGPUTextureFormat_RGBA8Unorm,
       WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
       "test_worker_fb_in");
-  owned_wgpu.push_back(in_wgpu);
-  filament::Texture* in_tex = stage_import_texture(
-      s, in_wgpu, filament::Texture::InternalFormat::RGBA8,
-      filament::Texture::Usage::SAMPLEABLE);
-  filament::Texture* mid_tex = nullptr;
-  filament::RenderTarget* mid_rt = nullptr;
-  make_target(kW, kH, mid_tex, mid_rt);
+  WGPUTexture mid_wgpu = s.dawn->create_texture(
+      kW, kH, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+      "test_worker_fb");
 
   auto upload_spots = [&](int cx1, int cy1, int cx2, int cy2) {
     std::vector<uint8_t> buf((size_t)kW * kH * 4, 0);
@@ -754,7 +696,7 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
     for (int f = 0; f < 4; ++f) {
       upload_spots(64 + f * 12, 80 + f * 6, 190 - f * 10, 170 - f * 5);
       s.now = f / 30.0;
-      worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+      worker_fx_draw_step(s, *run_fluid, in_wgpu, mid_wgpu, {}, kW, kH);
       ASSERT_TRUE(run_fluid->last_used_gpu);
       ASSERT_TRUE(run_fluid->shm.path().empty());
     }
@@ -763,7 +705,7 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
     // Feed a completely black input on frame 4: only feedback pixels survive.
     upload_spots(-100, -100, -100, -100);
     s.now = 4.0 / 30.0;
-    worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+    worker_fx_draw_step(s, *run_fluid, in_wgpu, mid_wgpu, {}, kW, kH);
     ASSERT_TRUE(run_fluid->last_used_gpu);
     auto count_wake = [&](const std::vector<uint8_t>& px) {
       int n = 0;
@@ -773,20 +715,19 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
       }
       return n;
     };
-    const int wake_after_black = count_wake(read_rt(mid_rt, kW, kH));
+    const int wake_after_black = count_wake(read_tex(mid_wgpu, kW, kH));
     EXPECT_GT(wake_after_black, 400);
 
     // Backward seek with black input must trigger feedbackReset and clear wake.
     s.now = 0.0;
-    worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+    worker_fx_draw_step(s, *run_fluid, in_wgpu, mid_wgpu, {}, kW, kH);
     EXPECT_TRUE(run_fluid->last_used_gpu);
-    const int wake_after_reset = count_wake(read_rt(mid_rt, kW, kH));
+    const int wake_after_reset = count_wake(read_tex(mid_wgpu, kW, kH));
     EXPECT_LT(wake_after_reset, 50);
   }
 
-  s.engine->destroy(mid_rt);
-  s.engine->destroy(mid_tex);
-  s.engine->destroy(in_tex);
+  s.dawn->release_texture(mid_wgpu);
+  s.dawn->release_texture(in_wgpu);
   close_stage(s);
 }
 
@@ -1079,18 +1020,12 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
       WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
           WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
       "angle_node_test_out");
-  auto* out_tex = stage_import_texture(
-      s, wtex, filament::Texture::InternalFormat::RGBA8,
-      filament::Texture::Usage::COLOR_ATTACHMENT |
-          filament::Texture::Usage::SAMPLEABLE |
-          filament::Texture::Usage::BLIT_SRC);
-  auto* out_rt = stage_make_rt(s, out_tex);
 
   {
     auto run = worker_fx_open(s, script.file.generic_string());
     ASSERT_TRUE(run != nullptr);
     s.now = 0.0;
-    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 1920, 1080);
+    worker_fx_draw_step(s, *run, nullptr, wtex, {}, 1920, 1080);
     ASSERT_TRUE(run->desc.ok) << run->desc.error;
     EXPECT_TRUE(run->last_used_gpu);
 
@@ -1110,7 +1045,7 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 1; f <= kFrames; ++f) {
       s.now = f / 60.0;
-      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 1920, 1080);
+      worker_fx_draw_step(s, *run, nullptr, wtex, {}, 1920, 1080);
     }
     const double ms =
         std::chrono::duration<double, std::milli>(
@@ -1123,10 +1058,7 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
     EXPECT_LT(ms, 16.67);
   }
 
-  stage_destroy_rt(s, out_rt);
-  stage_destroy_texture(s, out_tex);
-  s.engine->flushAndWait();
-  wgpuTextureRelease(wtex);
+  s.dawn->release_texture(wtex);
   close_stage(s);
 #endif
 }
@@ -1219,12 +1151,6 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
       WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
           WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
       "feedback_cache_test_out");
-  auto* out_tex = stage_import_texture(
-      s, wtex, filament::Texture::InternalFormat::RGBA8,
-      filament::Texture::Usage::COLOR_ATTACHMENT |
-          filament::Texture::Usage::SAMPLEABLE |
-          filament::Texture::Usage::BLIT_SRC);
-  auto* out_rt = stage_make_rt(s, out_tex);
 
   {
     auto run = worker_fx_open(s, script.file.generic_string());
@@ -1235,7 +1161,7 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
     // Run frames 0..9 sequentially.
     for (int f = 0; f < 10; ++f) {
       s.now = (double)f / 60.0;
-      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+      worker_fx_draw_step(s, *run, nullptr, wtex, {}, 128, 128);
     }
     EXPECT_EQ(run->feedback_cache.size(), 10u);
     EXPECT_EQ(run->feedback_cache_misses, 10u);
@@ -1247,7 +1173,7 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
     const auto scrub_t0 = std::chrono::steady_clock::now();
     for (int f : {4, 0, 7, 4}) {
       s.now = (double)f / 60.0;
-      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+      worker_fx_draw_step(s, *run, nullptr, wtex, {}, 128, 128);
     }
     const double scrub_ms =
         std::chrono::duration<double, std::milli>(
@@ -1271,7 +1197,7 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
     // Continuing forward to frame 10 seamlessly extends live worker state
     // (STATE=11 -> R=220, frame=10 -> G=100) without resetting!
     s.now = 10.0 / 60.0;
-    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    worker_fx_draw_step(s, *run, nullptr, wtex, {}, 128, 128);
     EXPECT_EQ(run->feedback_cache_misses, 11u);
     EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), 10);
     s.dawn->readback_rgba8(wtex, 128, 128, px.data());
@@ -1283,7 +1209,7 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
     EXPECT_FALSE(worker_fx_has_cached_frame(s, *run, 4));
     EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), -1);
     s.now = 4.0 / 60.0;
-    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    worker_fx_draw_step(s, *run, nullptr, wtex, {}, 128, 128);
     EXPECT_EQ(run->feedback_cache_misses, 12u);
     EXPECT_FALSE(worker_fx_has_cached_frame(s, *run, 7));
     // Reset happened (STATE=1 -> R=20) because frame 3 wasn't simulated at rev 2002.
@@ -1292,10 +1218,7 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
     EXPECT_NEAR(px[1], 40, 1);
   }
 
-  stage_destroy_rt(s, out_rt);
-  stage_destroy_texture(s, out_tex);
-  s.engine->flushAndWait();
-  wgpuTextureRelease(wtex);
+  s.dawn->release_texture(wtex);
   close_stage(s);
 }
 

@@ -797,8 +797,7 @@ void live_draw(Stage& s, Live* l) {
         if (s.scene && s.camera) {
           stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);
         }
-        for (const auto& [_, fn] : s.beforeFilament)
-          if (fn) fn();
+        stage_run_before_filament(s);
         stage_set_view_translucent(s.view, true);
         stage_view_set_rt(s.view, desk->target[j]);
         stage_renderer_render_standalone(s, s.view);

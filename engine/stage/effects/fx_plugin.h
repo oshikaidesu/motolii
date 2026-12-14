@@ -14,11 +14,6 @@
 #include "gpu/shared_image.h"
 #include "stage/render/render_stage.h"
 
-namespace filament {
-class RenderTarget;
-class Texture;
-}  // namespace filament
-
 namespace motolii {
 
 struct ScreenFx;
@@ -29,7 +24,7 @@ struct ScreenStack;
 using ScreenNumbers = std::function<double(
     const std::string& file, const std::string& parameter, double usual)>;
 // Returns another layer's image that an effect reads as an input.
-using ScreenTextures = std::function<filament::Texture*(
+using ScreenTextures = std::function<WGPUTexture(
     const std::string& file, const std::string& name)>;
 
 // Static/structural capabilities declared by one plugin instance in a rack.
@@ -55,9 +50,9 @@ struct FxCaps {
 struct FxProcessContext {
   Stage& stage;
   ScreenStack& stack;
-  filament::Texture* inputColor = nullptr;
-  filament::Texture* inputDepth = nullptr;
-  filament::RenderTarget* outputTarget = nullptr;
+  WGPUTexture inputWgpu = nullptr;
+  WGPUTexture depthWgpu = nullptr;
+  WGPUTexture outputWgpu = nullptr;
   uint32_t width = 0;
   uint32_t height = 0;
   const ScreenNumbers& numbers;
@@ -65,7 +60,6 @@ struct FxProcessContext {
   const Mesh* mesh = nullptr;
   filament::math::mat4 meshModel{};
   bool isStage = false;
-  // Unified Dawn SharedImage handles backing inputColor / outputTarget (zero-copy).
   SharedImage* inputShared = nullptr;
   SharedImage* outputShared = nullptr;
 };
@@ -91,7 +85,7 @@ struct FxPlugin {
     return false;
   }
   virtual int lastFeedbackFrame(const Stage& /*s*/) const { return -1; }
-  // Runs one frame of this plugin from `ctx.inputColor` into `ctx.outputTarget`.
+  // Runs one frame of this plugin from `ctx.inputWgpu` into `ctx.outputWgpu`.
   // External plugins writing `ctx.outputShared` directly must emit `TopLeft`
   // pixels and call `set_cleared(true)` so Dawn reads them without zero-clearing.
   virtual void process(const FxProcessContext& ctx) = 0;

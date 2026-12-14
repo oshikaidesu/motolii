@@ -26,8 +26,16 @@ class AeFxPlugin final : public FxPlugin {
   FxCaps caps() const override { return {}; }
   void process(const FxProcessContext& ctx) override {
     if (!run_) return;
-    ae_plugin_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+    WGPUTexture fromW =
+        ctx.inputShared ? ctx.inputShared->begin_dawn(true) : ctx.inputWgpu;
+    WGPUTexture toW =
+        ctx.outputShared ? ctx.outputShared->begin_dawn(false) : ctx.outputWgpu;
+    ae_plugin_draw_step(ctx.stage, *run_, fromW, toW,
                         ctx.numbers, ctx.textures, ctx.width, ctx.height);
+    if (ctx.outputShared && toW) {
+      ctx.outputShared->set_origin(SharedImageOrigin::TopLeft);
+      ctx.outputShared->set_cleared(true);
+    }
   }
 
  private:

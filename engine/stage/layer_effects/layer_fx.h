@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "stage/canvas/canvas_cache.h"
-#include "stage/effects/screen_fx.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 
 namespace filament {
@@ -38,6 +38,10 @@ void thing_fx_textures(Stage& s, ScreenStack& st, filament::View* v,
                        bool needShot = true);
 inline filament::Texture* thing_fx_seen(const ScreenStack& st) {
   return st.rack.empty() ? st.shot : st.between[0];
+}
+inline WGPUTexture thing_fx_seen_wgpu(const ScreenStack& st) {
+  return st.rack.empty() ? (st.shotSlot ? st.shotSlot->wgpu() : nullptr)
+                         : (st.outSlot ? st.outSlot->wgpu() : nullptr);
 }
 struct ThingFx;
 void thing_effects_draw(Stage& s, ScreenStack& st, filament::View* v,

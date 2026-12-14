@@ -1505,15 +1505,13 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba, uint32_t w,
   return true;
 }
 
-void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
-                         filament::RenderTarget* to, const ScreenNumbers& numbers,
-                         uint32_t w, uint32_t h, filament::Texture* depth_in,
+void worker_fx_draw_step(Stage& s, WorkerFxRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h, WGPUTexture depth_in,
                          const WorkerMeshInput* mesh_in, const WorkerAudioInput* audio_in,
                          SharedImage* input_shared, SharedImage* output_shared) {
-  WGPUTexture fromW = input_shared ? input_shared->begin_dawn(true) : nullptr;
-  if (!fromW) fromW = stage_wgpu_of(s, from);
-  WGPUTexture toW = output_shared ? output_shared->begin_dawn(false) : nullptr;
-  if (!toW) toW = stage_wgpu_of(s, to);
+  WGPUTexture fromW = input_shared ? input_shared->begin_dawn(true) : from;
+  WGPUTexture toW = output_shared ? output_shared->begin_dawn(false) : to;
   auto mark_output = [&]() {
     if (output_shared) {
       output_shared->set_origin(SharedImageOrigin::TopLeft);
@@ -1672,11 +1670,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
         opts.depth_mask = (1u << 0);
         DawnPass* pack = ensure_worker_pass(s, "__worker_depth_pack", "worker_depth_pack",
                                             kDepthPackWgsl, 1, opts);
-        WGPUTexture depthW = stage_wgpu_of(s, depth_in);
         WGPUTexture dstW = r.gpu_depth_in.image->begin_dawn(true);
-        if (pack && depthW && dstW) {
+        if (pack && dstW) {
           const float dparams[4] = {(float)cam.near_plane, 10.f, 0.f, 0.f};
-          pack->draw(*s.dawn, &depthW, 1, dstW, dparams, sizeof(dparams));
+          pack->draw(*s.dawn, &depth_in, 1, dstW, dparams, sizeof(dparams));
           gpu_depth_in_ptr = r.gpu_depth_in.image.get();
           need_flush = true;
         }

@@ -69,8 +69,7 @@ WGPUTexture screen_image(Stage& s, const std::string& file) {
 }  // namespace
 
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
-  fx.othersNow.resize(fx.others.size(), nullptr);
-  fx.othersWgpu.assign(fx.others.size(), nullptr);
+  fx.othersWgpu.resize(fx.others.size(), nullptr);
   fx.imagesBuilt.resize(fx.others.size(), nullptr);
   for (size_t k = 0; k < fx.images.size(); ++k) {
     if (fx.images[k].empty()) continue;
@@ -78,6 +77,7 @@ void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
         !(fx.imagesBuilt[k] = screen_image(s, fx.images[k]))) {
       fx.trouble = "its image " + fx.images[k] + " is not read",
       fx.images[k].clear();
+      fx.othersWgpu[k] = nullptr;
       continue;
     }
     fx.othersWgpu[k] = fx.imagesBuilt[k];

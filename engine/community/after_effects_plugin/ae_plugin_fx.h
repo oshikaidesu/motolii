@@ -14,11 +14,6 @@
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
-namespace filament {
-class RenderTarget;
-class Texture;
-}  // namespace filament
-
 namespace motolii {
 
 struct AePluginRun {
@@ -58,9 +53,8 @@ struct AePluginRun {
 
 std::shared_ptr<AePluginRun> ae_plugin_open(Stage& s, const std::string& entry);
 
-void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
-                         filament::RenderTarget* to,
-                         const ScreenNumbers& numbers,
+void ae_plugin_draw_step(Stage& s, AePluginRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
                          const ScreenTextures& textures, uint32_t w,
                          uint32_t h);
 

@@ -62,18 +62,16 @@ WGPUBlendState make_blend_state(DawnBlend mode, bool* enabled) {
 
 WGPUTextureView create_input_view(WGPUTexture tex, bool is_depth,
                                   bool is_layered, int plane_mode) {
-  if (plane_mode != 0 &&
-      wgpuTextureGetFormat(tex) == WGPUTextureFormat_R8BG8Biplanar420Unorm) {
+  if (wgpuTextureGetFormat(tex) == WGPUTextureFormat_R8BG8Biplanar420Unorm) {
+    const bool uv = (plane_mode == 2);
     WGPUTextureViewDescriptor vd{};
-    vd.format = (plane_mode == 1) ? WGPUTextureFormat_R8Unorm
-                                  : WGPUTextureFormat_RG8Unorm;
+    vd.format = uv ? WGPUTextureFormat_RG8Unorm : WGPUTextureFormat_R8Unorm;
     vd.dimension = WGPUTextureViewDimension_2D;
     vd.baseMipLevel = 0;
     vd.mipLevelCount = 1;
     vd.baseArrayLayer = 0;
     vd.arrayLayerCount = 1;
-    vd.aspect = (plane_mode == 1) ? WGPUTextureAspect_Plane0Only
-                                  : WGPUTextureAspect_Plane1Only;
+    vd.aspect = uv ? WGPUTextureAspect_Plane1Only : WGPUTextureAspect_Plane0Only;
     return wgpuTextureCreateView(tex, &vd);
   }
   if (!is_depth && !is_layered) return wgpuTextureCreateView(tex, nullptr);

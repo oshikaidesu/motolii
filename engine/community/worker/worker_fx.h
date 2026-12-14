@@ -18,11 +18,6 @@
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
-namespace filament {
-class RenderTarget;
-class Texture;
-}  // namespace filament
-
 namespace motolii {
 
 struct WorkerSpec {
@@ -174,10 +169,9 @@ bool worker_fx_has_cached_frame(const Stage& s, const WorkerFxRun& r,
 int worker_fx_last_feedback_frame(const Stage& s, const WorkerFxRun& r);
 void worker_fx_clear_feedback_cache(WorkerFxRun& r);
 
-void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
-                         filament::RenderTarget* to,
-                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
-                         filament::Texture* depth_in = nullptr,
+void worker_fx_draw_step(Stage& s, WorkerFxRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h, WGPUTexture depth_in = nullptr,
                          const WorkerMeshInput* mesh_in = nullptr,
                          const WorkerAudioInput* audio_in = nullptr,
                          SharedImage* input_shared = nullptr,

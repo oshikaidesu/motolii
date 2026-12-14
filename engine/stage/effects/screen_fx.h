@@ -135,8 +135,7 @@ struct ScreenFx {
   double historyShare = 1;
   WGPUTexture history = nullptr;
   std::vector<std::string> others;
-  std::vector<filament::Texture*> othersNow;  // nullptr = effect's own input
-  std::vector<WGPUTexture> othersWgpu;
+  std::vector<WGPUTexture> othersWgpu;  // nullptr = effect's own input
   std::vector<std::string> images;
   std::vector<WGPUTexture> imagesBuilt;
   bool source = false;
@@ -188,8 +187,9 @@ struct StepComposite {
   BlendMode blendMode = BlendNormal;
   float opacity = 1.f;
   uint8_t maskEdgeMode = 0;  // 0=smooth, 1=solid
-  filament::Texture* externalMask = nullptr;
+  WGPUTexture externalMaskWgpu = nullptr;
   const Canvas2D* externalMaskCanvas = nullptr;
+  const ScreenStack* externalMaskStack = nullptr;
   const Mesh* externalMaskMesh = nullptr;
   filament::math::mat4f externalMaskPlace{};
   // Inverse 3x3 (3x4 packed): effect NDC -> external mask local plane.
@@ -197,8 +197,8 @@ struct StepComposite {
 
   MaskMode resolvedMask(bool autoSelf) const {
     if (maskAuto) return autoSelf ? MaskSelf : MaskNone;
-    if (maskMode == MaskExternal && !externalMask && !externalMaskCanvas &&
-        !externalMaskMesh)
+    if (maskMode == MaskExternal && !externalMaskWgpu && !externalMaskCanvas &&
+        !externalMaskStack && !externalMaskMesh)
       return MaskNone;
     return maskMode;
   }
@@ -218,7 +218,7 @@ struct ScreenStack {
   bool hasEndImage = false;
   // Adjustment layers (shape == "null") skip auto-clipping generators.
   bool isAdjustmentLayer = false;
-  filament::Texture* backdropTex = nullptr;
+  WGPUTexture backdropWgpu = nullptr;
   WGPUTexture backdropSrgbWgpu = nullptr;
   bool hasBackdropHomography = false;
   float backdropHomography[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
@@ -244,7 +244,6 @@ struct ScreenStack {
   filament::Texture* depthColor = nullptr;
   filament::RenderTarget* depthTarget = nullptr;
   filament::View* depthView = nullptr;
-  filament::Texture* clear = nullptr;
   WGPUTexture clearWgpu = nullptr;
   filament::RenderTarget* target = nullptr;
   filament::Texture* between[2] = {nullptr, nullptr};
@@ -288,7 +287,6 @@ struct ScreenStack {
       words;
 };
 WGPUTexture screen_clear_wgpu(Stage& s, ScreenStack& st);
-filament::Texture* screen_clear_texture(Stage& s, ScreenStack& st);
 inline double screen_rate(const Stage& s) {
   return s.frames > 0.0 ? s.frames : 60.0;
 }

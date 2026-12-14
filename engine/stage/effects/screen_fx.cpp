@@ -18,8 +18,6 @@
 
 namespace motolii {
 
-using filament::Texture;
-
 namespace {
 
 DawnDrawOptions make_draw_opts(bool blendOver) {
@@ -102,14 +100,6 @@ WGPUTexture screen_clear_wgpu(Stage& s, ScreenStack& st) {
   return st.clearWgpu;
 }
 
-Texture* screen_clear_texture(Stage& s, ScreenStack& st) {
-  if (!st.clear)
-    if (WGPUTexture w = screen_clear_wgpu(s, st))
-      st.clear = stage_import_texture(s, w, Texture::InternalFormat::RGBA8,
-                                      Texture::Usage::SAMPLEABLE);
-  return st.clear;
-}
-
 void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW,
                       WGPUTexture toW, const ScreenNumbers& numbers, uint32_t w,
                       uint32_t h, bool over) {
@@ -176,9 +166,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
     for (size_t k = own; k < read.size(); ++k) {
       const size_t oi = k - own;
       if (fx.others[oi] == "backdrop") {
-        WGPUTexture bw = (fx.linearSpace && st.backdropTex)
-                             ? stage_wgpu_of(s, st.backdropTex)
-                             : nullptr;
+        WGPUTexture bw = fx.linearSpace ? st.backdropWgpu : nullptr;
         if (!bw) bw = st.backdropSrgbWgpu;
         if (!bw) bw = s.behindWgpu;
         if (bw) {
@@ -190,13 +178,10 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
         read[k] = fx.othersWgpu[oi];
         continue;
       }
-      const bool end = fx.others[oi] == "endImage";
-      Texture* explicitTex =
-          oi < fx.othersNow.size() ? fx.othersNow[oi] : nullptr;
-      WGPUTexture bw = end && !explicitTex ? st.backdropSrgbWgpu : nullptr;
-      WGPUTexture wtex = explicitTex ? stage_wgpu_of(s, explicitTex)
-                         : end       ? (bw ? bw : screen_clear_wgpu(s, st))
-                                     : fromW;
+      WGPUTexture wtex = fromW;
+      if (fx.others[oi] == "endImage")
+        wtex = st.backdropSrgbWgpu ? st.backdropSrgbWgpu
+                                   : screen_clear_wgpu(s, st);
       read[k] = wtex ? wtex : fromW;
     }
   };
@@ -303,7 +288,6 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     stage_destroy_texture(s, st.shot);
     stage_destroy_texture(s, st.depth);
   }
-  stage_destroy_texture(s, st.clear);
   release_wgpu_texture(s.dawn.get(), st.clearWgpu);
   if (st.outSlot) {
     screen_pool_release_layer(s, st.outSlot);
@@ -313,7 +297,7 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     stage_destroy_rt(s, st.betweenTarget[k]);
     stage_destroy_texture(s, st.between[k]);
   }
-  st.backdropSrgbWgpu = nullptr, st.seen = nullptr;
+  st.backdropWgpu = nullptr, st.backdropSrgbWgpu = nullptr, st.seen = nullptr;
   st.files.clear();
 }
 

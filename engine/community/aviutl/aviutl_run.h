@@ -11,11 +11,6 @@
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
-namespace filament {
-class RenderTarget;
-class Texture;
-}  // namespace filament
-
 namespace motolii {
 
 // Opens a script file once: creates its Lua state, the obj table, the first
@@ -36,8 +31,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
 // into it, otherwise the object placed according to the final obj fields. If
 // the script fails, `from` is copied to `to` unchanged and the reason is
 // printed to stderr once.
-void aviutl_draw_step(Stage& s, AviutlRun& r, filament::Texture* from,
-                      filament::RenderTarget* to, const ScreenNumbers& numbers,
+void aviutl_draw_step(Stage& s, AviutlRun& r, WGPUTexture from,
+                      WGPUTexture to, const ScreenNumbers& numbers,
                       uint32_t w, uint32_t h);
 
 }  // namespace motolii

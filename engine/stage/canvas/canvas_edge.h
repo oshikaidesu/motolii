@@ -30,8 +30,8 @@ void edge_ask(Stage& s, Canvas2D* d, int reach);
 void edge_prepare(Stage& s);
 // Computes a live GPU Jump-Flood SDF from any RGBA texture `src` (w x h) and
 // returns the RGBA16F distance texture (r = signed distance in pixels).
-filament::Texture* edge_compute(Stage& s, filament::Texture* src, uint32_t w,
-                                uint32_t h, int reach = 64);
+WGPUTexture edge_compute_wgpu(Stage& s, WGPUTexture src, uint32_t w,
+                              uint32_t h, int reach = 64);
 
 }  // namespace motolii
 

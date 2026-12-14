@@ -106,9 +106,9 @@ class WorkerPlugin final : public FxPlugin {
       audioIn.valid = true;
       audioPtr = &audioIn;
     }
-    worker_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+    worker_fx_draw_step(ctx.stage, *run_, ctx.inputWgpu, ctx.outputWgpu,
                         ctx.numbers, ctx.width, ctx.height,
-                        run_->desc.needs_depth ? ctx.inputDepth : nullptr,
+                        run_->desc.needs_depth ? ctx.depthWgpu : nullptr,
                         meshPtr, audioPtr, ctx.inputShared, ctx.outputShared);
   }
 

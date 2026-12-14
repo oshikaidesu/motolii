@@ -86,10 +86,10 @@ std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s,
   return r;
 }
 
-void vision_fx_draw_step(Stage& s, VisionFxRun& r, filament::Texture* from,
-                         filament::RenderTarget* to,
-                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
-                         SharedImage* inputShared, SharedImage* outputShared) {
+void vision_fx_draw_step(Stage& s, VisionFxRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h, SharedImage* inputShared,
+                         SharedImage* outputShared) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   if (r.seen != files_changed()) {
     r.seen = files_changed();
@@ -101,10 +101,8 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, filament::Texture* from,
     }
   }
   if (!s.dawn || !w || !h) return;
-  WGPUTexture fromWgpu = inputShared ? inputShared->begin_dawn(true) : nullptr;
-  if (!fromWgpu) fromWgpu = stage_wgpu_of(s, from);
-  WGPUTexture toWgpu = outputShared ? outputShared->begin_dawn(false) : nullptr;
-  if (!toWgpu) toWgpu = stage_wgpu_of(s, to);
+  WGPUTexture fromWgpu = inputShared ? inputShared->begin_dawn(true) : from;
+  WGPUTexture toWgpu = outputShared ? outputShared->begin_dawn(false) : to;
   if (!fromWgpu || !toWgpu) return;
   auto blit = [&](WGPUTexture src) {
     if (DawnPass* copy = screen_shared_copy(s)) {

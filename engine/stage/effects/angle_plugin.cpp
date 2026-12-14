@@ -265,8 +265,8 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
       SharedImage* img = primary_in;
       if (inp.name != "inputImage" && inp.name != "startImage" &&
           ctx.textures) {
-        if (auto* ftex = ctx.textures(nkey, inp.name))
-          if (SharedImage* found = screen_pool_find_shared(s, ftex)) img = found;
+        if (WGPUTexture wtex = ctx.textures(nkey, inp.name))
+          if (SharedImage* found = screen_pool_find_shared(s, wtex)) img = found;
       }
       if (img) base_bindings.push_back({inp.name, img, nullptr, nullptr});
     }

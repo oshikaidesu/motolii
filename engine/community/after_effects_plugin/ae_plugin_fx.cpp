@@ -74,27 +74,24 @@ void push_tag(std::vector<uint8_t>& buf, ParamTag tag) {
   push_le<uint8_t>(buf, static_cast<uint8_t>(tag));
 }
 
-bool use_float_pipeline(const Stage& s, const AePluginRun& r,
-                        filament::Texture* from) {
+bool use_float_pipeline(const AePluginRun& r, WGPUTexture from) {
   if (!r.info.d32) return false;
   if (const char* env = std::getenv("MOTOLII_AE_DEPTH"); env && *env) {
     if (std::strcmp(env, "8") == 0) return false;
     if (std::strcmp(env, "32") == 0) return true;
   }
-  WGPUTexture fromW = stage_wgpu_of(s, from);
-  if (!fromW) return false;
-  const WGPUTextureFormat fmt = wgpuTextureGetFormat(fromW);
+  if (!from) return false;
+  const WGPUTextureFormat fmt = wgpuTextureGetFormat(from);
   return fmt == WGPUTextureFormat_RGBA16Float ||
          fmt == WGPUTextureFormat_RGBA32Float;
 }
 
-bool read_texture_straight(Stage& s, AePluginRun& r, filament::Texture* src,
+bool read_texture_straight(Stage& s, AePluginRun& r, WGPUTexture src,
                            uint32_t w, uint32_t h, bool f32,
                            std::vector<uint8_t>& out) {
   if (!src || !s.dawn || !w || !h) return false;
-  WGPUTexture srcW = stage_wgpu_of(s, src);
   DawnPass* copy = screen_shared_copy(s);
-  if (!srcW || !copy) return false;
+  if (!copy) return false;
   if (!r.read_wgpu || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
     s.dawn->release_texture(r.read_wgpu);
     r.read_wgpu = s.dawn->create_texture(
@@ -105,7 +102,7 @@ bool read_texture_straight(Stage& s, AePluginRun& r, filament::Texture* src,
     if (!r.read_wgpu) return false;
     r.read_w = w, r.read_h = h, r.read_f32 = f32;
   }
-  copy->draw(*s.dawn, &srcW, 1, r.read_wgpu);
+  copy->draw(*s.dawn, &src, 1, r.read_wgpu);
   const size_t bpp = f32 ? 16u : 4u;
   out.assign((size_t)w * h * bpp, 0);
   const bool ok =
@@ -286,7 +283,7 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
       for (int i = 0; i < 4; ++i) push_le<uint8_t>(out, c[i]);
       ++sent;
     } else if (p.kind == "layer") {
-      filament::Texture* other = textures ? textures(r.file, p.name) : nullptr;
+      WGPUTexture other = textures ? textures(r.file, p.name) : nullptr;
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Layer);
       std::vector<uint8_t> lp;
@@ -304,11 +301,10 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
   return sent;
 }
 
-void upload_and_draw(Stage& s, AePluginRun& r, filament::RenderTarget* to,
+void upload_and_draw(Stage& s, AePluginRun& r, WGPUTexture to,
                      uint32_t w, uint32_t h, uint32_t ow, uint32_t oh,
                      bool f32, std::vector<uint8_t>& out_pixels) {
-  WGPUTexture toW = stage_wgpu_of(s, to);
-  if (!s.dawn || !toW) return;
+  if (!s.dawn || !to) return;
   if (f32)
     premultiply_rgba32f(out_pixels.data(), out_pixels.size());
   else
@@ -355,13 +351,13 @@ void upload_and_draw(Stage& s, AePluginRun& r, filament::RenderTarget* to,
       if (s.fsr_mid_wgpu) {
         s.place_fsr[0]->draw(*s.dawn, &r.out_wgpu, 1, s.fsr_mid_wgpu);
         const float u[4] = {0.2f, 0.0f, 0.0f, 0.0f};
-        s.place_fsr[1]->draw(*s.dawn, &s.fsr_mid_wgpu, 1, toW, u, sizeof u);
+        s.place_fsr[1]->draw(*s.dawn, &s.fsr_mid_wgpu, 1, to, u, sizeof u);
         return;
       }
     }
   }
   if (DawnPass* copy = screen_shared_copy(s))
-    copy->draw(*s.dawn, &r.out_wgpu, 1, toW);
+    copy->draw(*s.dawn, &r.out_wgpu, 1, to);
 }
 
 }  // namespace
@@ -386,16 +382,13 @@ std::shared_ptr<AePluginRun> ae_plugin_open(Stage& s,
   return r;
 }
 
-void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
-                         filament::RenderTarget* to,
-                         const ScreenNumbers& numbers,
+void ae_plugin_draw_step(Stage& s, AePluginRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
                          const ScreenTextures& textures, uint32_t w,
                          uint32_t h) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   maybe_hot_reload(r);
-  const auto passthrough = [&]() {
-    screen_place_wgpu(s, stage_wgpu_of(s, from), stage_wgpu_of(s, to), h);
-  };
+  const auto passthrough = [&]() { screen_place_wgpu(s, from, to, h); };
   if (!r.info.ok || !from || !w || !h) return passthrough();
 
   const bool half = should_use_half_preview(s, r, w, h);
@@ -422,7 +415,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, filament::Texture* from,
   if (!ensure_worker(r)) return fail(r.trouble);
 
   const auto t_start = std::chrono::steady_clock::now();
-  const bool f32 = use_float_pipeline(s, r, from);
+  const bool f32 = use_float_pipeline(r, from);
   std::vector<uint8_t> param_bytes;
   const uint32_t sent_params =
       serialize_params(s, r, numbers, textures, w, h, rw, rh, f32, param_bytes);

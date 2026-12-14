@@ -78,8 +78,16 @@ class AviutlPlugin final : public FxPlugin {
                                 double u) {
                 return ctx.numbers(f == path_ ? (id_ + ":" + f) : f, n, u);
               });
-    aviutl_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+    WGPUTexture fromW =
+        ctx.inputShared ? ctx.inputShared->begin_dawn(true) : ctx.inputWgpu;
+    WGPUTexture toW =
+        ctx.outputShared ? ctx.outputShared->begin_dawn(false) : ctx.outputWgpu;
+    aviutl_draw_step(ctx.stage, *run_, fromW, toW,
                      scoped, ctx.width, ctx.height);
+    if (ctx.outputShared && toW) {
+      ctx.outputShared->set_origin(SharedImageOrigin::TopLeft);
+      ctx.outputShared->set_cleared(true);
+    }
     run_->words = nullptr;
   }
 
