@@ -9,16 +9,14 @@
 #include <sqlite3.h>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <map>
 #include <mutex>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -104,46 +102,62 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
   return (doc_place(d, target_id, now) * math::double4{0, 0, 0, 1}).xyz;
 }
 
+constexpr double kCameraBaseTanHalf = 12.0 / 45.0;
+
+math::mat4 rot_deg(double deg, math::double3 axis) {
+  return math::mat4::rotation(deg * (double)TAU / 360.0, axis);
+}
+
+std::string env_word_on(Doc& d, int envLayer, const char* name) {
+  const std::string w = doc_word(d, envLayer, name);
+  return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+}
+
+double env_number_on(Doc& d, int envLayer, const char* name, double now,
+                     double def) {
+  return envLayer > 0
+             ? doc_number(d, envLayer, name, now, doc_number(d, 0, name, now, def))
+             : doc_number(d, 0, name, now, def);
+}
+
 DocKeys resolved_target_keys(Doc& d, int camera) {
   DocKeys k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return k;
   const bool shifted = d.held.bar_from_start.count(camera) != 0 &&
                        std::fabs(d.held.bar_shift) > 1e-12;
   const auto mvIt = d.held.key_moves.find(camera);
-  bool hasMoves = false;
-  if (mvIt != d.held.key_moves.end()) {
-    for (const auto& m : mvIt->second) {
-      if (m.property.empty() || m.property == "target") {
-        hasMoves = true;
-        break;
-      }
-    }
-  }
+  const bool hasMoves =
+      mvIt != d.held.key_moves.end() &&
+      std::any_of(mvIt->second.begin(), mvIt->second.end(), [](const auto& m) {
+        return m.property.empty() || m.property == "target";
+      });
   if (!shifted && !hasMoves) return k;
-  if (shifted) {
+  if (shifted)
     for (double& t : k.at) t = std::max(0.0, t + d.held.bar_shift);
-  }
   if (hasMoves) {
     for (const auto& m : mvIt->second) {
       if (!m.property.empty() && m.property != "target") continue;
-      for (double& t : k.at) {
+      for (double& t : k.at)
         if (std::fabs(t - m.from) <= 1e-4) {
           t = std::max(0.0, m.to);
           break;
         }
-      }
     }
   }
   std::vector<size_t> idx(k.at.size());
-  for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+  std::iota(idx.begin(), idx.end(), 0);
   std::stable_sort(idx.begin(), idx.end(),
                    [&](size_t a, size_t b) { return k.at[a] < k.at[b]; });
   DocKeys sorted;
-  sorted.at.reserve(idx.size()); sorted.value.reserve(idx.size());
-  sorted.interp.reserve(idx.size()); sorted.own.reserve(idx.size());
+  sorted.at.reserve(idx.size());
+  sorted.value.reserve(idx.size());
+  sorted.interp.reserve(idx.size());
+  sorted.own.reserve(idx.size());
   for (size_t i : idx) {
-    sorted.at.push_back(k.at[i]); sorted.value.push_back(k.value[i]);
-    sorted.interp.push_back(k.interp[i]); sorted.own.push_back(k.own[i]);
+    sorted.at.push_back(k.at[i]);
+    sorted.value.push_back(k.value[i]);
+    sorted.interp.push_back(k.interp[i]);
+    sorted.own.push_back(k.own[i]);
   }
   return sorted;
 }
@@ -156,29 +170,23 @@ struct TargetSegmentEval {
 
 TargetSegmentEval eval_target_segment(Doc& d, int camera, double now) {
   TargetSegmentEval seg;
+  const auto single = [&](double v) {
+    seg.a_id = seg.b_id = (int)std::llround(v);
+    return seg;
+  };
   if (const auto* tr = d.held.tried_for(camera)) {
-    if (const auto tried = tr->find("target"); tried != tr->end()) {
-      seg.a_id = seg.b_id = (int)std::llround(tried->second);
-      return seg;
-    }
+    if (const auto tried = tr->find("target"); tried != tr->end())
+      return single(tried->second);
   }
   const DocKeys k = resolved_target_keys(d, camera);
   if (k.at.empty()) return seg;
   const double at = doc_stepped(d, camera, k, now);
-  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front()) {
-    seg.a_id = seg.b_id = (int)std::llround(k.value.front());
-    return seg;
-  }
-  if (at >= k.at.back()) {
-    seg.a_id = seg.b_id = (int)std::llround(k.value.back());
-    return seg;
-  }
+  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
+    return single(k.value.front());
+  if (at >= k.at.back()) return single(k.value.back());
   const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
-  if (upper == k.at.begin() || upper == k.at.end()) {
-    seg.a_id = seg.b_id = (int)std::llround(
-        upper == k.at.begin() ? k.value.front() : k.value.back());
-    return seg;
-  }
+  if (upper == k.at.begin() || upper == k.at.end())
+    return single(upper == k.at.begin() ? k.value.front() : k.value.back());
   const size_t i = (size_t)(upper - k.at.begin()) - 1;
   seg.a_id = (int)std::llround(k.value[i]);
   seg.b_id = (int)std::llround(k.value[i + 1]);
@@ -203,7 +211,7 @@ math::double3 camera_own_world_pos(Doc& d, int camera, double now) {
           .xyz;
   for (int g : doc_each_groups_for(d, camera)) {
     if (!doc_layer_active_at(d, g, now)) continue;
-    EvalCtx gctx{now, 0, 1};
+    const EvalCtx gctx{now, 0, 1};
     p += math::double3{doc_number(d, g, "x", gctx, 0.0),
                        doc_number(d, g, "y", gctx, 0.0),
                        doc_number(d, g, "z", gctx, 0.0)};
@@ -211,13 +219,9 @@ math::double3 camera_own_world_pos(Doc& d, int camera, double now) {
   return p;
 }
 
-constexpr double kCameraBaseTanHalf = 12.0 / 45.0;
-
 bool camera_has_numeric(Doc& d, int camera, const char* name) {
-  if (d.held.layer == camera && d.held.tried.count(name)) return true;
-  for (const auto& peer : d.held.peers) {
-    if (peer.layer == camera && peer.tried.count(name)) return true;
-  }
+  if (const auto* tr = d.held.tried_for(camera); tr && tr->count(name))
+    return true;
   const core::Property* p = doc_core_prop(d, camera, std::string_view(name));
   return p && p->hasNumeric;
 }
@@ -272,26 +276,19 @@ math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
     e1 = normalize(fallback - e0 * dot(fallback, e0));
   }
   const math::double3 e2 = cross(e0, e1);
-  parentRot[0] = math::double4{e0, 0.0};
-  parentRot[1] = math::double4{e1, 0.0};
-  parentRot[2] = math::double4{e2, 0.0};
+  parentRot[0] = {e0, 0.0};
+  parentRot[1] = {e1, 0.0};
+  parentRot[2] = {e2, 0.0};
   const auto eachGroups = doc_each_groups_for(d, camera);
   if (!eachGroups.empty()) {
     math::mat4 eachRot;
     for (int g : eachGroups) {
       if (!doc_layer_active_at(d, g, now)) continue;
-      EvalCtx gctx{now, 0, 1};
-      eachRot =
-          eachRot *
-          math::mat4::rotation(
-              doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
-              math::double3{0, 0, 1}) *
-          math::mat4::rotation(
-              doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
-              math::double3{0, 1, 0}) *
-          math::mat4::rotation(
-              doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
-              math::double3{1, 0, 0});
+      const EvalCtx gctx{now, 0, 1};
+      eachRot = eachRot *
+                rot_deg(doc_number(d, g, "rotate", gctx, 0), {0, 0, 1}) *
+                rot_deg(doc_number(d, g, "rotate_y", gctx, 0), {0, 1, 0}) *
+                rot_deg(doc_number(d, g, "rotate_x", gctx, 0), {1, 0, 0});
     }
     parentRot = parentRot * eachRot;
   }
@@ -301,23 +298,21 @@ math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now) {
 math::double3 doc_camera_target_anchor(Doc& d, int camera, double now) {
   const TargetSegmentEval seg = eval_target_segment(d, camera, now);
   const math::double3 pa = target_layer_center(d, camera, seg.a_id, now);
-  if (!seg.transitioning || seg.a_id == seg.b_id) return pa;
   // Free (0) endpoints are interpolated in world space by doc_view_camera_of.
-  if (seg.a_id == 0 || seg.b_id == 0) return pa;
+  if (!seg.transitioning || seg.a_id == seg.b_id || seg.a_id == 0 ||
+      seg.b_id == 0)
+    return pa;
   const math::double3 pb = target_layer_center(d, camera, seg.b_id, now);
   return pa + (pb - pa) * seg.eased;
 }
 
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   const auto turned = [&](const char* name, math::double3 about) {
-    return camera ? math::mat4::rotation(doc_number(d, camera, name, now, 0) *
-                                             (double)TAU / 360.0,
-                                         about)
+    return camera ? rot_deg(doc_number(d, camera, name, now, 0), about)
                   : math::mat4{};
   };
   DocViewCamera e;
-  const math::mat4 parentRot = doc_camera_parent_rot(d, camera, now);
-  e.round = parentRot * turned("rotate_y", {0, 1, 0}) *
+  e.round = doc_camera_parent_rot(d, camera, now) * turned("rotate_y", {0, 1, 0}) *
             turned("rotate_x", {1, 0, 0}) * turned("rotate", {0, 0, 1});
   if (camera) {
     const TargetSegmentEval seg = eval_target_segment(d, camera, now);
@@ -332,8 +327,8 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
           camera_own_world_pos(d, camera, seg.t_b);
       e.look = worldA + (worldB - worldA) * seg.eased;
     } else {
-      const math::double3 own = camera_own_world_pos(d, camera, now);
-      e.look = doc_camera_target_anchor(d, camera, now) + own;
+      e.look = doc_camera_target_anchor(d, camera, now) +
+               camera_own_world_pos(d, camera, now);
     }
     e.far = std::max(0.05, doc_number(d, camera, "distance", now, 1.0));
   } else {
@@ -347,16 +342,12 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   if (camera_uses_perspective(d, camera)) {
     const double size = e.far;
     const double scale = perspective_tan_scale(rawPersp);
-    if (scale <= 0.0) {
-      e.fov = 2.0 * std::atan(kCameraBaseTanHalf);
-      e.far = size;
-      e.ortho = true;
-    } else {
-      e.fov = 2.0 * std::atan(std::max(1e-4, kCameraBaseTanHalf * scale));
-      // Hold Boxcam frame height constant across 0..100% perspective (dolly-zoom).
-      e.far = size / scale;
-      e.ortho = false;
-    }
+    e.ortho = scale <= 0.0;
+    e.fov = 2.0 * std::atan(
+                      e.ortho ? kCameraBaseTanHalf
+                              : std::max(1e-4, kCameraBaseTanHalf * scale));
+    // Hold Boxcam frame height constant across 0..100% perspective (dolly-zoom).
+    e.far = e.ortho ? size : size / scale;
   } else {
     const double focal = doc_number(d, camera, "focal_length", now, 45.0);
     e.fov = 2.0 * std::atan(12.0 / std::max(focal, 1.0));
@@ -387,21 +378,19 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
     } else {
       f.ortho = doc_word(d, camera, "projection") == "orthographic";
       const double ratio = std::tan(0.5 * f.fov) / kCameraBaseTanHalf;
-      f.perspective = f.ortho ? 0.0
-                              : std::clamp(ratio <= 1.0
-                                               ? ratio * 50.0
-                                               : std::sqrt(ratio) * 50.0,
-                                           0.0, 100.0);
+      f.perspective =
+          f.ortho ? 0.0
+                  : std::clamp((ratio <= 1.0 ? ratio : std::sqrt(ratio)) * 50.0,
+                               0.0, 100.0);
     }
     f.orthoMix = f.ortho ? 1.0 : 0.0;
-    f.shift = math::double2{doc_number(d, camera, "shift_x", now, 0.0),
-                            doc_number(d, camera, "shift_y", now, 0.0)};
+    f.shift = {doc_number(d, camera, "shift_x", now, 0.0),
+               doc_number(d, camera, "shift_y", now, 0.0)};
     f.focus = doc_number(d, camera, "focus", now, 0.0);
     f.depthBlur = std::clamp(doc_number(d, camera, "depth_blur", now, 0.0), 0.0,
                              100.0);
     if (f.depthBlur > 1e-4) {
-      const double invF = (f.depthBlur / 100.0) * 1.4;
-      f.aperture = 1.0 / std::max(invF, 1e-4);
+      f.aperture = 1.0 / std::max((f.depthBlur / 100.0) * 1.4, 1e-4);
       f.blurLevel = 1.0;
     } else {
       f.aperture = doc_number(d, camera, "aperture", now, 0.0);
@@ -414,11 +403,11 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
 
 DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
   DocCameraFrame cur = doc_camera_frame_world(d, 0, now, w, h);
-  const std::vector<int> lie = doc_laid(d);
   bool anyApplied = false;
-  for (int layer : lie) {
-    if (doc_literal_word(d, layer, "kind") != "camera") continue;
-    if (!doc_layer_active_at(d, layer, now)) continue;
+  for (int layer : doc_laid(d)) {
+    if (doc_literal_word(d, layer, "kind") != "camera" ||
+        !doc_layer_active_at(d, layer, now))
+      continue;
     const double weight =
         std::clamp(doc_number(d, layer, "opacity", now, 1.0), 0.0, 1.0);
     if (weight <= 1e-6) continue;
@@ -430,11 +419,12 @@ DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
       anyApplied = true;
       continue;
     }
+    const auto mix = [weight](auto a, auto b) { return a + (b - a) * weight; };
     const double invFA =
-        cur.aperture > 0.0 ? (1.0 / std::max(cur.aperture, 0.5)) : 0.0;
+        cur.aperture > 0.0 ? 1.0 / std::max(cur.aperture, 0.5) : 0.0;
     const double invFB =
-        next.aperture > 0.0 ? (1.0 / std::max(next.aperture, 0.5)) : 0.0;
-    const double invFMix = invFA + (invFB - invFA) * weight;
+        next.aperture > 0.0 ? 1.0 / std::max(next.aperture, 0.5) : 0.0;
+    const double invFMix = mix(invFA, invFB);
     const double effFocusA =
         cur.focus > 0.0 ? cur.focus : length(cur.eye - cur.look);
     const double effFocusB =
@@ -443,27 +433,22 @@ DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
     math::quat qa = cur.round.upperLeft().toQuaternion();
     math::quat qb = next.round.upperLeft().toQuaternion();
     if (dot(qa, qb) < 0.0) qb = -qb;
-    const math::quat qm = normalize(slerp(qa, qb, weight));
-
-    cur.round = math::mat4(math::mat3(qm));
-    cur.look = cur.look + (next.look - cur.look) * weight;
-    cur.size = std::max(0.05, cur.size + (next.size - cur.size) * weight);
+    cur.round = math::mat4(math::mat3(normalize(slerp(qa, qb, weight))));
+    cur.look = mix(cur.look, next.look);
+    cur.size = std::max(0.05, mix(cur.size, next.size));
     cur.perspective =
-        std::clamp(cur.perspective + (next.perspective - cur.perspective) * weight,
-                   0.0, 100.0);
-    cur.depthBlur =
-        std::clamp(cur.depthBlur + (next.depthBlur - cur.depthBlur) * weight,
-                   0.0, 100.0);
-    cur.far = std::max(0.05, cur.far + (next.far - cur.far) * weight);
-    cur.fov = std::clamp(cur.fov + (next.fov - cur.fov) * weight, 0.01, 3.0);
-    cur.shift = cur.shift + (next.shift - cur.shift) * weight;
-    cur.orthoMix = cur.orthoMix + (next.orthoMix - cur.orthoMix) * weight;
+        std::clamp(mix(cur.perspective, next.perspective), 0.0, 100.0);
+    cur.depthBlur = std::clamp(mix(cur.depthBlur, next.depthBlur), 0.0, 100.0);
+    cur.far = std::max(0.05, mix(cur.far, next.far));
+    cur.fov = std::clamp(mix(cur.fov, next.fov), 0.01, 3.0);
+    cur.shift = mix(cur.shift, next.shift);
+    cur.orthoMix = mix(cur.orthoMix, next.orthoMix);
     cur.ortho = cur.orthoMix >= 0.999;
-    cur.aperture = invFMix > 1e-4 ? (1.0 / invFMix) : 0.0;
+    cur.aperture = invFMix > 1e-4 ? 1.0 / invFMix : 0.0;
     cur.focus = (cur.focus > 0.0 || next.focus > 0.0)
-                    ? (effFocusA + (effFocusB - effFocusA) * weight)
+                    ? mix(effFocusA, effFocusB)
                     : 0.0;
-    cur.blurLevel = cur.blurLevel + (next.blurLevel - cur.blurLevel) * weight;
+    cur.blurLevel = mix(cur.blurLevel, next.blurLevel);
     cur.eye =
         cur.look + (cur.round * math::double4{0, 0, kStageBack * cur.far, 0}).xyz;
     cur.up = (cur.round * math::double4{0, 1, 0, 0}).xyz;
@@ -478,52 +463,39 @@ DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
 
 int doc_active_environment(Doc& d, double now) {
   int envLayer = 0;
-  for (int layer : doc_layers(d)) {
-    if (doc_word(d, layer, "kind") != "environment") continue;
-    if (doc_layer_active_at(d, layer, now)) envLayer = layer;
-  }
+  for (int layer : doc_layers(d))
+    if (doc_word(d, layer, "kind") == "environment" &&
+        doc_layer_active_at(d, layer, now))
+      envLayer = layer;
   return envLayer;
 }
 
 std::string doc_env_word(Doc& d, const char* name, double now) {
-  const int envLayer = doc_active_environment(d, now);
-  const std::string w = doc_word(d, envLayer, name);
-  return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+  return env_word_on(d, doc_active_environment(d, now), name);
 }
 
 double doc_env_number(Doc& d, const char* name, double now, double def) {
-  const int envLayer = doc_active_environment(d, now);
-  if (envLayer > 0) {
-    return doc_number(d, envLayer, name, now, doc_number(d, 0, name, now, def));
-  }
-  return doc_number(d, 0, name, now, def);
+  return env_number_on(d, doc_active_environment(d, now), name, now, def);
 }
 
 void doc_look(Doc& d) {
   Stage& s = *d.stage;
   const int envLayer = doc_active_environment(d, s.now);
   const auto envWord = [&](const char* name) {
-    const std::string w = doc_word(d, envLayer, name);
-    return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+    return env_word_on(d, envLayer, name);
   };
   const auto envNumber = [&](const char* name, double def) {
-    if (envLayer > 0) {
-      return doc_number(d, envLayer, name, s.now,
-                        doc_number(d, 0, name, s.now, def));
-    }
-    return doc_number(d, 0, name, s.now, def);
+    return env_number_on(d, envLayer, name, s.now, def);
   };
   std::vector<std::string> told;
   if (!d.look.jsonHoldersValid) {
-    d.look.jsonHolders.clear();
-    d.look.jsonHolders.push_back(0);
+    d.look.jsonHolders = {0};
     doc_core_refresh(d);
     for (const auto& [lid, _] : d.core.layers()) {
-      if (lid <= 0) continue;
-      const core::Layer* l = doc_core_committed_layer(d, lid);
+      const core::Layer* l = lid > 0 ? doc_core_committed_layer(d, lid) : nullptr;
       if (!l) continue;
-      const auto fxIt = l->properties.find("fx");
-      if (fxIt != l->properties.end() && fxIt->second.hasWord &&
+      if (const auto fxIt = l->properties.find("fx");
+          fxIt != l->properties.end() && fxIt->second.hasWord &&
           fxIt->second.word.find(".json") != std::string::npos)
         d.look.jsonHolders.push_back(lid);
     }
@@ -531,30 +503,26 @@ void doc_look(Doc& d) {
     d.look.jsonHoldersValid = true;
   }
   for (const int h : d.look.jsonHolders) {
-    if (h > 0) {
-      if (doc_word(d, h, "kind") != "environment") continue;
-      if (!doc_layer_active_at(d, h, s.now)) continue;
-    }
-    for (const std::string& file : h == 0
-                                       ? script_files(doc_word(d, 0, "script"))
-                                       : doc_fx_list(d, h, true))
+    if (h > 0 && (doc_word(d, h, "kind") != "environment" ||
+                  !doc_layer_active_at(d, h, s.now)))
+      continue;
+    for (const std::string& file :
+         h == 0 ? script_files(doc_word(d, 0, "script"))
+                : doc_fx_list(d, h, true))
       if (DocScript* sc = doc_script_of(d, file); sc && sc->viewer)
         told.push_back(viewer_said(file, sc->parameters, [&](size_t k) {
           return doc_number(d, h, sc->names[k].c_str(), s.now,
                             sc->parameters[k].usual);
         }));
   }
-  const bool theirs =
-      std::any_of(told.begin(), told.end(), [](const std::string& t) {
-        return t.find("\"colorGrading\"") != std::string::npos;
-      });
+  const bool theirs = std::any_of(told.begin(), told.end(), [](const std::string& t) {
+    return t.find("\"colorGrading\"") != std::string::npos;
+  });
   std::string tmWord = envWord("tone_mapping");
   if (tmWord.empty()) tmWord = "pbr_neutral";
-  std::string key = "tm:" + tmWord;
-  if (theirs) {
-    key = "json:";
+  std::string key = theirs ? "json:" : "tm:" + tmWord;
+  if (theirs)
     for (const std::string& t : told) key += t;
-  }
   if (d.look.graded != key) {
     d.look.stageIsPbrNeutral = stage_apply_color_grading(s, tmWord, told);
     d.look.graded = key;
@@ -570,21 +538,18 @@ void doc_look(Doc& d) {
   const auto resolveFile = [&](const std::string& raw) -> std::string {
     if (raw.empty()) return "";
     std::filesystem::path p(raw);
-    if (p.is_relative() && d.file) {
+    if (p.is_relative() && d.file)
       if (const char* db = sqlite3_db_filename(d.file, "main"); db && *db)
         p = std::filesystem::path(db).parent_path() / p;
-    }
     return p.generic_string();
   };
   const std::string hdrFile = resolveFile(envWord("hdr_file"));
   std::string which = envWord("room");
   if (which.empty()) which = "lightroom";
-
-  std::string roomKey = which;
-  if (!hdrFile.empty()) {
-    roomKey = "hdr:" + hdrFile + "@" +
-              std::to_string(cached_file_mtime(hdrFile));
-  }
+  const std::string roomKey =
+      hdrFile.empty() ? which
+                      : "hdr:" + hdrFile + "@" +
+                            std::to_string(cached_file_mtime(hdrFile));
   if (roomKey != d.look.roomIs) {
     auto& made = d.look.rooms;
     if (!d.look.roomIs.empty() || made.empty())
@@ -594,8 +559,7 @@ void doc_look(Doc& d) {
       auto it = d.look.hdrRooms.find(roomKey);
       if (it == d.look.hdrRooms.end()) {
         HdrRoom hr;
-        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr,
-                     HdrRoomOptions{})) {
+        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr, HdrRoomOptions{})) {
           it = d.look.hdrRooms.emplace(roomKey, hr).first;
           made[roomKey] = hr.light;
           d.look.skies[roomKey] = hr.sky;
@@ -603,42 +567,36 @@ void doc_look(Doc& d) {
       }
       if (it != d.look.hdrRooms.end() && it->second.light)
         stage_scene_set_ibl(s.scene, it->second.light);
-    } else {
-      const auto found = made.find(roomKey);
-      if (found != made.end())
-        stage_scene_set_ibl(s.scene, found->second);
-      else if (room(s, ("out/" + which + "/" + which + "_ibl.ktx").c_str(),
-                    d.look.roomLight))
-        made[roomKey] = stage_scene_get_ibl(s.scene);
+    } else if (const auto found = made.find(roomKey); found != made.end()) {
+      stage_scene_set_ibl(s.scene, found->second);
+    } else if (room(s, ("out/" + which + "/" + which + "_ibl.ktx").c_str(),
+                    d.look.roomLight)) {
+      made[roomKey] = stage_scene_get_ibl(s.scene);
     }
     d.look.roomIs = roomKey;
   }
-  if (stage_scene_get_ibl(s.scene)) {
+  if (stage_scene_get_ibl(s.scene))
     stage_set_indirect_light_params(
         s, d.look.roomLight * 0.48f * (float)envNumber("environment", 1.0),
         (float)(envNumber("environment_rotate", 0.0) * (double)TAU / 360.0));
-  }
-  d.effects.screen.sounds = [&d](const std::string& file,
-                                 const std::string& name, bool fft, int wide) {
+  d.effects.screen.sounds = [&d](const std::string& file, const std::string& name,
+                                 bool fft, int wide) {
     return doc_sound_now(d, 0, file, name, fft, wide);
   };
-  d.effects.screen.words = [&d](const std::string& file,
-                                const std::string& name,
+  d.effects.screen.words = [&d](const std::string& file, const std::string& name,
                                 const std::string& def) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const std::string key =
         doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
     std::string stored;
-    if (doc_word_stored(d, 0, key.c_str(), stored)) return stored;
-    return def;
+    return doc_word_stored(d, 0, key.c_str(), stored) ? stored : def;
   };
   stage_effects(
       s, d.effects.screen, doc_word(d, 0, "script"),
       [&d](const std::string& file, const std::string& name, double usual) {
         // Runs mid-draw without d.lock held.
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-        static const char* const mice[] = {"pointer", "center", "mouse",
-                                           "point"};
+        static const char* const mice[] = {"pointer", "center", "mouse", "point"};
         if (const int t = (int)doc_number(d, 0, "follow", 0, 0);
             t > 0 && name.size() > 2 && name[name.size() - 2] == '_')
           for (const char* mouse : mice)
@@ -660,101 +618,91 @@ void doc_look(Doc& d) {
         const std::string paramKey =
             doc_screen_parameter(srcPath, name, fx_entry_id(file));
         if (const std::string chosen = doc_word(d, 0, paramKey.c_str());
-            !chosen.empty()) {
-          if (const DocScript* sc = doc_script_of(d, srcPath)) {
+            !chosen.empty())
+          if (const DocScript* sc = doc_script_of(d, srcPath))
             for (const ScriptParameter& sp : sc->parameters) {
               if (sp.name != name || sp.kind != "select" || sp.words.empty())
                 continue;
               std::istringstream ws(sp.words);
               std::string tok;
-              int idx = 0;
-              while (ws >> tok) {
+              for (int idx = 0; ws >> tok; ++idx)
                 if (tok == chosen) return (double)idx;
-                ++idx;
-              }
               break;
             }
-          }
-        }
         return doc_number(d, 0, paramKey.c_str(), d.stage->now, usual);
       },
       [&d](const std::string& file, const std::string& name) -> Texture* {
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-        const int ref = (int)std::lround(doc_number(
-            d, 0,
-            doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
-                .c_str(),
-            d.stage->now, 0));
-        return doc_layer_picture_texture(d, ref);
+        const std::string key =
+            doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
+        return doc_layer_picture_texture(
+            d, (int)std::lround(doc_number(d, 0, key.c_str(), d.stage->now, 0)));
       });
   const std::string behindMode = envWord("behind");
-  const bool behindHdr = behindMode == "hdr";
-  const bool behindImage = behindMode == "image";
-  const std::string behind = envWord("background");
-  const std::string bgGrad = envWord("background_gradient");
-  const std::string bgBlend = envWord("gradient_blend");
+  const bool behindHdr = behindMode == "hdr", behindImage = behindMode == "image";
+  const std::string behind = envWord("background"),
+                    bgGrad = envWord("background_gradient"),
+                    bgBlend = envWord("gradient_blend"),
+                    bgMedia = resolveFile(envWord("background_media"));
   const double bgAngle = envNumber("background_angle", 0.0);
-  const std::string bgMedia = resolveFile(envWord("background_media"));
 
   if (!s.transparentStage && behindHdr) {
-    auto& shown = d.look.skies;
-    Skybox*& sky = shown[d.look.roomIs];
+    Skybox*& sky = d.look.skies[d.look.roomIs];
     if (!sky && hdrFile.empty()) {
-      auto& kept = d.look.skyBytes;
-      kept.push_back(read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
-      if (!kept.back().empty())
-        sky = stage_create_ktx_skybox(s, kept.back().data(),
-                                      (uint32_t)kept.back().size(),
+      d.look.skyBytes.push_back(
+          read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
+      if (const auto& bytes = d.look.skyBytes.back(); !bytes.empty())
+        sky = stage_create_ktx_skybox(s, bytes.data(), (uint32_t)bytes.size(),
                                       d.look.roomLight, true);
     }
     stage_set_scene_skybox(s, sky);
-  } else
+  } else {
     stage_set_scene_skybox(s, nullptr);
-
-  const bool wantBackdrop =
-      !s.transparentStage && !behindHdr &&
-      (behindImage ? !bgMedia.empty() : !behind.empty());
-  const float stageAspect = (float)s.w / (float)std::max(1, s.h);
-  std::string backdropKey;
-  if (wantBackdrop) {
-    if (behindImage) {
-      backdropKey =
-          "img:" + bgMedia + "@" + std::to_string(cached_file_mtime(bgMedia));
-    } else {
-      backdropKey = "col:" + behind + "|" + bgGrad + "|" + bgBlend + "|" +
-                    std::to_string(std::llround(bgAngle * 10.0)) + "|" +
-                    std::to_string(std::llround(stageAspect * 1000.0));
-    }
   }
+
+  const bool wantBackdrop = !s.transparentStage && !behindHdr &&
+                            (behindImage ? !bgMedia.empty() : !behind.empty());
+  const float stageAspect = (float)s.w / (float)std::max(1, s.h);
+  const std::string backdropKey =
+      !wantBackdrop ? std::string{}
+      : behindImage ? "img:" + bgMedia + "@" +
+                          std::to_string(cached_file_mtime(bgMedia))
+                    : "col:" + behind + "|" + bgGrad + "|" + bgBlend + "|" +
+                          std::to_string(std::llround(bgAngle * 10.0)) + "|" +
+                          std::to_string(std::llround(stageAspect * 1000.0));
   constexpr float kRigBackdropHigh =
-      (float)(2.0 * kStageBack * (12.0 / 45.0) * 1.002);
-  auto dropShaderBackdrop = [&]() {
-    if (d.look.backdropMesh) {
-      take_off(s, d.look.backdropMesh);
-      delete d.look.backdropMesh;
-      d.look.backdropMesh = nullptr;
-      d.look.backdropLook = nullptr;
-      d.look.backdropAspect = 0.f;
+      (float)(2.0 * kStageBack * kCameraBaseTanHalf * 1.002);
+  const auto dropFlatBackdrop = [&]() {
+    if (d.look.backdrop)
+      canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+  };
+  const auto dropShaderBackdrop = [&]() {
+    if (!d.look.backdropMesh) return;
+    take_off(s, d.look.backdropMesh);
+    delete d.look.backdropMesh;
+    d.look.backdropMesh = nullptr;
+    d.look.backdropLook = nullptr;
+    d.look.backdropAspect = 0.f;
+  };
+  const auto makeFlatBackdrop = [&](float3 baseColor, const Canvas2DFx& fx) {
+    dropShaderBackdrop();
+    dropFlatBackdrop();
+    if ((d.look.backdrop =
+             flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh, baseColor,
+                  "opaque", float4{0.f}, fx))) {
+      stage_set_backdrop_order(s, d.look.backdrop->sheet);
+      stage_mi_set_depth(d.look.backdrop->look, false, false);
+      d.look.backdropHigh = kRigBackdropHigh;
     }
   };
   if (backdropKey != d.look.backdropIs) {
     if (!wantBackdrop) {
-      if (d.look.backdrop)
-        canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+      dropFlatBackdrop();
       dropShaderBackdrop();
     } else if (behindImage) {
-      dropShaderBackdrop();
-      if (d.look.backdrop)
-        canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
       Canvas2DFx fx{};
       fx.media = bgMedia;
-      if ((d.look.backdrop =
-               flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
-                    float3{0.f}, "opaque", float4{0.f}, fx))) {
-        stage_set_backdrop_order(s, d.look.backdrop->sheet);
-        stage_mi_set_depth(d.look.backdrop->look, false, false);
-        d.look.backdropHigh = kRigBackdropHigh;
-      }
+      makeFlatBackdrop(float3{0.f}, fx);
     } else {
       std::istringstream tokens(behind);
       std::vector<float4> ramp;
@@ -766,16 +714,28 @@ void doc_look(Doc& d) {
                                       : std::string_view(tok).substr(0, mark);
         float rgba[4];
         if (!parse_hex_rgba(hex, rgba)) continue;
-        ramp.push_back(float4{rgba[0], rgba[1], rgba[2], rgba[3]});
+        ramp.push_back({rgba[0], rgba[1], rgba[2], rgba[3]});
         rampAt.push_back(
             mark == std::string::npos
                 ? -1.f
                 : std::clamp(std::strtof(tok.c_str() + mark + 1, nullptr), 0.f,
                              1.f));
       }
+      const bool hasExplicit = std::any_of(
+          rampAt.begin(), rampAt.end(), [](float v) { return v >= 0.f; });
+      for (size_t i = 0; i < rampAt.size(); ++i) {
+        if (ramp.size() == 1)
+          rampAt[i] = 0.f;
+        else if (!hasExplicit || rampAt[i] < 0.f)
+          rampAt[i] = (float)i / (float)(ramp.size() - 1);
+        if (i > 0) rampAt[i] = std::max(rampAt[i], rampAt[i - 1]);
+      }
+      const int blendIdx = bgBlend == "oklab"   ? 1
+                           : bgBlend == "hue"   ? 2
+                           : bgBlend == "steps" ? 3
+                                                : 0;
       if (ramp.size() >= 1 && ramp.size() <= 8) {
-        if (d.look.backdrop)
-          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+        dropFlatBackdrop();
         if (!d.look.backdropMesh ||
             std::fabs(d.look.backdropAspect - stageAspect) > 1e-4f) {
           dropShaderBackdrop();
@@ -802,91 +762,49 @@ void doc_look(Doc& d) {
         }
         if (d.look.backdropLook) {
           float4 stops[8]{};
-          const bool hasExplicit = std::any_of(
-              rampAt.begin(), rampAt.end(), [](float v) { return v >= 0.f; });
-          for (size_t i = 0; i < ramp.size(); ++i) {
-            float pos =
-                ramp.size() == 1
-                    ? 0.f
-                    : (hasExplicit && rampAt[i] >= 0.f
-                           ? rampAt[i]
-                           : (float)i / (float)(ramp.size() - 1));
-            if (i > 0) pos = std::max(pos, stops[i - 1].w);
-            stops[i] = float4{ramp[i].x, ramp[i].y, ramp[i].z, pos};
-          }
-          const float blendMode = bgBlend == "oklab"   ? 1.f
-                                  : bgBlend == "hue"   ? 2.f
-                                  : bgBlend == "steps" ? 3.f
-                                                       : 0.f;
-          const float angleRad = (float)(bgAngle * (TAU / 360.0));
+          for (size_t i = 0; i < ramp.size(); ++i)
+            stops[i] = {ramp[i].x, ramp[i].y, ramp[i].z, rampAt[i]};
           stage_param_float4s(d.look.backdropLook, "stops", stops, 8);
           stage_param_float4(
               d.look.backdropLook, "info",
-              float4{(float)ramp.size(), bgGrad == "radial" ? 1.f : 0.f,
-                     angleRad, stageAspect});
-          stage_param_float(d.look.backdropLook, "blend", blendMode);
+              {(float)ramp.size(), bgGrad == "radial" ? 1.f : 0.f,
+               (float)(bgAngle * (TAU / 360.0)), stageAspect});
+          stage_param_float(d.look.backdropLook, "blend", (float)blendIdx);
         }
       } else if (ramp.size() > 8) {
-        dropShaderBackdrop();
-        if (d.look.backdrop)
-          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
         Canvas2DFx fx{};
-        float3 baseColor = ramp[0].xyz;
+        const float3 baseColor = ramp[0].xyz;
         fx.ramp = std::move(ramp);
-        if (std::any_of(rampAt.begin(), rampAt.end(),
-                        [](float v) { return v >= 0.f; })) {
-          for (size_t i = 0; i < rampAt.size(); ++i) {
-            if (rampAt[i] < 0.f)
-              rampAt[i] = (float)i / (float)(rampAt.size() - 1);
-            if (i > 0) rampAt[i] = std::max(rampAt[i], rampAt[i - 1]);
-          }
-          fx.rampAt = std::move(rampAt);
-        }
+        if (hasExplicit) fx.rampAt = std::move(rampAt);
         fx.radial = bgGrad == "radial";
         fx.rampAngle = (float)bgAngle;
-        fx.rampBlend = bgBlend == "oklab"   ? 1
-                       : bgBlend == "hue"   ? 2
-                       : bgBlend == "steps" ? 3
-                                            : 0;
-        if ((d.look.backdrop =
-                 flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
-                      baseColor, "opaque", float4{0.f}, fx))) {
-          stage_set_backdrop_order(s, d.look.backdrop->sheet);
-          stage_mi_set_depth(d.look.backdrop->look, false, false);
-          d.look.backdropHigh = kRigBackdropHigh;
-        }
+        fx.rampBlend = blendIdx;
+        makeFlatBackdrop(baseColor, fx);
       } else {
-        if (d.look.backdrop)
-          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+        dropFlatBackdrop();
         dropShaderBackdrop();
       }
     }
     d.look.backdropIs = backdropKey;
   }
-  if (Mesh* bm = d.look.backdropMesh ? d.look.backdropMesh
-                                     : (d.look.backdrop ? d.look.backdrop->sheet
-                                                        : nullptr)) {
-    s.backdropMesh = bm;
-    s.backdropHigh = d.look.backdropHigh;
-    s.backdropAspect = stageAspect;
-    stage_fit_backdrop(s, s.camera);
-  } else {
-    s.backdropMesh = nullptr;
-    s.backdropHigh = 0.f;
-    s.backdropAspect = 0.f;
-  }
+  Mesh* bm = d.look.backdropMesh
+                 ? d.look.backdropMesh
+                 : (d.look.backdrop ? d.look.backdrop->sheet : nullptr);
+  s.backdropMesh = bm;
+  s.backdropHigh = bm ? d.look.backdropHigh : 0.f;
+  s.backdropAspect = bm ? stageAspect : 0.f;
+  if (bm) stage_fit_backdrop(s, s.camera);
 }
 
 namespace {
 
 int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
   int camera = 0;
-  for (int layer : lie) {
+  for (int layer : lie)
     if (d.on_stage.shown.count(layer) && d.on_stage.shown[layer].camera &&
         doc_layer_active_at(d, layer, now) &&
         doc_number(d, layer, "opacity", now, 1.0) > 1e-6)
       camera = layer;
-  }
   return camera;
 }
 
@@ -894,28 +812,23 @@ int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
 void lens_at(Doc& d, const DocCameraFrame& frame, math::double3 eye,
              math::double3 look) {
   Stage& s = *d.stage;
-  const double said = frame.aperture;
-  const double focus = frame.focus;
-  d.camera.blurred = !d.working_camera.on && said > 0.0;
-  const double stop = std::max(said, 0.5);
+  d.camera.blurred = !d.working_camera.on && frame.aperture > 0.0;
+  const double stop = std::max(frame.aperture, 0.5);
   stage_view_set_dof_coc_scale(s.view, (float)frame.blurLevel);
   stage_cam_set_exposure(s.film, d.camera.blurred ? (float)stop : 16.f,
                          d.camera.blurred
                              ? (float)(stop * stop / (16.0 * 16.0 * 125.0))
                              : 1.f / 125.f,
                          100.f);
-  stage_cam_set_focus(s.film,
-                      (float)(focus > 0.0 ? focus : length(eye - look)));
+  stage_cam_set_focus(
+      s.film, (float)(frame.focus > 0.0 ? frame.focus : length(eye - look)));
 }
 
 void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
-  const math::mat4 about =
-      math::mat4::rotation(d.working_camera.position[0] * (double)TAU / 360.0,
-                           math::double3{0, 1, 0}) *
-      math::mat4::rotation(d.working_camera.position[1] * (double)TAU / 360.0,
-                           math::double3{1, 0, 0});
+  const math::mat4 about = rot_deg(d.working_camera.position[0], {0, 1, 0}) *
+                           rot_deg(d.working_camera.position[1], {1, 0, 0});
   stage_cam_look_at(
       s.camera,
       focus +
@@ -924,7 +837,8 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
               .xyz,
       focus, (about * math::double4{0, 1, 0, 0}).xyz);
   // Match default 45mm vertical FOV so entering Edit View has no scale jump.
-  const double workingFovDeg = 2.0 * std::atan(12.0 / 45.0) * 360.0 / (double)TAU;
+  const double workingFovDeg =
+      2.0 * std::atan(kCameraBaseTanHalf) * 360.0 / (double)TAU;
   stage_cam_set_perspective(
       s.camera, workingFovDeg, double(s.w) / double(s.h), kStageNear,
       std::max(60.0 * std::max(1.0, d.working_camera.position[2]),
@@ -939,10 +853,9 @@ int doc_active_camera(Doc& d, double now) {
 
 double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
                             bool working_view) {
-  constexpr double baseTanHalf = 12.0 / 45.0;
   if (working_view) return 1.0;
-  const bool ortho = camera > 0 && seen.ortho;
-  return (ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) / baseTanHalf;
+  return (camera > 0 && seen.ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) /
+         kCameraBaseTanHalf;
 }
 
 void evaluate_camera(Evaluation& evaluation) {
@@ -952,22 +865,18 @@ void evaluate_camera(Evaluation& evaluation) {
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
   d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
   if (!isolating) {
-    for (int layer : evaluation.lie) {
+    for (int layer : evaluation.lie)
       if (const auto it = d.on_stage.shown.find(layer);
           it != d.on_stage.shown.end() && it->second.camera &&
-          doc_layer_active_at(d, layer, now)) {
+          doc_layer_active_at(d, layer, now))
         it->second.eval_used = true;
-      }
-    }
   }
   const int camera = isolating ? 0 : camera_layer_now(d, evaluation.lie, now);
   DocUsedSet* cam_used = nullptr;
-  if (camera > 0) {
+  if (camera > 0)
     if (const auto it = d.on_stage.shown.find(camera);
-        it != d.on_stage.shown.end()) {
+        it != d.on_stage.shown.end())
       cam_used = &it->second.used;
-    }
-  }
   DocBuildTrackScope cam_track(d.build_track, camera, nullptr, cam_used);
   const DocCameraFrame frame =
       isolating ? doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h)
@@ -981,7 +890,7 @@ void evaluate_camera(Evaluation& evaluation) {
   const bool pureOrtho = frame.orthoMix >= 0.999;
   if (!pureOrtho && frame.orthoMix > 0.001) {
     constexpr double kNearOrthoFov = 0.02;  // ~1.15 deg telephoto limit
-    fov = fov + (kNearOrthoFov - fov) * frame.orthoMix;
+    fov += (kNearOrthoFov - fov) * frame.orthoMix;
     const double effDist = halfH / std::max(1e-5, std::tan(0.5 * fov));
     far = effDist / kStageBack;
     eye = look + (frame.round * math::double4{0, 0, effDist, 0}).xyz;
@@ -1010,35 +919,27 @@ void evaluate_camera(Evaluation& evaluation) {
   lens_at(d, frame, eye, look);
   god_view(s, d.working_camera.on);
   if (d.working_camera.on) {
-    working_view_shown(evaluation, math::double3{d.working_camera.focus[0],
-                                                 d.working_camera.focus[1],
-                                                 d.working_camera.focus[2]});
+    working_view_shown(evaluation, {d.working_camera.focus[0],
+                                    d.working_camera.focus[1],
+                                    d.working_camera.focus[2]});
   }
   const math::mat4 filmModel = stage_cam_model(s.film);
-  constexpr double baseTanHalf = 12.0 / 45.0;
-  if (d.working_camera.on) {
-    // Anchor the 2D onion overlay coplanar with the Boxcam frame rectangle.
-    const double frameScale = halfH / (kStageBack * baseTanHalf);
-    d.camera.facing = math::mat4{};
-    d.camera.rig =
-        filmModel *
-        math::mat4::translation(math::double3{-2.0 * frame.shift.x * halfH * aspect,
-                                              -2.0 * frame.shift.y * halfH,
-                                              -kStageBack * far}) *
-        math::mat4::scaling(math::double3{frameScale, frameScale, frameScale});
-  } else {
-    const double rigScale =
-        (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / baseTanHalf;
-    const double rigHalfH = kStageBack * baseTanHalf * rigScale;
-    const double rigHalfW = rigHalfH * aspect;
-    d.camera.facing = math::mat4(filmModel.upperLeft());
-    d.camera.rig =
-        filmModel *
-        math::mat4::translation(math::double3{-2.0 * frame.shift.x * rigHalfW,
-                                              -2.0 * frame.shift.y * rigHalfH,
-                                              -kStageBack}) *
-        math::mat4::scaling(math::double3{rigScale, rigScale, rigScale});
-  }
+  // In Edit View, anchor the 2D onion overlay coplanar with the Boxcam frame.
+  const double rigScale =
+      d.working_camera.on
+          ? halfH / (kStageBack * kCameraBaseTanHalf)
+          : (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / kCameraBaseTanHalf;
+  const double rigHalfH =
+      d.working_camera.on ? halfH : kStageBack * kCameraBaseTanHalf * rigScale;
+  const double rigZ = d.working_camera.on ? -kStageBack * far : -kStageBack;
+  d.camera.facing =
+      d.working_camera.on ? math::mat4{} : math::mat4(filmModel.upperLeft());
+  d.camera.rig =
+      filmModel *
+      math::mat4::translation(math::double3{
+          -2.0 * frame.shift.x * rigHalfH * aspect,
+          -2.0 * frame.shift.y * rigHalfH, rigZ}) *
+      math::mat4::scaling(math::double3{rigScale, rigScale, rigScale});
 }
 
 void evaluate_depth_of_field(const Evaluation& evaluation) {
@@ -1050,24 +951,22 @@ void evaluate_depth_of_field(const Evaluation& evaluation) {
         return t.find("\"ambientOcclusion\"") != std::string::npos;
       });
   if (!viewerAoOverride) {
-    bool has3d = false;
-    for (const EvaluatedLayer& item : evaluation.lies) {
-      if (!item.on || !item.shown) continue;
-      if (item.shown->solid || item.shown->shape || item.open ||
-          item.shown->space == 3 || !item.shown->deep.empty()) {
-        has3d = true; break;
-      }
-    }
-    if (!has3d) {
-      for (const auto& [_, fx] : d.effects.layerFx)
-        if (fx.solid) { has3d = true; break; }
-    }
+    const bool has3d =
+        std::any_of(evaluation.lies.begin(), evaluation.lies.end(),
+                    [](const EvaluatedLayer& item) {
+                      return item.on && item.shown &&
+                             (item.shown->solid || item.shown->shape ||
+                              item.open || item.shown->space == 3 ||
+                              !item.shown->deep.empty());
+                    }) ||
+        std::any_of(d.effects.layerFx.begin(), d.effects.layerFx.end(),
+                    [](const auto& kv) { return kv.second.solid != nullptr; });
     stage_view_set_ao_flag(s.view, has3d);
   }
   if (s.viewerDofOverride) return;
-  const std::vector<int>& sorts = evaluation.sorts;
-  const bool hasDepthLayer =
-      std::any_of(sorts.begin(), sorts.end(), [](int v) { return v != 0; });
+  const bool hasDepthLayer = std::any_of(
+      evaluation.sorts.begin(), evaluation.sorts.end(),
+      [](int v) { return v != 0; });
   stage_view_set_dof_enabled(s.view, d.camera.blurred && hasDepthLayer);
 }
 

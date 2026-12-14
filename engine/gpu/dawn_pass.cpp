@@ -61,7 +61,21 @@ WGPUBlendState make_blend_state(DawnBlend mode, bool* enabled) {
 }
 
 WGPUTextureView create_input_view(WGPUTexture tex, bool is_depth,
-                                  bool is_layered) {
+                                  bool is_layered, int plane_mode) {
+  if (plane_mode != 0 &&
+      wgpuTextureGetFormat(tex) == WGPUTextureFormat_R8BG8Biplanar420Unorm) {
+    WGPUTextureViewDescriptor vd{};
+    vd.format = (plane_mode == 1) ? WGPUTextureFormat_R8Unorm
+                                  : WGPUTextureFormat_RG8Unorm;
+    vd.dimension = WGPUTextureViewDimension_2D;
+    vd.baseMipLevel = 0;
+    vd.mipLevelCount = 1;
+    vd.baseArrayLayer = 0;
+    vd.arrayLayerCount = 1;
+    vd.aspect = (plane_mode == 1) ? WGPUTextureAspect_Plane0Only
+                                  : WGPUTextureAspect_Plane1Only;
+    return wgpuTextureCreateView(tex, &vd);
+  }
   if (!is_depth && !is_layered) return wgpuTextureCreateView(tex, nullptr);
   WGPUTextureViewDescriptor vd{};
   vd.format = wgpuTextureGetFormat(tex);
@@ -143,6 +157,8 @@ struct DawnPass::Impl {
   int texture_count = 0;
   uint32_t layered_mask = 0;
   uint32_t depth_mask = 0;
+  uint32_t plane0_mask = 0;
+  uint32_t plane1_mask = 0;
   bool mesh = false;
   DawnBlend default_blend = DawnBlend::Replace;
   std::map<std::pair<WGPUTextureFormat, DawnBlend>, WGPURenderPipeline> pipes;
@@ -257,6 +273,8 @@ std::unique_ptr<DawnPass> DawnPass::create(
   impl->uniform_bytes = (uniform_bytes + 15u) & ~15u;
   impl->layered_mask = opts.layered_mask;
   impl->depth_mask = opts.depth_mask;
+  impl->plane0_mask = opts.plane0_mask;
+  impl->plane1_mask = opts.plane1_mask;
   impl->mesh = opts.mesh;
   impl->default_blend = opts.default_blend;
 
@@ -423,8 +441,12 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
       for (int i = 0; i < n_tex; ++i) {
         const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
         const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
+        const int plane_mode =
+            (impl_->plane0_mask & (1u << i))
+                ? 1
+                : ((impl_->plane1_mask & (1u << i)) ? 2 : 0);
         WGPUTextureView view =
-            create_input_view(inputs[i], is_depth, is_layered);
+            create_input_view(inputs[i], is_depth, is_layered, plane_mode);
         victim->textures[(size_t)i] = inputs[i];
         victim->views[(size_t)i] = view;
         victim->count = i + 1;
@@ -459,9 +481,14 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
     std::vector<WGPUBindGroupEntry> bg_entries;
     bg_entries.reserve((size_t)n_tex * 2 + 1);
     for (int i = 0; i < n_tex; ++i) {
-      const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
-      const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
-      WGPUTextureView view = create_input_view(inputs[i], is_depth, is_layered);
+      const bool is_depth = i < 32 && ((impl_->depth_mask >> i) & 1u) != 0;
+      const bool is_layered = i < 32 && ((impl_->layered_mask >> i) & 1u) != 0;
+      const int plane_mode =
+          (i < 32 && (impl_->plane0_mask & (1u << i)))
+              ? 1
+              : ((i < 32 && (impl_->plane1_mask & (1u << i))) ? 2 : 0);
+      WGPUTextureView view =
+          create_input_view(inputs[i], is_depth, is_layered, plane_mode);
       transient_views.push_back(view);
 
       WGPUBindGroupEntry te{};

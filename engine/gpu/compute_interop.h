@@ -10,6 +10,7 @@
 // beginFrame and the render that uses its result executes in order on the GPU,
 // and nothing waits. `read` is for tests only and waits for the GPU.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace filament {
@@ -38,6 +39,9 @@ Buffer* buffer(filament::Engine*, filament::BufferObject* vertices);
 // returning.
 void write(filament::Engine*, Buffer*, const void* data, uint32_t bytes,
            uint32_t at = 0);
+// Uploads `bytes` of CPU data into a Filament BufferObject (copies before returning).
+void upload_buffer(filament::Engine* engine, filament::BufferObject* dst,
+                   const void* data, size_t bytes);
 // Binds one buffer per slot of `Program` and returns the resulting set.
 Set* set(filament::Engine*, Program*, Buffer* const* buffers);
 // Queues a dispatch of the given number of workgroups.

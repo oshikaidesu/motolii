@@ -467,6 +467,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     return video_trouble.store("flat.filamat", std::memory_order_relaxed),
            nullptr;
   }
+  v->inLight = lit;
   if (lit) stage_param_float3(v->look, "surface", float3{0.f, 0.35f, 0.5f});
   stage_param_float(v->look, "filmed", v->hasAlpha ? 0.f : 1.f);
   stage_param_mat4(v->look, "filmRule", rule);

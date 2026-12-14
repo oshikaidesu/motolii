@@ -337,5 +337,147 @@ TEST(DawnCompositor, TransparentClearVsOpaqueBackgroundColor) {
   expect_rgba_near(rgba, W, 16, 16, 153, 51, 77, 255);
 }
 
+TEST(DawnCompositor, Nv12VideoPlanesConvertToRgb) {
+  auto host = DawnHost::create();
+  ASSERT_NE(host, nullptr);
+
+  constexpr uint32_t W = 16, H = 16;
+  OwnedTexture target(host.get(), host->create_texture(
+      W, H, WGPUTextureFormat_RGBA8Unorm, kTargetUsage, "comp_nv12"));
+  ASSERT_TRUE(target);
+
+  auto upload_plane = [&](uint32_t pw, uint32_t ph, WGPUTextureFormat fmt,
+                          uint32_t bpp, const uint8_t* data, const char* lbl) {
+    WGPUTexture tex = host->create_texture(
+        pw, ph, fmt, WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        lbl);
+    if (!tex) return tex;
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = tex;
+    WGPUTexelCopyBufferLayout layout{};
+    layout.bytesPerRow = pw * bpp;
+    layout.rowsPerImage = ph;
+    const WGPUExtent3D ext{pw, ph, 1};
+    wgpuQueueWriteTexture(host->queue(), &dst, data, (size_t)pw * ph * bpp,
+                          &layout, &ext);
+    return tex;
+  };
+
+  // BT.709 limited-range NV12 quadrants: TL=Red, TR=Green, BL=Blue, BR=White.
+  const uint8_t y_plane[16] = {
+      63,  63,  173, 173,
+      63,  63,  173, 173,
+      32,  32,  235, 235,
+      32,  32,  235, 235,
+  };
+  const uint8_t uv_plane[8] = {
+      102, 240,  42,  26,
+      240, 118, 128, 128,
+  };
+  OwnedTexture y_tex(
+      host.get(),
+      upload_plane(4, 4, WGPUTextureFormat_R8Unorm, 1, y_plane, "nv12_y"));
+  OwnedTexture uv_tex(
+      host.get(),
+      upload_plane(2, 2, WGPUTextureFormat_RG8Unorm, 2, uv_plane, "nv12_uv"));
+  ASSERT_TRUE(y_tex && uv_tex);
+
+  // Column-major BT.709 limited-range YCbCr -> RGB matrix (matches video_layer.cpp).
+  const float kr = 0.2126f, kb = 0.0722f, kg = 1.f - kr - kb;
+  const float red = 2.f * (1.f - kr), blue = 2.f * (1.f - kb);
+  const float gy = 255.f / 219.f, gc = 255.f / 224.f;
+  const float by = -16.f / 219.f, bc = -128.f / 224.f;
+  const float bb[3] = {0.f, -blue * kb / kg, blue};
+  const float br[3] = {red, -red * kr / kg, 0.f};
+
+  DawnLayerQuad quad{};
+  quad.color = y_tex.get();
+  quad.chroma = uv_tex.get();
+  quad.nv12 = true;
+  quad.linearFilter = false;
+  const float rule[16] = {
+      gy,        gy,        gy,        0.f,
+      gc * bb[0], gc * bb[1], gc * bb[2], 0.f,
+      gc * br[0], gc * br[1], gc * br[2], 0.f,
+      by + bc * (bb[0] + br[0]),
+      by + bc * (bb[1] + br[1]),
+      by + bc * (bb[2] + br[2]),
+      1.f,
+  };
+  std::memcpy(quad.filmRule, rule, sizeof(rule));
+
+  DawnComposePass pass{};
+  pass.target = target.get();
+  pass.width = W;
+  pass.height = H;
+  pass.clear = true;
+  pass.layers = &quad;
+  pass.layerCount = 1;
+
+  DawnCompositor comp;
+  ASSERT_TRUE(comp.compose(*host, pass));
+
+  std::vector<uint8_t> rgba(W * H * 4u, 0);
+  ASSERT_TRUE(host->readback_rgba8(target.get(), W, H, rgba.data()));
+  expect_rgba_near(rgba, W, 4, 4, 255, 0, 0, 255, 3);
+  expect_rgba_near(rgba, W, 12, 4, 0, 255, 0, 255, 3);
+  expect_rgba_near(rgba, W, 4, 12, 0, 0, 255, 255, 3);
+  expect_rgba_near(rgba, W, 12, 12, 255, 255, 255, 255, 3);
+}
+
+TEST(DawnCompositor, ChromaKeyRemovesGreenScreenAndPreservesForeground) {
+  auto host = DawnHost::create();
+  ASSERT_NE(host, nullptr);
+
+  constexpr uint32_t W = 16, H = 16;
+  OwnedTexture target(host.get(), host->create_texture(
+      W, H, WGPUTextureFormat_RGBA8Unorm, kTargetUsage, "comp_ckey"));
+  ASSERT_TRUE(target);
+
+  uint8_t src[4 * 4 * 4]{};
+  for (uint32_t y = 0; y < 4; ++y) {
+    for (uint32_t x = 0; x < 4; ++x) {
+      uint8_t* p = &src[(y * 4u + x) * 4u];
+      if (x < 2) {
+        p[0] = 0; p[1] = 255; p[2] = 0; p[3] = 255;
+      } else {
+        p[0] = 255; p[1] = 0; p[2] = 0; p[3] = 255;
+      }
+    }
+  }
+  OwnedTexture tex(host.get(), upload_rgba8(*host, 4, 4, src));
+  ASSERT_TRUE(tex);
+
+  DawnLayerQuad quad{};
+  quad.color = tex.get();
+  quad.linearFilter = false;
+  quad.chromaKey[0] = 0.f; quad.chromaKey[1] = 1.f;
+  quad.chromaKey[2] = 0.f; quad.chromaKey[3] = 0.12f;
+  quad.keySoft[0] = 0.3f; quad.keySoft[1] = 0.9f;
+
+  DawnComposePass pass{};
+  pass.target = target.get();
+  pass.width = W;
+  pass.height = H;
+  pass.clear = true;
+  pass.layers = &quad;
+  pass.layerCount = 1;
+
+  DawnCompositor comp;
+  ASSERT_TRUE(comp.compose(*host, pass));
+
+  std::vector<uint8_t> rgba(W * H * 4u, 0);
+  ASSERT_TRUE(host->readback_rgba8(target.get(), W, H, rgba.data()));
+  for (uint32_t y = 0; y < H; ++y) {
+    const uint8_t* left = &rgba[((size_t)y * W + 4u) * 4u];
+    EXPECT_LE(left[3], 2) << "left alpha at y=" << y;
+    const uint8_t* right = &rgba[((size_t)y * W + 12u) * 4u];
+    EXPECT_GE(right[0], 245) << "right R at y=" << y;
+    EXPECT_LE(right[1], 10) << "right G at y=" << y;
+    EXPECT_LE(right[2], 10) << "right B at y=" << y;
+    EXPECT_GE(right[3], 250) << "right A at y=" << y;
+  }
+}
+
 }  // namespace
 }  // namespace motolii

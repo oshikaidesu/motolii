@@ -26,17 +26,24 @@ enum class DawnBlendMode : int32_t {
 struct DawnLayerQuad {
   WGPUTexture color = nullptr;
   WGPUTexture matte = nullptr;
+  WGPUTexture chroma = nullptr;
   float mvp[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f,
                    0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
   float halfSize[2] = {1.f, 1.f};
   float uvRect[4] = {0.f, 0.f, 1.f, 1.f};
   float crop[4] = {0.f, 0.f, 0.f, 0.f};
   float tint[4] = {1.f, 1.f, 1.f, 1.f};
+  float filmRule[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f,
+                        0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
+  float chromaKey[4] = {0.f, 0.f, 0.f, 0.f};  // rgb=key, a=threshold (>0 enables chroma key)
+  float keySoft[2] = {0.f, 0.f};              // [0]=edge softness, [1]=spill range
   DawnBlendMode blend = DawnBlendMode::Normal;
   DawnMatteMode matteMode = DawnMatteMode::None;
+  uint8_t uvQuarterTurns = 0;                 // 0..3 clockwise 90deg turns (video_layer.cpp)
   bool linearFilter = true;
   bool flipY = false;
   bool straightAlpha = false;
+  bool nv12 = false;                          // true: Y in color (plane0), UV in chroma (plane1)
 };
 
 struct DawnComposePass {

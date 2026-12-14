@@ -29,6 +29,8 @@ enum class DawnBlend : uint8_t {
 struct DawnPassOptions {
   uint32_t layered_mask = 0;  // bit i: texture_2d_array<f32>
   uint32_t depth_mask = 0;    // bit i: texture_depth_2d + sampler_comparison
+  uint32_t plane0_mask = 0;   // bit i: Plane0Only (R8Unorm) when input is R8BG8Biplanar420Unorm
+  uint32_t plane1_mask = 0;   // bit i: Plane1Only (RG8Unorm) when input is R8BG8Biplanar420Unorm
   bool mesh = false;          // vertex buffer of kMeshCornerFloats floats/vert
   DawnBlend default_blend = DawnBlend::Replace;
 };

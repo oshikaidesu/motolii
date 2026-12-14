@@ -536,33 +536,56 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     const size_t need = (size_t)s.w * (size_t)s.h * 4u;
     if (pic->size() < need) pic->resize(need);
   }
-  if (s.dawnCompose && s.dawn && !s.vizOver && s.causalRollup && !s.rollingUp)
+  if (s.dawnCompose && s.dawn && !s.over && s.causalRollup && !s.rollingUp)
     s.causalRollup();
-  if (s.dawnCompose && s.dawn && !s.vizOver) {
-    WGPUTexture target = nullptr;
-    uint32_t tw = (uint32_t)s.w, th = (uint32_t)s.h;
-    if (s.outShared) {
-      target = s.outShared->begin_dawn(false);
-      tw = s.outShared->width(); th = s.outShared->height();
-    } else if (s.view && s.view->getRenderTarget()) {
-      target = stage_wgpu_of(s, s.view->getRenderTarget());
-      if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
-    } else {
-      target = ensure_export_wgpu(s);
-    }
-    if (target && s.dawnCompose(target, tw, th, s.desk.active)) {
-      ++s.frameCount; ++s.dawnComposeCount;
-      if (s.outShared) {
-        s.outShared->set_origin(SharedImageOrigin::TopLeft);
-        s.outShared->set_cleared(true);
+  if (s.dawnCompose && s.dawn && !s.over) {
+    if (s.vizOver) {
+      if (WGPUTexture target = stage_wgpu_of(s, s.drawTarget)) {
+        const uint32_t tw = wgpuTextureGetWidth(target);
+        const uint32_t th = wgpuTextureGetHeight(target);
+        if (s.dawnCompose(target, tw, th, /*deskMode=*/false)) {
+          ++s.frameCount; ++s.dawnComposeCount;
+          stage_run_viz(s);
+          if (pic) {
+            if (s.vizOut && s.dawn) {
+              if (WGPUTexture tex = s.vizOut->begin_dawn(true))
+                return s.dawn->readback_rgba8(
+                    tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
+                    s.vizOut->origin() == SharedImageOrigin::BottomLeft);
+            }
+            return false;
+          }
+          if (wait) s.dawn->wait_idle();
+          return true;
+        }
       }
-      if (pic)
-        return s.dawn->readback_rgba8(target, (uint32_t)s.w, (uint32_t)s.h,
-                                      pic->data(), /*flip_y=*/false);
-      if (wait) s.dawn->wait_idle();
-      return true;
+    } else {
+      WGPUTexture target = nullptr;
+      uint32_t tw = (uint32_t)s.w, th = (uint32_t)s.h;
+      if (s.outShared) {
+        target = s.outShared->begin_dawn(false);
+        tw = s.outShared->width(); th = s.outShared->height();
+      } else if (s.view && s.view->getRenderTarget()) {
+        target = stage_wgpu_of(s, s.view->getRenderTarget());
+        if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
+      } else {
+        target = ensure_export_wgpu(s);
+      }
+      if (target && s.dawnCompose(target, tw, th, s.desk.active)) {
+        ++s.frameCount; ++s.dawnComposeCount;
+        if (s.outShared) {
+          s.outShared->set_origin(SharedImageOrigin::TopLeft);
+          s.outShared->set_cleared(true);
+        }
+        if (pic)
+          return s.dawn->readback_rgba8(target, (uint32_t)s.w, (uint32_t)s.h,
+                                        pic->data(), /*flip_y=*/false);
+        if (wait) s.dawn->wait_idle();
+        return true;
+      }
     }
   }
+  if (!s.vizOver && !s.out && s.ensureOutRt && !s.ensureOutRt()) return false;
   if (!begins(s)) return false;
   const bool vizHandlesOutput = (s.vizOver != nullptr);
   RenderTarget* savedRt = nullptr;

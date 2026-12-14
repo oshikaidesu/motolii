@@ -842,13 +842,12 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(doc_say(d, 0, "background", "000000"));
   const int cam = doc_add(d, "camera", "camera");
   ASSERT_GT(cam, 0);
-  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 20.0));
-  ASSERT_TRUE(doc_set(d, cam, "rotate_y", -25.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 20.0) && doc_set(d, cam, "rotate_y", -25.0));
   const int rect2d = doc_add(d, "shape", "rect");
   ASSERT_GT(rect2d, 0);
-  ASSERT_TRUE(doc_say(d, rect2d, "space", "2d"));
-  ASSERT_TRUE(doc_say(d, rect2d, "fill", "ff0000"));
-  ASSERT_TRUE(doc_say(d, rect2d, "stroke", ""));
+  ASSERT_TRUE(doc_say(d, rect2d, "space", "2d") &&
+              doc_say(d, rect2d, "fill", "ff0000") &&
+              doc_say(d, rect2d, "stroke", ""));
 
   Live* live = live_open(s, 320, 180);
   ASSERT_NE(live, nullptr);
@@ -857,10 +856,8 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
 
   auto drawCameraCenterR = [&]() -> int {
     const uint64_t before = s.dawnComposeCount;
-    god_view(s, false);
-    s.desk.w = 0;
-    live_draw(s, live);
-    s.dawn->wait_idle();
+    god_view(s, false); s.desk.w = 0;
+    live_draw(s, live); s.dawn->wait_idle();
     EXPECT_EQ(s.dawnComposeCount, before + 1);
     const int slot = (live->next + Live::N - 1) % Live::N;
     std::vector<uint8_t> rgba(320u * 180u * 4u, 0);
@@ -869,23 +866,17 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   };
 
   // 1. Boxcam 2D onion overlay (~28% / 0%) and Camera View master (100%).
-  d.working_camera.asked = true;
-  d.working_camera.show_2d_overlay = true;
-  env.Sync(0.0);
-  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  d.working_camera.asked = true; d.working_camera.show_2d_overlay = true;
+  env.Sync(0.0); ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
   const int onionR = drawCameraCenterR();
-  EXPECT_GT(onionR, 40);
-  EXPECT_LT(onionR, 200);
+  EXPECT_GT(onionR, 40); EXPECT_LT(onionR, 200);
 
   d.working_camera.show_2d_overlay = false;
-  env.Sync(0.0);
-  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  env.Sync(0.0); ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
   EXPECT_LT(drawCameraCenterR(), 10);
 
-  d.working_camera.asked = false;
-  d.working_camera.show_2d_overlay = true;
-  env.Sync(0.0);
-  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  d.working_camera.asked = false; d.working_camera.show_2d_overlay = true;
+  env.Sync(0.0); ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
   EXPECT_GT(drawCameraCenterR(), 230);
 
   // Export readback (`draw(s, &pic)`) also routes through pure DawnCompositor.
@@ -894,32 +885,22 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(draw(s, &expPic, true));
   EXPECT_EQ(s.dawnComposeCount, beforeExport + 1);
   const size_t expMid = (90u * 320u + 160u) * 4u;
-  EXPECT_GT(expPic[expMid + 0], 230);
-  EXPECT_LT(expPic[expMid + 1], 20);
+  EXPECT_GT(expPic[expMid + 0], 230); EXPECT_LT(expPic[expMid + 1], 20);
 
   // 2. Desk pasteboard off-stage 2.5D vector shape via pure DawnCompositor.
-  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 0.0));
-  ASSERT_TRUE(doc_set(d, cam, "rotate_y", 0.0));
+  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 0.0) && doc_set(d, cam, "rotate_y", 0.0));
   const int offRect = doc_add(d, "shape", "rect");
   ASSERT_GT(offRect, 0);
-  ASSERT_TRUE(doc_say(d, offRect, "fill", "2060ff"));
-  ASSERT_TRUE(doc_say(d, offRect, "stroke", ""));
-  ASSERT_TRUE(doc_set(d, offRect, "wide", 1.8));
-  ASSERT_TRUE(doc_set(d, offRect, "size", 1.6));
-  ASSERT_TRUE(doc_set(d, offRect, "x", 2.6));
-  env.Sync(0.0);
-  ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  ASSERT_TRUE(doc_say(d, offRect, "fill", "2060ff") && doc_say(d, offRect, "stroke", ""));
+  ASSERT_TRUE(doc_set(d, offRect, "wide", 1.8) && doc_set(d, offRect, "size", 1.6) &&
+              doc_set(d, offRect, "x", 2.6));
+  env.Sync(0.0); ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
   double offFrame[8] = {};
   ASSERT_TRUE(doc_frame(d, offRect, 0.0, offFrame));
-  s.desk.w = 400;
-  s.desk.h = 240;
-  s.desk.x = 100.0;
-  s.desk.y = 60.0;
-  s.desk.scale = 0.5;
-  s.desk.point = 1.0;
+  s.desk.w = 400; s.desk.h = 240; s.desk.x = 100.0; s.desk.y = 60.0;
+  s.desk.scale = 0.5; s.desk.point = 1.0;
   const uint64_t beforeDesk = s.dawnComposeCount;
-  live_draw(s, live);
-  s.dawn->wait_idle();
+  live_draw(s, live); s.dawn->wait_idle();
   EXPECT_EQ(s.dawnComposeCount, beforeDesk + 1);
   const int deskSlot = (live->desk->next + Live::N - 1) % Live::N;
   std::vector<uint8_t> deskRgba(400u * 240u * 4u, 0);
@@ -932,10 +913,12 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   const size_t pIdx = ((size_t)py * 400u + (size_t)px) * 4u;
   EXPECT_GT(deskRgba[pIdx + 2], deskRgba[pIdx + 0] + 80)
       << "expected pure-Dawn off-stage blue rect at (" << px << "," << py << ")";
-
-  live_close(s, live->desk);
-  live->desk = nullptr;
-  live_close(s, live);
+  // Pure-Dawn Live buffers allocate zero Filament render targets or textures.
+  for (int i = 0; i < Live::N; ++i) {
+    EXPECT_EQ(live->target[i], nullptr); EXPECT_EQ(live->seen[i], nullptr);
+    EXPECT_EQ(live->desk->target[i], nullptr); EXPECT_EQ(live->desk->seen[i], nullptr);
+  }
+  live_close(s, live->desk); live->desk = nullptr; live_close(s, live);
 
   // 3. Clip matte (`clip = 1`, alpha & inverted) via DawnCompositor::render_matte.
   StageDoc mEnv(160, 160);
@@ -943,10 +926,9 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   Doc& md = *mEnv.doc;
   ASSERT_TRUE(doc_say(md, 0, "behind", "colour"));
   ASSERT_TRUE(doc_say(md, 0, "background", "000000"));
-  const int maskCircle = doc_add(md, "shape", "circle");
-  const int fillRect = doc_add(md, "shape", "rect");
-  ASSERT_GT(maskCircle, 0);
-  ASSERT_GT(fillRect, 0);
+  const int maskCircle = doc_add(md, "shape", "circle"),
+            fillRect = doc_add(md, "shape", "rect");
+  ASSERT_GT(maskCircle, 0); ASSERT_GT(fillRect, 0);
   ASSERT_TRUE(doc_say(md, maskCircle, "fill", "ffffff"));
   ASSERT_TRUE(doc_say(md, maskCircle, "stroke", ""));
   ASSERT_TRUE(doc_set(md, maskCircle, "size", 1.0));
@@ -963,10 +945,8 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   const uint64_t beforeMatte = ms.dawnComposeCount;
   ASSERT_TRUE(draw(ms, &mPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 1);
-  const size_t mMid = (80u * 160u + 80u) * 4u;
-  const size_t mCorner = (8u * 160u + 8u) * 4u;
-  EXPECT_GT(mPic[mMid + 1], 200);
-  EXPECT_LT(mPic[mMid + 0], 60);
+  const size_t mMid = (80u * 160u + 80u) * 4u, mCorner = (8u * 160u + 8u) * 4u;
+  EXPECT_GT(mPic[mMid + 1], 200); EXPECT_LT(mPic[mMid + 0], 60);
   EXPECT_LT(mPic[mCorner + 1], 20);
 
   ASSERT_TRUE(doc_set(md, fillRect, "clip_invert", 1.0));
@@ -974,16 +954,31 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
   ASSERT_TRUE(draw(ms, &mPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 2);
-  EXPECT_GT(mPic[mCorner + 1], 200);
-  EXPECT_GT(mPic[mMid + 0], 200);
+  EXPECT_GT(mPic[mCorner + 1], 200); EXPECT_GT(mPic[mMid + 0], 200);
 
-  // 4. Stage post-FX cleanly clears `s.dawnCompose` to fall back to Filament.
+  // 4. Stage post-FX routes through pure Dawn and grades the output.
   const std::string fxPath =
       find_repo_file(mEnv.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
   ASSERT_FALSE(fxPath.empty());
   ASSERT_TRUE(doc_say(md, 0, "script", fxPath.c_str()));
   mEnv.Sync(0.0);
+  ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+  std::vector<uint8_t> fxPic;
+  const uint64_t beforeFx = ms.dawnComposeCount;
+  ASSERT_TRUE(draw(ms, &fxPic, true));
+  EXPECT_EQ(ms.dawnComposeCount, beforeFx + 1);
+  EXPECT_GT((int)fxPic[mCorner + 0], (int)mPic[mCorner + 0] + 40);
+
+  // 5. Adding a 3D solid cleanly falls back to Filament and still renders.
+  const int cube = doc_add(md, "solid", "cube");
+  ASSERT_GT(cube, 0);
+  mEnv.Sync(0.0);
   EXPECT_FALSE(static_cast<bool>(ms.dawnCompose));
+  std::vector<uint8_t> solidPic;
+  const uint64_t beforeSolid = ms.dawnComposeCount;
+  ASSERT_TRUE(draw(ms, &solidPic, true));
+  EXPECT_EQ(ms.dawnComposeCount, beforeSolid);
+  EXPECT_GT(solidPic[mCorner + 1], 150);
 
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;

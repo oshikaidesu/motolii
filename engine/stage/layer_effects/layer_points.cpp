@@ -1,7 +1,5 @@
 // Compute-shader stack that deforms any 3D Mesh's vertices and normals on the
 // GPU each frame (Blender-style modifier stack). See layer_fx.h.
-#include <filament/BufferObject.h>
-
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -27,8 +25,6 @@ std::string points_text(const std::string& file) {
   return wgsl_strip_ui_attributes(read_text(file));
 }
 
-// The tangent-frame compute shader lives in layer_points_frames.wgsl beside
-// this file. See it for the full header comment on what it computes.
 const std::string& kFrames() {
   static const std::string text =
       read_text(doc_engine("stage/layer_effects/layer_points_frames.wgsl"));
@@ -178,11 +174,6 @@ struct PointsFx {
     for (PointsSlot& slot : slots) {
       interop::free_set(engine, slot.set);
       interop::free_buffer(engine, slot.knobs, true);
-      slot.set = nullptr;
-      slot.knobs = nullptr;
-      slot.program = nullptr;
-      slot.programGen = 0;
-      slot.lastKnobs.clear();
     }
     slots.clear();
     interop::free_set(engine, framesA), framesA = nullptr;
@@ -253,18 +244,11 @@ void mesh_points_restore(Stage& s, Mesh* m, PointsFx*& state) {
     return;
   }
   const size_t n = m->pos.size();
-  auto copy_buf = [](const void* data, size_t bytes) {
-    auto* owned = new uint8_t[bytes];
-    std::memcpy(owned, data, bytes);
-    return filament::backend::BufferDescriptor(
-        owned, bytes, [](void* p, size_t, void*) { delete[] (uint8_t*)p; });
-  };
-  if (m->object[0])
-    m->object[0]->setBuffer(*s.engine,
-                            copy_buf(m->pos.data(), n * sizeof(float) * 3));
-  if (m->object[1] && m->quat.size() == n)
-    m->object[1]->setBuffer(*s.engine,
-                            copy_buf(m->quat.data(), n * sizeof(float) * 4));
+  interop::upload_buffer(s.engine, m->object[0], m->pos.data(),
+                         n * sizeof(float) * 3);
+  if (m->quat.size() == n)
+    interop::upload_buffer(s.engine, m->object[1], m->quat.data(),
+                           n * sizeof(float) * 4);
   state->deformed = false;
 }
 
@@ -482,9 +466,7 @@ void points_programs_drop(filament::Engine* engine) {
     if (it->first.first == engine) {
       if (it->second.program) interop::free_program(engine, it->second.program);
       it = pc.erase(it);
-    } else {
-      ++it;
-    }
+    } else ++it;
   }
   auto& fc = frames_program_cache();
   if (auto it = fc.find(engine); it != fc.end()) {

@@ -427,6 +427,7 @@ struct Stage {
   uint32_t dawnMatteW = 0, dawnMatteH = 0;
   std::function<bool(WGPUTexture target, uint32_t w, uint32_t h, bool deskMode)>
       dawnCompose;
+  std::function<bool()> ensureOutRt;
   uint64_t dawnComposeCount = 0;
   std::map<const void*, std::function<void()>> once;
   struct SceneBody {

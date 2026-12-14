@@ -63,6 +63,8 @@ struct Video {
   bool heard = false;
   // Native alpha stream decoded as RGBA8 instead of NV12.
   bool hasAlpha = false;
+  // Lit material (flat_lit.filamat) requires Filament PBR/IBL shading.
+  bool inLight = false;
   std::atomic<bool> ended{false};
   filament::math::float4 key{0.f};
   filament::math::float2 keySoft{0.f};
@@ -188,6 +190,13 @@ void video_own_key(Video* v, GstSample* sample);
 void video_bind_placeholder(Stage& s, Video* v);
 // Waits for pending surface sharing in offline export; non-blocking in real-time.
 void video_put(Stage& s, Video* v);
+// Active zero-copy NV12 Dawn texture for the shown frame, or nullptr on CPU fallback.
+inline WGPUTexture video_current_wgpu(const Video* v) {
+  if (!v || v->hasAlpha || v->shown == 0) return nullptr;
+  const auto it = v->seen.find(v->shown);
+  if (it == v->seen.end() || !it->second.inAccess) return nullptr;
+  return it->second.shared.load(std::memory_order_acquire);
+}
 
 }  // namespace motolii
 

@@ -659,6 +659,19 @@ void live_submit_flight(Stage& s, Live* l, int mainSlot, int deskSlot,
   ++l->submitCount;
 }
 
+bool ensure_live_filament(Stage& s, Live* l, int i) {
+  if (!l || i < 0 || i >= Live::N || !l->shared[i]) return false;
+  if (!l->seen[i]) {
+    l->seen[i] = stage_import_texture(
+        s, l->shared[i], Texture::InternalFormat::RGBA8,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  }
+  if (l->seen[i] && !l->target[i]) {
+    l->target[i] = stage_make_rt(s, l->seen[i]);
+  }
+  return l->seen[i] != nullptr && l->target[i] != nullptr;
+}
+
 }  // namespace
 
 Live* live_open(Stage& s, uint32_t w, uint32_t h) {
@@ -687,23 +700,25 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
       live_close(s, l);
       return nullptr;
     }
-    l->seen[i] = stage_import_texture(
-        s, l->shared[i], Texture::InternalFormat::RGBA8,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-    l->target[i] = stage_make_rt(s, l->seen[i]);
   }
   return l;
 }
 
 void live_close(Stage& s, Live* l) {
   if (!l) return;
-  stage_flush_and_wait(s);
-  if (s.dawn) s.dawn->wait_idle();
+  bool hadFilament = false;
   for (int i = 0; i < Live::N; ++i) {
-    stage_destroy_rt(s, l->target[i]);
-    stage_destroy_texture(s, l->seen[i]);
+    if (l->target[i] || l->seen[i]) hadFilament = true;
   }
-  stage_flush_and_wait(s);
+  if (hadFilament) stage_flush_and_wait(s);
+  if (s.dawn) s.dawn->wait_idle();
+  if (hadFilament) {
+    for (int i = 0; i < Live::N; ++i) {
+      stage_destroy_rt(s, l->target[i]);
+      stage_destroy_texture(s, l->seen[i]);
+    }
+    stage_flush_and_wait(s);
+  }
   for (int i = 0; i < Live::N; ++i) {
     l->sharedImg[i].reset();
     l->shared[i] = nullptr;
@@ -720,13 +735,36 @@ void live_draw(Stage& s, Live* l) {
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
   const bool hasOver = (s.vizOver != nullptr);
   const bool placed = desk && hasOver && !s.desk.workingView;
-  s.out = desk && !placed ? desk->target[desk->next] : l->target[l->next];
-  s.outShared = desk && !placed ? desk->sharedImg[desk->next].get()
-                                : l->sharedImg[l->next].get();
+  Live* activeLive = (desk && !placed) ? desk : l;
+  const int activeIdx = activeLive->next;
+  s.outShared = activeLive->sharedImg[activeIdx].get();
+  s.out = activeLive->target[activeIdx];
   if (desk && !placed) desk_lay(s, true);
   Texture* const wasInto = s.drawTarget;
-  if (!hasOver)
-    s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
+  s.ensureOutRt = [&s, activeLive, activeIdx, hasOver]() -> bool {
+    if (!ensure_live_filament(s, activeLive, activeIdx)) return false;
+    s.out = activeLive->target[activeIdx];
+    if (!hasOver) {
+      s.drawTarget = activeLive->seen[activeIdx];
+      stage_view_set_rt(s.view, s.out);
+    }
+    return true;
+  };
+  if (!hasOver) {
+    if (!s.dawnCompose || !s.dawn || s.over) {
+      if (!s.ensureOutRt()) {
+        if (desk && !placed) desk_lay(s, false);
+        s.ensureOutRt = nullptr;
+        s.drawTarget = wasInto;
+        s.out = nullptr;
+        s.outShared = nullptr;
+        return;
+      }
+    } else {
+      s.out = nullptr;
+      s.drawTarget = nullptr;
+    }
+  }
   if (placed) {
     const int j = desk->next;
     const float rx = (float)s.desk.x;
@@ -743,13 +781,15 @@ void live_draw(Stage& s, Live* l) {
           s.dawnCompose && desk->shared[j] &&
           s.dawnCompose(desk->shared[j], desk->w, desk->h, true);
       if (dawnDesk) {
-        ++s.frameCount;
-        ++s.dawnComposeCount;
         if (desk->sharedImg[j]) {
           desk->sharedImg[j]->set_origin(SharedImageOrigin::TopLeft);
           desk->sharedImg[j]->set_cleared(true);
         }
       } else {
+        if (!ensure_live_filament(s, desk, j)) {
+          desk_lay(s, false);
+          return;
+        }
         auto* savedRt = stage_view_get_rt(s.view);
         const bool savedTranslucent = stage_view_translucent(s.view);
         stage_fit_backdrop(s, s.camera);
@@ -778,9 +818,6 @@ void live_draw(Stage& s, Live* l) {
       }
     };
   }
-  if (!hasOver) {
-    stage_view_set_rt(s.view, s.out);
-  }
   // When drawing directly into the desk pasteboard (`desk && !placed`), keep
   // the surround transparent so Flutter's StageTokens.surround / checkerboard
   // shows cleanly outside the composition instead of solid black.
@@ -789,11 +826,12 @@ void live_draw(Stage& s, Live* l) {
   const uint64_t dawnBefore = s.dawnComposeCount;
   const bool drew = draw(s, nullptr, false);
   const bool usedDawn = (s.dawnComposeCount != dawnBefore);
+  s.ensureOutRt = nullptr;
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
   if (!drew) {
     if (desk && !placed) desk_lay(s, false);
-    if (!hasOver) stage_view_set_rt(s.view, nullptr);
+    if (!hasOver && s.out != nullptr) stage_view_set_rt(s.view, nullptr);
     s.out = nullptr;
     s.outShared = nullptr;
     return;
@@ -812,7 +850,7 @@ void live_draw(Stage& s, Live* l) {
   const int mainSlot = (desk && !placed) ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
   live_submit_flight(s, l, mainSlot, deskSlot, !desk && !hasOver && !usedDawn);
-  if (!hasOver) {
+  if (!hasOver && s.out != nullptr) {
     stage_view_set_rt(s.view, nullptr);
   }
   s.out = nullptr;

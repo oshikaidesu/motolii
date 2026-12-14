@@ -43,6 +43,7 @@
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "gpu/dawn_compositor.h"
+#include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
@@ -269,12 +270,14 @@ bool parse_dawn_blend_mode(const std::string& w, DawnBlendMode& out) {
 
 struct DawnMatteSrc {
   Canvas2D* drawn = nullptr;
+  Video* video = nullptr;
   const Mesh* sheet = nullptr;
   mat4f world;
 };
 
 struct DawnLayerItem {
   Canvas2D* drawn = nullptr;
+  Video* video = nullptr;
   const Mesh* sheet = nullptr;
   mat4f world;
   float opacity = 1.f;
@@ -322,6 +325,34 @@ bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
   return true;
 }
 
+bool build_dawn_video_quad(Video* v, const mat4f& world, const mat4f& viewProj,
+                           DawnLayerQuad& out) {
+  if (!v || !v->sheet || v->sheet->pos.size() < 4) return false;
+  WGPUTexture wtex = video_current_wgpu(v);
+  if (!wtex) return false;
+  float minX = v->sheet->pos[0].x, maxX = minX,
+        minY = v->sheet->pos[0].y, maxY = minY;
+  for (size_t k = 1; k < 4; ++k) {
+    minX = std::min(minX, v->sheet->pos[k].x);
+    maxX = std::max(maxX, v->sheet->pos[k].x);
+    minY = std::min(minY, v->sheet->pos[k].y);
+    maxY = std::max(maxY, v->sheet->pos[k].y);
+  }
+  const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY),
+              hx = 0.5f * (maxX - minX), hy = 0.5f * (maxY - minY);
+  if (hx < 1e-6f || hy < 1e-6f) return false;
+  const mat4f mvp = viewProj * world * mat4f::translation(float3{cx, cy, 0.f});
+  std::memcpy(out.mvp, &mvp[0][0], sizeof(out.mvp));
+  out.halfSize[0] = hx; out.halfSize[1] = hy;
+  out.color = wtex; out.chroma = wtex; out.nv12 = true;
+  std::memcpy(out.filmRule, &v->rule[0][0], sizeof(out.filmRule));
+  out.chromaKey[0] = v->key.x; out.chromaKey[1] = v->key.y;
+  out.chromaKey[2] = v->key.z; out.chromaKey[3] = v->key.w;
+  out.keySoft[0] = v->keySoft.x; out.keySoft[1] = v->keySoft.y;
+  out.uvQuarterTurns = static_cast<uint8_t>(v->turned & 3);
+  return true;
+}
+
 // Populates `s.dawnCompose` when the frame is pure 2D/2.5D Dawn-eligible,
 // bypassing Filament Renderer + s.mattes; otherwise clears it for Filament.
 void prepare_dawn_compose(const Evaluation& evaluation) {
@@ -330,7 +361,7 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
   const double now = evaluation.now;
   s.dawnCompose = nullptr;
 
-  if (!s.dawn || s.vizOver != nullptr || d.camera.blurred || s.behindRead ||
+  if (!s.dawn || d.camera.blurred || s.behindRead ||
       s.backdropRead || s.view_through != nullptr ||
       !d.effects.layerFx.empty() || !d.effects.reads.empty() ||
       !s.scissors.empty() || !s.aim.empty() || !s.before.empty() ||
@@ -377,22 +408,36 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
     if (!t.light.isNull()) return;
     if (doc_is_null_group(d, layer)) continue;
 
-    if (t.solid || t.shape || t.grains || t.video || t.sketch || t.pointsFx ||
-        !t.deep.empty() || !t.drawn || !t.drawn->target || !t.drawn->sheet ||
-        t.drawn->sheet->pos.size() < 4)
-      return;
-    const Canvas2D& dr = *t.drawn;
-    if (dr.cut || dr.boxed.z > 0.f || dr.inLight || dr.fx.bevel ||
-        dr.fx.thick || dr.fx.split || !dr.letters.empty() ||
-        dr.edgeLook != nullptr || dr.wash.w > 1e-4f ||
+    const bool isVideo = (t.video != nullptr);
+    if (t.solid || t.shape || t.grains || t.sketch || t.pointsFx ||
+        !t.deep.empty() || t.look != nullptr ||
         doc_members(d, layer) != 1 ||
         !t.customMatFile.empty() || !doc_material(d, layer).empty() ||
-        t.look != nullptr ||
         (t.scene && t.scene != s.scene && t.scene != overlayScene) ||
         doc_word(d, layer, "fill") == "behind" ||
         doc_number(d, layer, "emissive", now, 0.0) > 1e-4 ||
         doc_number(d, layer, "connect", 0, 0) != 0.0)
       return;
+
+    const Mesh* sheet = nullptr;
+    if (isVideo) {
+      if (t.drawn || !t.video->sheet || t.video->sheet->pos.size() < 4 ||
+          t.video->hasAlpha || t.video->inLight ||
+          video_current_wgpu(t.video) == nullptr ||
+          doc_number(d, layer, "depth", now, 0.0) > 1e-4)
+        return;
+      sheet = t.video->sheet;
+    } else {
+      if (!t.drawn || !t.drawn->target || !t.drawn->sheet ||
+          t.drawn->sheet->pos.size() < 4)
+        return;
+      const Canvas2D& dr = *t.drawn;
+      if (dr.cut || dr.boxed.z > 0.f || dr.inLight || dr.fx.bevel ||
+          dr.fx.thick || dr.fx.split || !dr.letters.empty() ||
+          dr.edgeLook != nullptr || dr.wash.w > 1e-4f)
+        return;
+      sheet = dr.sheet;
+    }
 
     const DocSample bSample = doc_sample(d, layer, "blend", EvalCtx{now}, 0.0);
     if (bSample.is_word && bSample.blending() &&
@@ -407,7 +452,9 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
     if (clip.isMaskSelf) continue;
 
     DawnLayerItem entry{};
-    entry.drawn = t.drawn; entry.sheet = dr.sheet;
+    entry.drawn = isVideo ? nullptr : t.drawn;
+    entry.video = isVideo ? t.video : nullptr;
+    entry.sheet = sheet;
     entry.world = mat4f(doc_place(d, layer, now));
     entry.blend = blendMode; entry.solid = item.solid;
 
@@ -417,14 +464,17 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
         const auto it = d.on_stage.shown.find(id);
         if (it == d.on_stage.shown.end() || !it->second.in) return true;
         const DocShownLayer& ms = it->second;
-        if (!ms.drawn || !ms.drawn->target || !ms.drawn->sheet ||
-            ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
-            ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr ||
-            doc_members(d, id) != 1)
-          return false;
-        entry.matteSources.push_back(
-            {ms.drawn, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
-        return true;
+        if (doc_members(d, id) != 1) return false;
+        if (ms.drawn) {
+          if (!ms.drawn->target || !ms.drawn->sheet ||
+              ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
+              ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr)
+            return false;
+          entry.matteSources.push_back(
+              {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
+          return true;
+        }
+        return false;
       };
       if (!doc_is_null_group(d, clip.by)) {
         if (!pushSrc(clip.by)) return;
@@ -450,7 +500,7 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
         doc_number(d, layer, "opacity", now, 1.0) * groupFactor * onion, 0.0, 1.0);
     if (entry.opacity < 0.004f) continue;
 
-    for (size_t ridx : stage_renderables_for(s, dr.sheet)) {
+    for (size_t ridx : stage_renderables_for(s, sheet)) {
       const Stage::Renderable& r = s.renderables[ridx];
       if (r.matte) entry.usedAsMatte = true;
       else if (stage_entity_layer_mask(s, r.thing) == 0x04) entry.overlay = true;
@@ -545,8 +595,13 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
         matteQuads.clear();
         for (const DawnMatteSrc& ms : items[order[i]].matteSources) {
           DawnLayerQuad mq{};
-          if (build_dawn_quad(ms.drawn, ms.world, viewProj, true, mq))
+          if (ms.video) {
+            if (!build_dawn_video_quad(ms.video, ms.world, viewProj, mq))
+              return false;
             matteQuads.push_back(mq);
+          } else if (build_dawn_quad(ms.drawn, ms.world, viewProj, true, mq)) {
+            matteQuads.push_back(mq);
+          }
         }
         if (!s.compositor->render_matte(*s.dawn, s.dawnMatteTex.get(), w, h,
                                         matteQuads.data(), matteQuads.size()))
@@ -558,8 +613,12 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
       for (size_t k = i; k < j; ++k) {
         const DawnLayerItem& it = items[order[k]];
         DawnLayerQuad q{};
-        if (!build_dawn_quad(it.drawn, it.world, viewProj, it.usedAsMatte, q))
+        if (it.video) {
+          if (!build_dawn_video_quad(it.video, it.world, viewProj, q))
+            return false;
+        } else if (!build_dawn_quad(it.drawn, it.world, viewProj, it.usedAsMatte, q)) {
           continue;
+        }
         q.tint[0] = q.tint[1] = q.tint[2] = q.tint[3] = it.opacity;
         q.blend = it.blend; q.matte = matteTex;
         q.matteMode = matteTex ? it.matteMode : DawnMatteMode::None;

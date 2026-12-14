@@ -108,6 +108,17 @@ void write(Engine* engine, Buffer* b, const void* data, uint32_t bytes,
       at);
 }
 
+void upload_buffer(Engine* engine, BufferObject* dst, const void* data,
+                   size_t bytes) {
+  if (!engine || !dst || !data || bytes == 0) return;
+  void* copy = std::malloc(bytes);
+  if (!copy) return;
+  std::memcpy(copy, data, bytes);
+  dst->setBuffer(*engine,
+                 BufferDescriptor(copy, bytes,
+                                  [](void* p, size_t, void*) { std::free(p); }));
+}
+
 // Creates a set that binds buffers[i] to slot i.
 Set* set(Engine* engine, Program* p, Buffer* const* buffers) {
   auto* out = new Set{driver(engine).createDescriptorSet(

@@ -12,7 +12,12 @@ namespace {
 
 constexpr float kMinClipW = 1e-4f;
 struct BgUniforms { float clearColor[4]; float params[4]; };
-struct LayerUniforms { float uvRect[4], crop[4], tint[4], info[4], modes[4]; };
+struct LayerUniforms {
+  float uvRect[4], crop[4], tint[4], info[4], modes[4];
+  float filmRule[16];
+  float chromaKey[4];
+  float keyParams[4];
+};
 struct ClipVert { float x, y, w, u, v; };
 
 constexpr const char* kBgWgsl = R"(
@@ -34,8 +39,18 @@ constexpr const char* kLayerWgsl = R"(
 @group(0) @binding(3) var matteSmp: sampler;
 @group(0) @binding(4) var dstTex: texture_2d<f32>;
 @group(0) @binding(5) var dstSmp: sampler;
-struct LayerU { uvRect: vec4f, crop: vec4f, tint: vec4f, info: vec4f, modes: vec4f };
-@group(0) @binding(6) var<uniform> u: LayerU;
+@group(0) @binding(6) var chromaTex: texture_2d<f32>;
+@group(0) @binding(7) var chromaSmp: sampler;
+struct LayerU {
+  uvRect: vec4f, crop: vec4f, tint: vec4f, info: vec4f, modes: vec4f,
+  filmRule: mat4x4f, chromaKey: vec4f, keyParams: vec4f,
+};
+@group(0) @binding(8) var<uniform> u: LayerU;
+
+fn video_hue(col: vec3f) -> vec2f {
+  return vec2f(dot(col, vec3f(-0.1146, -0.3854, 0.5)),
+               dot(col, vec3f(0.5, -0.4542, -0.0458)));
+}
 
 fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
   switch mode {
@@ -64,13 +79,38 @@ fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
   let texUv = vec2f(mix(u.uvRect.x, u.uvRect.z, uv.x), mix(u.uvRect.y, u.uvRect.w, qv));
   let screenUv = pos.xy / max(u.info.xy, vec2f(1.0));
   var c = textureSample(colorTex, colorSmp, texUv);
+  let chr = textureSample(chromaTex, chromaSmp, texUv);
   let m = textureSample(matteTex, matteSmp, screenUv);
   let d = textureSample(dstTex, dstSmp, screenUv);
   if ((u.crop.x > 0.0 && uv.x < u.crop.x) || (u.crop.z > 0.0 && uv.x > 1.0 - u.crop.z) ||
       (u.crop.y > 0.0 && uv.y < u.crop.y) || (u.crop.w > 0.0 && uv.y > 1.0 - u.crop.w)) {
     discard;
   }
-  if (u.info.w > 0.5) { c = vec4f(c.rgb * c.a, c.a); }
+  if (u.keyParams.z > 0.5 || u.chromaKey.a > 0.0 || u.info.w > 0.5) {
+    var rgb = vec3f(0.0);
+    var alpha = c.a;
+    if (u.keyParams.z > 0.5) {
+      rgb = clamp((u.filmRule * vec4f(c.r, chr.r, chr.g, 1.0)).rgb, vec3f(0.0), vec3f(1.0));
+      alpha = 1.0;
+    } else if (u.info.w > 0.5) {
+      rgb = c.rgb;
+    } else {
+      rgb = select(vec3f(0.0), min(c.rgb / max(c.a, 1e-4), vec3f(1.0)), c.a > 1e-4);
+    }
+    if (u.chromaKey.a > 0.0) {
+      let key = u.chromaKey;
+      let beyond = distance(video_hue(rgb), video_hue(key.rgb)) - key.a;
+      let spilt = 1.0 - smoothstep(0.5, 1.0, beyond / max(u.keyParams.y, 1e-4));
+      let ofMask = step(vec3f(max(key.r, max(key.g, key.b)) - 1e-3), key.rgb);
+      let nextCh = max(max(rgb.r * (1.0 - ofMask.r), rgb.g * (1.0 - ofMask.g)), rgb.b * (1.0 - ofMask.b));
+      rgb = mix(rgb, min(rgb, mix(rgb, vec3f(nextCh), ofMask)), spilt);
+      let kept = clamp(beyond / max(u.keyParams.x, 1e-4), 0.0, 1.0);
+      if (kept * alpha < 0.004) { discard; }
+      c = vec4f(rgb * alpha, kept * alpha);
+    } else {
+      c = vec4f(rgb * alpha, alpha);
+    }
+  }
   var s = c * u.tint * colour;
   let mm = i32(round(u.modes.y));
   if (mm != 0) {
@@ -96,10 +136,16 @@ uint32_t build_quad_mesh(const DawnLayerQuad& layer, float out_verts[90]) {
       {+hx, -hy, 1.f, 1.f}, {-hx, -hy, 0.f, 1.f},
   };
   ClipVert in[4], poly[5];
+  const uint8_t turns = layer.uvQuarterTurns & 3u;
   for (int i = 0; i < 4; ++i) {
     const float lx = local[i][0], ly = local[i][1];
+    const float u0 = local[i][2], v0 = local[i][3];
+    float u = u0, v = v0;
+    if (turns == 1u) { u = v0; v = 1.f - u0; }
+    else if (turns == 2u) { u = 1.f - u0; v = 1.f - v0; }
+    else if (turns == 3u) { u = 1.f - v0; v = u0; }
     in[i] = {m[0] * lx + m[4] * ly + m[12], m[1] * lx + m[5] * ly + m[13],
-             m[3] * lx + m[7] * ly + m[15], local[i][2], local[i][3]};
+             m[3] * lx + m[7] * ly + m[15], u, v};
     if (!std::isfinite(in[i].x) || !std::isfinite(in[i].y) || !std::isfinite(in[i].w))
       return 0;
   }
@@ -183,8 +229,12 @@ bool DawnCompositor::ensure_ready(const DawnHost& host) {
   std::string err;
   bg_pass_ = DawnPass::create(host, "compositor_bg", kBgWgsl, 1, sizeof(BgUniforms), {}, &err);
   if (!bg_pass_) { report_runtime_error("dawn", "DawnCompositor bg pass: " + err); return false; }
-  DawnPassOptions lopts{}; lopts.mesh = true; lopts.default_blend = DawnBlend::AlphaOver;
-  layer_pass_ = DawnPass::create(host, "compositor_layer", kLayerWgsl, 3,
+  DawnPassOptions lopts{};
+  lopts.mesh = true;
+  lopts.default_blend = DawnBlend::AlphaOver;
+  lopts.plane0_mask = 1u << 0;
+  lopts.plane1_mask = 1u << 3;
+  layer_pass_ = DawnPass::create(host, "compositor_layer", kLayerWgsl, 4,
                                  sizeof(LayerUniforms), lopts, &err);
   if (!layer_pass_) {
     report_runtime_error("dawn", "DawnCompositor layer pass: " + err);
@@ -250,11 +300,22 @@ bool DawnCompositor::compose(DawnHost& host, const DawnComposePass& pass) {
     lu.info[0] = (float)w; lu.info[1] = (float)h;
     lu.info[2] = layer.flipY ? 1.f : 0.f; lu.info[3] = layer.straightAlpha ? 1.f : 0.f;
     lu.modes[0] = (float)(int32_t)layer.blend; lu.modes[1] = (float)(int32_t)layer.matteMode;
+    std::memcpy(lu.filmRule, layer.filmRule, sizeof(lu.filmRule));
+    std::memcpy(lu.chromaKey, layer.chromaKey, sizeof(lu.chromaKey));
+    lu.keyParams[0] = layer.keySoft[0];
+    lu.keyParams[1] = layer.keySoft[1];
+    lu.keyParams[2] = layer.nv12 ? 1.f : 0.f;
+    lu.keyParams[3] = 0.f;
 
-    WGPUTexture inputs[3] = {
+    WGPUTexture chroma_in =
+        layer.chroma
+            ? layer.chroma
+            : (layer.nv12 && layer.color ? layer.color : white_tex_.get());
+    WGPUTexture inputs[4] = {
         layer.color ? layer.color : white_tex_.get(),
         layer.matte ? layer.matte : clear_tex_.get(),
         dst_backdrop,
+        chroma_in,
     };
     DawnDrawOptions dopts{};
     dopts.uniform_data = &lu; dopts.uniform_bytes = sizeof(lu);
@@ -264,7 +325,7 @@ bool DawnCompositor::compose(DawnHost& host, const DawnComposePass& pass) {
     dopts.blend_override = (int)(advanced ? DawnBlend::Replace
                                  : layer.blend == DawnBlendMode::Add ? DawnBlend::Add
                                                                      : DawnBlend::AlphaOver);
-    if (!layer_pass_->draw_ex(host, inputs, 3, pass.target, dopts)) return false;
+    if (!layer_pass_->draw_ex(host, inputs, 4, pass.target, dopts)) return false;
   }
   return true;
 }

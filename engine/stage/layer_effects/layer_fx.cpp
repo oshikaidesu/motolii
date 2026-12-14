@@ -229,6 +229,8 @@ bool stage_ensure_shot_slot(Stage& s, ScreenStack& st, uint32_t w, uint32_t h,
     st.shotSlot = screen_pool_acquire_layer(s, w, h, true, wantHdr);
   }
   if (!st.shotSlot) return false;
+  if (st.shotSlot->shared)
+    st.shotSlot->shared->set_origin(SharedImageOrigin::TopLeft);
   st.shot = st.shotSlot->tex;
   st.depth = screen_pool_depth(s, w, h);
   st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
@@ -920,7 +922,7 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       WGPUTexture outW = s.outShared->begin_dawn(false);
       return {outW ? outW : stage_wgpu_of(s, s.out), s.outShared, nullptr, s.out};
     };
-    const bool canDirectOut = !s.rollingUp && s.out && s.outShared && !s.vizLastly;
+    const bool canDirectOut = !s.rollingUp && s.outShared && !s.vizLastly;
 
     for (size_t r = 0; r < runs.size(); ++r) {
       const StageRun& run = runs[r];
@@ -941,8 +943,11 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
         if (!plugin) continue;
         const FxCaps caps = plugin->caps();
         if (!caps.wantsBottomLeft) ensureTopLeft();
-        const FxSurface dst = pickDest(lastRun && (idx + 1 == run.to) &&
-                                       canDirectOut && !caps.wantsBottomLeft);
+        const FxSurface dst = pickDest(
+            lastRun && (idx + 1 == run.to) && canDirectOut &&
+            !caps.wantsBottomLeft &&
+            (!plugin_needs_filament_io(plugin, /*isStage=*/true) ||
+             s.out != nullptr));
         if (!dst.rt && !dst.shared) continue;
         plugin->process(FxProcessContext{
             s, st, cur.tex, st.depth, dst.rt, w, h, numbers, textures, nullptr,
