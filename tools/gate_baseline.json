@@ -2,7 +2,7 @@
   "_comment": "Mechanical ratchet ceilings for Motolii v1->Unix-zero-copy subtraction. Lower these numbers as each Wave completes; NEVER raise them.",
   "filament_include_files": 7,
   "cpu_readback_files": 5,
-  "engine_prod_lines": 113930,
+  "engine_prod_lines": 113590,
   "bridge_lines": 5085,
   "dylib_external_links": 18,
   "max_new_or_touched_file_lines": 1000,

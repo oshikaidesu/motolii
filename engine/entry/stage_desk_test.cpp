@@ -1010,5 +1010,82 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
+TEST(StageDesk, PureDawnLayerFxAndHybrid3DWith2DOverlay) {
+  const uint64_t errBefore = runtime_error_count();
+
+  // 1. Per-layer WGSL FX executes on Pure Dawn without main-view Filament fallback.
+  {
+    StageDoc mEnv(160, 160);
+    Stage& ms = mEnv.stage;
+    Doc& md = *mEnv.doc;
+    ASSERT_NE(ms.dawn, nullptr);
+    ASSERT_TRUE(doc_say(md, 0, "behind", "colour"));
+    ASSERT_TRUE(doc_say(md, 0, "background", "000000"));
+    const int rect = doc_add(md, "shape", "rect");
+    ASSERT_GT(rect, 0);
+    ASSERT_TRUE(doc_say(md, rect, "fill", "ff2020"));
+    ASSERT_TRUE(doc_say(md, rect, "stroke", ""));
+    ASSERT_TRUE(doc_set(md, rect, "wide", 4.0));
+    ASSERT_TRUE(doc_set(md, rect, "size", 4.0));
+    mEnv.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+    std::vector<uint8_t> rawPic;
+    ASSERT_TRUE(draw(ms, &rawPic, true));
+    const size_t mid = (80u * 160u + 80u) * 4u;
+    ASSERT_GT(rawPic[mid + 0], 230);
+
+    const std::string fxPath =
+        find_repo_file(mEnv.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
+    ASSERT_FALSE(fxPath.empty());
+    ASSERT_TRUE(doc_say(md, rect, "fx", fxPath.c_str()));
+    mEnv.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+
+    std::vector<uint8_t> fxPic;
+    const uint64_t beforeFx = ms.dawnComposeCount;
+    ASSERT_TRUE(draw(ms, &fxPic, true));
+    EXPECT_EQ(ms.dawnComposeCount, beforeFx + 1);
+    EXPECT_GT(fxPic[mid + 0], 80);
+    EXPECT_GT((int)rawPic[mid + 0] - (int)fxPic[mid + 0], 40)
+        << "expected bleach_bypass layer FX to visibly darken red on pure Dawn";
+  }
+
+  // 2. Hybrid 3D solid (Filament s.view) + 2D overlay (Dawn s.dawnOverlay, no s.view_overlay).
+  {
+    StageDoc hEnv(160, 160);
+    Stage& hs = hEnv.stage;
+    Doc& hd = *hEnv.doc;
+    ASSERT_NE(hs.dawn, nullptr);
+    ASSERT_TRUE(doc_say(hd, 0, "behind", "colour"));
+    ASSERT_TRUE(doc_say(hd, 0, "background", "102060"));
+    const int cube = doc_add(hd, "solid", "cube");
+    ASSERT_GT(cube, 0);
+    const int ovRect = doc_add(hd, "shape", "rect");
+    ASSERT_GT(ovRect, 0);
+    ASSERT_TRUE(doc_say(hd, ovRect, "space", "2d"));
+    ASSERT_TRUE(doc_say(hd, ovRect, "fill", "20ff40"));
+    ASSERT_TRUE(doc_say(hd, ovRect, "stroke", ""));
+    ASSERT_TRUE(doc_set(hd, ovRect, "wide", 1.5));
+    ASSERT_TRUE(doc_set(hd, ovRect, "size", 1.5));
+    hEnv.Sync(0.0);
+    EXPECT_FALSE(static_cast<bool>(hs.dawnCompose));
+    EXPECT_FALSE(hs.hasOverlay);
+    ASSERT_TRUE(static_cast<bool>(hs.dawnOverlay));
+
+    std::vector<uint8_t> hybridPic;
+    const uint64_t beforeHybrid = hs.dawnComposeCount;
+    ASSERT_TRUE(draw(hs, &hybridPic, true));
+    EXPECT_EQ(hs.dawnComposeCount, beforeHybrid + 1);
+    const size_t mid = (80u * 160u + 80u) * 4u, corner = (8u * 160u + 8u) * 4u;
+    EXPECT_GT(hybridPic[mid + 1], 180);
+    EXPECT_LT(hybridPic[mid + 0], 80);
+    EXPECT_GT(hybridPic[corner + 2], 50);
+    EXPECT_LT(hybridPic[corner + 1], 60);
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

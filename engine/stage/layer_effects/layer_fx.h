@@ -82,6 +82,8 @@ struct ThingFx {
   uint64_t cacheLastKey = 0;
   uint32_t cacheW = 0, cacheH = 0;
   filament::math::mat4 square;
+  filament::math::mat4f worldSheet{};
+  filament::math::mat4f clipPlace{};
   std::vector<int> stepOwners;
   std::unordered_map<std::string, int> fxOwnerByFile;
   // Solid stays in the world and shows the effect image on its faces.

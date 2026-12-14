@@ -46,6 +46,7 @@
 #include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -278,6 +279,7 @@ struct DawnMatteSrc {
 struct DawnLayerItem {
   Canvas2D* drawn = nullptr;
   Video* video = nullptr;
+  ThingFx* layerFx = nullptr;
   const Mesh* sheet = nullptr;
   mat4f world;
   float opacity = 1.f;
@@ -292,6 +294,22 @@ struct DawnLayerItem {
   std::vector<DawnMatteSrc> matteSources;
 };
 
+enum class DawnItemStatus { Skip, Eligible, FallbackFilament };
+
+bool mesh_quad_bounds(const Mesh* sheet, float& cx, float& cy,
+                      float& hx, float& hy) {
+  if (!sheet || sheet->pos.size() < 4) return false;
+  float minX = sheet->pos[0].x, maxX = minX,
+        minY = sheet->pos[0].y, maxY = minY;
+  for (size_t k = 1; k < 4; ++k) {
+    minX = std::min(minX, sheet->pos[k].x); maxX = std::max(maxX, sheet->pos[k].x);
+    minY = std::min(minY, sheet->pos[k].y); maxY = std::max(maxY, sheet->pos[k].y);
+  }
+  cx = 0.5f * (minX + maxX); cy = 0.5f * (minY + maxY);
+  hx = 0.5f * (maxX - minX); hy = 0.5f * (maxY - minY);
+  return hx >= 1e-6f && hy >= 1e-6f;
+}
+
 bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
                      bool usedAsMatte, DawnLayerQuad& out,
                      float4* outScreenBox = nullptr) {
@@ -304,286 +322,270 @@ bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
       std::isfinite(sb.y) && std::isfinite(sb.z) && std::isfinite(sb.w)) {
     const float hx = 1.f / sb.z, hy = 1.f / sb.w;
     if (!std::isfinite(hx) || !std::isfinite(hy)) return false;
-    out.mvp[12] = 2.f * sb.x - 1.f + hx;
-    out.mvp[13] = 1.f - 2.f * sb.y - hy;
-    out.halfSize[0] = hx; out.halfSize[1] = hy;
-    out.color = drawn->target;
+    out.mvp[12] = 2.f * sb.x - 1.f + hx; out.mvp[13] = 1.f - 2.f * sb.y - hy;
+    out.halfSize[0] = hx; out.halfSize[1] = hy; out.color = drawn->target;
     if (outScreenBox) *outScreenBox = sb;
     return true;
   }
   // Screen-space vectors set screenBox=0 when completely off-screen.
   if (drawn->vector && !usedAsMatte && !drawn->lottie) return false;
-  float minX = drawn->sheet->pos[0].x, maxX = minX,
-        minY = drawn->sheet->pos[0].y, maxY = minY;
-  for (size_t k = 1; k < 4; ++k) {
-    minX = std::min(minX, drawn->sheet->pos[k].x);
-    maxX = std::max(maxX, drawn->sheet->pos[k].x);
-    minY = std::min(minY, drawn->sheet->pos[k].y);
-    maxY = std::max(maxY, drawn->sheet->pos[k].y);
-  }
-  const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY),
-              hx = 0.5f * (maxX - minX), hy = 0.5f * (maxY - minY);
-  if (hx < 1e-6f || hy < 1e-6f) return false;
+  float cx, cy, hx, hy;
+  if (!mesh_quad_bounds(drawn->sheet, cx, cy, hx, hy)) return false;
   const mat4f mvp = viewProj * world * mat4f::translation(float3{cx, cy, 0.f});
   std::memcpy(out.mvp, &mvp[0][0], sizeof(out.mvp));
-  out.halfSize[0] = hx; out.halfSize[1] = hy;
-  out.color = drawn->target;
+  out.halfSize[0] = hx; out.halfSize[1] = hy; out.color = drawn->target;
   return true;
 }
 
 bool build_dawn_video_quad(Video* v, const mat4f& world, const mat4f& viewProj,
                            DawnLayerQuad& out) {
-  if (!v || !v->sheet || v->sheet->pos.size() < 4) return false;
-  WGPUTexture wtex = video_current_wgpu(v);
-  if (!wtex) return false;
-  float minX = v->sheet->pos[0].x, maxX = minX,
-        minY = v->sheet->pos[0].y, maxY = minY;
-  for (size_t k = 1; k < 4; ++k) {
-    minX = std::min(minX, v->sheet->pos[k].x);
-    maxX = std::max(maxX, v->sheet->pos[k].x);
-    minY = std::min(minY, v->sheet->pos[k].y);
-    maxY = std::max(maxY, v->sheet->pos[k].y);
-  }
-  const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY),
-              hx = 0.5f * (maxX - minX), hy = 0.5f * (maxY - minY);
-  if (hx < 1e-6f || hy < 1e-6f) return false;
+  WGPUTexture wtex = v ? video_current_wgpu(v) : nullptr;
+  float cx, cy, hx, hy;
+  if (!wtex || !mesh_quad_bounds(v->sheet, cx, cy, hx, hy)) return false;
   const mat4f mvp = viewProj * world * mat4f::translation(float3{cx, cy, 0.f});
   std::memcpy(out.mvp, &mvp[0][0], sizeof(out.mvp));
   out.halfSize[0] = hx; out.halfSize[1] = hy;
   out.color = wtex; out.chroma = wtex; out.nv12 = true;
   std::memcpy(out.filmRule, &v->rule[0][0], sizeof(out.filmRule));
-  out.chromaKey[0] = v->key.x; out.chromaKey[1] = v->key.y;
-  out.chromaKey[2] = v->key.z; out.chromaKey[3] = v->key.w;
+  std::memcpy(out.chromaKey, &v->key.x, sizeof(out.chromaKey));
   out.keySoft[0] = v->keySoft.x; out.keySoft[1] = v->keySoft.y;
   out.uvQuarterTurns = static_cast<uint8_t>(v->turned & 3);
   return true;
 }
 
-// Populates `s.dawnCompose` when the frame is pure 2D/2.5D Dawn-eligible,
-// bypassing Filament Renderer + s.mattes; otherwise clears it for Filament.
-void prepare_dawn_compose(const Evaluation& evaluation) {
+bool is_layer_fx_dawn_eligible(Doc& d, Stage& s, filament::Scene* overlayScene,
+                               int layer, const DocShownLayer& t,
+                               const ThingFx& e, double now) {
+  if (e.solid || e.shell || !e.solidFile.empty() || e.ownGrading ||
+      !e.sheet || !e.view || e.st.rack.empty() || e.st.readsBehind ||
+      e.st.needsDepth() || e.st.needsMesh() || doc_holds_fx(d, layer))
+    return false;
+  if (e.in && e.in != s.scene && e.in != overlayScene) return false;
+  if (t.solid || t.shape || t.grains || t.sketch || t.pointsFx ||
+      !t.deep.empty() || t.look != nullptr || doc_members(d, layer) != 1 ||
+      !t.customMatFile.empty() || !doc_material(d, layer).empty() ||
+      doc_word(d, layer, "fill") == "behind" ||
+      doc_number(d, layer, "emissive", now, 0.0) > 1e-4 ||
+      doc_number(d, layer, "connect", 0, 0) != 0.0)
+    return false;
+  if (t.drawn && (t.drawn->inLight || t.drawn->boxed.z > 0.f)) return false;
+  if (t.video && (t.video->inLight || doc_number(d, layer, "depth", now, 0.0) > 1e-4))
+    return false;
+  return true;
+}
+
+bool layer_has_overlay_renderable(Stage& s, Doc& d, int layer,
+                                  const DocShownLayer& t) {
+  if (const auto fxIt = d.effects.layerFx.find(layer);
+      fxIt != d.effects.layerFx.end() && !fxIt->second.shell) {
+    const ThingFx& e = fxIt->second;
+    for (const Mesh* m : {e.sheet, e.solid}) {
+      if (!m) continue;
+      for (size_t ridx : stage_renderables_for(s, m)) {
+        const Stage::Renderable& r = s.renderables[ridx];
+        if (!r.matte && stage_entity_layer_mask(s, r.thing) == 0x04) return true;
+      }
+    }
+    return false;
+  }
+  bool hasOv = false;
+  doc_entities(s, t, [&](utils::Entity ent) {
+    if (!hasOv && stage_entity_layer_mask(s, ent) == 0x04) hasOv = true;
+  });
+  return hasOv;
+}
+
+size_t count_layer_scissors(const Stage& s, const DocShownLayer& shown,
+                            filament::MaterialInstance* fxLook,
+                            std::array<double, 4>* outBox) {
+  filament::MaterialInstance* const baseLook =
+      shown.video ? shown.video->look : (shown.drawn ? shown.drawn->look : nullptr);
+  size_t count = 0;
+  for (const Stage::Scissor& sc : s.scissors) {
+    if ((baseLook && sc.look == baseLook) || (fxLook && sc.look == fxLook)) {
+      if (count == 0 && outBox)
+        *outBox = {sc.box[0], sc.box[1], sc.box[2], sc.box[3]};
+      ++count;
+    }
+  }
+  return count;
+}
+
+DawnItemStatus build_dawn_layer_item(
+    const Evaluation& evaluation, const EvaluatedLayer& item,
+    filament::Scene* overlayScene, const filament::Camera* evalCam,
+    const mat4f& evalView, const std::map<int, int>& tops,
+    const std::map<int, int>& beforeOf, size_t& coveredScissors,
+    DawnLayerItem& entry) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
   const double now = evaluation.now;
-  s.dawnCompose = nullptr;
-
-  if (!s.dawn || d.camera.blurred || s.behindRead ||
-      s.backdropRead || s.view_through != nullptr ||
-      !d.effects.layerFx.empty() || !d.effects.reads.empty() ||
-      !s.aim.empty() || !s.before.empty() ||
-      !s.once.empty() || !s.after.empty() || s.over != nullptr ||
-      !d.look.viewApplied.empty())
-    return;
-
-  const std::string tmWord = doc_env_word(d, "tone_mapping", now);
-  if (!tmWord.empty() && tmWord != "pbr_neutral" && tmWord != "linear") return;
-  const std::string behindMode = doc_env_word(d, "behind", now);
-  if (!behindMode.empty() && behindMode != "colour" && behindMode != "none")
-    return;
-
-  std::array<float, 4> bgClear{};
-  bool hasSolidBg = false;
-  if (!s.transparentStage && behindMode != "none") {
-    if (const std::string bgWord = doc_env_word(d, "background", now); !bgWord.empty()) {
-      std::istringstream tokens(bgWord);
-      std::string tok, extra;
-      if (!(tokens >> tok) || (tokens >> extra)) return;
-      const size_t mark = tok.find('@');
-      const std::string_view hex = mark == std::string::npos
-                                       ? std::string_view(tok)
-                                       : std::string_view(tok).substr(0, mark);
-      float rgba[4] = {};
-      if (!parse_hex_rgba(hex, rgba)) return;
-      bgClear = {rgba[0] * rgba[3], rgba[1] * rgba[3], rgba[2] * rgba[3], rgba[3]};
-      hasSolidBg = true;
-    }
+  if (!item.shown) return DawnItemStatus::Skip;
+  const int layer = item.layer;
+  const DocShownLayer& t = *item.shown;
+  const auto fxIt = d.effects.layerFx.find(layer);
+  filament::MaterialInstance* const fxLook =
+      fxIt != d.effects.layerFx.end() ? fxIt->second.look : nullptr;
+  if (!item.on) {
+    coveredScissors += count_layer_scissors(s, t, fxLook, nullptr);
+    return DawnItemStatus::Skip;
   }
+  if (t.camera || t.environment) return DawnItemStatus::Skip;
+  if (!t.light.isNull()) return DawnItemStatus::FallbackFilament;
+  if (doc_is_null_group(d, layer))
+    return fxIt != d.effects.layerFx.end() ? DawnItemStatus::FallbackFilament
+                                           : DawnItemStatus::Skip;
 
-  const auto tops = doc_mask_group_tops(d, evaluation.lie);
-  const auto beforeOf = doc_compute_before_map(d, evaluation.lie);
-  filament::Scene* const overlayScene =
-      s.view_overlay ? stage_view_get_scene(s.view_overlay) : nullptr;
-  const filament::Camera* const evalCam = s.camera ? s.camera : s.film;
-  const mat4f evalView = evalCam ? mat4f(stage_cam_view(evalCam)) : mat4f{};
-  size_t coveredScissors = 0;
-  auto countLayerScissors = [&](const DocShownLayer& shown,
-                                std::array<double, 4>* outBox) -> size_t {
-    filament::MaterialInstance* const look =
-        shown.video ? shown.video->look
-                    : (shown.drawn ? shown.drawn->look : nullptr);
-    if (!look) return 0;
-    size_t count = 0;
-    for (const Stage::Scissor& sc : s.scissors) {
-      if (sc.look == look) {
-        if (count == 0 && outBox)
-          *outBox = {sc.box[0], sc.box[1], sc.box[2], sc.box[3]};
-        ++count;
-      }
-    }
-    return count;
-  };
-  std::vector<DawnLayerItem> items;
-  items.reserve(evaluation.lies.size());
-
-  for (const EvaluatedLayer& item : evaluation.lies) {
-    if (!item.shown) continue;
-    if (!item.on) {
-      coveredScissors += countLayerScissors(*item.shown, nullptr);
-      continue;
-    }
-    const int layer = item.layer;
-    const DocShownLayer& t = *item.shown;
-    if (t.camera || t.environment) continue;
-    if (!t.light.isNull()) return;
-    if (doc_is_null_group(d, layer)) continue;
-
-    const bool isVideo = (t.video != nullptr);
+  entry = DawnLayerItem{};
+  const bool hasLayerFx = (fxIt != d.effects.layerFx.end());
+  const bool isVideo = !hasLayerFx && (t.video != nullptr);
+  if (hasLayerFx) {
+    ThingFx& e = fxIt->second;
+    if (!is_layer_fx_dawn_eligible(d, s, overlayScene, layer, t, e, now))
+      return DawnItemStatus::FallbackFilament;
+    entry.layerFx = &e;
+    entry.sheet = e.sheet;
+    entry.solid = item.solid && e.world;
+  } else {
     if (t.solid || t.shape || t.grains || t.sketch || t.pointsFx ||
-        !t.deep.empty() || t.look != nullptr ||
-        doc_members(d, layer) != 1 ||
+        !t.deep.empty() || t.look != nullptr || doc_members(d, layer) != 1 ||
         !t.customMatFile.empty() || !doc_material(d, layer).empty() ||
         (t.scene && t.scene != s.scene && t.scene != overlayScene) ||
         doc_word(d, layer, "fill") == "behind" ||
         doc_number(d, layer, "emissive", now, 0.0) > 1e-4 ||
         doc_number(d, layer, "connect", 0, 0) != 0.0)
-      return;
-
-    const Mesh* sheet = nullptr;
+      return DawnItemStatus::FallbackFilament;
     if (isVideo) {
       if (t.drawn || !t.video->sheet || t.video->sheet->pos.size() < 4 ||
           t.video->hasAlpha || t.video->inLight ||
           video_current_wgpu(t.video) == nullptr ||
           doc_number(d, layer, "depth", now, 0.0) > 1e-4)
-        return;
-      sheet = t.video->sheet;
+        return DawnItemStatus::FallbackFilament;
+      entry.video = t.video;
+      entry.sheet = t.video->sheet;
     } else {
       if (!t.drawn || !t.drawn->target || !t.drawn->sheet ||
           t.drawn->sheet->pos.size() < 4)
-        return;
+        return DawnItemStatus::FallbackFilament;
       const Canvas2D& dr = *t.drawn;
       if (dr.cut || dr.boxed.z > 0.f || dr.inLight || dr.fx.bevel ||
           dr.fx.thick || dr.fx.split || !dr.letters.empty() ||
           dr.edgeLook != nullptr || dr.wash.w > 1e-4f)
-        return;
-      sheet = dr.sheet;
+        return DawnItemStatus::FallbackFilament;
+      entry.drawn = t.drawn;
+      entry.sheet = dr.sheet;
     }
-
-    const DocSample bSample = doc_sample(d, layer, "blend", EvalCtx{now}, 0.0);
-    if (bSample.is_word && bSample.blending() &&
-        bSample.how != Transition::Step && bSample.a_word != bSample.b_word)
-      return;
-    DawnBlendMode blendMode = DawnBlendMode::Normal;
-    if (!parse_dawn_blend_mode(bSample.is_word ? bSample.word() : std::string(),
-                               blendMode))
-      return;
-
-    const DocClipSpec clip = doc_resolve_clip(d, layer, tops, beforeOf, now);
-    if (clip.isMaskSelf) {
-      coveredScissors += countLayerScissors(t, nullptr);
-      continue;
-    }
-
-    DawnLayerItem entry{};
-    entry.drawn = isVideo ? nullptr : t.drawn;
-    entry.video = isVideo ? t.video : nullptr;
-    entry.sheet = sheet;
-    entry.world = mat4f(doc_place(d, layer, now));
-    entry.blend = blendMode; entry.solid = item.solid;
-
-    if (clip.active) {
-      if (clip.feather > 0.001) return;
-      auto pushSrc = [&](int id) -> bool {
-        const auto it = d.on_stage.shown.find(id);
-        if (it == d.on_stage.shown.end() || !it->second.in) return true;
-        const DocShownLayer& ms = it->second;
-        if (doc_members(d, id) != 1) return false;
-        if (ms.drawn) {
-          if (!ms.drawn->target || !ms.drawn->sheet ||
-              ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
-              ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr)
-            return false;
-          entry.matteSources.push_back(
-              {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
-          return true;
-        }
-        return false;
-      };
-      if (!doc_is_null_group(d, clip.by)) {
-        if (!pushSrc(clip.by)) return;
-      } else {
-        for (int id : evaluation.lie)
-          if (id != clip.by && !doc_is_null_group(d, id) &&
-              doc_is_descendant_of(d, id, clip.by) && !pushSrc(id))
-            return;
-      }
-      if (entry.matteSources.empty()) return;
-      const bool luma = clip.matteMode == "luma", inv = clip.invert >= 0.5;
-      entry.matteBy = clip.by;
-      entry.matteMode = luma ? (inv ? DawnMatteMode::LumaInv : DawnMatteMode::Luma)
-                             : (inv ? DawnMatteMode::AlphaInv : DawnMatteMode::Alpha);
-    }
-
-    const double groupFactor =
-        doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);
-    const double onion = (d.working_camera.on && t.space == 2)
-                             ? (d.working_camera.show_2d_overlay ? 0.28 : 0.0)
-                             : 1.0;
-    entry.opacity = (float)std::clamp(
-        doc_number(d, layer, "opacity", now, 1.0) * groupFactor * onion, 0.0, 1.0);
-    if (entry.opacity < 0.004f) {
-      coveredScissors += countLayerScissors(t, nullptr);
-      continue;
-    }
-
-    const double clRaw = doc_number(d, layer, "crop_left", now, 0.0),
-                 ctRaw = doc_number(d, layer, "crop_top", now, 0.0),
-                 crRaw = doc_number(d, layer, "crop_right", now, 0.0),
-                 cbRaw = doc_number(d, layer, "crop_bottom", now, 0.0);
-    if (!t.cropPath && (clRaw + ctRaw + crRaw + cbRaw > 0.0)) {
-      if (clRaw < 0.0 || ctRaw < 0.0 || crRaw < 0.0 || cbRaw < 0.0) return;
-      const double cl = std::clamp(clRaw, 0.0, 1.0),
-                   ct = std::clamp(ctRaw, 0.0, 1.0),
-                   cr = std::clamp(crRaw, 0.0, 1.0),
-                   cb = std::clamp(cbRaw, 0.0, 1.0);
-      std::array<double, 4> scBox{};
-      const size_t layerScissors = countLayerScissors(t, &scBox);
-      if (cl + cr >= 1.0 || ct + cb >= 1.0) {
-        if (!clip.active || !entry.matteSources.empty())
-          coveredScissors += layerScissors;
-        continue;
-      }
-      if (isVideo && (t.video->turned & 3) != 0) return;
-      // Require view-aligned axes without flip so quad UV crop matches viewport AABB crop.
-      const mat4f mv = evalCam ? (evalView * entry.world) : entry.world;
-      if (mv[0].x <= 1e-6f || mv[1].y <= 1e-6f ||
-          std::fabs(mv[0].y) >= 1e-4f || std::fabs(mv[1].x) >= 1e-4f ||
-          std::fabs(mv[0].z) >= 1e-4f || std::fabs(mv[1].z) >= 1e-4f)
-        return;
-      entry.crop = {(float)cl, (float)ct, (float)cr, (float)cb};
-      entry.hasCrop = true;
-      if (layerScissors > 0) {
-        entry.scissorBox = scBox;
-        entry.hasScissorBox = true;
-      }
-      if (!clip.active || !entry.matteSources.empty())
-        coveredScissors += layerScissors;
-    }
-
-    for (size_t ridx : stage_renderables_for(s, sheet)) {
-      const Stage::Renderable& r = s.renderables[ridx];
-      if (r.matte) entry.usedAsMatte = true;
-      else if (stage_entity_layer_mask(s, r.thing) == 0x04) entry.overlay = true;
-    }
-    items.push_back(std::move(entry));
+    entry.solid = item.solid;
   }
-  if (coveredScissors != s.scissors.size()) return;
 
-  std::stable_partition(items.begin(), items.end(),
-                        [](const DawnLayerItem& it) { return !it.overlay; });
+  const DocSample bSample = doc_sample(d, layer, "blend", EvalCtx{now}, 0.0);
+  if (bSample.is_word && bSample.blending() &&
+      bSample.how != Transition::Step && bSample.a_word != bSample.b_word)
+    return DawnItemStatus::FallbackFilament;
+  if (!parse_dawn_blend_mode(bSample.is_word ? bSample.word() : std::string(),
+                             entry.blend))
+    return DawnItemStatus::FallbackFilament;
 
-  s.dawnCompose = [&s, items = std::move(items), bgClear, hasSolidBg](
-                      WGPUTexture target, uint32_t w, uint32_t h,
-                      bool deskMode) -> bool {
+  const DocClipSpec clip = doc_resolve_clip(d, layer, tops, beforeOf, now);
+  if (clip.isMaskSelf) {
+    coveredScissors += count_layer_scissors(s, t, fxLook, nullptr);
+    return DawnItemStatus::Skip;
+  }
+
+  entry.world = mat4f(doc_place(d, layer, now));
+  if (clip.active) {
+    if (clip.feather > 0.001) return DawnItemStatus::FallbackFilament;
+    auto pushSrc = [&](int id) -> bool {
+      if (d.effects.layerFx.count(id)) return false;
+      const auto it = d.on_stage.shown.find(id);
+      if (it == d.on_stage.shown.end() || !it->second.in) return true;
+      const DocShownLayer& ms = it->second;
+      if (doc_members(d, id) != 1 || !ms.drawn) return false;
+      if (!ms.drawn->target || !ms.drawn->sheet ||
+          ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
+          ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr)
+        return false;
+      entry.matteSources.push_back(
+          {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
+      return true;
+    };
+    if (!doc_is_null_group(d, clip.by)) {
+      if (!pushSrc(clip.by)) return DawnItemStatus::FallbackFilament;
+    } else {
+      for (int id : evaluation.lie)
+        if (id != clip.by && !doc_is_null_group(d, id) &&
+            doc_is_descendant_of(d, id, clip.by) && !pushSrc(id))
+          return DawnItemStatus::FallbackFilament;
+    }
+    if (entry.matteSources.empty()) return DawnItemStatus::FallbackFilament;
+    const bool luma = clip.matteMode == "luma", inv = clip.invert >= 0.5;
+    entry.matteBy = clip.by;
+    entry.matteMode = luma ? (inv ? DawnMatteMode::LumaInv : DawnMatteMode::Luma)
+                           : (inv ? DawnMatteMode::AlphaInv : DawnMatteMode::Alpha);
+  }
+
+  const double groupFactor =
+      doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);
+  const double onion = (d.working_camera.on && t.space == 2)
+                           ? (d.working_camera.show_2d_overlay ? 0.28 : 0.0)
+                           : 1.0;
+  entry.opacity = (float)std::clamp(
+      doc_number(d, layer, "opacity", now, 1.0) * groupFactor * onion, 0.0, 1.0);
+  if (entry.opacity < 0.004f) {
+    coveredScissors += count_layer_scissors(s, t, fxLook, nullptr);
+    return DawnItemStatus::Skip;
+  }
+
+  const double clRaw = doc_number(d, layer, "crop_left", now, 0.0),
+               ctRaw = doc_number(d, layer, "crop_top", now, 0.0),
+               crRaw = doc_number(d, layer, "crop_right", now, 0.0),
+               cbRaw = doc_number(d, layer, "crop_bottom", now, 0.0);
+  if (!t.cropPath && (clRaw + ctRaw + crRaw + cbRaw > 0.0)) {
+    if (clRaw < 0.0 || ctRaw < 0.0 || crRaw < 0.0 || cbRaw < 0.0)
+      return DawnItemStatus::FallbackFilament;
+    const double cl = std::clamp(clRaw, 0.0, 1.0),
+                 ct = std::clamp(ctRaw, 0.0, 1.0),
+                 cr = std::clamp(crRaw, 0.0, 1.0),
+                 cb = std::clamp(cbRaw, 0.0, 1.0);
+    std::array<double, 4> scBox{};
+    const size_t layerScissors = count_layer_scissors(s, t, fxLook, &scBox);
+    if (cl + cr >= 1.0 || ct + cb >= 1.0) {
+      coveredScissors += layerScissors;
+      return DawnItemStatus::Skip;
+    }
+    if (isVideo && (t.video->turned & 3) != 0)
+      return DawnItemStatus::FallbackFilament;
+    // Require view-aligned axes without flip so quad UV crop matches viewport AABB crop.
+    const mat4f mv = evalCam ? (evalView * entry.world) : entry.world;
+    if (mv[0].x <= 1e-6f || mv[1].y <= 1e-6f ||
+        std::fabs(mv[0].y) >= 1e-4f || std::fabs(mv[1].x) >= 1e-4f ||
+        std::fabs(mv[0].z) >= 1e-4f || std::fabs(mv[1].z) >= 1e-4f)
+      return DawnItemStatus::FallbackFilament;
+    entry.crop = {(float)cl, (float)ct, (float)cr, (float)cb};
+    entry.hasCrop = true;
+    if (layerScissors > 0) {
+      entry.scissorBox = scBox;
+      entry.hasScissorBox = true;
+    }
+    coveredScissors += layerScissors;
+  } else if (count_layer_scissors(s, t, fxLook, nullptr) > 0) {
+    return DawnItemStatus::FallbackFilament;
+  }
+
+  for (size_t ridx : stage_renderables_for(s, entry.sheet)) {
+    const Stage::Renderable& r = s.renderables[ridx];
+    if (r.matte) entry.usedAsMatte = true;
+    else if (stage_entity_layer_mask(s, r.thing) == 0x04) entry.overlay = true;
+  }
+  return DawnItemStatus::Eligible;
+}
+
+std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
+    Stage& s, std::vector<DawnLayerItem> items, bool clearBg,
+    std::array<float, 4> bgClear, bool hasSolidBg) {
+  return [&s, items = std::move(items), clearBg, bgClear, hasSolidBg](
+             WGPUTexture target, uint32_t w, uint32_t h,
+             bool deskMode) -> bool {
     const filament::Camera* cam = s.camera ? s.camera : s.film;
     if (!cam || !target || !w || !h || !s.dawn) return false;
     for (const DawnLayerItem& it : items) {
@@ -635,15 +637,16 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
     }
 
     float clearCol[4] = {};
-    if (hasSolidBg && !s.transparentStage)
+    if (clearBg && hasSolidBg && !s.transparentStage)
       std::memcpy(clearCol, bgClear.data(), sizeof(clearCol));
     if (order.empty()) {
+      if (!clearBg) return true;
       DawnComposePass pass{target, w, h, true};
       std::memcpy(pass.clearColor, clearCol, sizeof(clearCol));
       return s.compositor->compose(*s.dawn, pass);
     }
 
-    bool firstPass = true;
+    bool needClear = clearBg;
     std::vector<DawnLayerQuad> batchQuads, matteQuads;
     for (size_t i = 0; i < order.size();) {
       const int matteKey = items[order[i]].matteBy;
@@ -684,7 +687,22 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
         const DawnLayerItem& it = items[order[k]];
         DawnLayerQuad q{};
         float4 sb{0.f};
-        if (it.video) {
+        if (it.layerFx) {
+          if (it.layerFx->culled) continue;
+          if (deskMode && s.vizOver && !it.layerFx->world) return false;
+          WGPUTexture fxTex =
+              it.layerFx->st.outSlot ? it.layerFx->st.outSlot->wgpu() : nullptr;
+          if (!fxTex) return false;
+          q.color = fxTex;
+          q.linearInput = true;
+          q.halfSize[0] = 1.f; q.halfSize[1] = 1.f;
+          if (it.layerFx->world) {
+            const mat4f mvp = viewProj * it.layerFx->worldSheet;
+            std::memcpy(q.mvp, &mvp[0][0], sizeof(q.mvp));
+          } else {
+            std::memcpy(q.mvp, &it.layerFx->clipPlace[0][0], sizeof(q.mvp));
+          }
+        } else if (it.video) {
           if (!build_dawn_video_quad(it.video, it.world, viewProj, q))
             return false;
         } else if (!build_dawn_quad(it.drawn, it.world, viewProj, it.usedAsMatte,
@@ -710,29 +728,20 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
             if (qx1 - qx0 <= 1e-6 || qy1 - qy0 <= 1e-6) return false;
             qx = qx0; qy = qy0; invW = 1.0 / (qx1 - qx0); invH = 1.0 / (qy1 - qy0);
           }
-          const double nx0 =
-              deskMode ? (s.desk.x + it.scissorBox[0] * s.desk.scale) / (double)w
-                       : it.scissorBox[0] / (double)s.w;
-          const double ny0 =
-              deskMode ? (s.desk.y + it.scissorBox[1] * s.desk.scale) / (double)h
-                       : it.scissorBox[1] / (double)s.h;
-          const double nx1 =
-              deskMode ? (s.desk.x + (it.scissorBox[0] + it.scissorBox[2]) * s.desk.scale) / (double)w
-                       : (it.scissorBox[0] + it.scissorBox[2]) / (double)s.w;
-          const double ny1 =
-              deskMode ? (s.desk.y + (it.scissorBox[1] + it.scissorBox[3]) * s.desk.scale) / (double)h
-                       : (it.scissorBox[1] + it.scissorBox[3]) / (double)s.h;
-          const float u0 = (float)((nx0 - qx) * invW);
-          const float u1 = (float)((nx1 - qx) * invW);
-          const float v0 = (float)((ny0 - qy) * invH);
-          const float v1 = (float)((ny1 - qy) * invH);
-          if (u0 >= u1 || v0 >= v1 || u1 <= 0.f || u0 >= 1.f || v1 <= 0.f ||
-              v0 >= 1.f)
+          const auto normCoord = [&](double v, double orig, double denom,
+                                     double stageDim) {
+            return deskMode ? (orig + v * s.desk.scale) / denom : v / stageDim;
+          };
+          const double nx0 = normCoord(it.scissorBox[0], s.desk.x, (double)w, (double)s.w),
+                       ny0 = normCoord(it.scissorBox[1], s.desk.y, (double)h, (double)s.h),
+                       nx1 = normCoord(it.scissorBox[0] + it.scissorBox[2], s.desk.x, (double)w, (double)s.w),
+                       ny1 = normCoord(it.scissorBox[1] + it.scissorBox[3], s.desk.y, (double)h, (double)s.h);
+          const float u0 = (float)((nx0 - qx) * invW), u1 = (float)((nx1 - qx) * invW),
+                      v0 = (float)((ny0 - qy) * invH), v1 = (float)((ny1 - qy) * invH);
+          if (u0 >= u1 || v0 >= v1 || u1 <= 0.f || u0 >= 1.f || v1 <= 0.f || v0 >= 1.f)
             continue;
-          q.crop[0] = std::clamp(u0, 0.f, 1.f);
-          q.crop[1] = std::clamp(v0, 0.f, 1.f);
-          q.crop[2] = std::clamp(1.f - u1, 0.f, 1.f);
-          q.crop[3] = std::clamp(1.f - v1, 0.f, 1.f);
+          q.crop[0] = std::clamp(u0, 0.f, 1.f); q.crop[1] = std::clamp(v0, 0.f, 1.f);
+          q.crop[2] = std::clamp(1.f - u1, 0.f, 1.f); q.crop[3] = std::clamp(1.f - v1, 0.f, 1.f);
         }
         q.tint[0] = q.tint[1] = q.tint[2] = q.tint[3] = it.opacity;
         q.blend = it.blend; q.matte = matteTex;
@@ -740,17 +749,122 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
         batchQuads.push_back(q);
       }
 
-      if (firstPass || !batchQuads.empty()) {
-        DawnComposePass pass{target, w, h, firstPass};
+      if (needClear || !batchQuads.empty()) {
+        DawnComposePass pass{target, w, h, needClear};
         std::memcpy(pass.clearColor, clearCol, sizeof(clearCol));
         pass.layers = batchQuads.data(); pass.layerCount = batchQuads.size();
         if (!s.compositor->compose(*s.dawn, pass)) return false;
-        firstPass = false;
+        needClear = false;
       }
       i = j;
     }
     return true;
   };
+}
+
+// Populates `s.dawnCompose` (full-frame pure Dawn) or `s.dawnOverlay` (hybrid
+// 3D + 2D overlay bypassing Filament's `view_overlay`).
+void prepare_dawn_compose(const Evaluation& evaluation) {
+  Doc& d = evaluation.d;
+  Stage& s = evaluation.s;
+  const double now = evaluation.now;
+  s.dawnCompose = nullptr;
+  s.dawnOverlay = nullptr;
+  if (!s.dawn || s.behindRead || s.backdropRead || s.view_through != nullptr ||
+      !d.effects.reads.empty() || !s.after.empty())
+    return;
+
+  const auto tops = doc_mask_group_tops(d, evaluation.lie);
+  const auto beforeOf = doc_compute_before_map(d, evaluation.lie);
+  filament::Scene* const overlayScene =
+      s.view_overlay ? stage_view_get_scene(s.view_overlay) : nullptr;
+  const filament::Camera* const evalCam = s.camera ? s.camera : s.film;
+  const mat4f evalView = evalCam ? mat4f(stage_cam_view(evalCam)) : mat4f{};
+
+  auto tryFullFrame = [&]() -> bool {
+    if (d.camera.blurred || !s.once.empty() || s.over != nullptr ||
+        !d.look.viewApplied.empty())
+      return false;
+    if (d.effects.layerFx.empty() && (!s.aim.empty() || !s.before.empty()))
+      return false;
+    for (const auto& [fxLayer, fx] : d.effects.layerFx) {
+      const auto shIt = d.on_stage.shown.find(fxLayer);
+      if (shIt == d.on_stage.shown.end()) return false;
+      if (shIt->second.in &&
+          !is_layer_fx_dawn_eligible(d, s, overlayScene, fxLayer, shIt->second,
+                                     fx, now))
+        return false;
+    }
+    const std::string tmWord = doc_env_word(d, "tone_mapping", now);
+    if (!tmWord.empty() && tmWord != "pbr_neutral" && tmWord != "linear")
+      return false;
+    const std::string behindMode = doc_env_word(d, "behind", now);
+    if (!behindMode.empty() && behindMode != "colour" && behindMode != "none")
+      return false;
+
+    std::array<float, 4> bgClear{};
+    bool hasSolidBg = false;
+    if (!s.transparentStage && behindMode != "none") {
+      if (const std::string bgWord = doc_env_word(d, "background", now);
+          !bgWord.empty()) {
+        std::istringstream tokens(bgWord);
+        std::string tok, extra;
+        if (!(tokens >> tok) || (tokens >> extra)) return false;
+        const size_t mark = tok.find('@');
+        const std::string_view hex = mark == std::string::npos
+                                         ? std::string_view(tok)
+                                         : std::string_view(tok).substr(0, mark);
+        float rgba[4] = {};
+        if (!parse_hex_rgba(hex, rgba)) return false;
+        bgClear = {rgba[0] * rgba[3], rgba[1] * rgba[3], rgba[2] * rgba[3],
+                   rgba[3]};
+        hasSolidBg = true;
+      }
+    }
+
+    size_t coveredScissors = 0;
+    std::vector<DawnLayerItem> items;
+    items.reserve(evaluation.lies.size());
+    for (const EvaluatedLayer& item : evaluation.lies) {
+      DawnLayerItem entry{};
+      const DawnItemStatus st = build_dawn_layer_item(
+          evaluation, item, overlayScene, evalCam, evalView, tops, beforeOf,
+          coveredScissors, entry);
+      if (st == DawnItemStatus::FallbackFilament) return false;
+      if (st == DawnItemStatus::Eligible) items.push_back(std::move(entry));
+    }
+    if (coveredScissors != s.scissors.size()) return false;
+
+    std::stable_partition(items.begin(), items.end(),
+                          [](const DawnLayerItem& it) { return !it.overlay; });
+    s.dawnCompose = make_dawn_compose_fn(s, std::move(items), /*clearBg=*/true,
+                                         bgClear, hasSolidBg);
+    return true;
+  };
+  if (tryFullFrame()) return;
+
+  if (!s.hasOverlay) return;
+  std::vector<DawnLayerItem> overlayItems;
+  size_t unusedScissors = 0;
+  for (const EvaluatedLayer& item : evaluation.lies) {
+    if (!item.shown || !item.on ||
+        !layer_has_overlay_renderable(s, d, item.layer, *item.shown))
+      continue;
+    DawnLayerItem entry{};
+    const DawnItemStatus st = build_dawn_layer_item(
+        evaluation, item, overlayScene, evalCam, evalView, tops, beforeOf,
+        unusedScissors, entry);
+    if (st == DawnItemStatus::FallbackFilament) return;
+    if (st == DawnItemStatus::Eligible) {
+      if (entry.layerFx && !entry.layerFx->world && s.vizOver) return;
+      overlayItems.push_back(std::move(entry));
+    }
+  }
+  if (!overlayItems.empty()) {
+    s.hasOverlay = false;
+    s.dawnOverlay = make_dawn_compose_fn(s, std::move(overlayItems),
+                                         /*clearBg=*/false, {}, false);
+  }
 }
 
 }  // namespace

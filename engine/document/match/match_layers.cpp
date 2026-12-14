@@ -372,7 +372,7 @@ void doc_teardown(Doc& d) {
   Stage& s = *d.stage;
   s.aim.clear(), s.before.clear(), s.after.clear(), s.once.clear();
   s.over = nullptr, s.vizOver = nullptr, s.vizLastly = nullptr;
-  s.dawnCompose = nullptr;
+  s.dawnCompose = nullptr, s.dawnOverlay = nullptr;
   // Remove layers while layerFx scenes remain alive so take_layer_off can detach entities.
   for (auto it = d.on_stage.shown.begin(); it != d.on_stage.shown.end();) {
     take_layer_off(d, s, it);

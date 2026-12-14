@@ -72,6 +72,7 @@ void thing_fx_aim(Stage& s, ThingFx& e, const double* said) {
   math::mat4f place;
   place[0][0] = (float)((x1 - x0) / 2), place[1][1] = (float)((y1 - y0) / 2),
   place[3][0] = (float)((x0 + x1) / 2), place[3][1] = (float)((y0 + y1) / 2);
+  e.clipPlace = place;
   if (e.shell)
     stage_param_float4(e.look, "box",
                        float4{(float)(box[0] / s.w), (float)(box[1] / s.h),
@@ -153,6 +154,7 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
             math::mat4::translation(
                 math::double3{(c[1] - c[0]) / 2, (c[3] - c[2]) / 2, 0.0}) *
             math::mat4::scaling(math::double3{across / 2, tall / 2, 1.0}));
+  e.worldSheet = sheet;
   move(s, e.sheet, [&](int, const mat4f&) { return sheet; });
 }
 

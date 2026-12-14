@@ -435,13 +435,17 @@ void stage_run_viz(Stage& s) {
   if (s.vizLastly) s.vizLastly();
 }
 
-bool begins(Stage& s) {
+static bool begins_impl(Stage& s, bool skipPrePasses, bool skipCausalRollup) {
   // Simulate missed causal feedback frames offscreen before aiming the target frame.
-  if (s.causalRollup && !s.rollingUp) s.causalRollup();
-  ++s.frameCount;
-  for (const auto& one : s.aim) one();
-  stage_update_mattes(s, false);
-  stage_run_pre_passes(s);
+  if (!skipCausalRollup && s.causalRollup && !s.rollingUp) s.causalRollup();
+  if (!skipPrePasses) {
+    ++s.frameCount;
+    for (const auto& one : s.aim) one();
+    stage_update_mattes(s, false);
+    stage_run_pre_passes(s);
+  } else {
+    stage_update_mattes(s, false);
+  }
   for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
     if (tries >= 400) {
       report_runtime_error("filament",
@@ -453,6 +457,8 @@ bool begins(Stage& s) {
   s.inFilamentFrame = true;
   return true;
 }
+
+bool begins(Stage& s) { return begins_impl(s, false, false); }
 
 void textures_of(Stage& s) {
   render_matte_views(s, false);
@@ -536,15 +542,44 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     const size_t need = (size_t)s.w * (size_t)s.h * 4u;
     if (pic->size() < need) pic->resize(need);
   }
-  if (s.dawnCompose && s.dawn && !s.over && s.causalRollup && !s.rollingUp)
+  bool ranCausalRollup = false;
+  bool ranPrePasses = false;
+  if (s.dawnCompose && s.dawn && !s.over && s.causalRollup && !s.rollingUp) {
     s.causalRollup();
+    ranCausalRollup = true;
+  }
   if (s.dawnCompose && s.dawn && !s.over) {
+    WGPUTexture target = nullptr;
+    uint32_t tw = (uint32_t)s.w, th = (uint32_t)s.h;
     if (s.vizOver) {
-      if (WGPUTexture target = stage_wgpu_of(s, s.drawTarget)) {
-        const uint32_t tw = wgpuTextureGetWidth(target);
-        const uint32_t th = wgpuTextureGetHeight(target);
-        if (s.dawnCompose(target, tw, th, /*deskMode=*/false)) {
-          ++s.frameCount; ++s.dawnComposeCount;
+      target = stage_wgpu_of(s, s.drawTarget);
+      if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
+    } else if (s.outShared) {
+      target = s.outShared->begin_dawn(false);
+      tw = s.outShared->width(); th = s.outShared->height();
+    } else if (s.view && s.view->getRenderTarget()) {
+      target = stage_wgpu_of(s, s.view->getRenderTarget());
+      if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
+    } else {
+      target = ensure_export_wgpu(s);
+    }
+    if (target) {
+      ++s.frameCount;
+      ranPrePasses = true;
+      for (const auto& fn : s.aim) fn();
+      if (!s.before.empty()) {
+        if (s.continuousRasterize) {
+          const Camera* cam = s.camera ? s.camera : s.film;
+          const filament::Viewport vp{0, 0, tw, th};
+          if (cam && s.scene) s.continuousRasterize(s, s.scene, *cam, vp);
+          if (cam && s.hasOverlay && s.view_overlay && s.view_overlay->getScene())
+            s.continuousRasterize(s, s.view_overlay->getScene(), *cam, vp);
+        }
+        for (const auto& fn : s.before) fn();
+      }
+      if (s.dawnCompose(target, tw, th, s.vizOver ? false : s.desk.active)) {
+        ++s.dawnComposeCount;
+        if (s.vizOver) {
           stage_run_viz(s);
           if (pic) {
             if (s.vizOut && s.dawn) {
@@ -558,21 +593,6 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
           if (wait) s.dawn->wait_idle();
           return true;
         }
-      }
-    } else {
-      WGPUTexture target = nullptr;
-      uint32_t tw = (uint32_t)s.w, th = (uint32_t)s.h;
-      if (s.outShared) {
-        target = s.outShared->begin_dawn(false);
-        tw = s.outShared->width(); th = s.outShared->height();
-      } else if (s.view && s.view->getRenderTarget()) {
-        target = stage_wgpu_of(s, s.view->getRenderTarget());
-        if (target) { tw = wgpuTextureGetWidth(target); th = wgpuTextureGetHeight(target); }
-      } else {
-        target = ensure_export_wgpu(s);
-      }
-      if (target && s.dawnCompose(target, tw, th, s.desk.active)) {
-        ++s.frameCount; ++s.dawnComposeCount;
         if (s.outShared) {
           s.outShared->set_origin(SharedImageOrigin::TopLeft);
           s.outShared->set_cleared(true);
@@ -586,7 +606,7 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     }
   }
   if (!s.vizOver && !s.out && s.ensureOutRt && !s.ensureOutRt()) return false;
-  if (!begins(s)) return false;
+  if (!begins_impl(s, ranPrePasses, ranCausalRollup)) return false;
   const bool vizHandlesOutput = (s.vizOver != nullptr);
   RenderTarget* savedRt = nullptr;
   WGPUTexture readTarget = nullptr;
@@ -608,10 +628,55 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     }
   }
   textures_of(s);
+  RenderTarget* const activeRt = s.view->getRenderTarget();
   if (pic && !vizHandlesOutput && !savedRt && s.exportRt)
     s.view->setRenderTarget(nullptr);
   s.renderer->endFrame();
   s.inFilamentFrame = false;
+  bool syncedFilament = false;
+  if (s.dawnOverlay && s.dawn) {
+    WGPUTexture ovTarget = nullptr;
+    uint32_t ovW = (uint32_t)s.w, ovH = (uint32_t)s.h;
+    if (vizHandlesOutput) {
+      ovTarget = stage_wgpu_of(s, s.drawTarget);
+      if (ovTarget) {
+        ovW = wgpuTextureGetWidth(ovTarget);
+        ovH = wgpuTextureGetHeight(ovTarget);
+      }
+    } else if (readTarget) {
+      ovTarget = readTarget;
+      ovW = wgpuTextureGetWidth(ovTarget);
+      ovH = wgpuTextureGetHeight(ovTarget);
+    } else if (s.outShared) {
+      ovTarget = s.outShared->begin_dawn(false);
+      ovW = s.outShared->width();
+      ovH = s.outShared->height();
+    } else if (activeRt) {
+      ovTarget = stage_wgpu_of(s, activeRt);
+      if (ovTarget) {
+        ovW = wgpuTextureGetWidth(ovTarget);
+        ovH = wgpuTextureGetHeight(ovTarget);
+      }
+    }
+    bool overlayOk = false;
+    if (ovTarget) {
+      filament_sync_submit(s);
+      syncedFilament = true;
+      overlayOk = s.dawnOverlay(ovTarget, ovW, ovH, s.desk.active && !vizHandlesOutput);
+      if (overlayOk) ++s.dawnComposeCount;
+    }
+    if (!overlayOk && s.view_overlay) {
+      if (s.continuousRasterize && s.view_overlay->getScene() && s.camera)
+        s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, s.view->getViewport());
+      s.view_overlay->setRenderTarget(activeRt);
+      s.view_overlay->setViewport(s.view->getViewport());
+      s.view_overlay->setCamera(&s.view->getCamera());
+      stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
+      s.view_overlay->setRenderTarget(nullptr);
+      filament_sync_submit(s);
+      syncedFilament = true;
+    }
+  }
   stage_run_viz(s);
   if (pic) {
     if (vizHandlesOutput && s.vizOut && s.dawn) {
@@ -620,14 +685,14 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
             tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
             s.vizOut->origin() == SharedImageOrigin::BottomLeft);
     } else if (!vizHandlesOutput && readTarget && s.dawn) {
-      filament_sync_submit(s);
+      if (!syncedFilament) filament_sync_submit(s);
       return s.dawn->readback_rgba8(readTarget, (uint32_t)s.w, (uint32_t)s.h,
                                     pic->data(), /*flip_y=*/false);
     }
     return false;
   }
   if (wait) {
-    if (s.vizOver || s.vizLastly) { if (s.dawn) s.dawn->wait_idle(); }
+    if (s.vizOver || s.vizLastly || syncedFilament) { if (s.dawn) s.dawn->wait_idle(); }
     else s.engine->flushAndWait();
   }
   return true;
@@ -636,6 +701,7 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
 void take_off(Stage& s, Mesh* m) {
   if (!m) return;
   s.dawnCompose = nullptr;
+  s.dawnOverlay = nullptr;
   auto& looks = s.engine->getRenderableManager();
   std::vector<MaterialInstance*> owned;
   for (size_t i = s.renderables.size(); i-- > 0;) {

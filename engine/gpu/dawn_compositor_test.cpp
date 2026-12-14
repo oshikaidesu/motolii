@@ -479,5 +479,65 @@ TEST(DawnCompositor, ChromaKeyRemovesGreenScreenAndPreservesForeground) {
   }
 }
 
+TEST(DawnCompositor, LinearInputConvertsPremulLinearToSrgb) {
+  auto host = DawnHost::create();
+  ASSERT_NE(host, nullptr);
+
+  constexpr uint32_t W = 16, H = 16;
+  OwnedTexture target(host.get(), host->create_texture(
+      W, H, WGPUTextureFormat_RGBA8Unorm, kTargetUsage, "comp_linear_in"));
+  ASSERT_TRUE(target);
+
+  // 4x4 RGBA16Float filled with linear (0.214, 0.214, 0.214, 1.0) -> ~sRGB 0.5 (128/255).
+  constexpr uint16_t kHalf0214 = 0x32D9;  // 0.2139892578125
+  constexpr uint16_t kHalf1000 = 0x3C00;  // 1.0
+  uint16_t src[4 * 4 * 4];
+  for (size_t i = 0; i < 16; ++i) {
+    src[i * 4 + 0] = kHalf0214;
+    src[i * 4 + 1] = kHalf0214;
+    src[i * 4 + 2] = kHalf0214;
+    src[i * 4 + 3] = kHalf1000;
+  }
+  WGPUTexture rawTex = host->create_texture(
+      4, 4, WGPUTextureFormat_RGBA16Float,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, "lin_src");
+  ASSERT_NE(rawTex, nullptr);
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = rawTex;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = 4u * 8u;
+  layout.rowsPerImage = 4u;
+  const WGPUExtent3D ext{4, 4, 1};
+  wgpuQueueWriteTexture(host->queue(), &dst, src, sizeof(src), &layout, &ext);
+  OwnedTexture tex(host.get(), rawTex);
+
+  DawnLayerQuad quad{};
+  quad.color = tex.get();
+  quad.linearFilter = false;
+  quad.linearInput = true;
+
+  DawnComposePass pass{};
+  pass.target = target.get();
+  pass.width = W;
+  pass.height = H;
+  pass.clear = true;
+  pass.layers = &quad;
+  pass.layerCount = 1;
+
+  DawnCompositor comp;
+  ASSERT_TRUE(comp.compose(*host, pass));
+
+  std::vector<uint8_t> rgba(W * H * 4u, 0);
+  ASSERT_TRUE(host->readback_rgba8(target.get(), W, H, rgba.data()));
+  const uint8_t* p = &rgba[((size_t)(H / 2) * W + (W / 2)) * 4u];
+  EXPECT_GE(p[0], 124);
+  EXPECT_LE(p[0], 132);
+  EXPECT_GE(p[1], 124);
+  EXPECT_LE(p[1], 132);
+  EXPECT_GE(p[2], 124);
+  EXPECT_LE(p[2], 132);
+  EXPECT_GE(p[3], 253);
+}
+
 }  // namespace
 }  // namespace motolii

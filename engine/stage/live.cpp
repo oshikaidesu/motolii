@@ -807,6 +807,17 @@ void live_draw(Stage& s, Live* l) {
           stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
         }
         filament_sync_submit(s);
+        if (s.dawnOverlay) {
+          const bool ok =
+              desk->shared[j] && s.dawnOverlay(desk->shared[j], desk->w, desk->h, true);
+          if (!ok && s.view_overlay) {
+            stage_view_set_rt(s.view_overlay, desk->target[j]);
+            stage_copy_view_viewport(s.view_overlay, s.view);
+            stage_view_set_camera(s.view_overlay, stage_view_get_camera(s.view));
+            stage_renderer_render_no_clear(s, s.view_overlay, /*standalone=*/true);
+            filament_sync_submit(s);
+          }
+        }
         stage_view_set_rt(s.view, savedRt);
         stage_set_view_translucent(s.view, savedTranslucent);
       }

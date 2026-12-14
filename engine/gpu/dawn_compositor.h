@@ -44,6 +44,7 @@ struct DawnLayerQuad {
   bool flipY = false;
   bool straightAlpha = false;
   bool nv12 = false;                          // true: Y in color (plane0), UV in chroma (plane1)
+  bool linearInput = false;
 };
 
 struct DawnComposePass {

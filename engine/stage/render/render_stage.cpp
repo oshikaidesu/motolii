@@ -221,6 +221,7 @@ void close_stage(Stage& s) {
   destroy_filament_webgpu_platform(s.filamentPlatform);
   s.filamentPlatform = nullptr;
   s.dawnCompose = nullptr;
+  s.dawnOverlay = nullptr;
   s.dawnMatteTex.reset();
   s.dawnMatteW = s.dawnMatteH = 0;
   s.compositor.reset();

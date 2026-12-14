@@ -52,6 +52,11 @@ fn video_hue(col: vec3f) -> vec2f {
                dot(col, vec3f(0.5, -0.4542, -0.0458)));
 }
 
+fn lin_to_srgb(c: vec3f) -> vec3f {
+  let cl = max(c, vec3f(0.0));
+  return select(1.055 * pow(cl, vec3f(1.0 / 2.4)) - 0.055, cl * 12.92, cl <= vec3f(0.0031308));
+}
+
 fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
   switch mode {
     case 1: { return cb * cs; }
@@ -86,7 +91,7 @@ fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
       (u.crop.y > 0.0 && uv.y < u.crop.y) || (u.crop.w > 0.0 && uv.y > 1.0 - u.crop.w)) {
     discard;
   }
-  if (u.keyParams.z > 0.5 || u.chromaKey.a > 0.0 || u.info.w > 0.5) {
+  if (u.keyParams.z > 0.5 || u.chromaKey.a > 0.0 || u.info.w > 0.5 || u.keyParams.w > 0.5) {
     var rgb = vec3f(0.0);
     var alpha = c.a;
     if (u.keyParams.z > 0.5) {
@@ -96,6 +101,9 @@ fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
       rgb = c.rgb;
     } else {
       rgb = select(vec3f(0.0), min(c.rgb / max(c.a, 1e-4), vec3f(1.0)), c.a > 1e-4);
+    }
+    if (u.keyParams.w > 0.5) {
+      rgb = clamp(lin_to_srgb(rgb), vec3f(0.0), vec3f(1.0));
     }
     if (u.chromaKey.a > 0.0) {
       let key = u.chromaKey;
@@ -305,7 +313,7 @@ bool DawnCompositor::compose(DawnHost& host, const DawnComposePass& pass) {
     lu.keyParams[0] = layer.keySoft[0];
     lu.keyParams[1] = layer.keySoft[1];
     lu.keyParams[2] = layer.nv12 ? 1.f : 0.f;
-    lu.keyParams[3] = 0.f;
+    lu.keyParams[3] = layer.linearInput ? 1.f : 0.f;
 
     WGPUTexture chroma_in =
         layer.chroma
