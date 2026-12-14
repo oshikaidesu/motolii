@@ -446,6 +446,8 @@ static bool begins_impl(Stage& s, bool skipPrePasses, bool skipCausalRollup) {
   } else {
     stage_update_mattes(s, false);
   }
+  for (const auto& [_, fn] : s.beforeFilament)
+    if (fn) fn();
   for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
     if (tries >= 400) {
       report_runtime_error("filament",

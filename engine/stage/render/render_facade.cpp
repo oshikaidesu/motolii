@@ -330,6 +330,8 @@ void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) {
 }
 void stage_renderer_render_offscreen_clear(Stage& s, View* v) {
   if (!s.renderer || !v) return;
+  for (const auto& [_, fn] : s.beforeFilament)
+    if (fn) fn();
   const auto was = s.renderer->getClearOptions();
   auto next = was;
   next.clearColor = {0, 0, 0, 0};

@@ -492,6 +492,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
 void video_off(Stage& s, Video* v) {
   s.playing.erase(v);
   s.sounding.erase(v);
+  s.beforeFilament.erase(v);
   take_off(s, v->sheet);
   delete v->sheet;
   v->sheet = nullptr;

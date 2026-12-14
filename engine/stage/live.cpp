@@ -793,6 +793,8 @@ void live_draw(Stage& s, Live* l) {
         auto* savedRt = stage_view_get_rt(s.view);
         const bool savedTranslucent = stage_view_translucent(s.view);
         stage_fit_backdrop(s, s.camera);
+        for (const auto& [_, fn] : s.beforeFilament)
+          if (fn) fn();
         stage_update_mattes(s, true);
         if (s.scene && s.camera) {
           stage_render_continuous_vectors(s, s.scene, *s.camera, s.view);

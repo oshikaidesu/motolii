@@ -65,6 +65,8 @@ struct Video {
   bool hasAlpha = false;
   // Lit material (flat_lit.filamat) requires Filament PBR/IBL shading.
   bool inLight = false;
+  // Set once Filament lazily imports/binds IOSurface planes for this video.
+  bool filamentUsed = false;
   std::atomic<bool> ended{false};
   filament::math::float4 key{0.f};
   filament::math::float2 keySoft{0.f};

@@ -45,7 +45,6 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
       stage_destroy_texture(s, p->colour);
       if (item.lent || item.shared) needSync = true;
     }
-    if (item.inAccess) needSync = true;
     bool hasPending = item.shared || item.lent;
 #ifdef __APPLE__
     hasPending = hasPending || item.ioSurface != nullptr;
@@ -89,18 +88,10 @@ CVPixelBufferRef video_surface(GstSample* sample) {
 
 namespace {
 
-// Detects the background color of a video. This is the color that the frame has
-// in all four corners, if the corners agree and the color is strongly
-// saturated, such as a green or blue screen of any shade. Reads four small
-// patches from the planes of the first frame, through GStreamer's
-// gst_video_frame_map, which works the same on every platform. Returns true and
-// fills `ground` (RGB) and `strong` (distance of its chroma from gray) if such
-// a color exists.
+// Detects a uniform saturated background (e.g. green/blue screen) from NV12 corner patches.
 bool video_ground(Video* v, GstSample* sample, float3* ground, float* strong) {
   GstVideoInfo info;
   GstVideoFrame planes;
-  // Only NV12 is handled: a luma plane, and an interleaved chroma plane at half
-  // the size.
   if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
       GST_VIDEO_INFO_FORMAT(&info) != GST_VIDEO_FORMAT_NV12)
     return false;
@@ -112,10 +103,8 @@ bool video_ground(Video* v, GstSample* sample, float3* ground, float* strong) {
       (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&planes, 1);
   const size_t lightRow = (size_t)GST_VIDEO_FRAME_PLANE_STRIDE(&planes, 0),
                coloursRow = (size_t)GST_VIDEO_FRAME_PLANE_STRIDE(&planes, 1);
-  // Sizes are in samples of the chroma plane. The patches sit a little inside
-  // the edge.
   const int w = v->w / 2, h = v->h / 2, in = std::max(2, std::min(w, h) / 40);
-  // Chroma of an RGB color. The weights are the same as in flat.mat.
+  // Matches flat.mat chroma weights.
   const auto hue = [](float3 c) {
     return float2{dot(c, float3{-0.1146f, -0.3854f, 0.5f}),
                   dot(c, float3{0.5f, -0.4542f, -0.0458f})};
@@ -141,9 +130,6 @@ bool video_ground(Video* v, GstSample* sample, float3* ground, float* strong) {
   float apart = 0.f;
   for (const float3& c : corner)
     apart = std::max(apart, distance(hue(c), hue(mean)));
-  // Thresholds measured on 23 files that have a screen: the corners were at
-  // most 0.003 apart, a bright green was 0.5 to 0.6 from gray, and a dark green
-  // was 0.17.
   *ground = mean, *strong = length(hue(mean));
   return apart < 0.05f && *strong > 0.15f;
 }
@@ -151,14 +137,10 @@ bool video_ground(Video* v, GstSample* sample, float3* ground, float* strong) {
 
 void video_own_key(Video* v, GstSample* sample) {
   float3 ground{0.f, 1.f, 0.f};
-  // Chroma distance from gray of pure green.
   float strong = 0.6f;
   const bool has = sample && video_ground(v, sample, &ground, &strong);
   if (!has) ground = float3{0.f, 1.f, 0.f}, strong = 0.6f;
-  // The thresholds are the ones render.h uses for pure green, scaled by how far
-  // this color is from gray. They set how near a color must be to count as the
-  // screen, how wide the soft edge is, and how much of the color is removed. A
-  // dark green has grays nearer to it, so its thresholds are smaller.
+  // Scale key/spill thresholds by chroma saturation so dark screens avoid eating grays.
   if (v->own && (has || v->own == 2))
     v->key = float4{ground, 0.2f * strong},
     v->keySoft = float2{0.5f * strong, 1.5f * strong};
@@ -218,17 +200,44 @@ void video_release_active_gpu(Stage& s, Video* v) {
   for (uint32_t id : ids) {
     if (!id) continue;
     if (auto it = v->seen.find(id); it != v->seen.end() && it->second.inAccess) {
-      if (!synced) filament_sync_submit(s), synced = true;
+      if (v->filamentUsed && !synced) filament_sync_submit(s), synced = true;
       video_end_access(it->second);
     }
   }
   if (v->shownPixbuf || v->prevPixbuf) {
-    if (!synced) filament_sync_submit(s);
+    if (v->filamentUsed && !synced) filament_sync_submit(s);
     video_defer_pixbuf_release(s, v->shownPixbuf), v->shownPixbuf = nullptr;
     video_defer_pixbuf_release(s, v->prevPixbuf), v->prevPixbuf = nullptr;
   }
   v->shown = 0;
   v->prevShown = 0;
+}
+
+void video_bind_filament_current(Stage& s, Video* v) {
+  if (!v || !v->shown || !v->look) return;
+  auto it = v->seen.find(v->shown);
+  if (it == v->seen.end() || !it->second.inAccess) return;
+  Video::Planes& planes = it->second;
+  WGPUTexture shared = planes.shared.load(std::memory_order_acquire);
+  if (!shared) return;
+  if (!planes.light || !planes.colour) {
+    const auto plane = [&](StageTexFormat as, int w, int h) {
+      filament::Texture* t = stage_tex_import_native(
+          s, (uint32_t)w, (uint32_t)h, 1, as,
+          (uint32_t)StageTexUsage::Sampleable, (intptr_t)shared);
+      if (t) stage_register_wgpu(s, t, shared);
+      return t;
+    };
+    if (!planes.light)
+      planes.light = plane(StageTexFormat::R8, std::max(1, v->w), std::max(1, v->h));
+    if (!planes.colour)
+      planes.colour = plane(StageTexFormat::Rg8, std::max(1, (v->w + 1) / 2),
+                            std::max(1, (v->h + 1) / 2));
+  }
+  if (!planes.light || !planes.colour) return;
+  stage_bind_texture(v->look, "picture", planes.light, StageSamplerMode::LinearClamp);
+  stage_bind_texture(v->look, "colours", planes.colour, StageSamplerMode::LinearClamp);
+  v->filamentUsed = true;
 }
 #endif
 
@@ -472,27 +481,8 @@ bool video_show(Stage& s, Video* v) {
   planes.used = g_get_monotonic_time();
   if (!shared) return false;
   if (!video_begin_access(planes)) return video_show_copied(s, v);
-  if (!planes.light) {
-    const auto plane = [&](StageTexFormat as, int w, int h) {
-      filament::Texture* t = stage_tex_import_native(
-          s, (uint32_t)w, (uint32_t)h, 1, as,
-          (uint32_t)StageTexUsage::Sampleable, (intptr_t)shared);
-      if (t) stage_register_wgpu(s, t, shared);
-      return t;
-    };
-    planes.light =
-        plane(StageTexFormat::R8, std::max(1, v->w), std::max(1, v->h));
-    planes.colour = plane(StageTexFormat::Rg8, std::max(1, (v->w + 1) / 2),
-                          std::max(1, (v->h + 1) / 2));
-  }
-  if (!planes.light || !planes.colour) {
-    if (id != v->shown && id != v->prevShown) video_end_access(planes);
-    return video_show_copied(s, v);
-  }
-  stage_bind_texture(v->look, "picture", planes.light,
-                     StageSamplerMode::LinearClamp);
-  stage_bind_texture(v->look, "colours", planes.colour,
-                     StageSamplerMode::LinearClamp);
+  if (!s.beforeFilament.count(v))
+    s.beforeFilament[v] = [&s, v] { video_bind_filament_current(s, v); };
   // Rotate the 2-frame retention window; defer CVPixelBuffer release behind a
   // Dawn queue fence so VideoToolbox cannot recycle an in-flight IOSurface.
   if (id != v->shown) {
@@ -510,20 +500,19 @@ bool video_show(Stage& s, Video* v) {
       if (retireId != 0) {
         if (auto it = v->seen.find(retireId);
             it != v->seen.end() && it->second.inAccess) {
-          filament_sync_submit(s);
-          synced = true;
+          if (v->filamentUsed) filament_sync_submit(s), synced = true;
           video_end_access(it->second);
         }
       }
       if (retirePixbuf) {
-        if (!synced) filament_sync_submit(s);
+        if (v->filamentUsed && !synced) filament_sync_submit(s);
         video_defer_pixbuf_release(s, retirePixbuf);
       }
     }
   }
   if (v->shownPixbuf != held) {
     if (v->shownPixbuf) {
-      filament_sync_submit(s);
+      if (v->filamentUsed) filament_sync_submit(s);
       video_defer_pixbuf_release(s, v->shownPixbuf);
     }
     v->shownPixbuf = CVPixelBufferRetain(held);

@@ -429,6 +429,8 @@ struct Stage {
       dawnCompose;
   std::function<bool(WGPUTexture target, uint32_t w, uint32_t h, bool deskMode)>
       dawnOverlay;
+  // Lazily binds Filament-side resources (e.g. video IOSurface textures) only when Filament renders.
+  std::map<const void*, std::function<void()>> beforeFilament;
   std::function<bool()> ensureOutRt;
   uint64_t dawnComposeCount = 0;
   std::map<const void*, std::function<void()>> once;

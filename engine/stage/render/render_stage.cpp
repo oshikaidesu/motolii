@@ -222,6 +222,7 @@ void close_stage(Stage& s) {
   s.filamentPlatform = nullptr;
   s.dawnCompose = nullptr;
   s.dawnOverlay = nullptr;
+  s.beforeFilament.clear();
   s.dawnMatteTex.reset();
   s.dawnMatteW = s.dawnMatteH = 0;
   s.compositor.reset();
