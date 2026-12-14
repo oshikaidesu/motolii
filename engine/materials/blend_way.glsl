@@ -61,7 +61,10 @@ vec3 wayEval(int k, vec3 b, vec3 s) {
 vec3 wayLaid(vec4 c) {
     vec2 vp = getNormalizedViewportCoord().xy;
     vec4 below = textureLod(materialParams_backdrop, uvToRenderTargetUV(vp), 0.0);
-    vec3 under = toScreen(below.a > 1e-4 ? below.rgb / below.a : vec3(0.0));
+    float ba = clamp(below.a, 0.0, 1.0);
+    vec3 belowLin = ba > 1e-4 ? below.rgb / ba : vec3(0.0);
+    if (materialParams.toneKeep > 0.5) belowLin = undoToneKeepLinear(belowLin);
+    vec3 under = toScreen(clamp(belowLin, 0.0, 1.0));
     vec3 over = toScreen(c.rgb / c.a);
     int packed = int(materialParams.blendWay + 0.5);
     int kA = packed & 31;
@@ -74,6 +77,6 @@ vec3 wayLaid(vec4 c) {
         float p = clamp(float(uQ) / 255.0, 0.0, 1.0);
         res = mix(resA, resB, p);
     }
-    vec3 mixed = mix(over, res, clamp(below.a, 0.0, 1.0));
+    vec3 mixed = mix(over, res, ba);
     return toLight(mixed) * c.a;
 }

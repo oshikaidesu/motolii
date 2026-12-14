@@ -590,6 +590,7 @@ void doc_look(Doc& d) {
     std::string stored;
     return doc_word_stored(d, 0, key.c_str(), stored) ? stored : def;
   };
+  d.effects.screen.compH = (uint32_t)std::lround(std::max(1.0, doc_comp_high(d)));
   stage_effects(
       s, d.effects.screen, doc_word(d, 0, "script"),
       [&d](const std::string& file, const std::string& name, double usual) {

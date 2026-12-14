@@ -343,19 +343,19 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
 
   const uint32_t bpr = ((uint32_t)cw * 4u + 255u) & ~255u;
   const uint64_t total = (uint64_t)bpr * (uint32_t)ch;
-  WGPUBufferDescriptor bd{};
-  bd.size = total;
-  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+  const WGPUBufferDescriptor bd{
+      .usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead,
+      .size = total,
+  };
   WGPUBuffer staging = wgpuDeviceCreateBuffer(s.dawn_device(), &bd);
   if (!staging) return;
   WGPUCommandEncoder enc =
       wgpuDeviceCreateCommandEncoder(s.dawn_device(), nullptr);
-  WGPUTexelCopyTextureInfo src{};
-  src.texture = e.coverWgpu;
-  WGPUTexelCopyBufferInfo dst{};
-  dst.buffer = staging;
-  dst.layout.bytesPerRow = bpr;
-  dst.layout.rowsPerImage = (uint32_t)ch;
+  const WGPUTexelCopyTextureInfo src{.texture = e.coverWgpu};
+  const WGPUTexelCopyBufferInfo dst{
+      .layout = {.bytesPerRow = bpr, .rowsPerImage = (uint32_t)ch},
+      .buffer = staging,
+  };
   const WGPUExtent3D ext{(uint32_t)cw, (uint32_t)ch, 1};
   wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
   WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
@@ -370,9 +370,10 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
     uint32_t bpr;
   };
   auto* ctx = new CoverCtx{staging, e.cover, cw, ch, bpr};
-  WGPUBufferMapCallbackInfo cb{};
-  cb.mode = WGPUCallbackMode_AllowSpontaneous;
-  cb.userdata1 = ctx;
+  WGPUBufferMapCallbackInfo cb{
+      .mode = WGPUCallbackMode_AllowSpontaneous,
+      .userdata1 = ctx,
+  };
   cb.callback = [](WGPUMapAsyncStatus st, WGPUStringView, void* u1, void*) {
     auto* c = static_cast<CoverCtx*>(u1);
     if (st == WGPUMapAsyncStatus_Success) {

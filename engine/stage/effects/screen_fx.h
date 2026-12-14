@@ -71,12 +71,7 @@ struct ScreenFx {
   uint64_t timeSkipBits = 0;
   std::vector<uint8_t> timeSkipMask;
   // Unbounded falls back to full stage corners (doc_fx_sides).
-  enum class SpillKind : uint8_t {
-    Unbounded = 0,
-    Zero,
-    FixedPx,
-    ParamPx,
-  };
+  enum class SpillKind : uint8_t { Unbounded = 0, Zero, FixedPx, ParamPx };
   SpillKind spillKind = SpillKind::Unbounded;
   int spillField = -1;
   float spillScale = 1.f;
@@ -159,23 +154,12 @@ bool screen_read(ScreenFx& fx, std::string& code,
                  bool* analysisValid = nullptr);
 
 struct StepComposite {
-  enum MaskMode : uint8_t {
-    MaskNone = 0,
-    MaskSelf = 1,
-    MaskExternal = 2,
-  };
+  enum MaskMode : uint8_t { MaskNone = 0, MaskSelf = 1, MaskExternal = 2 };
   enum OutputMode : uint8_t {
-    OutputEffect = 0,
-    OutputLumaMask = 1,
-    OutputAlphaMask = 2,
-    OutputKeyBlack = 3,
+    OutputEffect = 0, OutputLumaMask = 1, OutputAlphaMask = 2, OutputKeyBlack = 3
   };
   enum BlendMode : uint8_t {
-    BlendNormal = 0,
-    BlendAdd = 1,
-    BlendScreen = 2,
-    BlendMultiply = 3,
-    BlendOverlay = 4,
+    BlendNormal = 0, BlendAdd = 1, BlendScreen = 2, BlendMultiply = 3, BlendOverlay = 4
   };
   MaskMode maskMode = MaskNone;
   bool maskAuto = true;
@@ -237,7 +221,7 @@ struct ScreenStack {
   double frame[4] = {0, 0, 1, 1};
   double box[4] = {0, 0, 0, 0};
   int ground = -1;
-  // Retained across frames because shader compilation can span frames.
+  uint32_t compH = 0;
   std::map<std::string, ScreenFx*> built;
   filament::Texture* shot = nullptr;
   filament::Texture* depth = nullptr;
@@ -258,24 +242,20 @@ struct ScreenStack {
   bool dualActive = false;
   size_t dualSplit = 0;
   float dualU = 0.f;
-  bool hasExternalSteps() const {
+  bool anyCap(bool FxCaps::*field, bool want = true) const {
     for (const auto& p : rack)
-      if (p && !p->caps().gpuShader) return true;
+      if (p && (p->caps().*field) == want) return true;
     return false;
   }
-  bool needsDepth() const {
-    for (const auto& p : rack)
-      if (p && p->caps().needsDepth) return true;
-    return false;
-  }
-  bool needsMesh() const {
-    for (const auto& p : rack)
-      if (p && p->caps().needsMesh) return true;
-    return false;
-  }
+  bool hasExternalSteps() const { return anyCap(&FxCaps::gpuShader, false); }
+  bool needsDepth() const { return anyCap(&FxCaps::needsDepth); }
+  bool needsMesh() const { return anyCap(&FxCaps::needsMesh); }
   bool allExternalCacheable() const {
-    for (const auto& p : rack)
-      if (p && !p->caps().gpuShader && !p->caps().cacheable) return false;
+    for (const auto& p : rack) {
+      if (!p) continue;
+      const FxCaps c = p->caps();
+      if (!c.gpuShader && !c.cacheable) return false;
+    }
     return true;
   }
   filament::Texture* seen = nullptr;

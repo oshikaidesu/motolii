@@ -1749,5 +1749,783 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
+// ============================================================================
+// INVARIANT 7: View-Invariance for Stage Post-FX, Adjustment Layers & Mattes
+//   Extends View-Invariant Model policing to:
+//     A) Adjustment layer (shape=null + LayerFX Blur) across resolution & zoom
+//     B) Track matte (clip=1, both Pure Dawn & Filament) across resolution & zoom
+//     C) Stage Post-FX (Layer 0 script) across resolution & desk(placed=true)
+// ============================================================================
+TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
+  PoliceCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+
+  auto find_repo = [&](const char* rel) -> std::string {
+    fs::path p = cwd.prev;
+    for (int i = 0; i < 6; ++i) {
+      const fs::path cand = p / rel;
+      if (fs::is_regular_file(cand)) return cand.generic_string();
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+    return "";
+  };
+  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  const std::string bleachFx = find_repo("shelves/effects/color/bleach_bypass.wgsl");
+  ASSERT_FALSE(blurFx.empty());
+  ASSERT_FALSE(bleachFx.empty());
+
+  auto resample_rect = [](const std::vector<uint8_t>& src, int srcW, int srcH,
+                          double rx, double ry, double rw, double rh,
+                          int dstW, int dstH) -> std::vector<uint8_t> {
+    std::vector<uint8_t> out((size_t)dstW * (size_t)dstH * 4u, 0);
+    for (int y = 0; y < dstH; ++y) {
+      const double y0 = ry + rh * (double)y / (double)dstH;
+      const double y1 = ry + rh * (double)(y + 1) / (double)dstH;
+      const int iy0 = std::clamp((int)std::floor(y0), 0, srcH - 1);
+      const int iy1 = std::clamp((int)std::ceil(y1) - 1, iy0, srcH - 1);
+      for (int x = 0; x < dstW; ++x) {
+        const double x0 = rx + rw * (double)x / (double)dstW;
+        const double x1 = rx + rw * (double)(x + 1) / (double)dstW;
+        const int ix0 = std::clamp((int)std::floor(x0), 0, srcW - 1);
+        const int ix1 = std::clamp((int)std::ceil(x1) - 1, ix0, srcW - 1);
+        double acc[4] = {};
+        int cnt = 0;
+        for (int sy = iy0; sy <= iy1; ++sy)
+          for (int sx = ix0; sx <= ix1; ++sx) {
+            const size_t si = ((size_t)sy * (size_t)srcW + (size_t)sx) * 4u;
+            for (int c = 0; c < 4; ++c) acc[c] += src[si + (size_t)c];
+            ++cnt;
+          }
+        const size_t di = ((size_t)y * (size_t)dstW + (size_t)x) * 4u;
+        for (int c = 0; c < 4; ++c)
+          out[di + (size_t)c] =
+              cnt > 0 ? (uint8_t)std::lround(acc[c] / (double)cnt) : 0;
+      }
+    }
+    return out;
+  };
+  auto active_diff = [](const std::vector<uint8_t>& a,
+                        const std::vector<uint8_t>& b) -> std::pair<double, int> {
+    const size_t n = a.size() / 4u;
+    constexpr int bgR = 0xf8, bgG = 0xfa, bgB = 0xfc;
+    double sum = 0.0;
+    int cnt = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const size_t k = i * 4u;
+      const bool on = std::abs((int)a[k] - bgR) > 10 ||
+                      std::abs((int)a[k + 1] - bgG) > 10 ||
+                      std::abs((int)a[k + 2] - bgB) > 10 ||
+                      std::abs((int)b[k] - bgR) > 10 ||
+                      std::abs((int)b[k + 1] - bgG) > 10 ||
+                      std::abs((int)b[k + 2] - bgB) > 10;
+      if (!on) continue;
+      sum += (std::abs((int)a[k] - (int)b[k]) +
+              std::abs((int)a[k + 1] - (int)b[k + 1]) +
+              std::abs((int)a[k + 2] - (int)b[k + 2])) /
+             3.0;
+      ++cnt;
+    }
+    return {cnt > 0 ? sum / (double)cnt : 255.0, cnt};
+  };
+
+  struct CaseSpec {
+    const char* name;
+    std::function<void(Doc&)> setup;
+  };
+  std::vector<CaseSpec> cases = {
+      {"adjustment_layer_blur",
+       [&](Doc& d) {
+         const int adj = doc_add(d, "shape", "null");
+         doc_say(d, adj, "fx", blurFx.c_str());
+         doc_set(d, adj, "js_Blur__Sashimono__radius", 32.0);
+         const int r = doc_add(d, "shape", "rect");
+         doc_set(d, r, "parent", (double)adj);
+         doc_say(d, r, "fill", "ef4444");
+         doc_say(d, r, "stroke", "");
+         doc_set(d, r, "size", 1.1);
+         doc_set(d, r, "wide", 1.2);
+       }},
+      {"track_matte_pure_dawn",
+       [](Doc& d) {
+         const int mask = doc_add(d, "shape", "circle");
+         doc_say(d, mask, "fill", "ffffff");
+         doc_say(d, mask, "stroke", "");
+         doc_set(d, mask, "size", 1.2);
+         const int fg = doc_add(d, "shape", "rect");
+         doc_say(d, fg, "fill", "2563eb");
+         doc_say(d, fg, "stroke", "ef4444");
+         doc_set(d, fg, "stroke_width", 20.0);
+         doc_set(d, fg, "size", 1.4);
+         doc_set(d, fg, "x", 0.35);
+         doc_set(d, fg, "clip", 1.0);
+       }},
+      {"track_matte_filament_3d",
+       [](Doc& d) {
+         const int mask = doc_add(d, "shape", "circle");
+         doc_say(d, mask, "fill", "ffffff");
+         doc_say(d, mask, "stroke", "");
+         doc_set(d, mask, "size", 1.2);
+         const int fg = doc_add(d, "shape", "rect");
+         doc_say(d, fg, "space", "3d");
+         doc_say(d, fg, "fill", "2563eb");
+         doc_say(d, fg, "stroke", "ef4444");
+         doc_set(d, fg, "stroke_width", 20.0);
+         doc_set(d, fg, "scale_z", 1.5);
+         doc_set(d, fg, "size", 1.3);
+         doc_set(d, fg, "x", 0.3);
+         doc_set(d, fg, "clip", 1.0);
+       }},
+      {"stage_post_fx_bleach",
+       [&](Doc& d) {
+         doc_say(d, 0, "script", bleachFx.c_str());
+         const int r = doc_add(d, "shape", "rect");
+         doc_say(d, r, "fill", "ef4444");
+         doc_say(d, r, "stroke", "3b82f6");
+         doc_set(d, r, "stroke_width", 24.0);
+         doc_set(d, r, "size", 1.2);
+       }},
+      {"stage_post_fx_blur",
+       [&](Doc& d) {
+         doc_say(d, 0, "script", blurFx.c_str());
+         doc_set(d, 0, "js_Blur__Sashimono__radius", 30.0);
+         const int r = doc_add(d, "shape", "rect");
+         doc_say(d, r, "fill", "ef4444");
+         doc_say(d, r, "stroke", "");
+         doc_set(d, r, "size", 1.1);
+       }},
+      {"stage_post_fx_two_pass_blur_bleach",
+       [&](Doc& d) {
+         const std::string chain = blurFx + "\n" + bleachFx;
+         doc_say(d, 0, "script", chain.c_str());
+         doc_set(d, 0, "js_Blur__Sashimono__radius", 24.0);
+         const int r = doc_add(d, "shape", "rect");
+         doc_say(d, r, "fill", "ef4444");
+         doc_say(d, r, "stroke", "3b82f6");
+         doc_set(d, r, "stroke_width", 20.0);
+         doc_set(d, r, "size", 1.1);
+       }},
+  };
+
+  constexpr int kGW = 160, kGH = 90;
+  for (const CaseSpec& cs : cases) {
+    SCOPED_TRACE(std::string("case_") + cs.name);
+    auto init_doc = [&](Doc& d) {
+      doc_say(d, 0, "behind", "colour");
+      doc_say(d, 0, "background", "f8fafc");
+      doc_set(d, 0, "wide", 1920.0);
+      doc_set(d, 0, "high", 1080.0);
+      cs.setup(d);
+    };
+    auto render_grid = [&](int w, int h) {
+      Stage s = open_stage(w, h);
+      Doc* d = doc_open(s, ":memory:");
+      init_doc(*d);
+      s.now = 0.0;
+      EXPECT_TRUE(doc_match(*d)) << d->error;
+      doc_evaluate(*d, 0.0);
+      std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4u, 0);
+      EXPECT_TRUE(draw(s, &rgba, true));
+      auto g = resample_rect(rgba, w, h, 0, 0, w, h, kGW, kGH);
+      doc_teardown(*d);
+      doc_close_file(*d);
+      delete d;
+      close_stage(s);
+      return g;
+    };
+    const auto [diffRes, pxRes] = active_diff(render_grid(320, 180),
+                                              render_grid(960, 540));
+
+    // Axis 2: Stage desk zoom=0.35 vs CameraView 1.0
+    const int compW = 960, compH = 540, deskW = 640, deskH = 480;
+    Stage s = open_stage(compW, compH);
+    Doc* d = doc_open(s, ":memory:");
+    init_doc(*d);
+    Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
+    live->desk = live_open(s, (uint32_t)deskW, (uint32_t)deskH);
+    const double sc = 0.35;
+    const double dx = 0.5 * (deskW - compW * sc);
+    const double dy = 0.5 * (deskH - compH * sc);
+    s.desk.w = (uint32_t)deskW;
+    s.desk.h = (uint32_t)deskH;
+    s.desk.scale = sc;
+    s.desk.x = dx;
+    s.desk.y = dy;
+    s.desk.point = 1.0;
+    s.desk.workingView = false;
+    s.desk.hideMarks = true;
+    s.now = 0.0;
+    EXPECT_TRUE(doc_match(*d)) << d->error;
+    doc_evaluate(*d, 0.0);
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int ds = (live->desk->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> bufDesk((size_t)deskW * (size_t)deskH * 4u, 0);
+    s.dawn->readback_rgba8(live->desk->shared[ds], deskW, deskH, bufDesk.data());
+    const auto gDesk = resample_rect(bufDesk, deskW, deskH, dx, dy,
+                                     compW * sc, compH * sc, kGW, kGH);
+
+    s.desk.w = 0;
+    doc_evaluate(*d, 0.0);
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int camSlot = (live->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> bufCam((size_t)compW * (size_t)compH * 4u, 0);
+    s.dawn->readback_rgba8(live->shared[camSlot], compW, compH, bufCam.data());
+    const auto gCam = resample_rect(bufCam, compW, compH, 0, 0, compW, compH, kGW, kGH);
+    const auto [diffZoom, pxZoom] = active_diff(gDesk, gCam);
+
+    EXPECT_GT(pxRes, 120) << "Empty render for " << cs.name;
+    EXPECT_GT(pxZoom, 120) << "Empty desk/cam render for " << cs.name;
+    EXPECT_LT(diffRes, 10.0)
+        << "Resolution parity failed for " << cs.name << " diff=" << diffRes;
+    EXPECT_LT(diffZoom, 10.0)
+        << "Desk zoom parity failed for " << cs.name << " diff=" << diffZoom;
+
+    live_close(s, live->desk);
+    live->desk = nullptr;
+    live_close(s, live);
+    doc_teardown(*d);
+    doc_close_file(*d);
+    delete d;
+    close_stage(s);
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+// ============================================================================
+// INVARIANT 8: History-Independence, Hysteresis Symmetry & Two-Views Ping-Pong
+//   A) Scrub/Jump parity: cold t=2.0s == forward scrub == backward scrub
+//   B) Hysteresis symmetry: p: 0 -> v -> 0 returns cleanly to baseline pixels
+//   C) Two-Views Ping-Pong: alternating StageDesk <-> CameraView x3 stays
+//      bit-stable (zero cross-view cache/state contamination)
+// ============================================================================
+TEST(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
+  PoliceCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+
+  auto find_repo = [&](const char* rel) -> std::string {
+    fs::path p = cwd.prev;
+    for (int i = 0; i < 6; ++i) {
+      const fs::path cand = p / rel;
+      if (fs::is_regular_file(cand)) return cand.generic_string();
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+    return "";
+  };
+  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  ASSERT_FALSE(blurFx.empty());
+
+  // --- A) Scrub / Time-Jump Order Independence ---
+  {
+    SCOPED_TRACE("scrub_order_independence");
+    auto build_anim = [&](Doc& d) {
+      doc_say(d, 0, "behind", "colour");
+      doc_say(d, 0, "background", "f8fafc");
+      doc_set(d, 0, "wide", 1920.0);
+      doc_set(d, 0, "high", 1080.0);
+      const int l = doc_add(d, "shape", "rect");
+      doc_say(d, l, "space", "3d");
+      doc_say(d, l, "fill", "3b82f6");
+      doc_say(d, l, "stroke", "ef4444");
+      doc_say(d, l, "stroke_align", "outside");
+      doc_say(d, l, "path_ops", "bloat");
+      doc_say(d, l, "bevel", "convex");
+      doc_key(d, l, "x", 0.0, -1.0);
+      doc_key(d, l, "x", 4.0, 1.0);
+      doc_key(d, l, "rotate_y", 0.0, 0.0);
+      doc_key(d, l, "rotate_y", 4.0, 60.0);
+      doc_key(d, l, "bloat", 0.0, 0.0);
+      doc_key(d, l, "bloat", 4.0, 0.8);
+      doc_key(d, l, "stroke_width", 0.0, 8.0);
+      doc_key(d, l, "stroke_width", 4.0, 32.0);
+      doc_key(d, l, "scale_z", 0.0, 0.0);
+      doc_key(d, l, "scale_z", 4.0, 2.0);
+      doc_key(d, l, "bevel_depth", 0.0, 0.0);
+      doc_key(d, l, "bevel_depth", 4.0, 24.0);
+      const int l2 = doc_add(d, "shape", "circle");
+      doc_say(d, l2, "fill", "22c55e");
+      doc_say(d, l2, "stroke", "");
+      doc_say(d, l2, "fx", blurFx.c_str());
+      doc_set(d, l2, "size", 0.8);
+      doc_key(d, l2, "x", 0.0, 1.2);
+      doc_key(d, l2, "x", 4.0, -0.8);
+      doc_key(d, l2, "js_Blur__Sashimono__radius", 0.0, 0.0);
+      doc_key(d, l2, "js_Blur__Sashimono__radius", 4.0, 28.0);
+    };
+    auto eval_seq = [&](std::initializer_list<double> times) {
+      PoliceRig rig;
+      build_anim(*rig.doc);
+      std::vector<uint8_t> last;
+      for (double t : times) last = rig.Render(t);
+      return last;
+    };
+    const auto cold = eval_seq({2.0});
+    const auto fwd = eval_seq({0.0, 0.5, 1.0, 1.5, 2.0});
+    const auto bwd = eval_seq({4.0, 3.0, 2.0});
+    const auto dFwd = compare_frames(cold, fwd);
+    const auto dBwd = compare_frames(cold, bwd);
+    EXPECT_LE(dFwd.p99Abs, 2.0) << "Forward scrub diverged from cold jump! max=" << dFwd.maxAbs;
+    EXPECT_LE(dBwd.p99Abs, 2.0) << "Backward scrub diverged from cold jump! max=" << dBwd.maxAbs;
+  }
+
+  // --- B) Hysteresis Symmetry (0 -> v -> 0) ---
+  {
+    SCOPED_TRACE("hysteresis_symmetry_roundtrip");
+    PoliceRig rig;
+    Doc& d = *rig.doc;
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "f8fafc");
+    const int bg = doc_add(d, "shape", "circle");
+    doc_say(d, bg, "fill", "e2e8f0");
+    doc_say(d, bg, "stroke", "");
+    doc_set(d, bg, "size", 1.3);
+    const int l = doc_add(d, "shape", "rect");
+    doc_say(d, l, "space", "2.5d");
+    doc_say(d, l, "fill", "3b82f6");
+    doc_say(d, l, "stroke", "ef4444");
+    doc_say(d, l, "stroke_align", "center");
+    doc_set(d, l, "stroke_width", 18.0);
+    doc_set(d, l, "size", 1.1);
+    const auto base = rig.Render(0.0);
+
+    auto check_roundtrip = [&](const char* label, auto mutate, auto revert) {
+      SCOPED_TRACE(label);
+      mutate();
+      (void)rig.Render(0.0);
+      revert();
+      const auto back = rig.Render(0.0);
+      const auto diff = compare_frames(base, back);
+      EXPECT_LE(diff.maxAbs, 2) << "Hysteresis leak on " << label << " max=" << diff.maxAbs;
+    };
+    check_roundtrip("scale_z", [&] { doc_set(d, l, "scale_z", 2.5); },
+                    [&] { doc_set(d, l, "scale_z", 0.0); });
+    check_roundtrip("bevel",
+                    [&] {
+                      doc_set(d, l, "scale_z", 2.0);
+                      doc_say(d, l, "bevel", "convex");
+                      doc_set(d, l, "bevel_depth", 20.0);
+                    },
+                    [&] {
+                      doc_set(d, l, "scale_z", 0.0);
+                      doc_say(d, l, "bevel", "none");
+                      doc_set(d, l, "bevel_depth", 0.0);
+                    });
+    check_roundtrip("outside_bloat",
+                    [&] {
+                      doc_say(d, l, "stroke_align", "outside");
+                      doc_say(d, l, "path_ops", "bloat");
+                      doc_set(d, l, "bloat", 1.2);
+                    },
+                    [&] {
+                      doc_say(d, l, "stroke_align", "center");
+                      doc_say(d, l, "path_ops", "");
+                      doc_set(d, l, "bloat", 0.0);
+                    });
+    check_roundtrip("layer_fx_blur",
+                    [&] {
+                      doc_say(d, l, "fx", blurFx.c_str());
+                      doc_set(d, l, "js_Blur__Sashimono__radius", 24.0);
+                    },
+                    [&] { doc_say(d, l, "fx", ""); });
+    check_roundtrip("clip_matte",
+                    [&] { doc_set(d, l, "clip", 1.0); },
+                    [&] { doc_set(d, l, "clip", 0.0); });
+    check_roundtrip("working_camera",
+                    [&] {
+                      d.working_camera.asked = true;
+                      d.working_camera.position[0] = 35.0;
+                      d.working_camera.position[1] = -20.0;
+                    },
+                    [&] {
+                      d.working_camera.asked = false;
+                      d.working_camera.position[0] = 0.0;
+                      d.working_camera.position[1] = 0.0;
+                    });
+  }
+
+  // --- C) Two Views Ping-Pong Stability ---
+  {
+    SCOPED_TRACE("two_views_ping_pong_stability");
+    const int compW = 640, compH = 360, deskW = 480, deskH = 360;
+    Stage s = open_stage(compW, compH);
+    Doc* d = doc_open(s, ":memory:");
+    auto setup_two_views_scene = [&](Doc& doc) {
+      doc_say(doc, 0, "behind", "colour");
+      doc_say(doc, 0, "background", "f8fafc");
+      doc_set(doc, 0, "wide", 1920.0);
+      doc_set(doc, 0, "high", 1080.0);
+      const int cam = doc_add(doc, "camera", "camera");
+      doc_set(doc, cam, "rotate_y", 25.0);
+      const int fl = doc_add(doc, "shape", "rect");
+      doc_say(doc, fl, "space", "2.5d");
+      doc_say(doc, fl, "fill", "cbd5e1");
+      doc_say(doc, fl, "stroke", "e84545");
+      doc_say(doc, fl, "stroke_align", "outside");
+      doc_set(doc, fl, "stroke_width", 24.0);
+      doc_set(doc, fl, "rotate_x", 22.0);
+      doc_set(doc, fl, "rotate_y", 35.0);
+      const int bl = doc_add(doc, "shape", "circle");
+      doc_say(doc, bl, "fill", "22c55e");
+      doc_say(doc, bl, "fx", blurFx.c_str());
+      doc_set(doc, bl, "js_Blur__Sashimono__radius", 24.0);
+      doc_set(doc, bl, "x", 1.0);
+    };
+    setup_two_views_scene(*d);
+    Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
+    live->desk = live_open(s, (uint32_t)deskW, (uint32_t)deskH);
+    s.now = 0.0;
+    ASSERT_TRUE(doc_match(*d)) << d->error;
+
+    auto draw_desk = [&]() {
+      d->working_camera.asked = true;
+      d->working_camera.position[0] = 25.0;
+      d->working_camera.position[1] = -15.0;
+      d->working_camera.position[2] = 1.0;
+      s.desk.w = (uint32_t)deskW;
+      s.desk.h = (uint32_t)deskH;
+      s.desk.scale = 0.4;
+      s.desk.x = 0.5 * (deskW - compW * 0.4);
+      s.desk.y = 0.5 * (deskH - compH * 0.4);
+      s.desk.point = 1.0;
+      s.desk.workingView = true;
+      s.desk.hideMarks = true;
+      doc_evaluate(*d, 0.0);
+      live_draw(s, live);
+      s.dawn->wait_idle();
+      const int sl = (live->desk->next + Live::N - 1) % Live::N;
+      std::vector<uint8_t> buf((size_t)deskW * (size_t)deskH * 4u, 0);
+      s.dawn->readback_rgba8(live->desk->shared[sl], deskW, deskH, buf.data());
+      return buf;
+    };
+    auto draw_cam = [&]() {
+      d->working_camera.asked = false;
+      s.desk.workingView = false;
+      s.desk.w = 0;
+      doc_evaluate(*d, 0.0);
+      live_draw(s, live);
+      s.dawn->wait_idle();
+      const int sl = (live->next + Live::N - 1) % Live::N;
+      std::vector<uint8_t> buf((size_t)compW * (size_t)compH * 4u, 0);
+      s.dawn->readback_rgba8(live->shared[sl], compW, compH, buf.data());
+      return buf;
+    };
+    const auto d1 = draw_desk();
+    const auto c1 = draw_cam();
+    const auto d2 = draw_desk();
+    const auto c2 = draw_cam();
+    const auto d3 = draw_desk();
+    const auto c3 = draw_cam();
+    const auto dd = compare_frames(d1, d3);
+    const auto dc = compare_frames(c1, c3);
+    EXPECT_LE(dd.maxAbs, 2) << "Two-Views ping-pong corrupted StageDesk!";
+    EXPECT_LE(dc.maxAbs, 2) << "Two-Views ping-pong corrupted CameraView!";
+
+    // Cold standalone CameraView check: ensures d1 did not contaminate c1 on first pass.
+    Stage sCold = open_stage(compW, compH);
+    Doc* dCold = doc_open(sCold, ":memory:");
+    setup_two_views_scene(*dCold);
+    Live* liveCold = live_open(sCold, (uint32_t)compW, (uint32_t)compH);
+    sCold.now = 0.0;
+    EXPECT_TRUE(doc_match(*dCold)) << dCold->error;
+    doc_evaluate(*dCold, 0.0);
+    live_draw(sCold, liveCold);
+    sCold.dawn->wait_idle();
+    const int coldSlot = (liveCold->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> cCold((size_t)compW * (size_t)compH * 4u, 0);
+    sCold.dawn->readback_rgba8(liveCold->shared[coldSlot], compW, compH, cCold.data());
+    const auto dColdCam = compare_frames(cCold, c1);
+    EXPECT_LE(dColdCam.maxAbs, 2)
+        << "Initial StageDesk render contaminated CameraView! max=" << dColdCam.maxAbs;
+    live_close(sCold, liveCold);
+    doc_teardown(*dCold);
+    doc_close_file(*dCold);
+    delete dCold;
+    close_stage(sCold);
+
+    live_close(s, live->desk);
+    live->desk = nullptr;
+    live_close(s, live);
+    doc_teardown(*d);
+    doc_close_file(*d);
+    delete d;
+    close_stage(s);
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+// ============================================================================
+// INVARIANT 9: Cross-Pipeline Parity (Pure Dawn vs Filament Hybrid)
+//   Adding a tiny far-corner 3D solid (which switches the scene from Pure Dawn
+//   to Filament) MUST NOT shift colors, opacity, blend modes, strokes, crops,
+//   track mattes, or LayerFX on existing layers in the central viewport.
+// ============================================================================
+TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
+  PoliceCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+
+  auto find_repo = [&](const char* rel) -> std::string {
+    fs::path p = cwd.prev;
+    for (int i = 0; i < 6; ++i) {
+      const fs::path cand = p / rel;
+      if (fs::is_regular_file(cand)) return cand.generic_string();
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+    return "";
+  };
+  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  const std::string fontPath = find_test_font();
+  ASSERT_FALSE(blurFx.empty());
+
+  auto compare_center = [](const std::vector<uint8_t>& a,
+                           const std::vector<uint8_t>& b, int w, int h) {
+    // Compare central 80% region (overall mean + non-edge interior p99).
+    std::vector<int> interiorDiffs;
+    double sumAll = 0.0, sumInt = 0.0;
+    int countAll = 0;
+    for (int y = h * 15 / 100; y < h * 85 / 100; ++y) {
+      for (int x = w * 15 / 100; x < w * 85 / 100; ++x) {
+        const size_t k = ((size_t)y * (size_t)w + (size_t)x) * 4u;
+        const int d = std::max({std::abs((int)a[k] - (int)b[k]),
+                                std::abs((int)a[k + 1] - (int)b[k + 1]),
+                                std::abs((int)a[k + 2] - (int)b[k + 2])});
+        sumAll += d;
+        ++countAll;
+        int localSpan = 0;
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            const size_t nk = ((size_t)(y + dy) * (size_t)w + (size_t)(x + dx)) * 4u;
+            localSpan = std::max({localSpan,
+                                  std::abs((int)a[k] - (int)a[nk]),
+                                  std::abs((int)a[k + 1] - (int)a[nk + 1]),
+                                  std::abs((int)a[k + 2] - (int)a[nk + 2])});
+          }
+        }
+        if (localSpan <= 16) {
+          interiorDiffs.push_back(d);
+          sumInt += d;
+        }
+      }
+    }
+    std::sort(interiorDiffs.begin(), interiorDiffs.end());
+    const double meanAll = countAll > 0 ? sumAll / (double)countAll : 255.0;
+    const double meanInt =
+        interiorDiffs.empty() ? 255.0 : sumInt / (double)interiorDiffs.size();
+    const double p99Int =
+        interiorDiffs.empty()
+            ? 255.0
+            : (double)interiorDiffs[(interiorDiffs.size() * 99) / 100];
+    return std::tuple<double, double, double>{meanAll, meanInt, p99Int};
+  };
+
+  struct ParityCase {
+    const char* name;
+    bool cubeBelow;  // true: 2D sits ABOVE 3D (0x04 dawnOverlay); false: below 3D (0x01)
+    double maxMeanAll;
+    double maxP99Int;
+    std::function<void(Doc&)> setup;
+  };
+  std::vector<ParityCase> cases = {
+      {"overlay_2d_opacity_gradient", true, 1.5, 4.0,
+       [](Doc& d) {
+         const int bg = doc_add(d, "shape", "rect");
+         doc_say(d, bg, "space", "2d");
+         doc_say(d, bg, "fill", "f59e0b");
+         doc_say(d, bg, "stroke", "");
+         doc_set(d, bg, "size", 1.2);
+         const int fg = doc_add(d, "shape", "circle");
+         doc_say(d, fg, "space", "2d");
+         doc_say(d, fg, "fill", "3b82f6 ef4444");
+         doc_say(d, fg, "stroke", "");
+         doc_set(d, fg, "opacity", 0.6);
+         doc_set(d, fg, "size", 1.1);
+       }},
+      {"overlay_2d_multiply_screen", true, 1.5, 4.0,
+       [](Doc& d) {
+         const int bg = doc_add(d, "shape", "rect");
+         doc_say(d, bg, "space", "2d");
+         doc_say(d, bg, "fill", "60a5fa");
+         doc_say(d, bg, "stroke", "");
+         doc_set(d, bg, "size", 1.3);
+         const int m = doc_add(d, "shape", "circle");
+         doc_say(d, m, "space", "2d");
+         doc_say(d, m, "fill", "f97316");
+         doc_say(d, m, "blend", "multiply");
+         doc_set(d, m, "x", -0.35);
+         const int sc = doc_add(d, "shape", "circle");
+         doc_say(d, sc, "space", "2d");
+         doc_say(d, sc, "fill", "a855f7");
+         doc_say(d, sc, "blend", "screen");
+         doc_set(d, sc, "x", 0.35);
+       }},
+      {"overlay_2d_layer_fx_blur", true, 1.5, 4.0,
+       [&](Doc& d) {
+         const int r = doc_add(d, "shape", "rect");
+         doc_say(d, r, "space", "2d");
+         doc_say(d, r, "fill", "ef4444");
+         doc_say(d, r, "stroke", "");
+         doc_say(d, r, "fx", blurFx.c_str());
+         doc_set(d, r, "js_Blur__Sashimono__radius", 24.0);
+         doc_set(d, r, "size", 1.1);
+       }},
+      {"overlay_2d_dark_on_pure_white", true, 1.5, 4.0,
+       [](Doc& d) {
+         doc_say(d, 0, "background", "ffffff");
+         const int c = doc_add(d, "shape", "circle");
+         doc_say(d, c, "space", "2d");
+         doc_say(d, c, "fill", "000000");
+         doc_say(d, c, "stroke", "");
+         doc_set(d, c, "opacity", 0.8);
+         doc_set(d, c, "size", 1.2);
+       }},
+      {"below_3d_tilted_stroked_shape", false, 3.0, 4.0,
+       [](Doc& d) {
+         const int l = doc_add(d, "shape", "rect");
+         doc_say(d, l, "space", "2.5d");
+         doc_say(d, l, "fill", "cbd5e1");
+         doc_say(d, l, "stroke", "e84545");
+         doc_say(d, l, "stroke_align", "outside");
+         doc_say(d, l, "path_ops", "bloat");
+         doc_set(d, l, "stroke_width", 26.0);
+         doc_set(d, l, "bloat", 0.9);
+         doc_set(d, l, "rotate_x", 24.0);
+         doc_set(d, l, "rotate_y", 32.0);
+         doc_set(d, l, "size", 1.2);
+       }},
+      {"below_3d_crop_and_track_matte", false, 3.0, 4.0,
+       [](Doc& d) {
+         const int mask = doc_add(d, "shape", "circle");
+         doc_say(d, mask, "fill", "ffffff");
+         doc_say(d, mask, "stroke", "");
+         doc_set(d, mask, "size", 1.2);
+         const int fg = doc_add(d, "shape", "rect");
+         doc_say(d, fg, "fill", "10b981");
+         doc_say(d, fg, "stroke", "1d4ed8");
+         doc_set(d, fg, "stroke_width", 18.0);
+         doc_set(d, fg, "crop_left", 0.2);
+         doc_set(d, fg, "clip", 1.0);
+       }},
+      {"below_3d_shader_blend_overlay_diff", false, 3.0, 6.0,
+       [](Doc& d) {
+         const int bg = doc_add(d, "shape", "rect");
+         doc_say(d, bg, "fill", "60a5fa");
+         doc_say(d, bg, "stroke", "");
+         doc_set(d, bg, "size", 1.3);
+         const int ov = doc_add(d, "shape", "circle");
+         doc_say(d, ov, "fill", "f97316");
+         doc_say(d, ov, "blend", "overlay");
+         doc_set(d, ov, "x", -0.3);
+         const int df = doc_add(d, "shape", "circle");
+         doc_say(d, df, "fill", "a855f7");
+         doc_say(d, df, "blend", "difference");
+         doc_set(d, df, "x", 0.3);
+       }},
+      {"below_3d_text_with_stroke_and_bg", false, 3.5, 4.0,
+       [&](Doc& d) {
+         ASSERT_FALSE(fontPath.empty()) << "Test font required for text parity";
+         const int t = doc_add(d, "text", fontPath.c_str());
+         doc_say(d, t, "text", "PARITY");
+         doc_say(d, t, "fill", "0f172a");
+         doc_say(d, t, "stroke", "ef4444");
+         doc_say(d, t, "text_bg", "fde047");
+         doc_set(d, t, "stroke_width", 12.0);
+         doc_set(d, t, "size", 0.85);
+       }},
+  };
+
+  for (const ParityCase& pc : cases) {
+    SCOPED_TRACE(std::string("dawn_vs_filament_") + pc.name);
+    PoliceRig rig;
+    Doc& d = *rig.doc;
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "f8fafc");
+    doc_set(d, 0, "wide", 1920.0);
+    doc_set(d, 0, "high", 1080.0);
+    pc.setup(d);
+
+    const uint64_t dawnBefore = rig.stage.dawnComposeCount;
+    const uint64_t filBefore = rig.stage.filamentRenderCount;
+    const auto fDawn = rig.Render(0.0);
+    const bool usedPureDawn = (rig.stage.dawnComposeCount > dawnBefore &&
+                               rig.stage.filamentRenderCount == filBefore);
+
+    // Trigger Filament hybrid path with a tiny off-corner 3D solid cube.
+    PoliceRig rigFil;
+    Doc& dFil = *rigFil.doc;
+    doc_say(dFil, 0, "behind", "colour");
+    doc_say(dFil, 0, "background", "f8fafc");
+    doc_set(dFil, 0, "wide", 1920.0);
+    doc_set(dFil, 0, "high", 1080.0);
+    auto addCube = [](Doc& target) {
+      const int trig = doc_add(target, "solid", "cube");
+      doc_say(target, trig, "space", "3d");
+      doc_say(target, trig, "fill", "808080");
+      doc_set(target, trig, "size", 0.05);
+      doc_set(target, trig, "x", -2.6);
+      doc_set(target, trig, "y", -1.4);
+    };
+    if (pc.cubeBelow) addCube(dFil);
+    pc.setup(dFil);
+    if (!pc.cubeBelow) addCube(dFil);
+    const uint64_t filBefore2 = rigFil.stage.filamentRenderCount;
+    const auto fFil = rigFil.Render(0.0);
+    const bool usedFilament = (rigFil.stage.filamentRenderCount > filBefore2);
+
+    const auto [meanAll, meanInt, p99Int] =
+        compare_center(fDawn, fFil, PoliceRig::kW, PoliceRig::kH);
+    EXPECT_TRUE(usedPureDawn) << "Expected Pure Dawn for " << pc.name;
+    EXPECT_TRUE(usedFilament) << "Expected Filament trigger for " << pc.name;
+    EXPECT_LT(meanAll, pc.maxMeanAll) << "Pure Dawn != Filament mean diff for " << pc.name;
+    EXPECT_LT(meanInt, 2.0) << "Pure Dawn != Filament interior mean diff for " << pc.name;
+    EXPECT_LT(p99Int, pc.maxP99Int) << "Pure Dawn != Filament interior p99 diff for " << pc.name;
+  }
+
+  // Continuity guard: opacity 0.992 -> 0.994 -> 0.996 in Filament must be smooth (no threshold pop).
+  {
+    SCOPED_TRACE("filament_opacity_continuity_0994_vs_0996");
+    PoliceRig rig;
+    Doc& d = *rig.doc;
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "ffffff");
+    const int c = doc_add(d, "shape", "circle");
+    doc_say(d, c, "fill", "000000");
+    doc_say(d, c, "stroke", "");
+    doc_set(d, c, "size", 1.2);
+    const int trig = doc_add(d, "solid", "cube");
+    doc_say(d, trig, "space", "3d");
+    doc_set(d, trig, "size", 0.05);
+    doc_set(d, trig, "x", -2.6);
+    doc_set(d, trig, "y", -1.4);
+    doc_set(d, c, "opacity", 0.992);
+    const auto f992 = rig.Render(0.0);
+    doc_set(d, c, "opacity", 0.994);
+    const auto f994 = rig.Render(0.0);
+    doc_set(d, c, "opacity", 0.996);
+    const auto f996 = rig.Render(0.0);
+    const auto step1 = compare_frames(f992, f994);
+    const auto step2 = compare_frames(f994, f996);
+    EXPECT_LE(std::abs(step2.maxAbs - step1.maxAbs), 12)
+        << "Opacity discontinuity pop on #ffffff at 0.994->0.996! step1=" << step1.maxAbs
+        << " step2=" << step2.maxAbs;
+    doc_say(d, 0, "background", "e2e8f0");
+    doc_set(d, c, "opacity", 0.994);
+    const auto gA = rig.Render(0.0);
+    doc_set(d, c, "opacity", 0.996);
+    const auto gB = rig.Render(0.0);
+    const auto gDiff = compare_frames(gA, gB);
+    EXPECT_LE(gDiff.maxAbs, 6)
+        << "Opacity discontinuity pop on #e2e8f0 at 0.994->0.996! max=" << gDiff.maxAbs;
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

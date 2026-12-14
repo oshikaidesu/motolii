@@ -24,13 +24,12 @@ material {
 
 fragment {
 #include "matte.glsl"
-#include "blend_way.glsl"
 #include "tone_keep.glsl"
+#include "blend_way.glsl"
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         material.baseColor = max(texture(materialParams_image, saturate(getUV0())), 0.0);   // (getUV0 is already flipped as a texture reads: flipUV, Filament's own default)
         if (material.baseColor.a < 0.004) discard;   // (where nothing of it is left it is not there at all: it hides nothing behind it, as flat.mat)
-        material.baseColor.rgb *= material.baseColor.a;   // (effects give straight colour; Filament's transparent wants it times alpha, as effected.mat)
         material.baseColor.rgb *= 1.0 + materialParams.glowing;
         material.baseColor *= matteLeft() * materialParams.opacity;   // (how clear it is after its effects, as effected.mat)
         if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)

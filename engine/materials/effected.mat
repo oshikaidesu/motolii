@@ -55,14 +55,13 @@ vertex {
 
 fragment {
 #include "matte.glsl"
-#include "blend_way.glsl"
 #include "tone_keep.glsl"
+#include "blend_way.glsl"
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec2 uv = saturate(variable_imageUV.st);
         uv.t = 1.0 - uv.t;
         material.baseColor = max(texture(materialParams_image, uv.st), 0.0);
-        material.baseColor.rgb *= material.baseColor.a;   // (effects give straight colour, as OBS keeps its filters; Filament's transparent wants it times alpha: BlendingMode.TRANSPARENT)
         material.baseColor.rgb *= 1.0 + materialParams.glowing;   // (its glow after its effects: brighter than white, the stage's bloom takes it up, as flat.mat's)
         material.baseColor *= matteLeftAt(variable_worldAt.xyz / variable_worldAt.w) * materialParams.opacity;   // (cut where what clips it is not, its effects' picture and all; and how clear it is, after its effects as After Effects renders a layer: masks, effects, transform)
         if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)

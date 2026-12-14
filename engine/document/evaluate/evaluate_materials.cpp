@@ -88,9 +88,10 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
     stage_param_float4(mi, "deepSteps", stairs);
   });
   const int reach = (int)std::ceil(across * (float)drawn.edgeW / (2.f * drawn.boxed.x));
-  if (drawn.stale || reach > drawn.edgeReach)
-    drawn.edgeReach = std::max(reach, drawn.edgeReach),
+  if (drawn.stale || reach > drawn.edgeReach) {
+    drawn.edgeReach = drawn.stale ? reach : std::max(reach, drawn.edgeReach);
     edge_ask(*d.stage, &drawn, drawn.edgeReach);
+  }
 }
 
 void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {

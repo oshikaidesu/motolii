@@ -200,8 +200,7 @@ void stage_render_depth_prepass(Stage& s, ScreenStack& st) {
   }
   if (!st.depthView) {
     st.depthColor = stage_tex_create_2d(
-        s, w, h, 1, StageTexFormat::Rgba8,
-        static_cast<uint32_t>(StageTexUsage::ColorAttachment));
+        s, w, h, 1, StageTexFormat::Rgba8, (uint32_t)StageTexUsage::ColorAttachment);
     st.depthTarget = stage_make_rt(s, st.depthColor, st.depth);
     st.depthView = stage_view_create(s);
     stage_view_set_scene(st.depthView, s.scene);
@@ -287,15 +286,12 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
                  h = (uint32_t)std::max(1, vp.y + (int)vp.height);
   const bool needOut = !st.rack.empty(), wantShot = needShot || !needOut;
-  // Pure GPU stacks use RGBA16F; external runtimes read 4B/px BGRA8 back.
   const bool wantHdr = !st.hasExternalSteps();
-  const bool shotOk =
-      !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
-                    st.shotSlot->w == w && st.shotSlot->h == h);
-  const bool outOk =
-      !needOut || (st.outSlot && st.outSlot->hdr == wantHdr &&
-                   st.outSlot->w == w && st.outSlot->h == h &&
-                   (!needShot || st.between[0]));
+  const auto slotOk = [&](const PooledLayerSlot* sl) {
+    return sl && sl->hdr == wantHdr && sl->w == w && sl->h == h;
+  };
+  const bool shotOk = !wantShot || (st.shot && slotOk(st.shotSlot));
+  const bool outOk = !needOut || (slotOk(st.outSlot) && (!needShot || st.between[0]));
   if (shotOk && outOk) return;
   if (!shotOk) {
     release_bound_slot(s, st.shotSlot, st.shot, st.target);
@@ -743,7 +739,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             }
             screen_composite_wgpu(s, read_wgpu(cur), read_wgpu(stepDest), maskW,
                                   write_wgpu(dest), comp, step.autoSelf);
-            if (maskSlot) screen_pool_release_layer(s, maskSlot);
+            screen_pool_release_layer(s, maskSlot);
             screen_pool_release_layer(s, compSlot);
           }
           break;
@@ -751,7 +747,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       }
       cur = dest;
     }
-    if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
+    screen_pool_release_layer(s, scratchSlot);
     return true;
   };
 
@@ -768,22 +764,23 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       if (run_subchain(chainA, true, surfA) &&
           run_subchain(chainB, true, surfB)) {
         StepComposite blend;
-        blend.maskAuto = false, blend.maskMode = StepComposite::MaskNone;
+        blend.maskAuto = false;
+        blend.maskMode = StepComposite::MaskNone;
         blend.opacity = st.dualU;
         screen_composite_wgpu(s, read_wgpu(surfA), read_wgpu(surfB), nullptr,
                               write_wgpu(chainFinal), blend, false);
         ok = true;
       }
     }
-    if (slotA) screen_pool_release_layer(s, slotA);
-    if (slotB) screen_pool_release_layer(s, slotB);
+    screen_pool_release_layer(s, slotA);
+    screen_pool_release_layer(s, slotB);
   } else {
     ok = run_subchain(active, false, chainFinal);
   }
 
-  if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot);
+  screen_pool_release_layer(s, flatShotSlot);
   st.backdropSrgbWgpu = nullptr;
-  if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
+  screen_pool_release_layer(s, backdropSlot);
   if (!ok) return;
   st.seen = st.between[0], st.seenWgpu = outWgpu;
   storeCache();
@@ -843,13 +840,12 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   points_fx_free(e.points);
   if (e.grading) {
     if (e.view) stage_view_set_grading(e.view, nullptr);
-    stage_destroy_grading(s, e.grading), e.grading = nullptr;
+    stage_destroy_grading(s, e.grading);
   }
   if (e.view)
     stage_scene_destroy(s, stage_view_get_scene(e.view)),
         stage_view_destroy(s, e.view);
-  if (e.camera)
-    stage_camera_destroy(s, e.eye), stage_entity_destroy_id(e.eye);
+  if (e.camera) stage_camera_destroy(s, e.eye), stage_entity_destroy_id(e.eye);
   e = ThingFx{};
   stage_set_tone_keep(s, s.toneKeep, /*force=*/true);
 }
@@ -869,7 +865,6 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       !stage_ensure_shot_slot(s, st, initW, initH, !st.hasExternalSteps()))
     return;
   if (st.needsDepth()) s.over = [&s, &st] { stage_render_depth_prepass(s, st); };
-  // Viz Compositor phase: executes outside Filament's frame over SharedImages.
   s.vizOver = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
     for (const auto& plugin : st.rack)
@@ -878,56 +873,73 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       s.over = [&s, &st] { stage_render_depth_prepass(s, st); };
     else if (!st.needsDepth())
       s.over = nullptr;
-    const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
+    const uint32_t vw = (uint32_t)s.w, vh = (uint32_t)s.h;
     const bool wantHdr = !st.hasExternalSteps();
-    const auto acquire = [&]() {
-      return screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
-    };
-    if (!st.outSlot || st.outSlot->w != w || st.outSlot->h != h ||
-        st.outSlot->hdr != wantHdr) {
-      release_bound_slot(s, st.outSlot, st.between[0], st.betweenTarget[0]);
-      if ((st.outSlot = acquire()))
-        st.between[0] = st.outSlot->tex, st.betweenTarget[0] = st.outSlot->colorTarget;
-    }
-    PooledLayerSlot* scratch = st.rack.size() > 1 ? acquire() : nullptr;
-    struct StageRun {
-      size_t from = 0, to = 0;
-      std::vector<ScreenFx*> fusedNodes;
-    };
-    std::vector<StageRun> runs;
-    runs.reserve(st.rack.size());
-    const auto is_stage_fused = [&](size_t idx) {
-      ScreenFx* nf = st.rack[idx] ? st.rack[idx]->gpuFx() : nullptr;
+    const auto is_fused = [](const std::shared_ptr<FxPlugin>& p) {
+      ScreenFx* nf = p ? p->gpuFx() : nullptr;
       return nf && nf->pointwise && nf->sampler == 0;
     };
+    bool anySpatial = false, allGpu = true;
+    for (const auto& p : st.rack) {
+      if (!p) continue;
+      const FxCaps c = p->caps();
+      allGpu &= (c.gpuShader || c.wantsBottomLeft);
+      anySpatial |= !is_fused(p);
+    }
+    FxSurface cur = st.shotSlot ? surface_of(st.shotSlot) : surface_of(s, st.shot);
+    uint32_t w = vw, h = vh;
+    if (cur.shared && anySpatial && allGpu && !st.needsDepth() && st.compH > vh && vh > 0) {
+      const double sc =
+          std::min((double)st.compH / vh, 4096.0 / std::max<double>(1.0, std::max(vw, vh)));
+      w = (uint32_t)std::max(1L, std::lround(vw * sc));
+      h = (uint32_t)std::max(1L, std::lround(vh * sc));
+    }
+    bool scaled = (w != vw || h != vh);
+    const auto acquire = [&](uint32_t aw, uint32_t ah) {
+      return screen_pool_acquire_wgpu_slot(s, aw, ah, wantHdr);
+    };
+    if (!st.outSlot || st.outSlot->w != vw || st.outSlot->h != vh ||
+        st.outSlot->hdr != wantHdr) {
+      release_bound_slot(s, st.outSlot, st.between[0], st.betweenTarget[0]);
+      if ((st.outSlot = acquire(vw, vh)))
+        st.between[0] = st.outSlot->tex, st.betweenTarget[0] = st.outSlot->colorTarget;
+    }
+    PooledLayerSlot* hiA = scaled ? acquire(w, h) : nullptr;
+    if (scaled && !hiA) w = vw, h = vh, scaled = false;
+    PooledLayerSlot* scratch = (scaled || st.rack.size() > 1) ? acquire(w, h) : nullptr;
+    struct StageRun { size_t from = 0, to = 0; std::vector<ScreenFx*> fusedNodes; };
+    std::vector<StageRun> runs;
+    runs.reserve(st.rack.size());
     for (size_t i = 0; i < st.rack.size();) {
       if (!st.rack[i]) { ++i; continue; }
-      if (is_stage_fused(i)) {
-        std::vector<ScreenFx*> nodes;
-        size_t j = i;
-        for (; j < st.rack.size() && is_stage_fused(j); ++j)
-          nodes.push_back(st.rack[j]->gpuFx());
-        if (nodes.size() >= 2) {
-          runs.push_back({i, j, std::move(nodes)}), i = j;
-          continue;
-        }
-      }
-      runs.push_back({i, i + 1, {}}), ++i;
+      std::vector<ScreenFx*> nodes;
+      size_t j = i;
+      for (; j < st.rack.size() && is_fused(st.rack[j]); ++j)
+        nodes.push_back(st.rack[j]->gpuFx());
+      if (nodes.size() >= 2) runs.push_back({i, j, std::move(nodes)}), i = j;
+      else runs.push_back({i, i + 1, {}}), ++i;
     }
-
-    FxSurface cur =
-        st.shotSlot ? surface_of(st.shotSlot) : surface_of(s, st.shot);
+    const auto copyTo = [&](SharedImage* dst, SharedImageOrigin origin) {
+      return cur.shared && dst && screen_copy_shared(s, *cur.shared, *dst, origin);
+    };
+    if (scaled && hiA) {
+      const bool firstBL = !runs.empty() && runs[0].fusedNodes.empty() &&
+                           st.rack[runs[0].from] &&
+                           st.rack[runs[0].from]->caps().wantsBottomLeft;
+      const auto orig =
+          firstBL ? SharedImageOrigin::BottomLeft : SharedImageOrigin::TopLeft;
+      if (copyTo(hiA->shared.get(), orig)) cur = surface_of(hiA);
+      else w = vw, h = vh, scaled = false;
+    }
+    PooledLayerSlot* const slotA = scaled ? hiA : st.outSlot;
     const auto nextSlot = [&]() -> PooledLayerSlot* {
-      if (st.outSlot && cur.wgpu != st.outSlot->wgpu()) return st.outSlot;
-      return (scratch && cur.wgpu != scratch->wgpu()) ? scratch : st.outSlot;
+      if (slotA && cur.wgpu != slotA->wgpu()) return slotA;
+      return (scratch && cur.wgpu != scratch->wgpu()) ? scratch : slotA;
     };
     const auto ensureTopLeft = [&]() {
-      if (!cur.shared || cur.shared->origin() != SharedImageOrigin::BottomLeft)
-        return;
+      if (!cur.shared || cur.shared->origin() != SharedImageOrigin::BottomLeft) return;
       if (PooledLayerSlot* flipSlot = nextSlot();
-          flipSlot && flipSlot->shared &&
-          screen_copy_shared(s, *cur.shared, *flipSlot->shared,
-                             SharedImageOrigin::TopLeft))
+          flipSlot && copyTo(flipSlot->shared.get(), SharedImageOrigin::TopLeft))
         cur = surface_of(flipSlot);
     };
     const auto pickDest = [&](bool direct) -> FxSurface {
@@ -935,8 +947,7 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       WGPUTexture outW = s.outShared->begin_dawn(false);
       return {outW ? outW : stage_wgpu_of(s, s.out), s.outShared};
     };
-    const bool canDirectOut = !s.rollingUp && s.outShared && !s.vizLastly;
-
+    const bool canDirectOut = !s.rollingUp && s.outShared && !s.vizLastly && !scaled;
     for (size_t r = 0; r < runs.size(); ++r) {
       const StageRun& run = runs[r];
       const bool lastRun = (r + 1 == runs.size());
@@ -957,25 +968,27 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
         const FxCaps caps = plugin->caps();
         if (!caps.wantsBottomLeft) ensureTopLeft();
         const FxSurface dst = pickDest(
-            lastRun && (idx + 1 == run.to) && canDirectOut &&
-            !caps.wantsBottomLeft);
+            lastRun && (idx + 1 == run.to) && canDirectOut && !caps.wantsBottomLeft);
         if (!dst.wgpu && !dst.shared) continue;
-        plugin->process(FxProcessContext{
-            s, st, cur.wgpu, stage_wgpu_of(s, st.depth), dst.wgpu, w, h,
-            numbers, textures, nullptr, math::mat4{}, true, cur.shared,
-            dst.shared});
+        plugin->process({s, st, cur.wgpu, stage_wgpu_of(s, st.depth), dst.wgpu, w, h,
+                         numbers, textures, nullptr, math::mat4{}, true, cur.shared,
+                         dst.shared});
         if (caps.gpuShader) mark_top_left(dst.shared);
         cur = dst;
       }
     }
-    if (cur.shared && s.outShared && !s.rollingUp && !s.vizLastly &&
-        cur.shared != s.outShared) {
-      screen_copy_shared(s, *cur.shared, *s.outShared, SharedImageOrigin::TopLeft);
+    const bool onTemp = (hiA && cur.shared == hiA->shared.get()) ||
+                        (scratch && cur.shared == scratch->shared.get());
+    if (s.outShared && !s.rollingUp && !s.vizLastly &&
+        cur.shared != s.outShared && copyTo(s.outShared, SharedImageOrigin::TopLeft))
       s.vizOut = s.outShared;
-    } else {
-      s.vizOut = cur.shared;
-    }
-    if (scratch) screen_pool_release_layer(s, scratch);
+    else if (onTemp && st.outSlot &&
+             copyTo(st.outSlot->shared.get(), SharedImageOrigin::TopLeft))
+      s.vizOut = st.outSlot->shared.get();
+    else
+      s.vizOut = onTemp ? nullptr : cur.shared;
+    screen_pool_release_layer(s, hiA);
+    screen_pool_release_layer(s, scratch);
   };
 }
 

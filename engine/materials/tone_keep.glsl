@@ -29,6 +29,28 @@ vec3 toneKeepLinear(vec3 y) {
     return max(rec2020ToSRGB * (c + vec3(off)), vec3(0.0));
 }
 
+vec3 undoToneKeepLinear(vec3 x) {
+    const mat3 sRGBTo2020 = mat3(
+        0.6274039, 0.0690973, 0.0163914,
+        0.3292830, 0.9195404, 0.0880133,
+        0.0433131, 0.0113623, 0.8955953
+    );
+    const mat3 rec2020ToSRGB = mat3(
+         1.6604910, -0.1245505, -0.0181508,
+        -0.5876411,  1.1328999, -0.1005789,
+        -0.0728499, -0.0083494,  1.1187297
+    );
+    vec3 c = max(sRGBTo2020 * max(x, vec3(0.0)), vec3(0.0));
+    float m = min(c.r, min(c.g, c.b));
+    c = max(c - vec3(m < 0.08 ? (m - 6.25 * m * m) : 0.04), vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak > 0.76) {
+        float newPeak = 1.0 - 0.0576 / (peak - 0.52);
+        c = mix(c * (newPeak / peak), vec3(newPeak), 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0));
+    }
+    return max(rec2020ToSRGB * c, vec3(0.0));
+}
+
 vec4 toneKeepPremul(vec4 premul, float on) {
     if (on < 0.5 || premul.a <= 1e-4) return premul;
     vec3 straight = premul.rgb / premul.a;
