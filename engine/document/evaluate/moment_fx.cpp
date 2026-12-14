@@ -46,31 +46,24 @@ using filament::math::mat4f;
 namespace {
 constexpr float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 
-void pack_homography(float out[12], double r00, double r01, double r02,
-                     double r10, double r11, double r12, double r20, double r21,
-                     double r22) {
-  const float vals[12] = {(float)r00, (float)r01, (float)r02, 0.f,
-                          (float)r10, (float)r11, (float)r12, 0.f,
-                          (float)r20, (float)r21, (float)r22, 0.f};
-  std::copy(vals, vals + 12, out);
+void pack_homography(float out[12], double r00, double r01, double r02, double r10,
+                     double r11, double r12, double r20, double r21, double r22) {
+  const float v[12] = {(float)r00, (float)r01, (float)r02, 0.f, (float)r10, (float)r11,
+                       (float)r12, 0.f, (float)r20, (float)r21, (float)r22, 0.f};
+  std::copy(v, v + 12, out);
 }
-
 template <typename... Ts>
 void mix_vals(uint64_t& h, const Ts&... vs) { (fnv1a64_mix(h, &vs, sizeof(vs)), ...); }
 void mix_str(uint64_t& h, std::string_view sv) { fnv1a64_mix(h, sv.data(), sv.size()); }
-
 void norm_rect(const double r[4], const double w[4], double out[4]) {
   const double ww = w[2] - w[0], wh = w[3] - w[1];
   out[0] = (r[0] - w[0]) / ww, out[1] = (r[1] - w[1]) / wh;
   out[2] = (r[2] - r[0]) / ww, out[3] = (r[3] - r[1]) / wh;
 }
-
 bool is_visible_non_null(Doc& d, int id) {
   const std::string kind = doc_word(d, id, "kind");
-  return doc_among(doc_visible_kinds, kind) &&
-         !(kind == "shape" && doc_word(d, id, "shape") == "null");
+  return doc_among(doc_visible_kinds, kind) && !(kind == "shape" && doc_word(d, id, "shape") == "null");
 }
-
 bool mesh_half_extents(const Mesh* mesh, float2& half) {
   if (!mesh || mesh->pos.empty()) return false;
   half = {0.f, 0.f};
@@ -78,7 +71,6 @@ bool mesh_half_extents(const Mesh* mesh, float2& half) {
     half.x = std::max(half.x, std::fabs(p.x)), half.y = std::max(half.y, std::fabs(p.y));
   return true;
 }
-
 DocShownLayer* shown_of(Doc& d, int layer) {
   const auto it = d.on_stage.shown.find(layer);
   return it != d.on_stage.shown.end() ? &it->second : nullptr;
@@ -179,8 +171,9 @@ bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
 }
 
 bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
-                         Texture*& outTex, float outH[12]) {
-  outTex = nullptr;
+                         Texture*& outTex, const Canvas2D*& outCanvas,
+                         float outH[12]) {
+  outTex = nullptr, outCanvas = nullptr;
   if (refLayer <= 0 || !dst.camera || !d.stage) return false;
   const Stage& s = *d.stage;
   math::mat4 refModel;
@@ -225,10 +218,13 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
   if (!haveModel) {
     const DocShownLayer* sh = shown_of(d, refLayer);
     if (!sh) return false;
-    outTex = doc_layer_picture_texture(d, refLayer);
-    // Solid-color rect shapes have no texture; use white_point for alpha=1.
-    if (!outTex && sh->drawn && sh->drawn->sheet) outTex = white_point(*d.stage);
-    if (!outTex) return false;
+    if (sh->drawn && sh->drawn->target) {
+      outCanvas = sh->drawn;
+    } else {
+      outTex = doc_layer_picture_texture(d, refLayer);
+      if (!outTex && sh->drawn && sh->drawn->sheet) outTex = white_point(*d.stage);
+      if (!outTex) return false;
+    }
     const Mesh* mesh = sh->drawn ? sh->drawn->sheet : (sh->video ? sh->video->sheet : nullptr);
     float2 shHalf{0.f};
     if (!mesh_half_extents(mesh, shHalf) || shHalf.x <= 1e-6f || shHalf.y <= 1e-6f) return false;
@@ -320,14 +316,21 @@ Texture* doc_layer_picture_texture(Doc& d, int refLayer) {
     if (Texture* pic = thing_fx_seen(fx->st)) return pic;
   const DocShownLayer* sh = shown_of(d, refLayer);
   if (!sh) return nullptr;
-  if (sh->drawn && sh->drawn->texture) return sh->drawn->texture;
-  if (sh->video) {
-    if (const auto p = sh->video->seen.find(sh->video->shown);
-        p != sh->video->seen.end() && p->second.light)
-      return p->second.light;
-    return sh->video->cpuLight;
+  const auto syncBefore = [&](const void* key) {
+    if (d.stage)
+      if (const auto bf = d.stage->beforeFilament.find(key);
+          bf != d.stage->beforeFilament.end() && bf->second)
+        bf->second();
+  };
+  if (sh->drawn) {
+    if (!sh->drawn->texture && sh->drawn->target) syncBefore(sh->drawn);
+    return sh->drawn->texture;
   }
-  return nullptr;
+  if (!sh->video) return nullptr;
+  syncBefore(sh->video);
+  const auto p = sh->video->seen.find(sh->video->shown);
+  return (p != sh->video->seen.end() && p->second.light) ? p->second.light
+                                                         : sh->video->cpuLight;
 }
 
 bool doc_holds_fx(Doc& d, int layer) {
@@ -604,7 +607,7 @@ void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, dou
       pm == "mask" || pm == "exclude" || doc_members(d, layer) != 1 ||
       !doc_sheet_material(d, layer).empty() || doc_word(d, layer, "fill") == "behind" ||
       doc_number(d, layer, "emissive", now, 0) != 0.0 || !stage_mi_has_param(e.look, "opacity") ||
-      !sh.drawn || !sh.drawn->texture || !sh.drawn->sheet || sh.drawn->sheet->pos.size() < 4 ||
+      !sh.drawn || !sh.drawn->target || !sh.drawn->sheet || sh.drawn->sheet->pos.size() < 4 ||
       sh.video || sh.sketch || sh.solid || sh.grains || !sh.deep.empty() || sh.clipped)
     return;
   const Canvas2D& c = *sh.drawn;
@@ -622,7 +625,7 @@ void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, dou
   const double hx = shHalf.x * sx, hy = shHalf.y * sy,
                uw = (2.0 * hx) / across, vh = (2.0 * hy) / tall;
   if (uw <= 1e-6 || vh <= 1e-6) return;
-  e.flatBypass = true, e.flatTex = c.texture;
+  e.flatBypass = true, e.flatWgpu = c.target;
   e.flatRect[0] = (float)((e.ortho[0] - hx) / across),
   e.flatRect[1] = (float)((e.ortho[3] - hy) / tall);
   e.flatRect[2] = (float)(1.0 / uw), e.flatRect[3] = (float)(1.0 / vh);
@@ -639,18 +642,19 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
     if (c.maskAuto || c.maskMode != StepComposite::MaskExternal) continue;
     const std::string& sid = si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
     const int ref = resolve_effect_mask_layer(d, layer, sid, now, aimCache.belowMap);
-    c.externalMask = nullptr, c.externalMaskMesh = nullptr;
+    c.externalMask = nullptr, c.externalMaskCanvas = nullptr, c.externalMaskMesh = nullptr;
     if (ref <= 0 || ref == layer) continue;
     const DocShownLayer* refSh = shown_of(d, ref);
     // Rasterize textureless cut shapes directly through e.camera for crisp masks.
     if (!d.effects.layerFx.count(ref) && refSh && refSh->drawn && refSh->drawn->cut &&
-        !refSh->drawn->texture && refSh->drawn->sheet && refSh->drawn->sheet->vb &&
-        refSh->drawn->sheet->ib) {
+        !refSh->drawn->target && !refSh->drawn->texture && refSh->drawn->sheet &&
+        refSh->drawn->sheet->vb && refSh->drawn->sheet->ib) {
       c.externalMaskMesh = refSh->drawn->sheet;
       c.externalMaskPlace = mat4f(doc_shown_at(d, ref, now));
       std::copy(kIdentityH, kIdentityH + 12, c.maskHomography);
       hasExternalEffectMask = true;
-    } else if (doc_mask_homography(d, e, ref, now, c.externalMask, c.maskHomography)) {
+    } else if (doc_mask_homography(d, e, ref, now, c.externalMask, c.externalMaskCanvas,
+                                   c.maskHomography)) {
       hasExternalEffectMask = true;
     }
   }
@@ -667,7 +671,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
   std::copy(e.cachedLayerRect, e.cachedLayerRect + 4, e.st.layerRectPx);
   e.st.splitPieces.clear();
   e.st.layerText = doc_word(d, layer, "kind") == "text" ? doc_word(d, layer, "text") : "";
-  e.flatBypass = false, e.flatTex = nullptr;
+  e.flatBypass = false, e.flatWgpu = nullptr;
   if (const DocShownLayer* sh = shown_of(d, layer)) {
     if (sh->drawn && sh->drawn->letters.size() > 1) {
       const Canvas2D& c = *sh->drawn;
@@ -729,7 +733,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       mix_vals(h, sh->drawn, sh->shape, sh->in), mix_str(h, sh->of);
       if (c) {
         const uint64_t bc = s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
-        mix_vals(h, c->texture, c->sheet, c->wash, c->trimmed, c->bent, c->bentSteps.size(),
+        mix_vals(h, c->target, c->sheet, c->wash, c->trimmed, c->bent, c->bentSteps.size(),
                  c->bentVoxel, c->joined.how, c->joined.much, c->joined.at.size(),
                  c->morphed.how, c->morphed.much, c->morphed.at.size(), c->traced.how,
                  c->traced.at.size(), bc);
@@ -1127,7 +1131,7 @@ void doc_layers_read(Doc& d, const std::vector<std::pair<int, DocShownLayer*>>& 
       doc_sheet_reads(d, layer, way, r.seen);
       s.before.push_back([&s, over = std::vector<utils::Entity>(parts.begin() + (long)from[i], parts.end()),
                           into = r.into, rw, rh] {
-        if (!s.view_behind) return;
+        if (!stage_ensure_behind(s)) return;
         std::vector<uint8_t> masks;
         masks.reserve(over.size());
         for (utils::Entity e : over)
@@ -1343,26 +1347,21 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
                            : NAN;
 }
 
-void doc_reading(Stage& s, DocShownLayer& t, float way, float behind,
-                 Texture* picture) {
+void doc_reading(Stage& s, DocShownLayer& t, float way, float behind, Texture* picture) {
   const Camera* eye = stage_view_get_camera(s.view);
   const mat4f seen = mat4f(stage_cam_proj(eye) * stage_cam_view(eye));
   doc_entities(s, t, [&](utils::Entity ent) {
     stage_entity_for_each_material(s, ent, [&](MaterialInstance* look) {
       if (!stage_mi_has_param(look, "blendWay")) return;
-      stage_param_float(look, "blendWay", way);
-      stage_param_float(look, "behind", behind);
-      stage_param_mat4(look, "behindEye", seen);
-      doc_bind_texture(look, "backdrop", picture);
+      stage_param_float(look, "blendWay", way), stage_param_float(look, "behind", behind);
+      stage_param_mat4(look, "behindEye", seen), doc_bind_texture(look, "backdrop", picture);
     });
   });
 }
 
 void doc_sheet_reads(Doc& d, int layer, float way, Texture* picture) {
-  ThingFx* own = layer_fx_of(d, layer);
-  if (!own || !stage_mi_has_param(own->look, "blendWay")) return;
-  stage_param_float(own->look, "blendWay", way);
-  doc_bind_texture(own->look, "backdrop", picture);
+  if (ThingFx* own = layer_fx_of(d, layer); own && stage_mi_has_param(own->look, "blendWay"))
+    stage_param_float(own->look, "blendWay", way), doc_bind_texture(own->look, "backdrop", picture);
 }
 
 }  // namespace motolii

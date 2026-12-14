@@ -131,7 +131,10 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   MaterialInstance* back = add(s, m, "far_side.filamat", places, 8);
   MaterialInstance* look = add(s, m, "far_look.filamat", places, 16);
   MaterialInstance* front = add(s, m, "thick_glass.filamat", places, 2);
-  if (!back || !look || !front) { take_off(s, m); return nullptr; }
+  if (!back || !look || !front || !stage_ensure_behind(s)) {
+    take_off(s, m);
+    return nullptr;
+  }
   back->setCullingMode(backend::CullingMode::FRONT);
   look->setCullingMode(backend::CullingMode::FRONT);
   s.view_behind->setVisibleLayers(0x10, 0x10);
@@ -350,8 +353,13 @@ void time_is(Stage& s, double seconds) {
 
 void filament_render_offscreen(Stage& s, View* view) {
   if (!s.renderer || !view) return;
-  if (s.inFilamentFrame) s.renderer->render(view);
-  else s.renderer->renderStandaloneView(view);
+  if (s.inFilamentFrame) {
+    s.renderer->render(view);
+  } else {
+    for (const auto& [_, fn] : s.beforeFilament)
+      if (fn) fn();
+    s.renderer->renderStandaloneView(view);
+  }
 }
 
 void filament_sync_submit(Stage& s) {
@@ -378,7 +386,7 @@ void stage_run_pre_passes(Stage& s) {
     }
   }
   // Run offscreen passes outside beginFrame so Filament/Dawn share SharedImages without stalls.
-  if (s.backdropRead) {
+  if (s.backdropRead && stage_ensure_behind(s)) {
     filament_render_offscreen(s, s.view_behind);
     filament_sync_submit(s);
   }
@@ -464,7 +472,7 @@ bool begins(Stage& s) { return begins_impl(s, false, false); }
 
 void textures_of(Stage& s) {
   render_matte_views(s, false);
-  if (s.behindRead) {
+  if (s.behindRead && stage_ensure_behind(s)) {
     stage_fit_backdrop(s, s.film);
     s.renderer->render(s.view_behind);
   }

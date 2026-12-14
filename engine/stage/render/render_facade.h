@@ -122,6 +122,7 @@ void stage_scene_set_skybox_raw(filament::Scene* sc, filament::Skybox* sky);
 
 filament::View* stage_view_create(Stage& s);
 void stage_view_destroy(Stage& s, filament::View* v);
+bool stage_ensure_behind(Stage& s);
 void stage_view_set_scene(filament::View* v, filament::Scene* sc);
 filament::Scene* stage_view_get_scene(filament::View* v);
 void stage_view_set_camera(filament::View* v, filament::Camera* cam);

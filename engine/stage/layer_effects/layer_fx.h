@@ -64,9 +64,9 @@ struct ThingFx {
   double ortho[4] = {0, 0, 0, 0};
   // True: filmed square to layer face; false: screen-aligned.
   bool world = false;
-  // Reads Canvas2D::texture directly in WGSL, skipping 3D render + toSrgb.
+  // Reads Canvas2D::target directly in WGSL, skipping 3D render + toSrgb.
   bool flatBypass = false;
-  filament::Texture* flatTex = nullptr;
+  WGPUTexture flatWgpu = nullptr;
   float flatRect[4] = {0.f, 0.f, 1.f, 1.f};
   float flatWash[4] = {0.f, 0.f, 0.f, 0.f};
   // {cx, cy, w, h} in layer points, plus points per world unit.

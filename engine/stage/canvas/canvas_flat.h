@@ -99,6 +99,10 @@ std::vector<uint32_t> canvas_deep(Stage& s, Canvas2D* d);
 // Redraws the layer of `d` at `frame` of its file, for the next rendered frame.
 void layer_at(Stage& s, Canvas2D* d, float frame);
 
+// Lazily imports a Canvas2D's Dawn `target` into Filament and binds `"picture"`
+// on its sheet materials when Filament renders.
+void canvas_sync_filament_texture(Stage& s, Canvas2D* d);
+
 // Removes a canvas from the stage for good. Nothing waits for it, as with
 // Filament's destroy. What ThorVG holds, and the canvas itself, are released on
 // the driver thread after every frame already sent that may still draw it,

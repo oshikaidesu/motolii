@@ -259,6 +259,7 @@ IndirectLight* stage_scene_get_ibl(const Scene* sc) { const auto* o = render_ops
 void stage_scene_set_skybox_raw(Scene* sc, Skybox* sky) { if (auto* o = render_ops()) o->stage_scene_set_skybox_raw(sc, sky); }
 View* stage_view_create(Stage& s) { const auto* o = render_ops(); return o ? o->stage_view_create(s) : nullptr; }
 void stage_view_destroy(Stage& s, View* v) { if (auto* o = render_ops()) o->stage_view_destroy(s, v); }
+bool stage_ensure_behind(Stage& s) { const auto* o = render_ops(); return o ? o->stage_ensure_behind(s) : false; }
 void stage_view_set_scene(View* v, Scene* sc) { if (auto* o = render_ops()) o->stage_view_set_scene(v, sc); }
 Scene* stage_view_get_scene(View* v) { const auto* o = render_ops(); return o ? o->stage_view_get_scene(v) : nullptr; }
 void stage_view_set_camera(View* v, Camera* cam) { if (auto* o = render_ops()) o->stage_view_set_camera(v, cam); }

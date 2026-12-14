@@ -181,9 +181,9 @@ void for_each_sheet_material(
   if (!d) return;
   if (d->look) fn(d->look);
   if (!d->sheet || !s.engine) return;
-  for (const Stage::Renderable& r : s.renderables) {
-    if (r.of != d->sheet) continue;
-    stage_entity_for_each_material(s, r.thing,
+  for (size_t idx : stage_renderables_for(s, d->sheet)) {
+    if (idx >= s.renderables.size()) continue;
+    stage_entity_for_each_material(s, s.renderables[idx].thing,
                                    [&](filament::MaterialInstance* mi) {
                                      if (mi && mi != d->look) fn(mi);
                                    });
@@ -204,7 +204,7 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
                             uint32_t wantW, uint32_t wantH, bool mipmapped) {
   if (!s.dawn_device() || wantW == 0 || wantH == 0) return false;
   const uint8_t mips = mipmapped ? canvas_mip_levels(wantW, wantH) : 1u;
-  if (d->target && d->texture && v.allocW == wantW && v.allocH == wantH &&
+  if (d->target && v.allocW == wantW && v.allocH == wantH &&
       v.allocMips == mips)
     return true;
   WGPUTextureDescriptor desc{};
@@ -219,22 +219,24 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
   OwnedTexture nextWgpu(s.dawn.get(),
                         wgpuDeviceCreateTexture(s.dawn_device(), &desc));
   if (!nextWgpu) return false;
-  Texture::Usage usage = Texture::Usage::SAMPLEABLE;
-  if (mips > 1) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
-  Texture* nextTex = stage_import_texture(
-      s, nextWgpu.get(), Texture::InternalFormat::RGBA8, usage);
-  if (!nextTex) return false;
   Texture* oldTex = d->texture;
   WGPUTexture oldWgpu = d->target;
-  d->texture = nextTex, d->target = nextWgpu.release();
+  d->target = nextWgpu.release();
   v.allocW = wantW, v.allocH = wantH, v.allocMips = mips;
-  const StageSamplerMode mode = mips > 1 ? StageSamplerMode::LinearMipClamp
-                                         : StageSamplerMode::LinearClamp;
-  for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
-    stage_bind_texture(mi, "picture", d->texture, mode);
-  });
-  if (oldTex) stage_destroy_texture(s, oldTex);
+  // Unbind and destroy any stale Filament wrapper before retiring oldWgpu;
+  // Filament re-imports lazily via `beforeFilament` only when it renders.
+  if (oldTex) {
+    Texture* wp = white_point(s);
+    for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
+      if (stage_mi_has_param(mi, "picture"))
+        stage_bind_texture(mi, "picture", wp, StageSamplerMode::LinearClamp);
+    });
+    stage_destroy_texture(s, oldTex);
+    d->texture = nullptr;
+  }
   if (oldWgpu) v.retired.push_back({oldWgpu, s.frameCount + 3});
+  if (!s.beforeFilament.count(d))
+    s.beforeFilament[d] = [&s, d] { canvas_sync_filament_texture(s, d); };
   return true;
 }
 
@@ -380,12 +382,13 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
     s.playing[d] = [&s, d](double now) {
       canvas_at(s, d, std::fmod((float)now + d->starts, d->seconds));
     };
-  if (shown &&
-      !canvas_attach_sheet(
-          s, d, place, lay, fx,
-          v->allocMips > 1 ? CanvasSamplerMode::ContinuousMipClamp
-                           : CanvasSamplerMode::ContinuousClamp,
-          v->allocW, v->allocH)) {
+  if (!shown) {
+    canvas_sync_filament_texture(s, d);
+  } else if (!canvas_attach_sheet(
+                 s, d, place, lay, fx,
+                 v->allocMips > 1 ? CanvasSamplerMode::ContinuousMipClamp
+                                  : CanvasSamplerMode::ContinuousClamp,
+                 v->allocW, v->allocH)) {
     canvas_off(s, d);
     return nullptr;
   }
@@ -634,6 +637,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
             stage_param_mat4(mi, "screenEye", viewProj);
         });
         v.screenBoxActive = true;
+        if (!s.dawnCompose && d->target && !d->texture)
+          canvas_sync_filament_texture(s, d);
         continue;
       }
     }
@@ -681,8 +686,10 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     const uint64_t h = hash_all(v.contentVersion, wantW, wantH, v.quadMinX,
                                 v.quadMinY, v.quadMaxX, v.quadMaxY);
     if (h == v.lastRenderHash && d->target && v.allocW == wantW &&
-        v.allocH == wantH)
+        v.allocH == wantH) {
+      if (!s.dawnCompose && !d->texture) canvas_sync_filament_texture(s, d);
       continue;
+    }
     if (!ensure_backing_texture(s, d, v, wantW, wantH, true)) continue;
     if (v.kind == VectorScene::Kind::Lottie) {
       render_lottie_target(
@@ -695,6 +702,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
       draw_local_skia(*skia, d->target, v, wantW, wantH);
     }
     if (v.allocMips > 1) needMips.push_back(d);
+    if (!s.dawnCompose && d->target && !d->texture)
+      canvas_sync_filament_texture(s, d);
     v.lastRenderHash = h;
   }
   // Submit batched Skia draws before regenerating mipmaps so mips read current pixels.

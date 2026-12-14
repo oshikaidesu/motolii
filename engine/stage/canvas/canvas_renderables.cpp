@@ -14,6 +14,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "stage/canvas/canvas_edge.h"
+#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_vector.h"
 
 namespace motolii {
@@ -50,6 +51,31 @@ bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
   d->texture =
       stage_import_texture(s, wgpu, Texture::InternalFormat::RGBA8, usage);
   return d->texture != nullptr;
+}
+
+void canvas_sync_filament_texture(Stage& s, Canvas2D* d) {
+  if (!d || !d->target || d->texture) return;
+  const uint32_t mips = std::max(1u, wgpuTextureGetMipLevelCount(d->target));
+  Texture::Usage usage = Texture::Usage::SAMPLEABLE;
+  if (mips > 1u) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
+  Texture* nextTex =
+      stage_import_texture(s, d->target, Texture::InternalFormat::RGBA8, usage);
+  if (!nextTex) return;
+  d->texture = nextTex;
+  const StageSamplerMode mode = mips > 1u ? StageSamplerMode::LinearMipClamp
+                                          : StageSamplerMode::LinearClamp;
+  if (d->look && stage_mi_has_param(d->look, "picture"))
+    stage_bind_texture(d->look, "picture", d->texture, mode);
+  if (d->sheet && s.engine) {
+    for (size_t idx : stage_renderables_for(s, d->sheet)) {
+      if (idx >= s.renderables.size()) continue;
+      stage_entity_for_each_material(
+          s, s.renderables[idx].thing, [&](filament::MaterialInstance* mi) {
+            if (mi && mi != d->look && stage_mi_has_param(mi, "picture"))
+              stage_bind_texture(mi, "picture", d->texture, mode);
+          });
+    }
+  }
 }
 
 Texture* canvas_import_edge_tex(Stage& s, WGPUTexture wgpu) {
@@ -91,7 +117,8 @@ bool canvas_attach_sheet(Stage& s, Canvas2D* d, const mat4f& place,
        sampler == CanvasSamplerMode::TrilinearAniso)
           ? StageSamplerMode::LinearMipClamp
           : StageSamplerMode::LinearClamp;
-  stage_bind_texture(d->look, "picture", d->texture, mode);
+  stage_bind_texture(d->look, "picture",
+                     d->texture ? d->texture : white_point(s), mode);
   if (fx.thick) {
     stage_param_float4(d->look, "deep", float4{d->boxed, 0.f});
     stage_param_float4(d->look, "deepTurn", float4{1.f, 0.f, 0.f, 1.f});

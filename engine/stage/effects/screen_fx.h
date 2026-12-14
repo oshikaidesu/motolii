@@ -189,6 +189,7 @@ struct StepComposite {
   float opacity = 1.f;
   uint8_t maskEdgeMode = 0;  // 0=smooth, 1=solid
   filament::Texture* externalMask = nullptr;
+  const Canvas2D* externalMaskCanvas = nullptr;
   const Mesh* externalMaskMesh = nullptr;
   filament::math::mat4f externalMaskPlace{};
   // Inverse 3x3 (3x4 packed): effect NDC -> external mask local plane.
@@ -196,7 +197,8 @@ struct StepComposite {
 
   MaskMode resolvedMask(bool autoSelf) const {
     if (maskAuto) return autoSelf ? MaskSelf : MaskNone;
-    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh)
+    if (maskMode == MaskExternal && !externalMask && !externalMaskCanvas &&
+        !externalMaskMesh)
       return MaskNone;
     return maskMode;
   }

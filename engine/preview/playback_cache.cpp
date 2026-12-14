@@ -283,6 +283,37 @@ void destroy_cache_targets(StageCache& k, Stage& s) {
   release_wgpu_texture(s.dawn.get(), k.shown);
 }
 
+// Lazily creates Filament's import texture + RenderTarget only when Filament renders.
+bool ensure_cache_filament(StageCache& k, Stage& s) {
+  if (!s.dawn || s.w <= 0 || s.h <= 0) return false;
+  if (k.intoWgpu && (wgpuTextureGetWidth(k.intoWgpu) != (uint32_t)s.w ||
+                     wgpuTextureGetHeight(k.intoWgpu) != (uint32_t)s.h)) {
+    destroy_cache_targets(k, s);
+  }
+  if (!k.intoWgpu) {
+    k.intoWgpu = s.dawn->create_texture(
+        (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc,
+        "stage_cache_into");
+    if (!k.intoWgpu) return false;
+  }
+  if (!k.into) {
+    k.into = stage_import_texture(
+        s, k.intoWgpu, Texture::InternalFormat::RGBA8,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
+            Texture::Usage::BLIT_SRC);
+  }
+  if (k.into && !k.target) {
+    k.target = stage_make_rt(s, k.into);
+  }
+  if (!k.target) {
+    destroy_cache_targets(k, s);
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void StageCache::stop() {
@@ -419,24 +450,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
       }
     }
   }
-  if (at < 0) return false;
-  if (!k.target) {
-    if (!s.dawn) return false;
-    k.intoWgpu = s.dawn->create_texture(
-        (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
-        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
-            WGPUTextureUsage_CopySrc,
-        "stage_cache_into");
-    k.into = stage_import_texture(
-        s, k.intoWgpu, Texture::InternalFormat::RGBA8,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
-            Texture::Usage::BLIT_SRC);
-    k.target = stage_make_rt(s, k.into);
-    if (!k.target) {
-      destroy_cache_targets(k, s);
-      return false;
-    }
-  }
+  if (at < 0 || !s.dawn) return false;
   const auto t0 = std::chrono::steady_clock::now();
   const double playhead = s.now;
   // Render at full 100% composition resolution with desk preview and dynamic
@@ -476,52 +490,55 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   const double moment = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t0)
                             .count();
-  RenderTarget* wasOut = s.out;
-  SharedImage* wasOutShared = s.outShared;
+  RenderTarget* const wasOut = s.out;
+  SharedImage* const wasOutShared = s.outShared;
   Texture* const wasInto = s.drawTarget;
+  RenderTarget* const wasViewRt = stage_view_get_rt(s.view);
+  auto wasEnsureOutRt = std::move(s.ensureOutRt);
   const bool hasOver = (s.vizOver != nullptr);
-  s.out = k.target;
-  s.outShared = nullptr;
-  if (!hasOver) {
-    s.drawTarget = k.into;
-    stage_view_set_rt(s.view, k.target);
-  }
-  std::vector<uint8_t> pixels((size_t)s.w * s.h * 4);
-  if (!begins(s)) {
-    if (!hasOver) stage_view_set_rt(s.view, nullptr);
-    s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
+  const auto restore = [&]() {
+    if (!hasOver) stage_view_set_rt(s.view, wasViewRt);
+    s.out = wasOut;
+    s.outShared = wasOutShared;
+    s.drawTarget = wasInto;
+    s.ensureOutRt = std::move(wasEnsureOutRt);
     s.now = playhead;
-    return false;
-  }
-  textures_of(s);
-  stage_renderer_end_frame(s);
-  s.inFilamentFrame = false;
-  bool readOk = false;
-  if (s.vizOver) {
-    stage_run_viz(s);
-    if (s.vizOut && s.dawn) {
-      if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
-        readOk = s.dawn->readback_rgba8(
-            tex, (uint32_t)s.w, (uint32_t)s.h, pixels.data(),
-            s.vizOut->origin() == SharedImageOrigin::BottomLeft);
-      }
+  };
+  s.outShared = nullptr;
+  s.ensureOutRt = [&k, &s, hasOver]() -> bool {
+    if (!ensure_cache_filament(k, s)) return false;
+    s.out = k.target;
+    if (!hasOver) {
+      s.drawTarget = k.into;
+      stage_view_set_rt(s.view, k.target);
+    }
+    return true;
+  };
+  if (!hasOver) {
+    if (s.dawnCompose && s.dawn && !s.over) {
+      s.out = nullptr;
+      s.drawTarget = nullptr;
+      stage_view_set_rt(s.view, nullptr);
+    } else if (!s.ensureOutRt()) {
+      restore();
+      return false;
     }
   } else {
-    filament_sync_submit(s);
-    if (s.dawn && k.intoWgpu) {
-      readOk = s.dawn->readback_rgba8(k.intoWgpu, (uint32_t)s.w, (uint32_t)s.h,
-                                      pixels.data(), /*flip_y=*/false);
-    }
+    s.out = k.target;
   }
-  const double gpu = stage_renderer_last_gpu_ms(s, 2);
+  std::vector<uint8_t> pixels((size_t)s.w * s.h * 4);
+  const uint64_t dawnBefore = s.dawnComposeCount;
+  const auto tDraw0 = std::chrono::steady_clock::now();
+  const bool readOk = draw(s, &pixels, true);
+  const double drawMs = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - tDraw0)
+                            .count();
+  const bool usedDawn = (s.dawnComposeCount != dawnBefore);
+  const double gpu = usedDawn ? drawMs : stage_renderer_last_gpu_ms(s, 2);
   if (std::getenv("MOTOLII_KEEP_LOG"))
     std::fprintf(stderr, "CACHED %d moment %.1f gpu %.1f ms\n", at, moment,
                  gpu);
-  if (!hasOver) {
-    stage_view_set_rt(s.view, nullptr);
-  }
-  s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
-  s.now = playhead;
+  restore();
   if (!readOk) return false;
   const bool heavy = moment > budget_ms || gpu > budget_ms * 1.35;
   if (heavy) {

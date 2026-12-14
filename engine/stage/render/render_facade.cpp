@@ -317,9 +317,18 @@ uint8_t stage_tex_levels(const Texture* tex) { return tex ? (uint8_t)tex->getLev
 
 void stage_renderer_end_frame(Stage& s) { if (s.renderer) s.renderer->endFrame(); }
 void stage_renderer_render(Stage& s, View* v) { if (s.renderer && v) s.renderer->render(v); }
-void stage_renderer_render_standalone(Stage& s, View* v) { if (s.renderer && v) s.renderer->renderStandaloneView(v); }
+static void run_before_filament(Stage& s) {
+  for (const auto& [_, fn] : s.beforeFilament)
+    if (fn) fn();
+}
+void stage_renderer_render_standalone(Stage& s, View* v) {
+  if (!s.renderer || !v) return;
+  run_before_filament(s);
+  s.renderer->renderStandaloneView(v);
+}
 void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) {
   if (!s.renderer || !v) return;
+  if (standalone) run_before_filament(s);
   const auto was = s.renderer->getClearOptions();
   auto next = was;
   next.clear = next.discard = false;
@@ -330,8 +339,7 @@ void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) {
 }
 void stage_renderer_render_offscreen_clear(Stage& s, View* v) {
   if (!s.renderer || !v) return;
-  for (const auto& [_, fn] : s.beforeFilament)
-    if (fn) fn();
+  run_before_filament(s);
   const auto was = s.renderer->getClearOptions();
   auto next = was;
   next.clearColor = {0, 0, 0, 0};

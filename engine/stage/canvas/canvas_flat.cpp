@@ -450,6 +450,7 @@ void layer_at(Stage& s, Canvas2D* d, float frame) {
 
 void canvas_off(Stage& s, Canvas2D* d) {
   s.playing.erase(d);
+  s.beforeFilament.erase(d);
   vector_unregister(s, d);
   edge_off(s, d);
   take_off(s, d->sheet);

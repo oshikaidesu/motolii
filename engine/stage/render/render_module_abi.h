@@ -176,6 +176,7 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(stage_scene_set_skybox_raw)                                                \
   M(stage_view_create)                                                         \
   M(stage_view_destroy)                                                        \
+  M(stage_ensure_behind)                                                       \
   M(stage_view_set_scene)                                                      \
   M(stage_view_get_scene)                                                      \
   M(stage_view_set_camera)                                                     \

@@ -138,31 +138,6 @@ Stage open_stage(int w, int h) {
   s.view->setTransparentPickingEnabled(true);
   // Clear transparent so isolated single-layer renders keep alpha outside the layer.
   s.renderer->setClearOptions({.clearColor = {0, 0, 0, 0}, .clear = true});
-  s.behindWgpu = s.dawn->create_texture(
-      (uint32_t)w, (uint32_t)h, WGPUTextureFormat_RGBA16Float,
-      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
-          WGPUTextureUsage_CopySrc,
-      "stage_behind");
-  s.behind = stage_import_texture(
-      s, s.behindWgpu, Texture::InternalFormat::RGBA16F,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-  s.behindDepthWgpu = s.dawn->create_texture(
-      (uint32_t)w, (uint32_t)h, WGPUTextureFormat_Depth32Float,
-      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
-      "stage_behind_depth");
-  Texture* depth = s.behindDepth = stage_import_texture(
-      s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
-      Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-  if (!s.behind || !depth) {
-    report_runtime_error("filament", "open_stage failed to create stage_behind textures");
-    close_stage(s);
-    return s;
-  }
-  // Captures main (0x01) + overlay (0x04) through project camera; 0x02 excluded for moment_fx.
-  s.view_behind = makeView(s.film, 0x05);
-  s.view_behind->setRenderTarget(stage_make_rt(s, s.behind, depth));
-  s.view_behind->setPostProcessingEnabled(false);
-  s.view_behind->setScreenSpaceRefractionEnabled(false);
   s.view_overlay = makeView(s.camera, 0x04);
   // LinearToneMapper keeps exact linear-to-sRGB OETF for post_process == 0 layers.
   LinearToneMapper linearTm;
@@ -180,6 +155,73 @@ Stage open_stage(int w, int h) {
       s.view_overlay->setVignetteOptions({});
   s.view_overlay->setBlendMode(View::BlendMode::TRANSLUCENT);
   return s;
+}
+
+bool stage_ensure_behind(Stage& s) {
+  if (s.view_behind && s.behind && s.behindDepth) return true;
+  if (!s.engine || !s.scene || !s.film || !s.dawn || s.w <= 0 || s.h <= 0)
+    return false;
+  auto cleanup = [&]() {
+    const bool hadFil = (s.view_behind || s.behind || s.behindDepth);
+    if (s.view_behind) {
+      RenderTarget* rt = s.view_behind->getRenderTarget();
+      s.view_behind->setRenderTarget(nullptr);
+      stage_destroy_rt(s, rt);
+      s.engine->destroy(s.view_behind);
+      s.view_behind = nullptr;
+    }
+    stage_destroy_texture(s, s.behind);
+    stage_destroy_texture(s, s.behindDepth);
+    if (hadFil) filament_sync_submit(s);
+    release_wgpu_texture(s.dawn.get(), s.behindWgpu);
+    release_wgpu_texture(s.dawn.get(), s.behindDepthWgpu);
+  };
+  cleanup();
+  s.behindWgpu = s.dawn->create_texture(
+      (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA16Float,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc,
+      "stage_behind");
+  s.behind = stage_import_texture(
+      s, s.behindWgpu, Texture::InternalFormat::RGBA16F,
+      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  s.behindDepthWgpu = s.dawn->create_texture(
+      (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_Depth32Float,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+      "stage_behind_depth");
+  s.behindDepth = stage_import_texture(
+      s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
+      Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  if (!s.behind || !s.behindDepth) {
+    report_runtime_error(
+        "filament",
+        "stage_ensure_behind failed to create stage_behind textures");
+    cleanup();
+    return false;
+  }
+  RenderTarget* rt = stage_make_rt(s, s.behind, s.behindDepth);
+  if (!rt) {
+    report_runtime_error(
+        "filament", "stage_ensure_behind failed to create render target");
+    cleanup();
+    return false;
+  }
+  // Captures main (0x01) + overlay (0x04) through active camera; 0x02 excluded for moment_fx.
+  View* v = s.engine->createView();
+  if (!v) {
+    stage_destroy_rt(s, rt);
+    cleanup();
+    return false;
+  }
+  v->setScene(s.scene);
+  v->setCamera(s.camera ? s.camera : s.film);
+  v->setViewport({0, 0, (uint32_t)s.w, (uint32_t)s.h});
+  v->setVisibleLayers(0xFF, 0x05);
+  v->setRenderTarget(rt);
+  v->setPostProcessingEnabled(false);
+  v->setScreenSpaceRefractionEnabled(false);
+  s.view_behind = v;
+  return true;
 }
 
 void close_stage(Stage& s) {

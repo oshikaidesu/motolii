@@ -836,6 +836,9 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   Stage& s = env.stage;
   Doc& d = *env.doc;
   ASSERT_NE(s.dawn, nullptr);
+  EXPECT_EQ(s.view_behind, nullptr);
+  EXPECT_EQ(s.behind, nullptr);
+  EXPECT_EQ(s.behindDepth, nullptr);
   const uint64_t errBefore = runtime_error_count();
 
   ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
@@ -886,6 +889,11 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   EXPECT_EQ(s.dawnComposeCount, beforeExport + 1);
   const size_t expMid = (90u * 320u + 160u) * 4u;
   EXPECT_GT(expPic[expMid + 0], 230); EXPECT_LT(expPic[expMid + 1], 20);
+  const auto rectIt = d.on_stage.shown.find(rect2d);
+  ASSERT_NE(rectIt, d.on_stage.shown.end());
+  ASSERT_NE(rectIt->second.drawn, nullptr);
+  EXPECT_NE(rectIt->second.drawn->target, nullptr);
+  EXPECT_EQ(rectIt->second.drawn->texture, nullptr);
 
   // 2. Desk pasteboard off-stage 2.5D vector shape via pure DawnCompositor.
   ASSERT_TRUE(doc_set(d, cam, "rotate_x", 0.0) && doc_set(d, cam, "rotate_y", 0.0));
@@ -974,6 +982,11 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   const size_t mMid = (80u * 160u + 80u) * 4u, mCorner = (8u * 160u + 8u) * 4u;
   EXPECT_GT(mPic[mMid + 1], 200); EXPECT_LT(mPic[mMid + 0], 60);
   EXPECT_LT(mPic[mCorner + 1], 20);
+  const auto fillIt = md.on_stage.shown.find(fillRect);
+  ASSERT_NE(fillIt, md.on_stage.shown.end());
+  ASSERT_NE(fillIt->second.drawn, nullptr);
+  EXPECT_NE(fillIt->second.drawn->target, nullptr);
+  EXPECT_EQ(fillIt->second.drawn->texture, nullptr);
 
   ASSERT_TRUE(doc_set(md, fillRect, "clip_invert", 1.0));
   mEnv.Sync(0.0);
@@ -1005,6 +1018,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(draw(ms, &solidPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeSolid);
   EXPECT_GT(solidPic[mCorner + 1], 150);
+  const auto fillAfterIt = md.on_stage.shown.find(fillRect);
+  ASSERT_NE(fillAfterIt, md.on_stage.shown.end());
+  ASSERT_NE(fillAfterIt->second.drawn, nullptr);
+  EXPECT_NE(fillAfterIt->second.drawn->texture, nullptr);
 
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;

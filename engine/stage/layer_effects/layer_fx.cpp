@@ -81,9 +81,11 @@ bool is_pointwise_tight(const ScreenStack& st) {
 }
 
 void mix_step_composite(uint64_t& h, const StepComposite& c) {
+  WGPUTexture maskCanvasW =
+      c.externalMaskCanvas ? c.externalMaskCanvas->target : nullptr;
   mix_vals(h, c.maskMode, c.maskAuto, c.maskInvert, c.outputMode,
            c.outputInvert, c.bgColor, c.bgOpacity, c.blendMode, c.opacity,
-           c.maskEdgeMode, c.externalMask);
+           c.maskEdgeMode, c.externalMask, maskCanvasW);
 }
 
 void mark_top_left(SharedImage* sh) {
@@ -321,7 +323,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   if (owner && owner->culled) return;
   screen_frame_begin(s);
   const bool useFlat =
-      owner && owner->flatBypass && owner->flatTex && !st.rack.empty();
+      owner && owner->flatBypass && owner->flatWgpu && !st.rack.empty();
   thing_fx_textures(s, st, v, !useFlat);
   const StageViewport vp = stage_view_viewport(v);
   const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
@@ -479,7 +481,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                  : surface_of(s, st.between[0], st.betweenTarget[0]);
   const auto blitPassthrough = [&](bool sourceReady, WGPUTexture dstW) {
     if (useFlat) {
-      screen_blit_flat_wgpu(s, stage_wgpu_of(s, owner->flatTex), dstW,
+      screen_blit_flat_wgpu(s, owner->flatWgpu, dstW,
                             owner->flatRect, owner->flatWash, true);
     } else {
       if (!sourceReady) renderLayer(st.target);
@@ -610,7 +612,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     FxSurface cur =
         headIsOpaqueGenerator
             ? FxSurface{}
-            : (useFlat ? surface_of(s, owner->flatTex)
+            : (useFlat ? FxSurface{owner->flatWgpu, nullptr, nullptr, nullptr}
                        : (st.shotSlot ? surface_of(st.shotSlot)
                                       : surface_of(s, st.shot)));
     const size_t total = plan.size();
@@ -712,7 +714,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             StepComposite comp = c ? *c : kDefaultComp;
             if (step.tailOpacity < 0.9999f) comp.opacity *= step.tailOpacity;
             PooledLayerSlot* maskSlot = nullptr;
-            WGPUTexture maskW = stage_wgpu_of(s, comp.externalMask);
+            WGPUTexture maskW = comp.externalMaskCanvas
+                                    ? comp.externalMaskCanvas->target
+                                    : stage_wgpu_of(s, comp.externalMask);
             if (!maskW && comp.externalMaskMesh && v &&
                 comp.resolvedMask(step.autoSelf) == StepComposite::MaskExternal) {
               maskSlot = screen_pool_acquire_wgpu_slot(s, w, h, false);
