@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-#include "entry/motolii.h"
+#include "entry/motolii_internal.h"
 #ifdef __APPLE__
 #include <gst/gstmacos.h>
 #endif

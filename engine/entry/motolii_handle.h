@@ -10,7 +10,7 @@
 
 #include "entry/calls_later.h"
 #include "entry/calls_time.h"
-#include "entry/motolii.h"
+#include "entry/motolii_internal.h"
 #include "entry/playback.h"
 #include "entry/render_thread.h"
 #include "entry/render_thread_loop.h"

@@ -73,20 +73,6 @@ int motolii_create(Motolii* m, const char* script) {
   return on_render_thread(m,
                           [=] { return changes(m, doc_make(doc(m), script)); });
 }
-// Returns the display settings of property `name` as tab-separated fields:
-// look, unit, label, low, high, the group it folds into, and 1 if that group
-// starts open. The line is empty if the property has none.
-const char* motolii_shown(Motolii* m, const char* name) {
-  return by_look(m, [=] {
-    const DocShown* s = doc_shown_of(*m->d, name);
-    char line[512] = "";
-    if (s)
-      std::snprintf(line, sizeof line, "%s\t%s\t%s\t%g\t%g\t%s\t%d", s->look,
-                    s->unit, s->label, s->low, s->high, s->fold ? s->fold : "",
-                    (int)s->open);
-    return (said_word() = line).c_str();
-  });
-}
 // Returns the effect cards of the layer as text.
 const char* motolii_cards(Motolii* m, int layer) {
   return by_look(
