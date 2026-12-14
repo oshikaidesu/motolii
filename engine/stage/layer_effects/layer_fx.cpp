@@ -515,7 +515,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     });
   };
   PooledLayerSlot* backdropSlot = nullptr;
-  st.backdropSrgb = nullptr;
   st.backdropSrgbWgpu = nullptr;
   if (WGPUTexture backW = st.backdropTex ? stage_wgpu_of(s, st.backdropTex) : nullptr;
       backW &&
@@ -764,7 +763,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     ok = run_subchain(active, false, chainFinal);
   }
 
-  st.backdropSrgb = nullptr;
   st.backdropSrgbWgpu = nullptr;
   if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
   if (!ok) return;

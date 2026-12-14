@@ -920,11 +920,37 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   }
   live_close(s, live->desk); live->desk = nullptr; live_close(s, live);
 
-  // 3. Clip matte (`clip = 1`, alpha & inverted) via DawnCompositor::render_matte.
+  // 3. 4-side crop (`crop_left = 0.5`) stays on pure Dawn without Filament fallback.
   StageDoc mEnv(160, 160);
   Stage& ms = mEnv.stage;
   Doc& md = *mEnv.doc;
-  ASSERT_TRUE(doc_say(md, 0, "behind", "colour"));
+  ms.transparentStage = true;
+  const int cropRect = doc_add(md, "shape", "rect");
+  ASSERT_GT(cropRect, 0);
+  ASSERT_TRUE(doc_say(md, cropRect, "fill", "ff3020"));
+  ASSERT_TRUE(doc_say(md, cropRect, "stroke", ""));
+  ASSERT_TRUE(doc_set(md, cropRect, "wide", 4.0));
+  ASSERT_TRUE(doc_set(md, cropRect, "size", 4.0));
+  ASSERT_TRUE(doc_set(md, cropRect, "crop_left", 0.5));
+  mEnv.Sync(0.0);
+  ASSERT_FALSE(ms.scissors.empty());
+  ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
+  std::vector<uint8_t> cropPic;
+  const uint64_t beforeCrop = ms.dawnComposeCount;
+  ASSERT_TRUE(draw(ms, &cropPic, true));
+  EXPECT_EQ(ms.dawnComposeCount, beforeCrop + 1);
+  const size_t cLeft = (80u * 160u + 40u) * 4u, cRight = (80u * 160u + 120u) * 4u;
+  EXPECT_EQ(cropPic[cLeft + 3], 0);
+  EXPECT_GT(cropPic[cRight + 0], 200);
+  EXPECT_GT(cropPic[cRight + 3], 200);
+  // Rotated cropped layer cleanly falls back to Filament.
+  ASSERT_TRUE(doc_set(md, cropRect, "rotate", 25.0));
+  mEnv.Sync(0.0);
+  EXPECT_FALSE(static_cast<bool>(ms.dawnCompose));
+  ASSERT_TRUE(doc_remove(md, cropRect));
+
+  // 4. Clip matte (`clip = 1`, alpha & inverted) via DawnCompositor::render_matte.
+  ms.transparentStage = false;
   ASSERT_TRUE(doc_say(md, 0, "background", "000000"));
   const int maskCircle = doc_add(md, "shape", "circle"),
             fillRect = doc_add(md, "shape", "rect");
@@ -956,7 +982,7 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 2);
   EXPECT_GT(mPic[mCorner + 1], 200); EXPECT_GT(mPic[mMid + 0], 200);
 
-  // 4. Stage post-FX routes through pure Dawn and grades the output.
+  // 5. Stage post-FX routes through pure Dawn and grades the output.
   const std::string fxPath =
       find_repo_file(mEnv.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
   ASSERT_FALSE(fxPath.empty());
@@ -969,7 +995,7 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   EXPECT_EQ(ms.dawnComposeCount, beforeFx + 1);
   EXPECT_GT((int)fxPic[mCorner + 0], (int)mPic[mCorner + 0] + 40);
 
-  // 5. Adding a 3D solid cleanly falls back to Filament and still renders.
+  // 6. Adding a 3D solid cleanly falls back to Filament and still renders.
   const int cube = doc_add(md, "solid", "cube");
   ASSERT_GT(cube, 0);
   mEnv.Sync(0.0);

@@ -155,11 +155,6 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   screen_sounds(s, st, fx);
   std::vector<PooledTarget*> pooled(fx.targets.size(), nullptr);
   std::vector<WGPUTexture> read((size_t)fx.textureCount, fromW);
-  const auto backdropSrgbW = [&]() -> WGPUTexture {
-    return st.backdropSrgbWgpu
-               ? st.backdropSrgbWgpu
-               : (st.backdropSrgb ? stage_wgpu_of(s, st.backdropSrgb) : nullptr);
-  };
   const auto gather = [&] {
     size_t target = 0;
     const size_t own = read.size() - fx.others.size();
@@ -184,7 +179,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
         WGPUTexture bw = (fx.linearSpace && st.backdropTex)
                              ? stage_wgpu_of(s, st.backdropTex)
                              : nullptr;
-        if (!bw) bw = backdropSrgbW();
+        if (!bw) bw = st.backdropSrgbWgpu;
         if (!bw) bw = s.behindWgpu;
         if (bw) {
           read[k] = bw;
@@ -198,7 +193,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
       const bool end = fx.others[oi] == "endImage";
       Texture* explicitTex =
           oi < fx.othersNow.size() ? fx.othersNow[oi] : nullptr;
-      WGPUTexture bw = end && !explicitTex ? backdropSrgbW() : nullptr;
+      WGPUTexture bw = end && !explicitTex ? st.backdropSrgbWgpu : nullptr;
       WGPUTexture wtex = explicitTex ? stage_wgpu_of(s, explicitTex)
                          : end       ? (bw ? bw : screen_clear_wgpu(s, st))
                                      : fromW;
@@ -318,7 +313,7 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     stage_destroy_rt(s, st.betweenTarget[k]);
     stage_destroy_texture(s, st.between[k]);
   }
-  st.backdropSrgb = nullptr, st.backdropSrgbWgpu = nullptr, st.seen = nullptr;
+  st.backdropSrgbWgpu = nullptr, st.seen = nullptr;
   st.files.clear();
 }
 

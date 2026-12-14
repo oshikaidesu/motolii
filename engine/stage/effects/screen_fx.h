@@ -217,7 +217,6 @@ struct ScreenStack {
   // Adjustment layers (shape == "null") skip auto-clipping generators.
   bool isAdjustmentLayer = false;
   filament::Texture* backdropTex = nullptr;
-  filament::Texture* backdropSrgb = nullptr;
   WGPUTexture backdropSrgbWgpu = nullptr;
   bool hasBackdropHomography = false;
   float backdropHomography[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};

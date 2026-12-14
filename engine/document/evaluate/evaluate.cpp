@@ -283,13 +283,18 @@ struct DawnLayerItem {
   float opacity = 1.f;
   DawnBlendMode blend = DawnBlendMode::Normal;
   bool overlay = false, solid = false, usedAsMatte = false;
+  std::array<float, 4> crop{0.f, 0.f, 0.f, 0.f};
+  std::array<double, 4> scissorBox{0.0, 0.0, 0.0, 0.0};
+  bool hasCrop = false;
+  bool hasScissorBox = false;
   int matteBy = 0;
   DawnMatteMode matteMode = DawnMatteMode::None;
   std::vector<DawnMatteSrc> matteSources;
 };
 
 bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
-                     bool usedAsMatte, DawnLayerQuad& out) {
+                     bool usedAsMatte, DawnLayerQuad& out,
+                     float4* outScreenBox = nullptr) {
   if (!drawn || !drawn->target || !drawn->sheet || drawn->sheet->pos.size() < 4)
     return false;
   const float4 sb = (drawn->look && stage_mi_has_param(drawn->look, "screenBox"))
@@ -303,6 +308,7 @@ bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
     out.mvp[13] = 1.f - 2.f * sb.y - hy;
     out.halfSize[0] = hx; out.halfSize[1] = hy;
     out.color = drawn->target;
+    if (outScreenBox) *outScreenBox = sb;
     return true;
   }
   // Screen-space vectors set screenBox=0 when completely off-screen.
@@ -364,7 +370,7 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
   if (!s.dawn || d.camera.blurred || s.behindRead ||
       s.backdropRead || s.view_through != nullptr ||
       !d.effects.layerFx.empty() || !d.effects.reads.empty() ||
-      !s.scissors.empty() || !s.aim.empty() || !s.before.empty() ||
+      !s.aim.empty() || !s.before.empty() ||
       !s.once.empty() || !s.after.empty() || s.over != nullptr ||
       !d.look.viewApplied.empty())
     return;
@@ -397,11 +403,34 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
   const auto beforeOf = doc_compute_before_map(d, evaluation.lie);
   filament::Scene* const overlayScene =
       s.view_overlay ? stage_view_get_scene(s.view_overlay) : nullptr;
+  const filament::Camera* const evalCam = s.camera ? s.camera : s.film;
+  const mat4f evalView = evalCam ? mat4f(stage_cam_view(evalCam)) : mat4f{};
+  size_t coveredScissors = 0;
+  auto countLayerScissors = [&](const DocShownLayer& shown,
+                                std::array<double, 4>* outBox) -> size_t {
+    filament::MaterialInstance* const look =
+        shown.video ? shown.video->look
+                    : (shown.drawn ? shown.drawn->look : nullptr);
+    if (!look) return 0;
+    size_t count = 0;
+    for (const Stage::Scissor& sc : s.scissors) {
+      if (sc.look == look) {
+        if (count == 0 && outBox)
+          *outBox = {sc.box[0], sc.box[1], sc.box[2], sc.box[3]};
+        ++count;
+      }
+    }
+    return count;
+  };
   std::vector<DawnLayerItem> items;
   items.reserve(evaluation.lies.size());
 
   for (const EvaluatedLayer& item : evaluation.lies) {
-    if (!item.on || !item.shown) continue;
+    if (!item.shown) continue;
+    if (!item.on) {
+      coveredScissors += countLayerScissors(*item.shown, nullptr);
+      continue;
+    }
     const int layer = item.layer;
     const DocShownLayer& t = *item.shown;
     if (t.camera || t.environment) continue;
@@ -449,7 +478,10 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
       return;
 
     const DocClipSpec clip = doc_resolve_clip(d, layer, tops, beforeOf, now);
-    if (clip.isMaskSelf) continue;
+    if (clip.isMaskSelf) {
+      coveredScissors += countLayerScissors(t, nullptr);
+      continue;
+    }
 
     DawnLayerItem entry{};
     entry.drawn = isVideo ? nullptr : t.drawn;
@@ -498,7 +530,44 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
                              : 1.0;
     entry.opacity = (float)std::clamp(
         doc_number(d, layer, "opacity", now, 1.0) * groupFactor * onion, 0.0, 1.0);
-    if (entry.opacity < 0.004f) continue;
+    if (entry.opacity < 0.004f) {
+      coveredScissors += countLayerScissors(t, nullptr);
+      continue;
+    }
+
+    const double clRaw = doc_number(d, layer, "crop_left", now, 0.0),
+                 ctRaw = doc_number(d, layer, "crop_top", now, 0.0),
+                 crRaw = doc_number(d, layer, "crop_right", now, 0.0),
+                 cbRaw = doc_number(d, layer, "crop_bottom", now, 0.0);
+    if (!t.cropPath && (clRaw + ctRaw + crRaw + cbRaw > 0.0)) {
+      if (clRaw < 0.0 || ctRaw < 0.0 || crRaw < 0.0 || cbRaw < 0.0) return;
+      const double cl = std::clamp(clRaw, 0.0, 1.0),
+                   ct = std::clamp(ctRaw, 0.0, 1.0),
+                   cr = std::clamp(crRaw, 0.0, 1.0),
+                   cb = std::clamp(cbRaw, 0.0, 1.0);
+      std::array<double, 4> scBox{};
+      const size_t layerScissors = countLayerScissors(t, &scBox);
+      if (cl + cr >= 1.0 || ct + cb >= 1.0) {
+        if (!clip.active || !entry.matteSources.empty())
+          coveredScissors += layerScissors;
+        continue;
+      }
+      if (isVideo && (t.video->turned & 3) != 0) return;
+      // Require view-aligned axes without flip so quad UV crop matches viewport AABB crop.
+      const mat4f mv = evalCam ? (evalView * entry.world) : entry.world;
+      if (mv[0].x <= 1e-6f || mv[1].y <= 1e-6f ||
+          std::fabs(mv[0].y) >= 1e-4f || std::fabs(mv[1].x) >= 1e-4f ||
+          std::fabs(mv[0].z) >= 1e-4f || std::fabs(mv[1].z) >= 1e-4f)
+        return;
+      entry.crop = {(float)cl, (float)ct, (float)cr, (float)cb};
+      entry.hasCrop = true;
+      if (layerScissors > 0) {
+        entry.scissorBox = scBox;
+        entry.hasScissorBox = true;
+      }
+      if (!clip.active || !entry.matteSources.empty())
+        coveredScissors += layerScissors;
+    }
 
     for (size_t ridx : stage_renderables_for(s, sheet)) {
       const Stage::Renderable& r = s.renderables[ridx];
@@ -507,13 +576,14 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
     }
     items.push_back(std::move(entry));
   }
+  if (coveredScissors != s.scissors.size()) return;
 
   std::stable_partition(items.begin(), items.end(),
                         [](const DawnLayerItem& it) { return !it.overlay; });
 
   s.dawnCompose = [&s, items = std::move(items), bgClear, hasSolidBg](
                       WGPUTexture target, uint32_t w, uint32_t h,
-                      bool /*deskMode*/) -> bool {
+                      bool deskMode) -> bool {
     const filament::Camera* cam = s.camera ? s.camera : s.film;
     if (!cam || !target || !w || !h || !s.dawn) return false;
     for (const DawnLayerItem& it : items) {
@@ -613,11 +683,56 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
       for (size_t k = i; k < j; ++k) {
         const DawnLayerItem& it = items[order[k]];
         DawnLayerQuad q{};
+        float4 sb{0.f};
         if (it.video) {
           if (!build_dawn_video_quad(it.video, it.world, viewProj, q))
             return false;
-        } else if (!build_dawn_quad(it.drawn, it.world, viewProj, it.usedAsMatte, q)) {
+        } else if (!build_dawn_quad(it.drawn, it.world, viewProj, it.usedAsMatte,
+                                    q, &sb)) {
           continue;
+        }
+        if (it.hasCrop) {
+          if (!it.hasScissorBox || s.w <= 0 || s.h <= 0) return false;
+          // Map stage-space crop scissor into the quad's UV [0, 1] space (both screenBox and local quads).
+          double qx = 0.0, qy = 0.0, invW = 0.0, invH = 0.0;
+          if (sb.z > 1e-6f && sb.w > 1e-6f) {
+            qx = sb.x; qy = sb.y; invW = sb.z; invH = sb.w;
+          } else {
+            const float hx = q.halfSize[0], hy = q.halfSize[1];
+            const float* m = q.mvp;
+            const double tlW = m[3] * -hx + m[7] * hy + m[15];
+            const double brW = m[3] * hx + m[7] * -hy + m[15];
+            if (tlW <= 1e-4 || brW <= 1e-4) return false;
+            const double qx0 = 0.5 * (m[0] * -hx + m[4] * hy + m[12]) / tlW + 0.5;
+            const double qy0 = 0.5 - 0.5 * (m[1] * -hx + m[5] * hy + m[13]) / tlW;
+            const double qx1 = 0.5 * (m[0] * hx + m[4] * -hy + m[12]) / brW + 0.5;
+            const double qy1 = 0.5 - 0.5 * (m[1] * hx + m[5] * -hy + m[13]) / brW;
+            if (qx1 - qx0 <= 1e-6 || qy1 - qy0 <= 1e-6) return false;
+            qx = qx0; qy = qy0; invW = 1.0 / (qx1 - qx0); invH = 1.0 / (qy1 - qy0);
+          }
+          const double nx0 =
+              deskMode ? (s.desk.x + it.scissorBox[0] * s.desk.scale) / (double)w
+                       : it.scissorBox[0] / (double)s.w;
+          const double ny0 =
+              deskMode ? (s.desk.y + it.scissorBox[1] * s.desk.scale) / (double)h
+                       : it.scissorBox[1] / (double)s.h;
+          const double nx1 =
+              deskMode ? (s.desk.x + (it.scissorBox[0] + it.scissorBox[2]) * s.desk.scale) / (double)w
+                       : (it.scissorBox[0] + it.scissorBox[2]) / (double)s.w;
+          const double ny1 =
+              deskMode ? (s.desk.y + (it.scissorBox[1] + it.scissorBox[3]) * s.desk.scale) / (double)h
+                       : (it.scissorBox[1] + it.scissorBox[3]) / (double)s.h;
+          const float u0 = (float)((nx0 - qx) * invW);
+          const float u1 = (float)((nx1 - qx) * invW);
+          const float v0 = (float)((ny0 - qy) * invH);
+          const float v1 = (float)((ny1 - qy) * invH);
+          if (u0 >= u1 || v0 >= v1 || u1 <= 0.f || u0 >= 1.f || v1 <= 0.f ||
+              v0 >= 1.f)
+            continue;
+          q.crop[0] = std::clamp(u0, 0.f, 1.f);
+          q.crop[1] = std::clamp(v0, 0.f, 1.f);
+          q.crop[2] = std::clamp(1.f - u1, 0.f, 1.f);
+          q.crop[3] = std::clamp(1.f - v1, 0.f, 1.f);
         }
         q.tint[0] = q.tint[1] = q.tint[2] = q.tint[3] = it.opacity;
         q.blend = it.blend; q.matte = matteTex;
