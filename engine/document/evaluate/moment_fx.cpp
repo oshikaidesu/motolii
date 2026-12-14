@@ -21,6 +21,7 @@
 #include "document/evaluate/material.h"
 #include "document/evaluate/shown.h"
 #include "document/kinds.h"
+#include "document/marks.h"
 #include "document/scripts/scripts.h"
 #include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
@@ -566,9 +567,9 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
       const math::double3 way = (doc_shown_at(d, layer, t1)[3] - doc_shown_at(d, layer, t0)[3]).xyz;
       const double dx = e.world ? dot(way, e.square[0].xyz) * e.own[4] : is[0] - was[0],
                    dy = e.world ? -dot(way, e.square[1].xyz) * e.own[4] : is[1] - was[1];
-      // Point opposite to travel so blur trails behind the layer.
-      return name == "blurLength" ? thing_fx_ppp(*d.stage) * std::hypot(dx, dy)
-                                  : std::atan2(-dy, -dx) * 180.0 / M_PI;
+      return name == "blurLength"
+                 ? (e.world ? 1.0 : e.aimScale) * std::hypot(dx, dy)
+                 : std::atan2(-dy, -dx) * 180.0 / M_PI;
     }
     const int paramLayer = fx_param_layer(e, file, layer);
     const std::string srcPath = fx_entry_path(file),
@@ -677,7 +678,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
   e.cachedClipLength = doc_lasts(d, layer);
   double frame[8];
   if ((e.hasCachedLayerRect = doc_fx_frame(d, layer, e, frame))) {
-    const double ppp = thing_fx_ppp(s);
+    const double ppp = e.world ? 1.0 : e.aimScale;
     e.cachedLayerRect[0] = ppp * (frame[0] - frame[2] / 2 - e.box[0]);
     e.cachedLayerRect[1] = ppp * (frame[1] - frame[3] / 2 - e.box[1]);
     e.cachedLayerRect[2] = ppp * frame[2], e.cachedLayerRect[3] = ppp * frame[3];
@@ -832,7 +833,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e, const FrameAimCache& 
     }
   }
   if (!e.solidFile.empty()) return doc_layer_solid_aim(d, layer, e);
-  // Exclude sheet from backdrop capture.
   if (e.st.readsBehind) {
     s.backdropRead = true;
     for (const Stage::Renderable& made : s.renderables)
@@ -948,7 +948,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e, const FrameAimCache& 
       stage_param_mat4(e.look, "place", mat4f::scaling(float3{0.f}));
     return;
   }
-  e.world ? doc_layer_stand(d, layer, e) : thing_fx_aim(s, e, box);
+  e.world ? doc_layer_stand(d, layer, e) : thing_fx_aim(s, e, box, doc_comp_high(d));
   e.st.hasBackdropHomography = false;
   if (e.world && e.st.readsBehind) {
     const Camera* cam = s.view_behind ? stage_view_get_camera(s.view_behind) : s.camera;

@@ -1,6 +1,4 @@
-// Where the effect image of a layer or a solid is laid: the plane it is drawn
-// on, its face and its stand in the scene, and the cover that keeps what is
-// behind it.
+// Layer/solid FX placement, world-space stand, and alpha coverage readback.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -40,44 +38,59 @@ void thing_fx_work(const Stage& s, double* work) {
   work[3] = (s.desk.h - s.desk.y) / s.desk.scale;
 }
 
-void thing_fx_aim(Stage& s, ThingFx& e, const double* said) {
+void thing_fx_aim(Stage& s, ThingFx& e, const double* said, double compHigh) {
   const double ppp = thing_fx_ppp(s);
   double box[4] = {said[0], said[1], said[2], said[3]};
-  // A solid reads its image point for point, so snap the box to the stage's
-  // pixels.
   if (e.shell)
     box[0] = std::floor(box[0] * ppp) / ppp,
     box[1] = std::floor(box[1] * ppp) / ppp,
     box[2] = std::ceil(box[2] * ppp) / ppp,
     box[3] = std::ceil(box[3] * ppp) / ppp;
   std::copy(box, box + 4, e.box), std::copy(box, box + 4, e.st.box);
-  // The box in the stage's clip space, y up.
+  const double bw = std::max(1e-6, box[2] - box[0]);
+  const double bh = std::max(1e-6, box[3] - box[1]);
+  // Bake at comp-pixel density so s.h and desk zoom never distort pixel-radius FX.
+  const double compScale =
+      compHigh > 0.0 ? compHigh / std::max(1.0, (double)s.h) : 1.0;
+  const double fxScale =
+      e.shell ? ppp : std::min(compScale, 4096.0 / std::max(bw, bh));
+  e.aimScale = fxScale;
   const double x0 = 2 * box[0] / s.w - 1, x1 = 2 * box[2] / s.w - 1,
                y0 = 1 - 2 * box[3] / s.h, y1 = 1 - 2 * box[1] / s.h;
   math::mat4 crop;
   crop[0][0] = 2 / (x1 - x0), crop[1][1] = 2 / (y1 - y0),
   crop[3][0] = -(x0 + x1) / (x1 - x0), crop[3][1] = -(y0 + y1) / (y1 - y0);
-  stage_cam_set_custom_proj(e.camera, crop * stage_cam_proj(s.camera),
-                            crop * stage_cam_culling_proj(s.camera),
-                            stage_cam_near(s.camera),
-                            stage_cam_far(s.camera));
+  // Under desk_lay, use s.desk.was to avoid double-applying desk zoom to e.camera.
+  const math::mat4 baseProj =
+      s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
+  const math::mat4 baseCulled =
+      s.desk.active ? s.desk.wasCulled : stage_cam_culling_proj(s.camera);
+  stage_cam_set_custom_proj(e.camera, crop * baseProj, crop * baseCulled,
+                            stage_cam_near(s.camera), stage_cam_far(s.camera));
   stage_cam_set_model(e.camera, stage_cam_model(s.camera));
   float ap = 16.f, sh = 1.f / 125.f, iso = 100.f;
   stage_cam_exposure(s.camera, &ap, &sh, &iso);
   stage_cam_set_exposure(e.camera, ap, sh, iso);
   stage_set_view_viewport(
-      e.view,
-      {0, 0, (uint32_t)std::max(1L, std::lround((box[2] - box[0]) * ppp)),
-       (uint32_t)std::max(1L, std::lround((box[3] - box[1]) * ppp))});
+      e.view, {0, 0, (uint32_t)std::max(1L, std::lround(bw * fxScale)),
+               (uint32_t)std::max(1L, std::lround(bh * fxScale))});
   math::mat4f place;
   place[0][0] = (float)((x1 - x0) / 2), place[1][1] = (float)((y1 - y0) / 2),
   place[3][0] = (float)((x0 + x1) / 2), place[3][1] = (float)((y0 + y1) / 2);
+  if (s.desk.active && s.desk.w > 0 && s.desk.h > 0) {
+    const double wide = s.w * s.desk.scale, high = s.h * s.desk.scale;
+    math::mat4f further;
+    further[0][0] = (float)(wide / s.desk.w);
+    further[1][1] = (float)(high / s.desk.h);
+    further[3][0] = (float)(2.0 * (s.desk.x + 0.5 * wide) / s.desk.w - 1.0);
+    further[3][1] = (float)(1.0 - 2.0 * (s.desk.y + 0.5 * high) / s.desk.h);
+    place = further * place;
+  }
   e.clipPlace = place;
   if (e.shell)
     stage_param_float4(e.look, "box",
                        float4{(float)(box[0] / s.w), (float)(box[1] / s.h),
-                              (float)((box[2] - box[0]) / s.w),
-                              (float)((box[3] - box[1]) / s.h)});
+                              (float)(bw / s.w), (float)(bh / s.h)});
   else
     stage_param_mat4(e.look, "place", place);
 }
@@ -109,14 +122,12 @@ void thing_fx_face(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
 }
 
 void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
-                    double seen) {
-  // `usual` is the number of stage points per world unit at the stage's own
-  // camera distance; see document/evaluate/evaluate.h.
-  const double ppp = thing_fx_ppp(s),
-               usual = s.h / (12.0 * std::tan(15.0 * M_PI / 180.0));
-  // Pure SkSL bounded chains never read frameRect/RENDERSIZE, so `room` can
-  // match the quantized spill radius (8px for zero-alpha-preserving chains)
-  // instead of the 128px ISF bake margin.
+                    double seen, double compHigh) {
+  // World-space FX bakes at canonical comp-pixel density so Stage zoom
+  // (desk.scale) and preview resolution (s.h) never distort pixel-radius FX.
+  (void)seen;
+  const double baseHigh = compHigh > 0.0 ? compHigh : (double)s.h;
+  const double usual = baseHigh / (12.0 * std::tan(15.0 * M_PI / 180.0));
   double roomPx = 128.0;
   if (e.st.boundPadPx >= 0.0) {
     if (e.st.boundPadPx <= 0.0) {
@@ -134,10 +145,8 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
                        std::max(high, e.sides[2]), std::max(high, e.sides[3])},
                across = c[0] + c[1], tall = c[2] + c[3];
   std::copy(c, c + 4, e.ortho);
-  // At most 4096 pixels.
-  const double point =
-      std::min(std::max(usual, seen), 4096.0 / (ppp * std::max(across, tall)));
-  thing_fx_face(s, e, place, half, room, point * ppp, c);
+  const double point = std::min(usual, 4096.0 / std::max(across, tall));
+  thing_fx_face(s, e, place, half, room, point, c);
   e.box[0] = e.box[1] = 0, e.box[2] = across * point, e.box[3] = tall * point;
   std::copy(e.box, e.box + 4, e.st.box);
   e.st.frame[0] = (c[0] - wide) / across, e.st.frame[1] = (c[3] - high) / tall,
@@ -277,25 +286,19 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
     std::fprintf(stderr, "the solid %s is not built: %s\n", e.solidFile.c_str(),
                  why.substr(0, 600).c_str());
   }
-  // Nothing is built yet, for example Raster Extrude before its image is read.
-  // Use a single point so that the material is ready.
   if (built.idx.empty() || built.pos.size() != built.nrm.size() ||
       built.uv.size() * 3 != built.pos.size() * 2)
-    built = SolidMesh{{0, 0, 0, 0, 0, 0, 0, 0, 0},
-                      {0, 0, 1, 0, 0, 1, 0, 0, 1},
-                      {0, 0, 0, 0, 0, 0},
-                      {0, 1, 2}};
+    built = SolidMesh{{0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 1, 0, 0, 1, 0, 0, 1},
+                      {0, 0, 0, 0, 0, 0}, {0, 1, 2}};
   e.solidSaid.assign(key.data(), key.size());
   if (anew && e.solid) take_off(s, e.solid), delete e.solid, e.solid = nullptr;
   Mesh* m = e.solid ? e.solid : new Mesh;
-  // A buffer object for each attribute, so that a points file can move it.
   m->objects = true;
-  m->pos.resize(built.pos.size() / 3), m->nrm.resize(built.pos.size() / 3),
-      m->uv.resize(built.uv.size() / 2);
-  std::memcpy(m->pos.data(), built.pos.data(),
-              built.pos.size() * sizeof(float)),
-      std::memcpy(m->nrm.data(), built.nrm.data(),
-                  built.nrm.size() * sizeof(float));
+  m->pos.resize(built.pos.size() / 3);
+  m->nrm.resize(built.pos.size() / 3);
+  m->uv.resize(built.uv.size() / 2);
+  std::memcpy(m->pos.data(), built.pos.data(), built.pos.size() * sizeof(float));
+  std::memcpy(m->nrm.data(), built.nrm.data(), built.nrm.size() * sizeof(float));
   std::memcpy(m->uv.data(), built.uv.data(), built.uv.size() * sizeof(float));
   m->idx = std::move(built.idx);
   e.solidRepeat = built.repeat;
@@ -307,26 +310,21 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   e.solid = m, e.solidAs = look;
   e.solidLook = add(s, m, look, {mat4f{}}, 1, true);
   if (!e.solidLook) return;
-  // Give it an image from the start, as the sheet does.
   stage_bind_texture(e.solidLook, "image", white_point(s));
   sync_surface();
 }
 
 void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
-  Texture* const fromTex =
-      e.st.rack.empty() ? e.st.shot : e.st.between[0];
+  Texture* const fromTex = e.st.rack.empty() ? e.st.shot : e.st.between[0];
   const StageViewport vp = stage_view_viewport(e.view);
   if (!fromTex || !vp.width || !vp.height) return;
   const double every =
       (double)std::max(vp.width, vp.height) / std::max(2, cells);
   const int cw = std::max(2, (int)(vp.width / every)),
             ch = std::max(2, (int)(vp.height / every));
-  // Skip readback when the offscreen image did not change this frame.
   if (e.coverReady && e.cacheValid && e.coverW == (uint32_t)cw &&
       e.coverH == (uint32_t)ch && e.coverLastKey == e.cacheLastKey)
     return;
-  // Downsample on the GPU to cw x ch (~100 KB) instead of reading back up to
-  // 16 MB of full-resolution pixels every frame.
   if (!s.dawn) return;
   WGPUTexture fromW = stage_wgpu_of(s, fromTex);
   DawnPass* copy = screen_shared_copy(s);

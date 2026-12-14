@@ -1,0 +1,16 @@
+id: no-perspective-skia-filter
+language: cpp
+severity: error
+message: 'Do not apply SkMaskFilter/SkImageFilters inside continuous vector SkCanvas paths that may carry a perspective SkM44 CTM (distorts radii across Stage zoom and angles).'
+rule:
+  kind: qualified_identifier
+  regex: '^(SkMaskFilter|SkImageFilters)::'
+files:
+  - stage/canvas/canvas_vector.cpp
+  - stage/canvas/canvas_vector_stroke.cpp
+  - stage/canvas/canvas_vector_sources.cpp
+ignores:
+  - third_party/**
+  - deps/**
+  - out/**
+  - '**/*_test.cpp'

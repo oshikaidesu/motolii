@@ -478,8 +478,8 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
       !fell.empty())
     out.fonts += "\n" + fell;
 
-  const int sw = d.stage && d.stage->w > 0 ? d.stage->w : 1920;
-  const int sh = d.stage && d.stage->h > 0 ? d.stage->h : 1080;
+  const int sw = std::max(1, (int)std::lround(doc_comp_wide(d)));
+  const int sh = std::max(1, (int)std::lround(doc_comp_high(d)));
   const float fine = 0.12f * (float)std::max(sw, sh);
   const float emPx = fine * kPixelsPerPoint;
   const float tracking = (float)num("letter_spacing", 0.0);
@@ -1185,7 +1185,7 @@ int doc_svg_paths(Doc& d, const char* file) {
   if (parts.empty() || faithless || !bounds.valid()) return 0;
 
   const double s = 1.0 / bounds.h(), cx = bounds.cx(), cy = bounds.cy();
-  const double stageH = d.stage && d.stage->h > 0 ? (double)d.stage->h : 1080.0;
+  const double stageH = std::max(1.0, doc_comp_high(d));
   doc_act(d);
   const std::string stem = std::filesystem::path(file).stem().generic_string();
   const int grp = doc_add(d, "shape", "null");

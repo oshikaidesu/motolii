@@ -1,5 +1,4 @@
-// Backdrop read scheduling, standing-FX bounds, shell swapping, and AviUtl
-// queries.
+// Backdrop read scheduling, standing-FX bounds, shell swapping, and AviUtl queries.
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -18,6 +17,7 @@
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/shown.h"
 #include "document/kinds.h"
+#include "document/marks.h"
 #include "stage/render/render_layers.h"
 
 namespace motolii {
@@ -366,8 +366,10 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
   math::mat4 place;
   float2 half{0.5f};
   double seen = 0.0;
+  double compHigh = 1080.0;
   {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    compHigh = std::max(1.0, doc_comp_high(d));
     place = doc_shown_at(d, layer, d.stage->now);
     doc_half(d, layer, &half);
     const math::double3 right =
@@ -377,10 +379,9 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
     if (e.st.boundPadPx > 0.0) {
       double stageSides[4];
       doc_fx_sides(d, place, seen, stageSides);
-      // Quantize spill margin to 64px steps to avoid reallocations while
-      // animating.
-      const double padWorld = std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0 /
-                              std::max(seen, 1.0);
+      const double usual = compHigh / (12.0 * std::tan(15.0 * M_PI / 180.0));
+      const double padWorld =
+          std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0 / usual;
       const double hx = half.x * length(place[0].xyz) + padWorld;
       const double hy = half.y * length(place[1].xyz) + padWorld;
       for (int i = 0; i < 4; ++i)
@@ -391,7 +392,7 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
       doc_fx_sides(d, place, seen, e.sides);
     }
   }
-  thing_fx_stand(*d.stage, e, place, half, seen);
+  thing_fx_stand(*d.stage, e, place, half, seen, compHigh);
 }
 
 bool doc_fx_frame(Doc& d, int layer, const ThingFx& e, double* frame) {

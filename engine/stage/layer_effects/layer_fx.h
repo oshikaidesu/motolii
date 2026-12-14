@@ -66,6 +66,7 @@ struct ThingFx {
   double box[4] = {0, 0, 0, 0};
   double sides[4] = {0, 0, 0, 0};
   double ortho[4] = {0, 0, 0, 0};
+  double aimScale = 1.0;
   // True: filmed square to layer face; false: screen-aligned.
   bool world = false;
   // Reads Canvas2D::target directly in WGSL, skipping 3D render + toSrgb.
@@ -129,13 +130,15 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay = "",
 void thing_fx_off(Stage& s, ThingFx& e);
 double thing_fx_ppp(const Stage& s);
 void thing_fx_work(const Stage& s, double* work);
-void thing_fx_aim(Stage& s, ThingFx& e, const double* said);
+void thing_fx_aim(Stage& s, ThingFx& e, const double* said,
+                  double compHigh = 0.0);
 void thing_fx_face(Stage& s, ThingFx& e, const filament::math::mat4& place,
                    filament::math::float2 half, double room = 0.0,
                    double dense = 0.0, const double* sides = nullptr);
 // Films square to layer face with a fixed 128pt bake margin invariant to camera distance.
 void thing_fx_stand(Stage& s, ThingFx& e, const filament::math::mat4& place,
-                    filament::math::float2 half, double seen);
+                    filament::math::float2 half, double seen,
+                    double compHigh = 0.0);
 // When inFrame=true only reshapes existing solids; new materials need next frame's FEngine::prepare.
 void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame);
 

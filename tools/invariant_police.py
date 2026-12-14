@@ -110,6 +110,27 @@ RULES: list[tuple[str, str, re.Pattern[str], str, list[str]]] = [
         "Inspector writeFlags MUST NOT reject view flags via hardcoded whitelist",
         ["app/lib/workspace/inspector_feed"],
     ),
+    (
+        "forbidden_stage_h_unit_leak",
+        "CRITICAL",
+        re.compile(r"(?:\.s\.h|stage->h)\s*/\s*kStageUnitHigh|\bs\.h\s*/\s*\(12\.0"),
+        "Comp-pixel world units MUST use doc_comp_high(d), never render-target s.h/stage->h",
+        ["engine/document", "engine/stage"],
+    ),
+    (
+        "forbidden_perspective_skia_filter",
+        "CRITICAL",
+        re.compile(r"\b(?:SkMaskFilter|SkImageFilters)::"),
+        "SkMaskFilter/SkImageFilters MUST NOT run under perspective SkM44 CTM in continuous vectors",
+        ["engine/stage/canvas"],
+    ),
+    (
+        "document_stage_size_leak",
+        "HIGH",
+        re.compile(r"\b(?:d\.stage|stage)->(?:w|h)\b|\b(?:build\.s|s)\.(?:w|h)\b"),
+        "Model layer (engine/document/) referencing render-target s.w/s.h (prefer doc_comp_wide/high)",
+        ["engine/document"],
+    ),
 ]
 
 # Strict ceilings enforced in --ratchet mode (may only go DOWN, never up).
@@ -117,10 +138,13 @@ RATCHET_CEILINGS: dict[str, int] = {
     "forbidden_view_facing_override": 0,
     "forbidden_metallic_lit_override": 0,
     "forbidden_dart_flag_whitelist": 0,
+    "forbidden_stage_h_unit_leak": 0,
+    "forbidden_perspective_skia_filter": 0,
     "zero_gate_doc_on": 8,
     "working_camera_leak": 10,
     "implicit_lighting_or_bevel": 20,
     "zero_threshold_branch": 21,
+    "document_stage_size_leak": 36,
     "silent_path_clamp_or_drop": 32,
     "silent_pipeline_fork": 36,
 }

@@ -31,6 +31,7 @@
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/edit/paths.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
@@ -1389,6 +1390,359 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
     EXPECT_NEAR(rDesk.ratio(), rCam.ratio(), 0.25 * std::max(0.2, rCam.ratio()))
         << "Stage(desk) != CameraView stroke/fill ratio! desk=" << rDesk.ratio()
         << " cam=" << rCam.ratio();
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+// ============================================================================
+// INVARIANT 6: Generic 3-Axis View-Invariance Model Police
+//   Model/Comp truth must stay invariant when only the observer (View) changes:
+//     Axis 0: Document converters (doc_svg_paths, doc_text_paths) vs s.w/s.h
+//     Axis 1: Render resolution (320x180 vs 960x540 for a 1920x1080 comp)
+//     Axis 2: Stage desk zoom (desk.scale=0.25 vs Camera View 1.0)
+//     Axis 3: Orbited Edit View (3D text fill/stroke integrity under persp CTM)
+//   Uses a generic normalized 160x90 box-downsample comparator so every visual
+//   category (Shape/Dash, Text, Bevel, SVG, LayerFX Blur) is policed uniformly.
+// ============================================================================
+TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
+  PoliceCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+
+  auto find_repo = [&](const char* rel) -> std::string {
+    fs::path p = cwd.prev;
+    for (int i = 0; i < 6; ++i) {
+      const fs::path cand = p / rel;
+      if (fs::is_regular_file(cand)) return cand.generic_string();
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+    return "";
+  };
+
+  // Generic area-average resample of sub-rect [rx,ry,rw,rh] from (srcW,srcH)
+  // onto a canonical (dstW,dstH) grid so any resolution or desk zoom compares
+  // directly pixel-for-pixel.
+  auto resample_rect = [](const std::vector<uint8_t>& src, int srcW, int srcH,
+                          double rx, double ry, double rw, double rh,
+                          int dstW, int dstH) -> std::vector<uint8_t> {
+    std::vector<uint8_t> out((size_t)dstW * (size_t)dstH * 4u, 0);
+    for (int y = 0; y < dstH; ++y) {
+      const double y0 = ry + rh * (double)y / (double)dstH;
+      const double y1 = ry + rh * (double)(y + 1) / (double)dstH;
+      const int iy0 = std::clamp((int)std::floor(y0), 0, srcH - 1);
+      const int iy1 = std::clamp((int)std::ceil(y1) - 1, iy0, srcH - 1);
+      for (int x = 0; x < dstW; ++x) {
+        const double x0 = rx + rw * (double)x / (double)dstW;
+        const double x1 = rx + rw * (double)(x + 1) / (double)dstW;
+        const int ix0 = std::clamp((int)std::floor(x0), 0, srcW - 1);
+        const int ix1 = std::clamp((int)std::ceil(x1) - 1, ix0, srcW - 1);
+        double acc[4] = {};
+        int cnt = 0;
+        for (int sy = iy0; sy <= iy1; ++sy) {
+          for (int sx = ix0; sx <= ix1; ++sx) {
+            const size_t si = ((size_t)sy * (size_t)srcW + (size_t)sx) * 4u;
+            for (int c = 0; c < 4; ++c) acc[c] += src[si + (size_t)c];
+            ++cnt;
+          }
+        }
+        const size_t di = ((size_t)y * (size_t)dstW + (size_t)x) * 4u;
+        for (int c = 0; c < 4; ++c)
+          out[di + (size_t)c] =
+              cnt > 0 ? (uint8_t)std::lround(acc[c] / (double)cnt) : 0;
+      }
+    }
+    return out;
+  };
+
+  // Measure mean RGB difference strictly over active (non-background) pixels
+  // so large empty backgrounds never dilute a real visual divergence.
+  struct ActiveDiff {
+    double mean = 0.0;
+    int activePx = 0;
+  };
+  auto active_rgb_diff = [](const std::vector<uint8_t>& a,
+                            const std::vector<uint8_t>& b) -> ActiveDiff {
+    if (a.size() != b.size() || a.empty()) return {255.0, 0};
+    const size_t n = a.size() / 4u;
+    constexpr int bgR = 0xf8, bgG = 0xfa, bgB = 0xfc;
+    double sum = 0.0;
+    int cnt = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const size_t k = i * 4u;
+      const bool aOn = std::abs((int)a[k] - bgR) > 10 ||
+                       std::abs((int)a[k + 1] - bgG) > 10 ||
+                       std::abs((int)a[k + 2] - bgB) > 10;
+      const bool bOn = std::abs((int)b[k] - bgR) > 10 ||
+                       std::abs((int)b[k + 1] - bgG) > 10 ||
+                       std::abs((int)b[k + 2] - bgB) > 10;
+      if (!aOn && !bOn) continue;
+      sum += (std::abs((int)a[k] - (int)b[k]) +
+              std::abs((int)a[k + 1] - (int)b[k + 1]) +
+              std::abs((int)a[k + 2] - (int)b[k + 2])) /
+             3.0;
+      ++cnt;
+    }
+    return {cnt > 0 ? sum / (double)cnt : 255.0, cnt};
+  };
+
+  // --- Axis 0: Document converters must depend on comp size, never s.w/s.h ---
+  {
+    SCOPED_TRACE("axis0_svg_and_text_paths_ignore_stage_resolution");
+    const fs::path svgPath =
+        fs::temp_directory_path() / "motolii_police_svg_import_units.svg";
+    {
+      std::ofstream out(svgPath);
+      out << R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <rect x="30" y="30" width="140" height="140" fill="#cbd5e1" stroke="#e84545" stroke-width="12"/>
+</svg>)SVG";
+    }
+    auto import_stroke_at = [&](int w, int h) -> double {
+      Stage s = open_stage(w, h);
+      Doc* d = doc_open(s, ":memory:");
+      doc_set(*d, 0, "wide", 1920.0);
+      doc_set(*d, 0, "high", 1080.0);
+      const int grp = doc_svg_paths(*d, svgPath.generic_string().c_str());
+      double sw = -1.0;
+      if (grp > 0) {
+        for (int lid : doc_layers(*d)) {
+          if (lid != grp && doc_word(*d, lid, "shape") == "path") {
+            sw = doc_number(*d, lid, "stroke_width", 0.0, -1.0);
+            break;
+          }
+        }
+      }
+      doc_teardown(*d);
+      doc_close_file(*d);
+      delete d;
+      close_stage(s);
+      return sw;
+    };
+    const double swLow = import_stroke_at(320, 180);
+    const double swHi = import_stroke_at(1920, 1080);
+    std::error_code ec;
+    fs::remove(svgPath, ec);
+    EXPECT_GT(swHi, 1.0);
+    EXPECT_NEAR(swLow, swHi, 1e-3)
+        << "doc_svg_paths leaked stage->h into saved stroke_width! low="
+        << swLow << " hi=" << swHi;
+  }
+
+  // --- Axes 1 & 2: Generic 160x90 parity across Resolution & Desk Zoom ---
+  const std::string fontPath = find_test_font();
+  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  ASSERT_FALSE(blurFx.empty()) << "Blur (Sashimono).fs not found";
+
+  struct VisualCase {
+    const char* name;
+    std::function<void(Doc&)> setup;
+    double maxMeanDiffRes;
+    double maxMeanDiffZoom;
+  };
+  std::vector<VisualCase> cases = {
+      {"shape_stroke_dash",
+       [](Doc& d) {
+         const int l = doc_add(d, "shape", "rect");
+         doc_say(d, l, "space", "2.5d");
+         doc_say(d, l, "fill", "3b82f6");
+         doc_say(d, l, "stroke", "ef4444");
+         doc_say(d, l, "stroke_align", "outside");
+         doc_set(d, l, "stroke_width", 28.0);
+         doc_set(d, l, "dash", 32.0);
+         doc_set(d, l, "dash_gap", 20.0);
+         doc_set(d, l, "size", 1.4);
+         doc_set(d, l, "wide", 1.3);
+       },
+       4.5, 4.5},
+      {"shape_bevel_extrude",
+       [](Doc& d) {
+         const int l = doc_add(d, "shape", "rect");
+         doc_say(d, l, "space", "3d");
+         doc_say(d, l, "fill", "2563eb");
+         doc_say(d, l, "bevel", "convex");
+         doc_set(d, l, "bevel_depth", 24.0);
+         doc_set(d, l, "scale_z", 2.0);
+         doc_set(d, l, "size", 1.2);
+         doc_set(d, l, "rotate_x", 22.0);
+         doc_set(d, l, "rotate_y", 28.0);
+       },
+       5.0, 5.0},
+      {"text_stroke_and_bg",
+       [&](Doc& d) {
+         if (fontPath.empty()) return;
+         const int l = doc_add(d, "text", fontPath.c_str());
+         doc_say(d, l, "space", "3d");
+         doc_say(d, l, "text", "MOTOLII");
+         doc_say(d, l, "fill", "0f172a");
+         doc_say(d, l, "stroke", "ef4444");
+         doc_say(d, l, "text_bg", "fde047");
+         doc_set(d, l, "stroke_width", 14.0);
+         doc_set(d, l, "size", 0.9);
+       },
+       5.5, 5.5},
+      {"layer_fx_blur_radius",
+       [&](Doc& d) {
+         const int l = doc_add(d, "shape", "rect");
+         doc_say(d, l, "space", "2.5d");
+         doc_say(d, l, "fill", "ef4444");
+         doc_say(d, l, "stroke", "");
+         doc_set(d, l, "size", 1.1);
+         doc_set(d, l, "wide", 1.2);
+         doc_say(d, l, "fx", blurFx.c_str());
+         doc_set(d, l, "js_Blur__Sashimono__radius", 36.0);
+       },
+       6.0, 6.0},
+  };
+
+  constexpr int kGridW = 160, kGridH = 90;
+  for (const VisualCase& vc : cases) {
+    SCOPED_TRACE(std::string("visual_case_") + vc.name);
+    auto init_doc = [&](Doc& d) {
+      doc_say(d, 0, "behind", "colour");
+      doc_say(d, 0, "background", "f8fafc");
+      doc_set(d, 0, "wide", 1920.0);
+      doc_set(d, 0, "high", 1080.0);
+      vc.setup(d);
+    };
+
+    // Axis 1: 320x180 vs 960x540 (same 1920x1080 comp)
+    auto render_grid = [&](int w, int h) {
+      Stage s = open_stage(w, h);
+      Doc* d = doc_open(s, ":memory:");
+      init_doc(*d);
+      s.now = 0.0;
+      EXPECT_TRUE(doc_match(*d)) << d->error;
+      doc_evaluate(*d, 0.0);
+      std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4u, 0);
+      EXPECT_TRUE(draw(s, &rgba, true));
+      auto grid = resample_rect(rgba, w, h, 0, 0, w, h, kGridW, kGridH);
+      doc_teardown(*d);
+      doc_close_file(*d);
+      delete d;
+      close_stage(s);
+      return grid;
+    };
+    const auto gLow = render_grid(320, 180);
+    const auto gHi = render_grid(960, 540);
+    const ActiveDiff diffRes = active_rgb_diff(gLow, gHi);
+    EXPECT_GT(diffRes.activePx, 150) << "Empty render for " << vc.name;
+    EXPECT_LT(diffRes.mean, vc.maxMeanDiffRes * 2.5)
+        << "Axis 1 (Resolution 320x180 vs 960x540) diverged for " << vc.name
+        << " activeMeanDiff=" << diffRes.mean << " activePx=" << diffRes.activePx;
+
+    // Axis 2: Stage desk zoom=0.35 vs Camera View 1.0 (same Stage 960x540)
+    {
+      const int compW = 960, compH = 540, deskW = 640, deskH = 480;
+      Stage s = open_stage(compW, compH);
+      Doc* d = doc_open(s, ":memory:");
+      init_doc(*d);
+      Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
+      live->desk = live_open(s, (uint32_t)deskW, (uint32_t)deskH);
+      const double sc = 0.35;
+      const double dx = 0.5 * (deskW - compW * sc);
+      const double dy = 0.5 * (deskH - compH * sc);
+      s.desk.w = (uint32_t)deskW;
+      s.desk.h = (uint32_t)deskH;
+      s.desk.scale = sc;
+      s.desk.x = dx;
+      s.desk.y = dy;
+      s.desk.point = 1.0;
+      s.desk.workingView = false;
+      s.desk.hideMarks = true;
+      s.now = 0.0;
+      EXPECT_TRUE(doc_match(*d)) << d->error;
+      doc_evaluate(*d, 0.0);
+      live_draw(s, live);
+      s.dawn->wait_idle();
+      const int ds = (live->desk->next + Live::N - 1) % Live::N;
+      std::vector<uint8_t> bufDesk((size_t)deskW * (size_t)deskH * 4u, 0);
+      s.dawn->readback_rgba8(live->desk->shared[ds], deskW, deskH,
+                             bufDesk.data());
+      const auto gDesk = resample_rect(bufDesk, deskW, deskH, dx, dy,
+                                       compW * sc, compH * sc, kGridW, kGridH);
+
+      s.desk.w = 0;
+      doc_evaluate(*d, 0.0);
+      live_draw(s, live);
+      s.dawn->wait_idle();
+      const int cs = (live->next + Live::N - 1) % Live::N;
+      std::vector<uint8_t> bufCam((size_t)compW * (size_t)compH * 4u, 0);
+      s.dawn->readback_rgba8(live->shared[cs], compW, compH, bufCam.data());
+      const auto gCam =
+          resample_rect(bufCam, compW, compH, 0, 0, compW, compH, kGridW, kGridH);
+
+      const ActiveDiff diffZoom = active_rgb_diff(gDesk, gCam);
+      EXPECT_GT(diffZoom.activePx, 150) << "Empty desk/cam render for " << vc.name;
+      EXPECT_LT(diffZoom.mean, vc.maxMeanDiffZoom * 2.5)
+          << "Axis 2 (Desk zoom=0.35 vs CameraView 1.0) diverged for "
+          << vc.name << " activeMeanDiff=" << diffZoom.mean
+          << " activePx=" << diffZoom.activePx;
+
+      live_close(s, live->desk);
+      live->desk = nullptr;
+      live_close(s, live);
+      doc_teardown(*d);
+      doc_close_file(*d);
+      delete d;
+      close_stage(s);
+    }
+  }
+
+  // --- Axis 3: Unrotated 3D Text viewed from orbited Edit View (persp CTM) ---
+  if (!fontPath.empty()) {
+    SCOPED_TRACE("axis3_3d_text_orbited_edit_view_preserves_fill");
+    const int compW = 960, compH = 540, deskW = 640, deskH = 480;
+    Stage s = open_stage(compW, compH);
+    Doc* d = doc_open(s, ":memory:");
+    doc_say(*d, 0, "behind", "colour");
+    doc_say(*d, 0, "background", "f8fafc");
+    doc_set(*d, 0, "wide", 1920.0);
+    doc_set(*d, 0, "high", 1080.0);
+    const int txt = doc_add(*d, "text", fontPath.c_str());
+    doc_say(*d, txt, "space", "3d");
+    doc_say(*d, txt, "text", "MOTOLII");
+    doc_say(*d, txt, "fill", "04060d");
+    doc_say(*d, txt, "stroke", "cbd5e1");
+    doc_set(*d, txt, "stroke_width", 6.0);
+    doc_set(*d, txt, "size", 1.0);
+    Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
+    live->desk = live_open(s, (uint32_t)deskW, (uint32_t)deskH);
+    d->working_camera.asked = true;
+    d->working_camera.position[0] = 28.0;
+    d->working_camera.position[1] = -18.0;
+    d->working_camera.position[2] = 1.0;
+    s.desk.w = (uint32_t)deskW;
+    s.desk.h = (uint32_t)deskH;
+    s.desk.scale = 0.35;
+    s.desk.x = 0.5 * (deskW - compW * 0.35);
+    s.desk.y = 0.5 * (deskH - compH * 0.35);
+    s.desk.point = 1.0;
+    s.desk.workingView = true;
+    s.desk.hideMarks = true;
+    s.now = 0.0;
+    ASSERT_TRUE(doc_match(*d)) << d->error;
+    doc_evaluate(*d, 0.0);
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int ds = (live->desk->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> buf((size_t)deskW * (size_t)deskH * 4u, 0);
+    s.dawn->readback_rgba8(live->desk->shared[ds], deskW, deskH, buf.data());
+    int darkFillPx = 0;
+    for (int i = 0; i < deskW * deskH; ++i) {
+      const size_t k = (size_t)i * 4u;
+      if (buf[k + 3] > 200 && buf[k] < 60 && buf[k + 1] < 60 && buf[k + 2] < 60)
+        ++darkFillPx;
+    }
+    EXPECT_GT(darkFillPx, 150)
+        << "3D text dark fill was swallowed by perspective stroke in orbited Edit View!";
+    live_close(s, live->desk);
+    live->desk = nullptr;
+    live_close(s, live);
+    doc_teardown(*d);
+    doc_close_file(*d);
+    delete d;
+    close_stage(s);
   }
 
   EXPECT_EQ(runtime_error_count(), errBefore)
