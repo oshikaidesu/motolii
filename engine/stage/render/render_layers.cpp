@@ -5,13 +5,15 @@
 #include <filament/Camera.h>
 #include <filament/Color.h>
 #include <filament/Engine.h>
+#include <filament/Fence.h>
+#include <filament/InstanceBuffer.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
 #include <filament/RenderTarget.h>
-#include <filament/Fence.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
+#include <filament/SwapChain.h>
 #include <filament/Texture.h>
 #include <filament/TextureSampler.h>
 #include <filament/TransformManager.h>
@@ -49,6 +51,10 @@ using filament::math::mat4f;
 namespace backend = filament::backend;
 
 namespace {
+StageViewport to_stage_vp(filament::Viewport vp) {
+  return {vp.left, vp.bottom, vp.width, vp.height};
+}
+
 float usual_depth(const Mesh* m) {
   double volume = 0, surface = 0;
   for (size_t i = 0; i + 2 < m->idx.size(); i += 3) {
@@ -369,12 +375,12 @@ void filament_sync_submit(Stage& s) {
 void stage_run_pre_passes(Stage& s) {
   if (s.continuousRasterize) {
     if (s.scene && s.camera && s.view)
-      s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
+      s.continuousRasterize(s, s.scene, *s.camera, to_stage_vp(s.view->getViewport()));
     if (s.hasOverlay && s.view_overlay && s.view_overlay->getScene() && s.camera && s.view)
-      s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, s.view->getViewport());
+      s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, to_stage_vp(s.view->getViewport()));
     for (const Stage::Matte& m : s.mattes)
       if (m.scene && m.view && m.eye)
-        s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
+        s.continuousRasterize(s, m.scene, *m.eye, to_stage_vp(m.view->getViewport()));
   }
   // Render mattes before backdrop/FX so they sample the current frame.
   if (!s.mattes.empty() && (s.backdropRead || !s.once.empty() || !s.before.empty())) {
@@ -405,7 +411,7 @@ void render_matte_views(Stage& s, bool standalone) {
     if (!m.scene || !m.view || !m.eye) continue;
     if (standalone) {
       if (s.continuousRasterize)
-        s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
+        s.continuousRasterize(s, m.scene, *m.eye, to_stage_vp(m.view->getViewport()));
       filament_render_offscreen(s, m.view);
     } else {
       s.renderer->render(m.view);
@@ -578,7 +584,7 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
       if (!s.before.empty()) {
         if (s.continuousRasterize) {
           const Camera* cam = s.camera ? s.camera : s.film;
-          const filament::Viewport vp{0, 0, tw, th};
+          const StageViewport vp{0, 0, tw, th};
           if (cam && s.scene) s.continuousRasterize(s, s.scene, *cam, vp);
           if (cam && s.hasOverlay && s.view_overlay && s.view_overlay->getScene())
             s.continuousRasterize(s, s.view_overlay->getScene(), *cam, vp);
@@ -626,8 +632,8 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
       WGPUTexture w = ensure_export_wgpu(s);
       if (!s.exportRt && w) {
         Texture* t = stage_import_texture(
-            s, w, Texture::InternalFormat::RGBA8,
-            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+            s, w, StageTexFormat::Rgba8,
+            (uint32_t)StageTexUsage::ColorAttachment | (uint32_t)StageTexUsage::Sampleable);
         RenderTarget* rt = t ? stage_make_rt(s, t) : nullptr;
         if (rt) { s.exportTex = t; s.exportRt = rt; }
         else stage_destroy_texture(s, t);
@@ -675,7 +681,7 @@ bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
     }
     if (!overlayOk && s.view_overlay) {
       if (s.continuousRasterize && s.view_overlay->getScene() && s.camera)
-        s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, s.view->getViewport());
+        s.continuousRasterize(s, s.view_overlay->getScene(), *s.camera, to_stage_vp(s.view->getViewport()));
       s.view_overlay->setRenderTarget(activeRt);
       s.view_overlay->setViewport(s.view->getViewport());
       s.view_overlay->setCamera(&s.view->getCamera());
@@ -838,7 +844,8 @@ void stage_entity_set_global_blend_order(Stage& s, utils::Entity e, size_t prim,
 }
 void stage_render_continuous_vectors(Stage& s, filament::Scene* sc, const Camera& cam,
                                      const View* view) {
-  if (s.continuousRasterize && view) s.continuousRasterize(s, sc, cam, view->getViewport());
+  if (s.continuousRasterize && view)
+    s.continuousRasterize(s, sc, cam, to_stage_vp(view->getViewport()));
 }
 void stage_destroy_entity(Stage& s, utils::Entity e) { if (s.engine) s.engine->destroy(e); }
 void stage_destroy_material_instance(Stage& s, MaterialInstance* mi) {

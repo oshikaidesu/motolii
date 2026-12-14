@@ -123,10 +123,10 @@ bool ensure_slot_filament(Stage& s, PooledLayerSlot& slot, bool withDepth) {
     if (!wgpuTex) return false;
     slot.tex = stage_import_texture(
         s, wgpuTex,
-        slot.hdr ? Texture::InternalFormat::RGBA16F
-                 : Texture::InternalFormat::RGBA8,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
-            Texture::Usage::BLIT_SRC);
+        slot.hdr ? StageTexFormat::Rgba16f : StageTexFormat::Rgba8,
+        (uint32_t)StageTexUsage::ColorAttachment |
+            (uint32_t)StageTexUsage::Sampleable |
+            (uint32_t)StageTexUsage::BlitSrc);
   }
   if (!slot.tex) return false;
   if (!slot.colorTarget) slot.colorTarget = stage_make_rt(s, slot.tex);
@@ -384,8 +384,9 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
         "pool_depth");
     entry.first = stage_import_texture(
-        s, entry.second, Texture::InternalFormat::DEPTH32F,
-        Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+        s, entry.second, StageTexFormat::Depth32f,
+        (uint32_t)StageTexUsage::DepthAttachment |
+            (uint32_t)StageTexUsage::Sampleable);
   }
   return entry.first;
 }

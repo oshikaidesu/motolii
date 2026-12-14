@@ -1,13 +1,28 @@
 #include "stage/render/render_stage.h"
 
+#include <backend/BufferDescriptor.h>
+#include <filament/Box.h>
 #include <filament/BufferObject.h>
+#include <filament/Camera.h>
 #include <filament/ColorGrading.h>
+#include <filament/Engine.h>
+#include <filament/IndexBuffer.h>
 #include <filament/IndirectLight.h>
+#include <filament/InstanceBuffer.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/RenderTarget.h>
 #include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
 #include <filament/Skybox.h>
+#include <filament/SwapChain.h>
+#include <filament/Texture.h>
 #include <filament/TextureSampler.h>
 #include <filament/ToneMapper.h>
 #include <filament/TransformManager.h>
+#include <filament/VertexBuffer.h>
+#include <filament/View.h>
 #include <filament/Viewport.h>
 #include <filament-iblprefilter/IBLPrefilterContext.h>
 #include <geometry/SurfaceOrientation.h>
@@ -59,7 +74,6 @@ using filament::LinearToneMapper;
 using filament::Material;
 using filament::MaterialInstance;
 using filament::RenderableManager;
-using filament::Renderer;
 using filament::RenderTarget;
 using filament::Texture;
 using filament::TextureSampler;
@@ -183,15 +197,15 @@ bool stage_ensure_behind(Stage& s) {
           WGPUTextureUsage_CopySrc,
       "stage_behind");
   s.behind = stage_import_texture(
-      s, s.behindWgpu, Texture::InternalFormat::RGBA16F,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+      s, s.behindWgpu, StageTexFormat::Rgba16f,
+      (uint32_t)StageTexUsage::ColorAttachment | (uint32_t)StageTexUsage::Sampleable);
   s.behindDepthWgpu = s.dawn->create_texture(
       (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_Depth32Float,
       WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
       "stage_behind_depth");
   s.behindDepth = stage_import_texture(
-      s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
-      Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+      s, s.behindDepthWgpu, StageTexFormat::Depth32f,
+      (uint32_t)StageTexUsage::DepthAttachment | (uint32_t)StageTexUsage::Sampleable);
   if (!s.behind || !s.behindDepth) {
     report_runtime_error(
         "filament",
@@ -507,16 +521,41 @@ void hdr_room_off(Stage& s, HdrRoom& r) {
   drop(r.sky); drop(r.light); drop(r.irradiance); drop(r.reflections); drop(r.skyCube);
 }
 
-Texture* stage_import_texture(Stage& s, WGPUTexture wgpu,
-                              Texture::InternalFormat fmt,
-                              Texture::Usage usage) {
+Texture::InternalFormat stage_fil_tex_format(StageTexFormat f) {
+  switch (f) {
+    case StageTexFormat::Rgba16f: return Texture::InternalFormat::RGBA16F;
+    case StageTexFormat::Depth32f: return Texture::InternalFormat::DEPTH32F;
+    case StageTexFormat::Depth24: return Texture::InternalFormat::DEPTH24;
+    case StageTexFormat::R8: return Texture::InternalFormat::R8;
+    case StageTexFormat::Rg8: return Texture::InternalFormat::RG8;
+    default: return Texture::InternalFormat::RGBA8;
+  }
+}
+
+Texture::Usage stage_fil_tex_usage(uint32_t m) {
+  using U = Texture::Usage;
+  uint32_t out = 0;
+  if (m & (uint32_t)StageTexUsage::Sampleable) out |= (uint32_t)U::SAMPLEABLE;
+  if (m & (uint32_t)StageTexUsage::ColorAttachment) out |= (uint32_t)U::COLOR_ATTACHMENT;
+  if (m & (uint32_t)StageTexUsage::DepthAttachment) out |= (uint32_t)U::DEPTH_ATTACHMENT;
+  if (m & (uint32_t)StageTexUsage::Uploadable) out |= (uint32_t)U::UPLOADABLE;
+  if (m & (uint32_t)StageTexUsage::BlitSrc) out |= (uint32_t)U::BLIT_SRC;
+  if (m & (uint32_t)StageTexUsage::BlitDst) out |= (uint32_t)U::BLIT_DST;
+  if (m & (uint32_t)StageTexUsage::GenMipmappable) out |= (uint32_t)U::GEN_MIPMAPPABLE;
+  return static_cast<U>(out);
+}
+
+Texture* stage_import_texture(Stage& s, WGPUTexture wgpu, StageTexFormat fmt,
+                              uint32_t usageMask) {
   if (!s.engine || !wgpu) return nullptr;
   Texture* tex = Texture::Builder()
                      .width(wgpuTextureGetWidth(wgpu))
                      .height(wgpuTextureGetHeight(wgpu))
                      .levels((uint8_t)std::max(1u, wgpuTextureGetMipLevelCount(wgpu)))
                      .sampler(Texture::Sampler::SAMPLER_2D)
-                     .format(fmt).usage(usage).import((intptr_t)wgpu)
+                     .format(stage_fil_tex_format(fmt))
+                     .usage(stage_fil_tex_usage(usageMask))
+                     .import((intptr_t)wgpu)
                      .build(*s.engine);
   if (tex) stage_register_wgpu(s, tex, wgpu);
   return tex;
@@ -562,9 +601,8 @@ Texture* white_point(Stage& s) {
       WGPUTexelCopyBufferLayout layout{.bytesPerRow = 4, .rowsPerImage = 1};
       const WGPUExtent3D ext{1, 1, 1};
       wgpuQueueWriteTexture(s.dawn_queue(), &dst, one, 4, &layout, &ext);
-      s.white = stage_import_texture(s, s.whiteWgpu,
-                                     Texture::InternalFormat::RGBA8,
-                                     Texture::Usage::SAMPLEABLE);
+      s.white = stage_import_texture(s, s.whiteWgpu, StageTexFormat::Rgba8,
+                                     (uint32_t)StageTexUsage::Sampleable);
     }
   }
   return s.white;

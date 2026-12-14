@@ -594,7 +594,7 @@ std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
         if (stage_renderables_for(s, ms.sheet).empty()) return false;
     }
     if (s.continuousRasterize) {
-      const filament::Viewport vp{0, 0, w, h};
+      const StageViewport vp{0, 0, w, h};
       if (s.scene) s.continuousRasterize(s, s.scene, *cam, vp);
       if (s.hasOverlay && s.view_overlay)
         if (filament::Scene* ovSc = stage_view_get_scene(s.view_overlay))

@@ -2,7 +2,9 @@
 
 #include <filament/Camera.h>
 #include <filament/Engine.h>
+#include <filament/MaterialInstance.h>
 #include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
 #include <filament/TransformManager.h>
 #include <gtest/gtest.h>
 #include <math/mat4.h>

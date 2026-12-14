@@ -663,8 +663,8 @@ bool ensure_live_filament(Stage& s, Live* l, int i) {
   if (!l || i < 0 || i >= Live::N || !l->shared[i]) return false;
   if (!l->seen[i]) {
     l->seen[i] = stage_import_texture(
-        s, l->shared[i], Texture::InternalFormat::RGBA8,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+        s, l->shared[i], StageTexFormat::Rgba8,
+        (uint32_t)StageTexUsage::ColorAttachment | (uint32_t)StageTexUsage::Sampleable);
   }
   if (l->seen[i] && !l->target[i]) {
     l->target[i] = stage_make_rt(s, l->seen[i]);

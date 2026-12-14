@@ -300,9 +300,10 @@ bool ensure_cache_filament(StageCache& k, Stage& s) {
   }
   if (!k.into) {
     k.into = stage_import_texture(
-        s, k.intoWgpu, Texture::InternalFormat::RGBA8,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
-            Texture::Usage::BLIT_SRC);
+        s, k.intoWgpu, StageTexFormat::Rgba8,
+        (uint32_t)StageTexUsage::ColorAttachment |
+            (uint32_t)StageTexUsage::Sampleable |
+            (uint32_t)StageTexUsage::BlitSrc);
   }
   if (k.into && !k.target) {
     k.target = stage_make_rt(s, k.into);

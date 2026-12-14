@@ -12,12 +12,11 @@ ignores:
   - deps/**
   - out/**
   - '**/*_test.cpp'
-  # baseline (8 files; ratcheted down from 80)
+  # baseline (7 impl .cpp files; 0 headers; ratcheted down from 80)
   - gpu/compute_interop.cpp
-  - stage/layer_effects/layer_points.cpp
   - stage/render/gltf_model.cpp
   - stage/render/point_cloud.cpp
   - stage/render/render_draw.cpp
+  - stage/render/render_facade.cpp
   - stage/render/render_layers.cpp
   - stage/render/render_stage.cpp
-  - stage/render/render_stage.h

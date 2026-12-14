@@ -137,7 +137,7 @@ void vector_unregister(Stage& s, Canvas2D* d);
 // Stage pre-pass hook (`Stage::continuousRasterize`): rasterizes all
 // continuously-rasterized vectors visible in `scene` for `(cam, vp)`.
 void vector_rasterize_scene(Stage& s, filament::Scene* scene,
-                            const filament::Camera& cam, filament::Viewport vp);
+                            const filament::Camera& cam, StageViewport vp);
 
 // Probes an SVG file's aspect ratio (width / height) via official `SkSVGDOM`.
 float vector_svg_aspect(const char* file);

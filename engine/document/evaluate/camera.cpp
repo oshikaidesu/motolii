@@ -52,7 +52,6 @@ namespace motolii {
 
 namespace math = filament::math;
 using filament::Skybox;
-using filament::Texture;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;

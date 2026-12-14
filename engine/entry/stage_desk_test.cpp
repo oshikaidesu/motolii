@@ -390,7 +390,7 @@ TEST(StageDesk, CameraReleaseTargetOrthoProjectionAndEditViewInvariants) {
   ASSERT_TRUE(doc_set(d, cam, "shift_x", 0.25));
   ASSERT_TRUE(doc_set(d, cam, "shift_y", -0.15));
   env.Sync(0.0);
-  const filament::math::mat4 prodProj = s.camera->getProjectionMatrix();
+  const filament::math::mat4 prodProj = stage_cam_proj(s.camera);
   const filament::math::double2 seenBefore =
       doc_seen(d, filament::math::double3{0.5, -0.2, -0.4});
 
@@ -409,7 +409,7 @@ TEST(StageDesk, CameraReleaseTargetOrthoProjectionAndEditViewInvariants) {
       doc_seen(d, filament::math::double3{0.5, -0.2, -0.4});
   EXPECT_NEAR(seenAfter.x, seenBefore.x, 1e-3);
   EXPECT_NEAR(seenAfter.y, seenBefore.y, 1e-3);
-  const filament::math::mat4 projAfter = s.camera->getProjectionMatrix();
+  const filament::math::mat4 projAfter = stage_cam_proj(s.camera);
   for (int col = 0; col < 4; ++col) {
     for (int row = 0; row < 4; ++row) {
       EXPECT_NEAR(projAfter[col][row], prodProj[col][row], 1e-5);

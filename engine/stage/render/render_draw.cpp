@@ -1,10 +1,19 @@
 // Stage transform updates, video/image export, view options, lights, and skybox.
 #include "stage/render/render_draw.h"
 
+#include <filament/Camera.h>
 #include <filament/Color.h>
+#include <filament/ColorGrading.h>
+#include <filament/Engine.h>
+#include <filament/IndirectLight.h>
+#include <filament/InstanceBuffer.h>
 #include <filament/LightManager.h>
+#include <filament/RenderableManager.h>
+#include <filament/Scene.h>
+#include <filament/Skybox.h>
 #include <filament/ToneMapper.h>
 #include <filament/TransformManager.h>
+#include <filament/View.h>
 #include <ktxreader/Ktx1Reader.h>
 #include <utils/EntityManager.h>
 #include <viewer/Settings.h>

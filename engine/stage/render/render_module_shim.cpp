@@ -112,7 +112,7 @@ bool room(Stage& s, const char* ktx, float intensity) { const auto* o = render_o
 bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out, HdrRoomOptions opts) { const auto* o = render_ops(); return o ? o->hdr_room(s, hdrPath, intensity, out, opts) : false; }
 void hdr_room_off(Stage& s, HdrRoom& r) { if (auto* o = render_ops()) o->hdr_room_off(s, r); }
 Texture* white_point(Stage& s) { const auto* o = render_ops(); return o ? o->white_point(s) : nullptr; }
-Texture* stage_import_texture(Stage& s, WGPUTexture wgpu, Texture::InternalFormat fmt, Texture::Usage usage) { const auto* o = render_ops(); return o ? o->stage_import_texture(s, wgpu, fmt, usage) : nullptr; }
+Texture* stage_import_texture(Stage& s, WGPUTexture wgpu, StageTexFormat fmt, uint32_t usageMask) { const auto* o = render_ops(); return o ? o->stage_import_texture(s, wgpu, fmt, usageMask) : nullptr; }
 RenderTarget* stage_make_rt(Stage& s, Texture* color, Texture* depth) { const auto* o = render_ops(); return o ? o->stage_make_rt(s, color, depth) : nullptr; }
 void stage_destroy_texture(Stage& s, Texture*& tex) { if (auto* o = render_ops()) o->stage_destroy_texture(s, tex); }
 void stage_destroy_rt(Stage& s, RenderTarget*& rt) { if (auto* o = render_ops()) o->stage_destroy_rt(s, rt); }
@@ -298,8 +298,6 @@ bool stage_tex_upload_2d_owned(Stage& s, Texture* tex, uint32_t w, uint32_t h, i
 }
 uint32_t stage_tex_width(const Texture* tex) { const auto* o = render_ops(); return o ? o->stage_tex_width(tex) : 0u; }
 uint32_t stage_tex_height(const Texture* tex) { const auto* o = render_ops(); return o ? o->stage_tex_height(tex) : 0u; }
-uint8_t stage_tex_levels(const Texture* tex) { const auto* o = render_ops(); return o ? o->stage_tex_levels(tex) : 0u; }
-void stage_renderer_end_frame(Stage& s) { if (auto* o = render_ops()) o->stage_renderer_end_frame(s); }
 void stage_renderer_render(Stage& s, View* v) { if (auto* o = render_ops()) o->stage_renderer_render(s, v); }
 void stage_renderer_render_standalone(Stage& s, View* v) { if (auto* o = render_ops()) o->stage_renderer_render_standalone(s, v); }
 void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) { if (auto* o = render_ops()) o->stage_renderer_render_no_clear(s, v, standalone); }

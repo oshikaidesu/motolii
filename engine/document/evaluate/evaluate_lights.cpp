@@ -31,7 +31,6 @@ namespace motolii {
 namespace math = filament::math;
 using filament::IndirectLight;
 using filament::Scene;
-using filament::View;
 
 namespace {
 

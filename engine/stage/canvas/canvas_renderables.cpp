@@ -46,20 +46,19 @@ void canvas_refresh_mips(Stage& s, Canvas2D* d) {
 bool canvas_import_rgba8(Stage& s, Canvas2D* d, WGPUTexture wgpu,
                          bool mipmapped) {
   if (!d || !wgpu) return false;
-  Texture::Usage usage = Texture::Usage::SAMPLEABLE;
-  if (mipmapped) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
-  d->texture =
-      stage_import_texture(s, wgpu, Texture::InternalFormat::RGBA8, usage);
+  uint32_t usage = (uint32_t)StageTexUsage::Sampleable;
+  if (mipmapped) usage |= (uint32_t)StageTexUsage::GenMipmappable;
+  d->texture = stage_import_texture(s, wgpu, StageTexFormat::Rgba8, usage);
   return d->texture != nullptr;
 }
 
 void canvas_sync_filament_texture(Stage& s, Canvas2D* d) {
   if (!d || !d->target || d->texture) return;
   const uint32_t mips = std::max(1u, wgpuTextureGetMipLevelCount(d->target));
-  Texture::Usage usage = Texture::Usage::SAMPLEABLE;
-  if (mips > 1u) usage = usage | Texture::Usage::GEN_MIPMAPPABLE;
+  uint32_t usage = (uint32_t)StageTexUsage::Sampleable;
+  if (mips > 1u) usage |= (uint32_t)StageTexUsage::GenMipmappable;
   Texture* nextTex =
-      stage_import_texture(s, d->target, Texture::InternalFormat::RGBA8, usage);
+      stage_import_texture(s, d->target, StageTexFormat::Rgba8, usage);
   if (!nextTex) return;
   d->texture = nextTex;
   const StageSamplerMode mode = mips > 1u ? StageSamplerMode::LinearMipClamp
@@ -80,8 +79,8 @@ void canvas_sync_filament_texture(Stage& s, Canvas2D* d) {
 
 Texture* canvas_import_edge_tex(Stage& s, WGPUTexture wgpu) {
   return stage_import_texture(
-      s, wgpu, Texture::InternalFormat::RGBA16F,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+      s, wgpu, StageTexFormat::Rgba16f,
+      (uint32_t)StageTexUsage::ColorAttachment | (uint32_t)StageTexUsage::Sampleable);
 }
 
 Mesh* canvas_make_quad(float high, float aspect, bool thick,

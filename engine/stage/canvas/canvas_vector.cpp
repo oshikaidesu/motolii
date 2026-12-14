@@ -23,7 +23,6 @@ namespace motolii {
 using filament::Camera;
 using filament::Scene;
 using filament::Texture;
-using filament::Viewport;
 using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
@@ -536,7 +535,7 @@ void vector_unregister(Stage& s, Canvas2D* d) {
 }
 
 void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
-                            Viewport vp) {
+                            StageViewport vp) {
   if (!scene || s.continuousVectors.empty() || vp.width == 0 || vp.height == 0)
     return;
   const mat4f viewProj = mat4f(stage_cam_proj(&cam) * stage_cam_view(&cam));

@@ -213,8 +213,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 1;
   M(stage_tex_upload_2d_owned)                                                 \
   M(stage_tex_width)                                                           \
   M(stage_tex_height)                                                          \
-  M(stage_tex_levels)                                                          \
-  M(stage_renderer_end_frame)                                                  \
   M(stage_renderer_render)                                                     \
   M(stage_renderer_render_standalone)                                          \
   M(stage_renderer_render_no_clear)                                            \

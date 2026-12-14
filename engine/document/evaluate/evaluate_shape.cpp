@@ -35,7 +35,6 @@
 namespace motolii {
 
 namespace math = filament::math;
-using filament::MaterialInstance;
 using filament::math::float3;
 using filament::math::float4;
 

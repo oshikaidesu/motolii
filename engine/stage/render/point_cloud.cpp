@@ -1,5 +1,6 @@
 #include "stage/render/point_cloud.h"
 
+#include <backend/BufferDescriptor.h>
 #include <backend/DriverEnums.h>
 #include <backend/PixelBufferDescriptor.h>
 #include <filament/Camera.h>
@@ -43,6 +44,8 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
+
+filament::backend::BufferDescriptor copied(const void* from, size_t bytes);
 
 using filament::IndexBuffer;
 using filament::Material;

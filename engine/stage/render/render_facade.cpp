@@ -3,6 +3,21 @@
 
 #include <backend/DriverEnums.h>
 #include <backend/PixelBufferDescriptor.h>
+#include <filament/Box.h>
+#include <filament/Camera.h>
+#include <filament/ColorGrading.h>
+#include <filament/Engine.h>
+#include <filament/IndirectLight.h>
+#include <filament/InstanceBuffer.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/RenderTarget.h>
+#include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
+#include <filament/Skybox.h>
+#include <filament/Texture.h>
+#include <filament/View.h>
 #include <gltfio/FilamentAsset.h>
 #include <utils/EntityManager.h>
 #include <utils/Panic.h>
@@ -38,30 +53,10 @@ using filament::math::mat3f;
 using filament::math::mat4;
 using filament::math::mat4f;
 
+Texture::InternalFormat stage_fil_tex_format(StageTexFormat f);
+Texture::Usage stage_fil_tex_usage(uint32_t m);
+
 namespace {
-
-Texture::InternalFormat to_fil_fmt(StageTexFormat f) {
-  switch (f) {
-    case StageTexFormat::Rgba16f: return Texture::InternalFormat::RGBA16F;
-    case StageTexFormat::Depth32f: return Texture::InternalFormat::DEPTH32F;
-    case StageTexFormat::Depth24: return Texture::InternalFormat::DEPTH24;
-    case StageTexFormat::R8: return Texture::InternalFormat::R8;
-    case StageTexFormat::Rg8: return Texture::InternalFormat::RG8;
-    default: return Texture::InternalFormat::RGBA8;
-  }
-}
-
-Texture::Usage to_fil_usage(uint32_t m) {
-  using U = Texture::Usage;
-  uint32_t out = 0;
-  if (m & (uint32_t)StageTexUsage::Sampleable) out |= (uint32_t)U::SAMPLEABLE;
-  if (m & (uint32_t)StageTexUsage::ColorAttachment) out |= (uint32_t)U::COLOR_ATTACHMENT;
-  if (m & (uint32_t)StageTexUsage::DepthAttachment) out |= (uint32_t)U::DEPTH_ATTACHMENT;
-  if (m & (uint32_t)StageTexUsage::Uploadable) out |= (uint32_t)U::UPLOADABLE;
-  if (m & (uint32_t)StageTexUsage::BlitSrc) out |= (uint32_t)U::BLIT_SRC;
-  if (m & (uint32_t)StageTexUsage::BlitDst) out |= (uint32_t)U::BLIT_DST;
-  return static_cast<U>(out);
-}
 
 template <typename Fn>
 void with_rm(Stage& s, utils::Entity e, Fn&& fn) {
@@ -84,8 +79,8 @@ Texture* make_tex_2d(Stage& s, uint32_t w, uint32_t h, uint8_t levels,
                .width(w)
                .height(h)
                .levels(levels ? levels : 1u)
-               .format(to_fil_fmt(fmt))
-               .usage(to_fil_usage(usageMask));
+               .format(stage_fil_tex_format(fmt))
+               .usage(stage_fil_tex_usage(usageMask));
   if (nativeId) b.sampler(Texture::Sampler::SAMPLER_2D).import(nativeId);
   return b.build(*s.engine);
 }
@@ -313,9 +308,7 @@ bool stage_tex_upload_2d_owned(Stage& s, Texture* tex, uint32_t w, uint32_t h,
 }
 uint32_t stage_tex_width(const Texture* tex) { return tex ? (uint32_t)tex->getWidth() : 0u; }
 uint32_t stage_tex_height(const Texture* tex) { return tex ? (uint32_t)tex->getHeight() : 0u; }
-uint8_t stage_tex_levels(const Texture* tex) { return tex ? (uint8_t)tex->getLevels() : 0u; }
 
-void stage_renderer_end_frame(Stage& s) { if (s.renderer) s.renderer->endFrame(); }
 void stage_renderer_render(Stage& s, View* v) { if (s.renderer && v) s.renderer->render(v); }
 void stage_renderer_render_standalone(Stage& s, View* v) {
   if (!s.renderer || !v) return;
