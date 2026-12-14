@@ -931,8 +931,7 @@ void evaluate_camera(Evaluation& evaluation) {
   const double rigHalfH =
       d.working_camera.on ? halfH : kStageBack * kCameraBaseTanHalf * rigScale;
   const double rigZ = d.working_camera.on ? -kStageBack * far : -kStageBack;
-  d.camera.facing =
-      d.working_camera.on ? math::mat4{} : math::mat4(filmModel.upperLeft());
+  d.camera.facing = math::mat4(filmModel.upperLeft());
   d.camera.rig =
       filmModel *
       math::mat4::translation(math::double3{

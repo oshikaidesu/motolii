@@ -16,8 +16,9 @@ echo "=== [1/6] ast-grep architectural rules (app/ + engine/) ==="
 (cd app && ast-grep scan)
 (cd engine && ast-grep scan)
 
-echo "=== [2/6] path_check ==="
+echo "=== [2/6] path_check + invariant_police ==="
 python3 .githooks/path_check.py --all
+python3 tools/invariant_police.py --ratchet
 
 echo "=== [3/6] Structural ratchet (tools/gate_baseline.json) ==="
 python3 - <<'PY'

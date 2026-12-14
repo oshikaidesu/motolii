@@ -1,5 +1,9 @@
 #include "gpu/skia_graphite.h"
 
+// Match libskia.a's release build so SkRefCntBase ABI aligns across TU boundaries.
+#ifndef SK_RELEASE
+#define SK_RELEASE 1
+#endif
 #include <include/core/SkCanvas.h>
 #include <include/core/SkColorSpace.h>
 #include <include/core/SkFontMgr.h>
@@ -8,6 +12,8 @@
 #include <include/gpu/graphite/BackendTexture.h>
 #include <include/gpu/graphite/Context.h>
 #include <include/gpu/graphite/ContextOptions.h>
+#include <include/gpu/graphite/Image.h>
+#include <include/gpu/graphite/ImageProvider.h>
 #include <include/gpu/graphite/Recorder.h>
 #include <include/gpu/graphite/Recording.h>
 #include <include/gpu/graphite/Surface.h>
@@ -28,8 +34,36 @@
 
 namespace motolii {
 
+namespace {
+
+class GraphiteImageProvider final : public skgpu::graphite::ImageProvider {
+ public:
+  sk_sp<SkImage> findOrCreate(skgpu::graphite::Recorder* r, const SkImage* img,
+                              SkImage::RequiredProperties props) override {
+    if (!r || !img) return nullptr;
+    const uint64_t key =
+        (uint64_t(img->uniqueID()) << 1) | uint64_t(props.fMipmapped ? 1 : 0);
+    if (auto it = cache_.find(key); it != cache_.end()) return it->second;
+    sk_sp<SkImage> tex = SkImages::TextureFromImage(r, img, props);
+    if (!tex && props.fMipmapped)
+      tex = SkImages::TextureFromImage(r, img, {false});
+    if (tex) {
+      if (cache_.size() >= 64) cache_.clear();
+      cache_[key] = tex;
+    }
+    return tex;
+  }
+  void clear() { cache_.clear(); }
+
+ private:
+  std::map<uint64_t, sk_sp<SkImage>> cache_;
+};
+
+}  // namespace
+
 struct SkiaGraphiteHost::Impl {
   std::unique_ptr<skgpu::graphite::Context> context;
+  sk_sp<GraphiteImageProvider> image_provider;
   std::unique_ptr<skgpu::graphite::Recorder> recorder;
   sk_sp<SkFontMgr> font_mgr;
   std::mutex font_mu;
@@ -45,7 +79,9 @@ SkiaGraphiteHost::SkiaGraphiteHost(std::unique_ptr<Impl> impl)
 
 SkiaGraphiteHost::~SkiaGraphiteHost() {
   if (!impl_) return;
+  if (impl_->image_provider) impl_->image_provider->clear();
   impl_->recorder.reset();
+  impl_->image_provider.reset();
   if (impl_->context) {
     impl_->context->submit(skgpu::graphite::SyncToCpu::kYes);
     impl_->context.reset();
@@ -68,13 +104,17 @@ std::unique_ptr<SkiaGraphiteHost> SkiaGraphiteHost::create(DawnHost& dawn) {
     report_runtime_error("skia", "ContextFactory::MakeDawn failed");
     return nullptr;
   }
-  auto rec = ctx->makeRecorder();
+  auto provider = sk_make_sp<GraphiteImageProvider>();
+  skgpu::graphite::RecorderOptions recOpts{};
+  recOpts.fImageProvider = provider;
+  auto rec = ctx->makeRecorder(recOpts);
   if (!rec) {
     report_runtime_error("skia", "makeRecorder failed");
     return nullptr;
   }
   auto impl = std::make_unique<Impl>();
   impl->context = std::move(ctx);
+  impl->image_provider = std::move(provider);
   impl->recorder = std::move(rec);
 #ifdef __APPLE__
   impl->font_mgr = SkFontMgr_New_CoreText(nullptr);

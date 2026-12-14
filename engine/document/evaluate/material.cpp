@@ -80,7 +80,10 @@ void doc_material_instances(
     Stage& s, const DocShownLayer& t,
     const std::function<void(MaterialInstance*)>& each) {
   if (t.video) each(t.video->look);
-  if (t.drawn) each(t.drawn->look);
+  if (t.drawn) {
+    if (t.drawn->look) each(t.drawn->look);
+    if (t.drawn->edgeLook) each(t.drawn->edgeLook);
+  }
   for (const Stage::Renderable& made : s.renderables)
     if (t.shape && made.of == t.shape)
       stage_entity_for_each_material(s, made.thing, each);

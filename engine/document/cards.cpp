@@ -294,7 +294,7 @@ std::string card_word(Doc& d, int layer, const char* name) {
   std::string m = doc_material(d, layer);
   const std::string sp = doc_word(d, layer, "space");
   if (m.empty() && (doc_word(d, layer, "kind") == "solid" || sp == "3d" ||
-                    sp == "2.5d" || doc_on(d, layer, "scale_z")))
+                    sp == "2.5d"))
     m = "lit";
   return m;
 }
@@ -539,7 +539,15 @@ bool doc_range(Doc& d, int layer, const char* name, double* low, double* high) {
 }
 
 bool doc_on(Doc& d, int layer, const char* name) {
-  if (doc_keys(d, layer, name)) return true;
+  if (doc_keys(d, layer, name)) {
+    double low = 0, high = 0;
+    if (!doc_range(d, layer, name, &low, &high)) return true;
+    const DocKeys& ks = doc_keys_of(d, layer, name);
+    for (double v : ks.value)
+      if (v != 0.0) return true;
+    const std::string w = doc_word(d, layer, name);
+    return !w.empty() && std::atof(w.c_str()) != 0.0;
+  }
   const std::string w = doc_word(d, layer, name);
   double low = 0, high = 0;
   return !w.empty() &&

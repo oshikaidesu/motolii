@@ -24,11 +24,13 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
                float fine) {
   const float cx = 0.5f * (float)w, cy = 0.5f * (float)h, rx = cx - in,
               ry = cy - in;
-  // Line width of a wave or spiral: the stroke width, or a fraction of the
-  // height.
   const float thick = in > 0.f ? 2.f * in : 0.08f * (float)h;
-  // SVG path data given by the user. The coordinates are in units of the height
-  // from the center, y pointing down as in SVG. The path is parsed by Skia.
+  const auto add_poly = [&](const float (*pts)[2], int n) {
+    for (int k = 0; k < n; ++k)
+      k ? shape->lineTo(pts[k][0], pts[k][1])
+        : shape->moveTo(pts[k][0], pts[k][1]);
+    shape->close();
+  };
   if (form[0] == 'M' || form[0] == 'm') {
     std::vector<tvg::PathCommand> c;
     std::vector<tvg::Point> p;
@@ -40,8 +42,6 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
     }
   } else if (!strcmp(form, "circle"))
     shape->appendCircle(cx, cy, rx, ry);
-  // A line waving across the shape: `points` cycles along its width, with an
-  // amplitude of `inner` as a fraction of the half height.
   else if (!strcmp(form, "wave")) {
     const int cycles = std::clamp((int)std::lround(points), 1, 100),
               n = 48 * cycles;
@@ -52,10 +52,7 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
                       amp * std::sin(TAU * (float)cycles * (float)k / (float)n);
       k ? shape->lineTo(x, y) : shape->moveTo(x, y);
     }
-  }
-  // A line winding out from the center spiral: `points` turns,
-  // starting at `inner` of the way out.
-  else if (!strcmp(form, "spiral")) {
+  } else if (!strcmp(form, "spiral")) {
     const float turns = (float)std::clamp((int)std::lround(points), 1, 50),
                 from = std::clamp(inner, 0.f, 0.95f);
     const int n = (int)(96.f * turns);
@@ -66,10 +63,7 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
                   y = cy + (ry - thick) * r * std::sin(a);
       k ? shape->lineTo(x, y) : shape->moveTo(x, y);
     }
-  }
-  // Ring: the hole is `inner` of the way out. Arc: `points` degrees of it,
-  // `inner` thick, clockwise from straight up.
-  else if (!strcmp(form, "ring") || !strcmp(form, "arc")) {
+  } else if (!strcmp(form, "ring") || !strcmp(form, "arc")) {
     const bool arc = !strcmp(form, "arc");
     const float hole = arc ? 1.f - std::clamp(inner, 0.02f, 1.f)
                            : std::clamp(inner, 0.f, 0.98f),
@@ -77,8 +71,6 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
                     arc ? TAU * std::clamp((float)points, 1.f, 360.f) / 360.f
                         : TAU;
     const int n = std::max(8, (int)(96.f * sweep / TAU));
-    // Go around the outside, then back around the inside. The hole is a
-    // separate contour in the opposite direction.
     for (int k = 0; k <= n; ++k) {
       const float a = -0.25f * TAU + sweep * (float)k / (float)n;
       k ? shape->lineTo(cx + rx * std::cos(a), cy + ry * std::sin(a))
@@ -95,37 +87,22 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
       }
     }
     shape->close();
-  }
-  // Arrow pointing right: the shaft is `inner` of the height thick and the head
-  // is a third of the length.
-  else if (!strcmp(form, "arrow")) {
+  } else if (!strcmp(form, "arrow")) {
     const float shaft = 0.5f * ry * std::clamp(inner, 0.05f, 1.f),
                 head = (float)w - in - std::min(2.f * rx / 3.f, 1.2f * ry);
     const float pts[][2] = {
         {in, cy - shaft},    {head, cy - shaft},    {head, in},
         {(float)w - in, cy}, {head, (float)h - in}, {head, cy + shaft},
         {in, cy + shaft}};
-    for (int k = 0; k < 7; ++k)
-      k ? shape->lineTo(pts[k][0], pts[k][1])
-        : shape->moveTo(pts[k][0], pts[k][1]);
-    shape->close();
-  }
-  // A rect with its corners cut straight
-  // Each corner loses `inner` of the shorter half side.
-  else if (!strcmp(form, "chamfer")) {
+    add_poly(pts, 7);
+  } else if (!strcmp(form, "chamfer")) {
     const float c = std::clamp(inner, 0.f, 1.f) * std::min(rx, ry), x0 = in,
                 y0 = in, x1 = (float)w - in, y1 = (float)h - in;
     const float pts[][2] = {{x0 + c, y0}, {x1 - c, y0}, {x1, y0 + c},
                             {x1, y1 - c}, {x1 - c, y1}, {x0 + c, y1},
                             {x0, y1 - c}, {x0, y0 + c}};
-    for (int k = 0; k < 8; ++k)
-      k ? shape->lineTo(pts[k][0], pts[k][1])
-        : shape->moveTo(pts[k][0], pts[k][1]);
-    shape->close();
-  }
-  // A superellipse |x|^p + |y|^p = 1, where p is `points`. <2 gives astroid/star
-  // curves, 2 is an ellipse, and higher p is squarer.
-  else if (!strcmp(form, "squircle")) {
+    add_poly(pts, 8);
+  } else if (!strcmp(form, "squircle")) {
     const float p = std::clamp(points, 0.1f, 40.f);
     for (int k = 0; k < 128; ++k) {
       const float a = TAU * (float)k / 128.f, c = std::cos(a), sn = std::sin(a);
@@ -136,14 +113,10 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
       k ? shape->lineTo(x, y) : shape->moveTo(x, y);
     }
     shape->close();
-  }
-  // A cogwheel with `points` teeth, each `inner` of the radius deep and flat on
-  // top.
-  else if (!strcmp(form, "cog")) {
+  } else if (!strcmp(form, "cog")) {
     const int teeth = std::clamp((int)std::lround(points), 3, 100),
               n = 4 * teeth;
     const float deep = 1.f - std::clamp(inner, 0.02f, 0.9f);
-    // Each tooth has four corners: rising, top, falling, bottom.
     for (int k = 0; k < n; ++k) {
       const float a0 = -0.25f * TAU + TAU * (float)k / (float)n,
                   r = (k % 4 == 1 || k % 4 == 2) ? 1.f : deep;
@@ -154,20 +127,35 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
   } else if (!strcmp(form, "polygon") || !strcmp(form, "star") ||
              (!strcmp(form, "rect") &&
               ((int)std::lround(points) != 4 || inner > 0.f))) {
-    // rect with points != 4 is a polygon; with inner > 0 it is a star.
-    // Plain rect (points == 4, inner == 0) falls through to appendRect so it
-    // fills the full bounding box instead of the inscribed 1/sqrt(2) square.
-    const bool star =
-        !strcmp(form, "star") || (!strcmp(form, "rect") && inner > 0.f);
-    const int n = std::clamp((int)std::lround(points), 3, 100) * (star ? 2 : 1);
-    for (int k = 0; k < n; ++k) {
-      // The first point is straight up.
-      const float a = -0.5f * TAU / 2.f + TAU * (float)k / (float)n,
-                  r = star && (k & 1) ? std::clamp(inner, 0.01f, 1.f) : 1.f;
-      k ? shape->lineTo(cx + rx * r * std::cos(a), cy + ry * r * std::sin(a))
-        : shape->moveTo(cx + rx * r * std::cos(a), cy + ry * r * std::sin(a));
+    // Plain rect (points == 4, inner == 0) falls through to appendRect.
+    // On rect, inner pulls edge midpoints smoothly inward from 0 (flat edge)
+    // to 1 (center) so inner 0 -> eps is continuous.
+    const bool isRect = !strcmp(form, "rect");
+    const int sides = std::clamp((int)std::lround(points), 3, 100);
+    if (isRect && sides == 4 && inner > 0.f) {
+      const float pull = 1.f - std::clamp(inner, 0.f, 0.99f);
+      const float pts[8][2] = {
+          {cx - rx, cy - ry}, {cx, cy - ry * pull}, {cx + rx, cy - ry},
+          {cx + rx * pull, cy}, {cx + rx, cy + ry}, {cx, cy + ry * pull},
+          {cx - rx, cy + ry}, {cx - rx * pull, cy},
+      };
+      add_poly(pts, 8);
+    } else {
+      const bool star = !strcmp(form, "star") || (isRect && inner > 0.f);
+      const int n = sides * (star ? 2 : 1);
+      const float flatMid = std::cos(0.5f * TAU / (float)sides);
+      for (int k = 0; k < n; ++k) {
+        const float a = -0.5f * TAU / 2.f + TAU * (float)k / (float)n;
+        const float r =
+            (star && (k & 1))
+                ? (isRect ? flatMid * (1.f - std::clamp(inner, 0.f, 0.99f))
+                          : std::clamp(inner, 0.01f, 1.f))
+                : 1.f;
+        k ? shape->lineTo(cx + rx * r * std::cos(a), cy + ry * r * std::sin(a))
+          : shape->moveTo(cx + rx * r * std::cos(a), cy + ry * r * std::sin(a));
+      }
+      shape->close();
     }
-    shape->close();
   } else {
     // A line (its ends rounded to a stadium) or any unknown form is a rect.
     const float side = std::min((float)w, (float)h) - 2.f * in,

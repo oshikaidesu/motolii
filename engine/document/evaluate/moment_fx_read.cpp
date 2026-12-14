@@ -370,7 +370,8 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     place = doc_shown_at(d, layer, d.stage->now);
     doc_half(d, layer, &half);
-    const math::double3 right = normalize(d.camera.facing[0].xyz);
+    const math::double3 right =
+        normalize(stage_cam_model(d.stage->camera)[0].xyz);
     seen =
         length(doc_seen(d, place[3].xyz + right) - doc_seen(d, place[3].xyz));
     if (e.st.boundPadPx > 0.0) {

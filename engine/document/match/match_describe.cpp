@@ -1,8 +1,5 @@
 #include "document/match/match_describe.h"
 
-#include <sqlite3.h>
-
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -10,12 +7,10 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
-#include <set>
 #include <string>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "document/card_table.h"
@@ -26,10 +21,7 @@
 #include "document/evaluate/material.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
-#include "document/kinds.h"
 #include "document/match.h"
-#include "document/match/match_look.h"
-#include "document/match/match_shape.h"
 #include "document/match/match_video.h"
 #include "document/match/rebuild.h"
 #include "shelf/shelf_folders.h"
@@ -39,9 +31,7 @@ namespace motolii {
 
 namespace {
 
-// Returns true for metallic, roughness and reflectance on a layer that is not a
-// solid. A solid is rebuilt when these change. A flat layer (a sheet) has them
-// evaluated at each time (evaluate.h) and its image is left alone.
+// Flat layers evaluate metallic/roughness/reflectance live without rebuild.
 bool doc_sheet_told(Doc& d, int layer, const std::string& name) {
   return doc_among("metallic roughness reflectance", name.c_str()) &&
          doc_word(d, layer, "kind") != "solid";
@@ -102,8 +92,6 @@ long long cached_glb_mtime(const std::string& file) {
   return stamp;
 }
 
-// Reads from CoreDocument, for each layer, the text of every property its
-// construction depends on (matches the legacy SQLite group_concat query).
 void told_properties(Rebuild& rebuild) {
   Doc& d = rebuild.d;
   std::map<int, std::string>& told = rebuild.told;
@@ -119,22 +107,18 @@ void told_properties(Rebuild& rebuild) {
       nonSolidKind = true;
     std::string out;
     for (const auto& [name, prop] : l->properties) {
-      if (!prop.hasWord && !prop.hasNumeric) continue;
-      if (!is_told_property(name, nonSolidKind)) continue;
+      if ((!prop.hasWord && !prop.hasNumeric) ||
+          !is_told_property(name, nonSolidKind))
+        continue;
       if (prop.hasWord) {
         if (!out.empty()) out.push_back(' ');
-        out += name;
-        out.push_back('=');
-        out += prop.word;
-      } else if (prop.hasNumeric) {
-        const size_t n = prop.key_count();
-        for (size_t i = 0; i < n; ++i) {
+        out += name + "=" + prop.word;
+      } else {
+        for (size_t i = 0; i < prop.key_count(); ++i) {
           if (!out.empty()) out.push_back(' ');
           char buf[64];
           std::snprintf(buf, sizeof(buf), "%.17g", prop.key_value(i));
-          out += name;
-          out.push_back('=');
-          out += buf;
+          out += name + "=" + buf;
         }
       }
     }
@@ -142,86 +126,55 @@ void told_properties(Rebuild& rebuild) {
   }
 }
 
-// Makes the blend modes that are drawn the same way compare equal.
 void told_blend_modes_alike(Rebuild& rebuild) {
-  std::map<int, std::string>& told = rebuild.told;
-  // Every blend mode that reads the pixels underneath is drawn the same way, as
-  // normal, and flat.mat mixes it. Switching between them changes only the look
-  // and needs no rebuild, so replace the mode with * to make them compare
-  // equal.
-  for (auto& [layer, of] : told)
+  // Blending modes handled in flat.mat need no rebuild when switched.
+  for (auto& [layer, of] : rebuild.told)
     if (const size_t at = of.find("blend="); at != std::string::npos) {
       const size_t end = of.find(' ', at);
-      if (doc_blend_way(of.substr(at + 6, end == std::string::npos
-                                              ? std::string::npos
-                                              : end - at - 6)))
-        of.replace(at + 6,
-                   (end == std::string::npos ? of.size() : end) - at - 6, "*");
+      const size_t len = (end == std::string::npos ? of.size() : end) - at - 6;
+      if (doc_blend_way(of.substr(at + 6, len))) of.replace(at + 6, len, "*");
     }
 }
 
-// Adds when the file of a p5.js sketch or of a three.js part was last written,
-// so the layer is rebuilt when its code changes.
 void told_files_written(Rebuild& rebuild) {
   Doc& d = rebuild.d;
-  std::map<int, std::string>& told = rebuild.told;
-  for (auto& [layer, of] : told) {
+  for (auto& [layer, of] : rebuild.told) {
     if (of.find("kind=image") != std::string::npos)
       if (const std::string file = doc_word(d, layer, "file");
           std::filesystem::path(file).extension() == ".js")
         of += " written=" + std::to_string(doc_sketch_written(d, file));
-    // A three.js part is rebuilt from its code when the file changes; see
-    // doc_three_saved.
     if (of.find("kind=solid") != std::string::npos)
       if (const std::string file = doc_word(d, layer, "file");
-          std::filesystem::path(file).extension() == ".glb") {
+          std::filesystem::path(file).extension() == ".glb")
         of += " written=" + std::to_string(cached_glb_mtime(file));
-      }
   }
 }
 
-// Adds what the layer's effects and its depth, light, words and drawing need
-// of its construction.
 void told_effects(Rebuild& rebuild) {
   Doc& d = rebuild.d;
   Stage& s = rebuild.s;
-  std::map<int, std::string>& told = rebuild.told;
-  // Compute scene-wide light presence once so per-layer lit checks stay O(N).
   bool hasLight = false;
   for (const int t : doc_laid(d))
     if (doc_word_ref(d, t, "kind") == "light") {
       hasLight = true;
       break;
     }
-  const auto isLit = [&](int lid) {
-    const std::string& kind = doc_word_ref(d, lid, "kind");
-    if (!doc_among("video text image shape", kind.c_str())) return false;
-    const std::string& space = doc_word_ref(d, lid, "space");
-    if (space != "3d" && space != "2.5d" && !doc_on(d, lid, "scale_z"))
-      return false;
-    return hasLight || doc_on(d, lid, "metallic");
-  };
-  // Effects: record which are on and how much room they need, but not their
-  // parameter values.
-  for (auto& [layer, of] : told) {
-    // Rebuilt once its datamosh has been rendered.
+  for (auto& [layer, of] : rebuild.told) {
     if (doc_on(d, layer, "mosh")) of += " moshed=" + doc_mosh(d, layer);
-    // Rebuilt when it is given depth, because its sheet then becomes a box.
     if (doc_on(d, layer, "scale_z")) of += " deep";
     if (doc_bevel(d, layer)) of += " bevel";
-    // Rebuilt when a light is added or removed.
-    if (isLit(layer)) of += " lit";
-    // The text as the text effects show it now. Rebuilt when it changes.
+    const std::string& kind = doc_word_ref(d, layer, "kind");
+    const std::string& space = doc_word_ref(d, layer, "space");
+    if (hasLight && doc_among("video text image shape", kind.c_str()) &&
+        (space == "3d" || space == "2.5d"))
+      of += " lit";
     if (of.find("kind=text") != std::string::npos) {
       of += " shown=" + doc_text_shown(d, layer, s.now);
       of += " styles=" + doc_text_styles_shown(d, layer, s.now);
     }
-    // The drawing of a level shown now. Rebuilt when its keyframes change it.
     if (of.find("kind=image") != std::string::npos &&
         !doc_keys_of(d, layer, "cel").at.empty())
       of += " cel=" + std::to_string(std::llround(doc_cel(d, layer, s.now)));
-    // Plain cut meshes (shapes and text) allocate their edge material only
-    // when stroke_width > 0.
     if ((of.find("kind=shape") != std::string::npos ||
          of.find("kind=text") != std::string::npos) &&
         doc_number(d, layer, "stroke_width", s.now, 0) > 0.0)
@@ -230,33 +183,21 @@ void told_effects(Rebuild& rebuild) {
   }
 }
 
-// Adds the values held by a drag in progress.
 void told_held_values(Rebuild& rebuild) {
   Doc& d = rebuild.d;
   std::map<int, std::string>& told = rebuild.told;
-  // Values held by a drag in progress also count, so the layer is rebuilt as it
-  // will be after the drag.
-  const auto applyHeld = [&](int lid, const std::map<std::string, double>& from,
-                             const std::map<std::string, double>& tried,
+  const auto applyHeld = [&](int lid, const std::map<std::string, double>& tried,
                              const std::map<std::string, std::string>& said) {
     const auto held = told.find(lid);
     if (held == told.end()) return;
     for (const auto& [name, is] : said)
       if (name[0] != ' ') held->second += " " + name + "~" + is;
-    for (const auto& [name, is] : tried) {
-      const std::string base = doc_prop_base(name);
-      // A property that moves is redrawn at every time by doc_evaluate anyway.
-      // It triggers a rebuild only when it switches on or off.
-      if (doc_is_making(name) && !doc_sheet_told(d, lid, base)) {
-        // Reflect dragged numeric changes in `of` so match_tear_down_changed rebuilds the layer.
+    for (const auto& [name, is] : tried)
+      if (doc_is_making(name) && !doc_sheet_told(d, lid, doc_prop_base(name)))
         held->second += " " + name + "~" + std::to_string(is);
-      }
-    }
   };
-  if (d.held.layer >= 0)
-    applyHeld(d.held.layer, d.held.from, d.held.tried, d.held.said);
-  for (const auto& p : d.held.peers)
-    applyHeld(p.layer, p.from, p.tried, p.said);
+  if (d.held.layer >= 0) applyHeld(d.held.layer, d.held.tried, d.held.said);
+  for (const auto& p : d.held.peers) applyHeld(p.layer, p.tried, p.said);
 }
 
 }  // namespace

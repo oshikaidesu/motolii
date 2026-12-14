@@ -56,8 +56,7 @@ mat4f vec_to_model_matrix(const VectorScene& v) {
 }
 
 bool can_expand_sheet(const Canvas2D* d, const VectorScene& v) {
-  return v.screenSpace ||
-         (!v.fx.thick && !v.fx.bevel && !v.fx.split && d->letters.empty());
+  return v.screenSpace || (!v.fx.split && d->letters.empty());
 }
 
 void mark_dirty(Canvas2D* d, bool markEdge) {
@@ -65,6 +64,10 @@ void mark_dirty(Canvas2D* d, bool markEdge) {
   d->vector->lastRenderHash = 0;
   if (markEdge && d->edge[2]) d->stale.store(true, std::memory_order_release);
 }
+
+void for_each_sheet_material(
+    Stage& s, Canvas2D* d,
+    const std::function<void(filament::MaterialInstance*)>& fn);
 
 void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
   if (!d || !d->sheet || d->sheet->pos.size() < 4 || !can_expand_sheet(d, v))
@@ -126,14 +129,39 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
     v.quadMinY = minY < 0.f ? minY - padY : minY;
     v.quadMaxX = maxX > v.logicalW ? maxX + padX : maxX;
     v.quadMaxY = maxY > v.logicalH ? maxY + padY : maxY;
+    if (v.fx.thick || v.fx.bevel) {
+      // deep.glsl raymarches a centered symmetric box [-h.xy, +h.xy].
+      const float cx = 0.5f * v.logicalW, cy = 0.5f * v.logicalH;
+      const float hx =
+          std::max({std::fabs(v.quadMinX - cx), std::fabs(v.quadMaxX - cx),
+                    0.5f * v.logicalW});
+      const float hy =
+          std::max({std::fabs(v.quadMinY - cy), std::fabs(v.quadMaxY - cy),
+                    0.5f * v.logicalH});
+      v.quadMinX = cx - hx, v.quadMaxX = cx + hx;
+      v.quadMinY = cy - hy, v.quadMaxY = cy + hy;
+    }
     const mat4f m = vec_to_model_matrix(v);
     const float2 corners[4] = {{v.quadMinX, v.quadMaxY},
                                {v.quadMaxX, v.quadMaxY},
                                {v.quadMaxX, v.quadMinY},
                                {v.quadMinX, v.quadMinY}};
-    for (int i = 0; i < 4; ++i)
-      d->sheet->pos[(size_t)i] =
-          (m * float4{corners[i].x, corners[i].y, 0.f, 1.f}).xyz;
+    const bool hasBox = d->sheet->pos.size() >= 8 && d->boxed.z > 0.f;
+    const float zFront = hasBox ? d->boxed.z : 0.f;
+    for (int i = 0; i < 4; ++i) {
+      const float3 p = (m * float4{corners[i].x, corners[i].y, 0.f, 1.f}).xyz;
+      d->sheet->pos[(size_t)i] = float3{p.x, p.y, zFront};
+      if (hasBox) d->sheet->pos[(size_t)i + 4] = float3{p.x, p.y, -zFront};
+    }
+    if (hasBox) {
+      d->boxed.x = std::fabs(d->sheet->pos[1].x);
+      d->boxed.y = std::fabs(d->sheet->pos[2].y);
+      const float4 box{d->boxed, d->open ? 1.f : 0.f};
+      for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
+        if (stage_mi_has_param(mi, "deep")) stage_param_float4(mi, "deep", box);
+      });
+      if (d->edge[2]) d->stale.store(true, std::memory_order_release);
+    }
     if (d->sheet->vb)
       reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
   }
@@ -354,24 +382,28 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
   d->canvasWide = v->logicalW, d->canvasHigh = v->logicalH;
   d->ownHalf = {0.5f * high * (v->logicalW / std::max(v->logicalH, 1e-6f)),
                 0.5f * high};
+  d->sheet = canvas_make_quad(high, v->logicalW / std::max(v->logicalH, 1e-6f));
+  if (can_expand_sheet(d, *v)) update_sheet_bounds(s, d, *v);
   // Placeholder 64x64 until first pre-pass; only unshown/bevelled layers bake eagerly.
   const bool needEagerDraw = !shown || fx.bevel;
   uint32_t initW = 64u, initH = 64u;
   if (!v->screenSpace && needEagerDraw) {
+    const float qW = std::max(v->quadMaxX - v->quadMinX, 1.f);
+    const float qH = std::max(v->quadMaxY - v->quadMinY, 1.f);
     const float fit = std::min((float)std::max(s.w, s.h), 2048.f) /
-                      std::max({v->logicalW, v->logicalH, 1.f});
-    initW = std::clamp((uint32_t)std::ceil(v->logicalW * fit), 16u, kMaxLocalDim);
-    initH = std::clamp((uint32_t)std::ceil(v->logicalH * fit), 16u, kMaxLocalDim);
+                      std::max({qW, qH, 1.f});
+    initW = std::clamp((uint32_t)std::ceil(qW * fit), 16u, kMaxLocalDim);
+    initH = std::clamp((uint32_t)std::ceil(qH * fit), 16u, kMaxLocalDim);
   }
   if (!ensure_backing_texture(s, d, *v, initW, initH, !v->screenSpace)) {
+    delete d->sheet;
     delete d;
     return nullptr;
   }
-  d->sheet = canvas_make_quad(high, v->logicalW / std::max(v->logicalH, 1e-6f));
-  if (can_expand_sheet(d, *v)) update_sheet_bounds(s, d, *v);
   if (fx.thick) {
     sheet_deep(d->sheet, 0.1f * high);
-    d->boxed = float3{d->sheet->pos[1].x, d->sheet->pos[2].y, 0.1f * high};
+    d->boxed = float3{std::fabs(d->sheet->pos[1].x),
+                      std::fabs(d->sheet->pos[2].y), 0.1f * high};
   }
   if (needEagerDraw) {
     draw_local_skia(*s.ensure_skia(), d->target, *v, v->allocW, v->allocH);

@@ -293,9 +293,8 @@ bool doc_lit(Doc& d, int layer) {
   const std::string space = doc_word(d, layer, "space");
   if (!doc_among("video text image shape",
                  doc_word(d, layer, "kind").c_str()) ||
-      (space != "3d" && space != "2.5d" && !doc_on(d, layer, "scale_z")))
+      (space != "3d" && space != "2.5d"))
     return false;
-  if (doc_on(d, layer, "metallic")) return true;
   for (const int t : doc_layers(d))
     if (doc_word(d, t, "kind") == "light") return true;
   return false;
