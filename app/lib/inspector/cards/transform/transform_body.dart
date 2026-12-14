@@ -154,11 +154,16 @@ class TransformBody extends StatelessWidget {
                     ),
                 ],
               ),
-            // The preview box drives move, scale, rotate and anchor, so it is
-            // shown only for a layer that can scale.  A camera or light keeps
-            // just its position and rotation rows below.
-            if (scale.isNotEmpty) ...[
-              TransformCanvas(params: params, linked: linked),
+            // Show the interactive preview for any layer with scale or rotation:
+            // scalable layers toggle between Move/Scale and 3D Rotation; cameras
+            // and lights without scale open directly on the 3D Rotation dial.
+            if (scale.isNotEmpty || rotate.isNotEmpty) ...[
+              TransformCanvas(
+                params: params,
+                linked: linked,
+                canMove: scale.isNotEmpty,
+                canRotate: rotate.isNotEmpty,
+              ),
               SizedBox(height: InspectorSkin.titleGap),
             ],
             if (pos.isNotEmpty || scale.isNotEmpty || rotate.isNotEmpty)

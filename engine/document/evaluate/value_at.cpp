@@ -2131,19 +2131,19 @@ const std::string& doc_word_ref(Doc& d, int layer, const char* name) {
     if (exposed) return record(*exposed);
   }
   if (const std::string* said = held_said(d, layer, name)) return record(*said);
+  const auto num_word = [&](double v) -> const std::string& {
+    static thread_local std::string numText;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.17g", v);
+    return record(numText = buf);
+  };
+  if (const double* tried = held_tried(d, layer, name)) return num_word(*tried);
   if (const core::Property* p =
           doc_core_prop(d, layer, std::string_view(name))) {
     if (p->hasWord) return record(p->word);
-    // Matches sqlite3_column_text() fallback when a numeric property is queried via doc_word.
-    if (p->hasNumeric) {
-      static thread_local std::string numText;
-      const double lastVal =
-          p->keyframes.empty() ? p->number : p->keyframes.back().value;
-      char buf[64];
-      std::snprintf(buf, sizeof(buf), "%.17g", lastVal);
-      numText = buf;
-      return record(numText);
-    }
+    if (p->hasNumeric)
+      return num_word(p->keyframes.empty() ? p->number
+                                           : p->keyframes.back().value);
   }
   return record(kEmpty);
 }

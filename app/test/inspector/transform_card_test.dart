@@ -18,6 +18,8 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/cards/transform/anchor_box.dart'
     show AnchorView;
+import 'package:motolii/workspace/inspector_feed/values.dart' show writeFlags;
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 import 'wgsl_card_fixture.dart' show wgslCard;
 
@@ -39,6 +41,12 @@ struct Params {
   scale_x: f32,
   /// @label(Scale Y) @ui(bar) @range(0, 400) @unit(%) @default(100)
   scale_y: f32,
+  /// @label(Scale Z) @ui(bar) @range(0, 400) @unit(%) @default(0)
+  scale_z: f32,
+  /// @label(Rotation X) @ui(angle) @range(-360, 360) @unit(°) @default(0)
+  rotate_x: f32,
+  /// @label(Rotation Y) @ui(angle) @range(-360, 360) @unit(°) @default(0)
+  rotate_y: f32,
   /// @label(Rotation) @ui(angle) @range(-360, 360) @unit(°) @default(0)
   rotate: f32,
   /// @label(Opacity) @ui(percent) @range(0, 100) @unit(%) @default(100)
@@ -57,9 +65,12 @@ struct Params {
 
 void main() {
   late List<Map<String, double>> told;
+  late WorkspaceController ws;
 
   Future<void> mount(WidgetTester tester) async {
     told = [];
+    ws = WorkspaceController();
+    addTearDown(ws.dispose);
     tester.view.physicalSize = const Size(372, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -90,6 +101,7 @@ void main() {
             actions: const CardActions(),
             edits: InspectorEdits(
               onValues: (changed, {required live}) => told.add(Map.of(changed)),
+              onFlags: (changed) => writeFlags(ws, changed),
               onDrop: () {},
               onKey: (_, _) {},
               onWords: (_, {required live}) => true,
@@ -147,6 +159,7 @@ void main() {
         'v_z',
         'v_scale_x',
         'v_scale_y',
+        'v_scale_z',
         'v_rotate',
       ]) {
         expect(
@@ -217,4 +230,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(told.last['v_space'], 0.0);
   });
+
+  testWidgets(
+    'toggling to 3D rotation mode drags X/Y on the inner sphere, Z on the outer ring, and resets on double-click',
+    (tester) async {
+      await mount(tester);
+      final moveBtn = find.byKey(const ValueKey('transform-mode:move'));
+      final rotBtn = find.byKey(const ValueKey('transform-mode:rotate'));
+      expect(moveBtn, findsOneWidget);
+      expect(rotBtn, findsOneWidget);
+
+      await tester.tap(rotBtn);
+      await tester.pumpAndSettle();
+      expect(ws.notice, isNull);
+      expect(ws.view['inspector.transform.preview_rotate'], isTrue);
+
+      final preview = find.byKey(const ValueKey('transform-preview'));
+      final center = tester.getCenter(preview);
+
+      // Inner sphere drag: right (+X) turns Y+, down (+Y) turns X+.
+      await tester.dragFrom(center, const Offset(16, 12));
+      await tester.pump();
+      final tilt = told.lastWhere((t) => t.containsKey('v_rotate_x'));
+      expect(tilt['v_rotate_x']!, greaterThan(0));
+      expect(tilt['v_rotate_y']!, greaterThan(0));
+
+      // Outer ring drag from 12 o'clock clockwise turns Z+.
+      final size = tester.getSize(preview);
+      final outerR = size.height * 0.45 < 48.0 ? size.height * 0.45 : 48.0;
+      final ringR = (outerR + outerR * 0.67) * 0.5;
+      final topKnob = center + Offset(0, -ringR);
+      await tester.dragFrom(topKnob, const Offset(20, 4));
+      await tester.pump();
+      final roll = told.lastWhere((t) => t.containsKey('v_rotate'));
+      expect(roll['v_rotate']!, greaterThan(0));
+
+      // Double-click inner sphere resets X and Y to 0°.
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(center);
+      await tester.pump();
+      final resetXY = told.lastWhere((t) => t.containsKey('v_rotate_x'));
+      expect(resetXY['v_rotate_x'], 0);
+      expect(resetXY['v_rotate_y'], 0);
+
+      // Double-click outer ring resets Z to 0°.
+      await tester.tapAt(center + Offset(0, ringR));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(center + Offset(0, ringR));
+      await tester.pump();
+      final resetZ = told.lastWhere((t) => t.containsKey('v_rotate'));
+      expect(resetZ['v_rotate'], 0);
+
+      // Switching back to move mode keeps the Z knob and box dragging active.
+      await tester.tap(moveBtn);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(
+        center + const Offset(-18, 10),
+        const Offset(24, 0),
+      );
+      await tester.pump();
+      final moved = told.lastWhere((t) => t.containsKey('v_x'));
+      expect(moved['v_x']!, greaterThan(960));
+    },
+  );
 }

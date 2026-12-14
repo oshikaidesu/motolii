@@ -46,7 +46,7 @@ Color get axisZ => ColorTheme.of('AxisZ', InspectorSkin.transformAxisZ);
 abstract final class PreviewSize {
   static const height = 108.0, objectWidth = 64.0, objectHeight = 40.0;
   static const handle = 7.0, stem = 20.0, knob = 6.0, turnArc = 11.0;
-  static const tiltStem = 16.0, rail = 12.0, zReach = 1000.0;
+  static const rail = 12.0, zReach = 1000.0;
 }
 
 Offset turned(Offset p, double angle) => Offset(
@@ -158,14 +158,6 @@ class TransformLayout {
   Offset get stemBase => world(Offset(0, -half.dy.abs()));
   Offset get knob => world(Offset(0, -half.dy.abs() - PreviewSize.stem));
 
-  /// The tilt knobs: below the layer tilts it about X, left of it about Y.
-  Offset tiltBase(int axis) => axis == 1
-      ? world(Offset(0, half.dy.abs()))
-      : world(Offset(-half.dx.abs(), 0));
-  Offset tiltKnob(int axis) => axis == 1
-      ? world(Offset(0, half.dy.abs() + PreviewSize.tiltStem))
-      : world(Offset(-half.dx.abs() - PreviewSize.tiltStem, 0));
-
   /// The Z rail on the right: near (negative Z) at the top, far at the bottom.
   double get railX => size.width - PreviewSize.rail;
   double get railHalf => size.height / 2 - 16;
@@ -180,11 +172,6 @@ class TransformLayout {
   (TransformZone, int)? pick(Offset p) {
     if ((p - knob).distance <= 8) return (TransformZone.rotate, 0);
     if ((p - liftKnob).distance <= 8) return (TransformZone.lift, 0);
-    for (final axis in const [1, 2]) {
-      if ((p - tiltKnob(axis)).distance <= 7) {
-        return (TransformZone.rotate, axis);
-      }
-    }
     if ((p - pivot).distance <= 7) return (TransformZone.pivot, 0);
     for (final (i, h) in handles.indexed) {
       if ((p - h).distance <= 7) return (TransformZone.scale, i);
@@ -215,10 +202,6 @@ class TransformLayout {
         return {
           _zId: cur(_zId) + step.dy / railHalf * PreviewSize.zReach * rate,
         };
-      case TransformZone.rotate when index == 1:
-        return {_rotateXId: cur(_rotateXId) - step.dy * .8 * rate};
-      case TransformZone.rotate when index == 2:
-        return {_rotateYId: cur(_rotateYId) + step.dx * .8 * rate};
       case TransformZone.rotate:
         final a = (now - pivot).direction - (last - pivot).direction;
         return {

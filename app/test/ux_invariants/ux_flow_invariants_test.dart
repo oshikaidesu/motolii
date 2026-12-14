@@ -44,13 +44,19 @@ void main() {
     });
 
     test(
-      'writeFlags accepts secondary card fold keys (v.<Card>.fold.<Label>)',
+      'writeFlags accepts arbitrary inspector view flags without refusing',
       () {
         final ws = WorkspaceController();
         addTearDown(ws.dispose);
-        final ok = writeFlags(ws, const {'v.Blur.fold.Composite': true});
+        final ok = writeFlags(ws, const {
+          'v.Blur.fold.Composite': true,
+          'transform.preview_rotate': true,
+          'text.smart': true,
+        });
         expect(ok, isTrue);
         expect(ws.view['inspector.v.Blur.fold.Composite'], isTrue);
+        expect(ws.view['inspector.transform.preview_rotate'], isTrue);
+        expect(ws.view['inspector.text.smart'], isTrue);
         expect(ws.notice, isNull);
       },
     );
