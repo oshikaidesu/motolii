@@ -19,16 +19,17 @@ struct DeskBox {
 };
 
 struct DeskCamera {
-  float frame[8] = {};        // 4 corners (x,y) in composition px
+  float frame[8] = {};  // 4 corners (x,y) in composition px
   bool hasFrame = false;
   float look[2] = {};
   bool hasLook = false;
   float eye[2] = {};          // perspective lens eye in composition px
   float frustumBack[8] = {};  // orthographic back-plane corners
-  bool hasEye = false, ortho = false, picked = false, handles = true, blended = false;
-  bool isOutput = false;      // active output Boxcam framed by the rangefinder veil
-  bool ghost = false;         // passive reference outline only (non-camera mode)
-  float tether[4] = {};       // [anchorX, anchorY, centerX, centerY]
+  bool hasEye = false, ortho = false, picked = false, handles = true,
+       blended = false;
+  bool isOutput = false;  // active output Boxcam framed by the rangefinder veil
+  bool ghost = false;     // passive reference outline only (non-camera mode)
+  float tether[4] = {};   // [anchorX, anchorY, centerX, centerY]
   bool hasTether = false;
 };
 

@@ -236,12 +236,13 @@ void evaluate_effects_released(const Evaluation& evaluation) {
   }
 }
 
-void evaluate_layers_read(const Evaluation& evaluation) {
+void evaluate_layers_read(const Evaluation& evaluation,
+                          bool includeBlendReads) {
   std::vector<std::pair<int, DocShownLayer*>> laid;
   for (size_t i = 0; i < evaluation.lies.size(); ++i)
     if (evaluation.runOf[i] >= 0)
       laid.emplace_back(evaluation.lies[i].layer, evaluation.lies[i].shown);
-  doc_layers_read(evaluation.d, laid);
+  doc_layers_read(evaluation.d, laid, includeBlendReads);
 }
 
 }  // namespace motolii

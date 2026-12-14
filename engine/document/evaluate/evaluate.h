@@ -3,6 +3,7 @@
 
 // Document evaluation entry point, per-layer stage state, and rebuild dependency tracking.
 
+#include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
 #include <utils/Entity.h>
@@ -22,8 +23,10 @@
 #include "stage/render/render_stage.h"
 
 namespace filament {
+class Camera;
 class MaterialInstance;
 class Scene;
+class View;
 }  // namespace filament
 
 namespace motolii {
@@ -176,6 +179,11 @@ struct DocCopyMaterials {
 
 void doc_evaluate(Doc& d, double now);
 void doc_register_eval_host();
+bool doc_dawn_draw_single_layer(Stage& s, Canvas2D* drawn, Video* video,
+                                const filament::math::mat4f& world,
+                                const filament::Camera* cam,
+                                filament::View* view, WGPUTexture target,
+                                uint32_t w, uint32_t h);
 
 // SQL IN-list of rebuild-triggering properties.
 inline const char* const doc_making =

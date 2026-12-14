@@ -773,18 +773,9 @@ bool doc_to_path(Doc& d, int layer) {
     if (path.empty())
       return d.error = "it has no outline to make a path of", false;
 
-    // Plain cut text/paths both scale live stroke by plainHigh; non-cut vector
-    // text uses strokeScale = tall and scales by tall / boxH.
-    const auto shownIt = d.on_stage.shown.find(layer);
-    const bool isCutMesh =
-        shownIt != d.on_stage.shown.end()
-            ? (shownIt->second.drawn && shownIt->second.drawn->cut)
-            : (doc_word(d, layer, "stroke_align").empty() ||
-               doc_word(d, layer, "stroke_align") == "center");
+    // Vector text uses strokeScale = tall, so scale stroke by tall / boxH.
     const double strokeRatio =
-        (!isCutMesh && lay.outline > 0.f && lay.boxH > 0.f)
-            ? (double)lay.tall / boxH
-            : 1.0;
+        (lay.outline > 0.f && lay.boxH > 0.f) ? (double)lay.tall / boxH : 1.0;
 
     // Keep `size` (and its keys) untouched; scaling `scale_x/y` by `tallBy`
     // preserves exact world size and anchor.

@@ -69,9 +69,11 @@ struct Mesh {
 
 void sheet_deep(Mesh* m, float deep);
 Mesh* sketch_mesh();
-void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends, uint32_t flags = kMeshAll);
+void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends,
+             uint32_t flags = kMeshAll);
 void destroy_mesh_gpu(Stage& s, Mesh* m);
-std::pair<filament::math::float3, filament::math::float3> pos_bounds(const std::vector<filament::math::float3>& pos);
+std::pair<filament::math::float3, filament::math::float3> pos_bounds(
+    const std::vector<filament::math::float3>& pos);
 
 }  // namespace motolii
 

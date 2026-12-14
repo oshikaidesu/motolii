@@ -115,6 +115,39 @@ for rel, prev_n, cur_n in oversized:
     print(f"  [FAIL] {msg}")
     errors.append(msg)
 
+# Anti-line-packing guard: reject newly added/modified non-string code lines > 120 chars
+# or > 95 chars packing multiple statements (excluding shims, tests, and generated bindings).
+packed_lines = []
+def check_packed(rel, line_text):
+    s = line_text.rstrip("\r\n")
+    st = s.strip()
+    if not st or st.startswith(("//", "/*", "*", "#include", "#pragma", "extern ")):
+        return
+    if '"' in st or "'" in st:
+        return
+    if len(s) > 120:
+        packed_lines.append((rel, len(s), st[:90]))
+    elif len(s) > 95 and "; " in st and not st.startswith("for (") and not st.startswith("for("):
+        packed_lines.append((rel, len(s), st[:90]))
+
+diff_txt = subprocess.check_output(["git", "diff", "HEAD", "-U0", "--"], text=True, errors="ignore")
+cur_rel = ""
+for dline in diff_txt.splitlines():
+    if dline.startswith("+++ b/"):
+        cur_rel = dline[6:]
+    elif dline.startswith("+") and not dline.startswith("+++"):
+        p = Path(cur_rel)
+        if (p.suffix.lower() in {".cpp", ".cc", ".c", ".h", ".hpp", ".mm", ".dart", ".rs"}
+                and not p.name.endswith(("_test.cpp", "_test.cc", "_test.dart"))
+                and p.name not in {"motolii_bindings.dart", "render_module_shim.cpp"}
+                and not any(sk in skip for sk in p.parts)):
+            check_packed(cur_rel, dline[1:])
+
+for rel, ln, snippet in packed_lines[:10]:
+    msg = f"Line packing ({ln} chars): {rel}: {snippet}"
+    print(f"  [FAIL] {msg}")
+    errors.append(msg)
+
 if errors:
     print("RATCHET FAILED:", "; ".join(errors), file=sys.stderr)
     sys.exit(1)

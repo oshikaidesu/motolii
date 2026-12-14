@@ -293,8 +293,9 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
       !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
                     st.shotSlot->w == w && st.shotSlot->h == h);
   const bool outOk =
-      !needOut || (st.between[0] && st.outSlot && st.outSlot->hdr == wantHdr &&
-                   st.outSlot->w == w && st.outSlot->h == h);
+      !needOut || (st.outSlot && st.outSlot->hdr == wantHdr &&
+                   st.outSlot->w == w && st.outSlot->h == h &&
+                   (!needShot || st.between[0]));
   if (shotOk && outOk) return;
   if (!shotOk) {
     release_bound_slot(s, st.shotSlot, st.shot, st.target);
@@ -302,9 +303,11 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
       st.shot = st.shotSlot->tex, st.target = st.shotSlot->depthTarget;
   }
   if (!outOk) {
-    st.seen = nullptr;
+    st.seen = nullptr, st.seenWgpu = nullptr;
     release_bound_slot(s, st.outSlot, st.between[0], st.betweenTarget[0]);
-    if (needOut && (st.outSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr)))
+    if (needOut &&
+        (st.outSlot = needShot ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
+                               : screen_pool_acquire_wgpu_slot(s, w, h, wantHdr)))
       st.between[0] = st.outSlot->tex, st.betweenTarget[0] = st.outSlot->colorTarget;
   }
 }
@@ -314,8 +317,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                         const ScreenTextures& textures, ThingFx* owner) {
   if (owner && owner->culled) return;
   screen_frame_begin(s);
-  const bool useFlat =
-      owner && owner->flatBypass && owner->flatWgpu && !st.rack.empty();
+  const bool hasFlatDraw =
+      owner && owner->flatBypass && (bool)owner->flatDawnDraw && !st.rack.empty();
+  const bool useFlatTex =
+      owner && owner->flatBypass && owner->flatWgpu && !hasFlatDraw && !st.rack.empty();
+  bool useFlat = hasFlatDraw || useFlatTex;
   thing_fx_textures(s, st, v, !useFlat);
   const StageViewport vp = stage_view_viewport(v);
   const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
@@ -332,7 +338,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   };
   if (st.rack.empty()) {
     renderLayer(st.target);
-    st.seen = st.shot;
+    st.seen = st.shot, st.seenWgpu = st.shotSlot ? st.shotSlot->wgpu() : nullptr;
     if (owner) owner->cacheValid = false;
     return;
   }
@@ -360,10 +366,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     return !(comp ? comp->active(autoSelf) : autoSelf);
   }();
   uint64_t fullKey = 0;
+  WGPUTexture outWgpu = st.outSlot ? st.outSlot->wgpu() : nullptr;
   const bool canCache =
       owner && owner->cacheEligible && st.allExternalCacheable() &&
       (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
-      st.between[0] && st.outSlot && st.outSlot->w == w && st.outSlot->h == h;
+      outWgpu && st.outSlot->w == w && st.outSlot->h == h;
   const auto storeCache = [&]() {
     if (!canCache) return;
     owner->cacheValid = true, owner->cacheLastKey = fullKey;
@@ -402,7 +409,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     for (float sw : st.stepWeights) mix_vals(fullKey, sw);
     for (const StepComposite& c : st.stepComposites)
       mix_step_composite(fullKey, c);
-    if (owner->cacheValid && st.seen == st.between[0] && owner->cacheW == w &&
+    if (owner->cacheValid && st.seenWgpu == outWgpu && owner->cacheW == w &&
         owner->cacheH == h && owner->cacheLastKey == fullKey)
       return;
   } else if (owner) {
@@ -468,11 +475,29 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     if (lastFb >= 0 && lastFb + 1 < (int)active.size())
       active.resize((size_t)lastFb + 1);
   }
+  const bool wantHdr = !st.hasExternalSteps();
+  const bool skipFlatSource =
+      !doDual && !active.empty() && !active[0].compActive &&
+      active[0].plugin->caps().opaqueGenerator;
+  PooledLayerSlot* flatShotSlot = nullptr;
+  if (hasFlatDraw && !skipFlatSource) {
+    flatShotSlot = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
+    if (flatShotSlot && owner->flatDawnDraw(flatShotSlot->wgpu(), w, h)) {
+      mark_top_left(flatShotSlot->shared.get());
+    } else {
+      if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot), flatShotSlot = nullptr;
+      thing_fx_textures(s, st, v, true);
+      outWgpu = st.outSlot ? st.outSlot->wgpu() : nullptr;
+      useFlat = false;
+    }
+  }
   const FxSurface chainFinal =
       st.outSlot ? surface_of(st.outSlot)
                  : surface_of(s, st.between[0], st.betweenTarget[0]);
   const auto blitPassthrough = [&](bool sourceReady, WGPUTexture dstW) {
-    if (useFlat) {
+    if (flatShotSlot) {
+      screen_tone_wgpu(s, flatShotSlot->wgpu(), dstW, false);
+    } else if (useFlatTex) {
       screen_blit_flat_wgpu(s, owner->flatWgpu, dstW,
                             owner->flatRect, owner->flatWash, true);
     } else {
@@ -484,7 +509,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   };
   if (active.empty()) {
     blitPassthrough(false, chainFinal.wgpu);
-    st.seen = st.between[0];
+    if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot);
+    st.seen = st.between[0], st.seenWgpu = outWgpu;
     storeCache();
     return;
   }
@@ -498,7 +524,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     bool compActive = false, autoSelf = false;
     float weight = 1.f, tailOpacity = 1.f;
   };
-  const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* backdropSlot = nullptr;
   st.backdropSrgbWgpu = nullptr;
   if (WGPUTexture backW = st.backdropWgpu;
@@ -540,7 +565,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     };
     if (anyLinear) {
       bool inLinear = !useFlat;
-      if (useFlat && !headIsOpaqueGenerator)
+      if (useFlatTex && !headIsOpaqueGenerator)
         plan.push_back({PlanStep::FlatBlit}), inLinear = false;
       for (size_t i = 0; i < sub.size(); ++i) {
         const ScreenFx* fx = sub[i].plugin ? sub[i].plugin->gpuFx() : nullptr;
@@ -567,7 +592,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           if (atStart || atEnd || nodes.size() >= 2) {
             srgbFolded |= atStart, linearFolded |= atEnd;
             plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
-                            atStart && !useFlat, atEnd, atStart && useFlat});
+                            atStart && !useFlat, atEnd, atStart && useFlatTex});
           } else {
             for (size_t k = i; k < j; ++k)
               plan.push_back(make_plugin_step(sub[k]));
@@ -577,9 +602,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         }
         plan.push_back(make_plugin_step(sub[i++]));
       }
-      if (!srgbFolded && !headIsOpaqueGenerator)
+      if (!srgbFolded && !headIsOpaqueGenerator && !flatShotSlot)
         plan.insert(plan.begin(),
-                    {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
+                    {useFlatTex ? PlanStep::FlatBlit : PlanStep::ToSrgb});
       if (!linearFolded) plan.push_back({PlanStep::ToLinear});
     }
 
@@ -595,9 +620,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     FxSurface cur =
         headIsOpaqueGenerator
             ? FxSurface{}
-            : (useFlat ? FxSurface{owner->flatWgpu, nullptr}
-                       : (st.shotSlot ? surface_of(st.shotSlot)
-                                      : surface_of(s, st.shot)));
+            : (flatShotSlot
+                   ? surface_of(flatShotSlot)
+                   : (useFlatTex ? FxSurface{owner->flatWgpu, nullptr}
+                                 : (st.shotSlot ? surface_of(st.shotSlot)
+                                                : surface_of(s, st.shot))));
     const size_t total = plan.size();
     if (!finalSurf.wgpu || (total > 1 && !scratchSurf.wgpu)) {
       if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
@@ -631,7 +658,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         case PlanStep::FlatBlit:
           screen_blit_flat_wgpu(s, read_wgpu(cur), write_wgpu(dest),
                                 owner->flatRect, owner->flatWash, false);
-          if (usesDirectDawn) filament_sync_submit(s);
           break;
         case PlanStep::Fused: {
           const size_t n = step.fusedNodes.size();
@@ -755,10 +781,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     ok = run_subchain(active, false, chainFinal);
   }
 
+  if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot);
   st.backdropSrgbWgpu = nullptr;
   if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
   if (!ok) return;
-  st.seen = st.between[0];
+  st.seen = st.between[0], st.seenWgpu = outWgpu;
   storeCache();
 }
 
@@ -807,6 +834,7 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay,
 }
 
 void thing_fx_off(Stage& s, ThingFx& e) {
+  s.beforeFilament.erase(&e);
   thing_fx_into(s, e, s.scene);
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;

@@ -71,6 +71,7 @@ struct ThingFx {
   // Reads Canvas2D::target directly in WGSL, skipping 3D render + toSrgb.
   bool flatBypass = false;
   WGPUTexture flatWgpu = nullptr;
+  std::function<bool(WGPUTexture target, uint32_t w, uint32_t h)> flatDawnDraw;
   float flatRect[4] = {0.f, 0.f, 1.f, 1.f};
   float flatWash[4] = {0.f, 0.f, 0.f, 0.f};
   // {cx, cy, w, h} in layer points, plus points per world unit.

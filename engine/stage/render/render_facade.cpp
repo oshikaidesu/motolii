@@ -309,11 +309,16 @@ bool stage_tex_upload_2d_owned(Stage& s, Texture* tex, uint32_t w, uint32_t h,
 uint32_t stage_tex_width(const Texture* tex) { return tex ? (uint32_t)tex->getWidth() : 0u; }
 uint32_t stage_tex_height(const Texture* tex) { return tex ? (uint32_t)tex->getHeight() : 0u; }
 
-void stage_renderer_render(Stage& s, View* v) { if (s.renderer && v) s.renderer->render(v); }
+void stage_renderer_render(Stage& s, View* v) {
+  if (!s.renderer || !v) return;
+  s.renderer->render(v);
+  ++s.filamentRenderCount;
+}
 void stage_renderer_render_standalone(Stage& s, View* v) {
   if (!s.renderer || !v) return;
   stage_run_before_filament(s);
   s.renderer->renderStandaloneView(v);
+  ++s.filamentRenderCount;
 }
 void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) {
   if (!s.renderer || !v) return;
@@ -324,6 +329,7 @@ void stage_renderer_render_no_clear(Stage& s, View* v, bool standalone) {
   s.renderer->setClearOptions(next);
   if (standalone) s.renderer->renderStandaloneView(v);
   else s.renderer->render(v);
+  ++s.filamentRenderCount;
   s.renderer->setClearOptions(was);
 }
 void stage_renderer_render_offscreen_clear(Stage& s, View* v) {

@@ -119,7 +119,7 @@ WGPUTexture create_r16f_texture(DawnHost& dawn, uint32_t w, uint32_t h,
 bool ensure_slot_filament(Stage& s, PooledLayerSlot& slot, bool withDepth) {
   if (!s.engine || !slot.shared) return false;
   if (!slot.tex) {
-    WGPUTexture wgpuTex = slot.shared->begin_dawn(false);
+    WGPUTexture wgpuTex = slot.shared->begin_dawn();
     if (!wgpuTex) return false;
     slot.tex = stage_import_texture(
         s, wgpuTex,
@@ -425,6 +425,11 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
   }
   cache.layerSlots.push_back(std::move(slot));
   return &cache.layerSlots.back();
+}
+
+bool screen_pool_ensure_filament(Stage& s, PooledLayerSlot& slot,
+                                 bool withDepth) {
+  return ensure_slot_filament(s, slot, withDepth);
 }
 
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot) {

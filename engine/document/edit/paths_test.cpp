@@ -326,7 +326,8 @@ TEST(PathsContinuity, DocToPathMatchesMetricsVerticalAndStrokeLayout) {
   ASSERT_TRUE(doc_say(d, tStroke, "stroke", "ff3300"));
   ASSERT_TRUE(doc_set(d, tStroke, "anchor_x", -1.0));
   env.Sync(0.0);
-  ASSERT_NE(d.on_stage.shown[tStroke].drawn->edgeLook, nullptr);
+  ASSERT_NE(d.on_stage.shown[tStroke].drawn->vector, nullptr);
+  ASSERT_GT(d.on_stage.shown[tStroke].drawn->livePrimaryStroke, 0.f);
   const ScreenBox beforeStroke = mesh_screen_box(d, tStroke, 0.0);
   ASSERT_TRUE(doc_to_path(d, tStroke)) << d.error;
   env.Sync(0.0);

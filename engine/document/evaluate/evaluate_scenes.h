@@ -25,7 +25,8 @@ void evaluate_effects_released(const Evaluation& evaluation);
 
 // Draws, for each layer that reads what is under it, the image of what is under
 // it (doc_layers_read).
-void evaluate_layers_read(const Evaluation& evaluation);
+void evaluate_layers_read(const Evaluation& evaluation,
+                          bool includeBlendReads = true);
 
 }  // namespace motolii
 

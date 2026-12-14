@@ -1,6 +1,7 @@
 #ifndef MOTOLII_ENTRY_MOTOLII_INTERNAL_H_
 #define MOTOLII_ENTRY_MOTOLII_INTERNAL_H_
-// Entry-internal and CLI-only (snapshot.cpp / edit.cpp) C API declarations not exposed to Flutter FFI.
+// Entry-internal and CLI-only (snapshot.cpp / edit.cpp) C API declarations not
+// exposed to Flutter FFI.
 #include "entry/motolii.h"
 #ifdef __cplusplus
 extern "C" {
@@ -9,7 +10,8 @@ extern "C" {
 #pragma clang attribute push(__declspec(dllexport), apply_to = function)
 #endif
 
-// Snapshot & project state queries (aggregated into motolii_snapshot for Flutter).
+// Snapshot & project state queries (aggregated into motolii_snapshot for
+// Flutter).
 int motolii_size_of(Motolii* m, int* wide, int* high);
 int motolii_fits(Motolii* m);
 int motolii_work_of(Motolii* m, double* from, double* to);
@@ -32,7 +34,8 @@ const char* motolii_easings(Motolii* m);
 const char* motolii_easing_names(Motolii* m);
 const char* motolii_list(Motolii* m);
 
-// Synchronous CLI / internal edit & benchmark helpers (Flutter routes these through motolii_later).
+// Synchronous CLI / internal edit & benchmark helpers (Flutter routes these
+// through motolii_later).
 int motolii_midi(Motolii* m, int layer, const char* name, const char* file,
                  const char* kind, int channel, double bpm);
 int motolii_easing(Motolii* m, int layer, const char* name, double at,

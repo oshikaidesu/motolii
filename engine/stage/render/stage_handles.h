@@ -1,6 +1,7 @@
 #ifndef MOTOLII_STAGE_RENDER_STAGE_HANDLES_H_
 #define MOTOLII_STAGE_RENDER_STAGE_HANDLES_H_
-// Opaque handles, ownership guards, renderable lists, and renderer-neutral Stage types.
+// Opaque handles, ownership guards, renderable lists, and renderer-neutral
+// Stage types.
 
 #include <math/mat4.h>
 #include <utils/Entity.h>
@@ -25,24 +26,35 @@ struct StageOpaquePtr {
   T* ptr = nullptr;
   StageOpaquePtr() = default;
   StageOpaquePtr(T* p) : ptr(p) {}
-  StageOpaquePtr(StageOpaquePtr&& o) noexcept : ptr(std::exchange(o.ptr, nullptr)) {}
+  StageOpaquePtr(StageOpaquePtr&& o) noexcept
+      : ptr(std::exchange(o.ptr, nullptr)) {}
   StageOpaquePtr& operator=(StageOpaquePtr&& o) noexcept {
     ptr = std::exchange(o.ptr, nullptr);
     return *this;
   }
   StageOpaquePtr(const StageOpaquePtr&) = delete;
   StageOpaquePtr& operator=(const StageOpaquePtr&) = delete;
-  StageOpaquePtr& operator=(T* p) { ptr = p; return *this; }
+  StageOpaquePtr& operator=(T* p) {
+    ptr = p;
+    return *this;
+  }
   operator T*() const { return ptr; }
   explicit operator bool() const { return ptr != nullptr; }
   bool operator==(std::nullptr_t) const { return ptr == nullptr; }
   bool operator!=(std::nullptr_t) const { return ptr != nullptr; }
-  template <typename U, std::enable_if_t<std::is_void_v<T> && !std::is_void_v<U>, int> = 0>
-  explicit operator U*() const { return static_cast<U*>(ptr); }
+  template <typename U,
+            std::enable_if_t<std::is_void_v<T> && !std::is_void_v<U>, int> = 0>
+  explicit operator U*() const {
+    return static_cast<U*>(ptr);
+  }
   template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
-  U* operator->() const { return ptr; }
+  U* operator->() const {
+    return ptr;
+  }
   template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
-  U& operator*() const { return *ptr; }
+  U& operator*() const {
+    return *ptr;
+  }
 };
 
 struct StageDropHook {
@@ -50,22 +62,40 @@ struct StageDropHook {
   Fn fn = nullptr;
   StageDropHook() = default;
   StageDropHook(Fn f) : fn(f) {}
-  StageDropHook(StageDropHook&& o) noexcept : fn(std::exchange(o.fn, nullptr)) {}
-  StageDropHook& operator=(StageDropHook&& o) noexcept { fn = std::exchange(o.fn, nullptr); return *this; }
+  StageDropHook(StageDropHook&& o) noexcept
+      : fn(std::exchange(o.fn, nullptr)) {}
+  StageDropHook& operator=(StageDropHook&& o) noexcept {
+    fn = std::exchange(o.fn, nullptr);
+    return *this;
+  }
   StageDropHook(const StageDropHook&) = delete;
   StageDropHook& operator=(const StageDropHook&) = delete;
-  StageDropHook& operator=(Fn f) { fn = f; return *this; }
-  StageDropHook& operator=(std::nullptr_t) { fn = nullptr; return *this; }
+  StageDropHook& operator=(Fn f) {
+    fn = f;
+    return *this;
+  }
+  StageDropHook& operator=(std::nullptr_t) {
+    fn = nullptr;
+    return *this;
+  }
   explicit operator bool() const { return fn != nullptr; }
-  void operator()(Stage& s) const { if (fn) fn(s); }
-  void reset(Stage& s) { if (Fn f = std::exchange(fn, nullptr)) f(s); }
+  void operator()(Stage& s) const {
+    if (fn) fn(s);
+  }
+  void reset(Stage& s) {
+    if (Fn f = std::exchange(fn, nullptr)) f(s);
+  }
 };
 
 struct StageOwnedFlag {
   bool active = false;
   StageOwnedFlag() = default;
-  StageOwnedFlag(StageOwnedFlag&& o) noexcept : active(std::exchange(o.active, false)) {}
-  StageOwnedFlag& operator=(StageOwnedFlag&& o) noexcept { active = std::exchange(o.active, false); return *this; }
+  StageOwnedFlag(StageOwnedFlag&& o) noexcept
+      : active(std::exchange(o.active, false)) {}
+  StageOwnedFlag& operator=(StageOwnedFlag&& o) noexcept {
+    active = std::exchange(o.active, false);
+    return *this;
+  }
   StageOwnedFlag(const StageOwnedFlag&) = delete;
   StageOwnedFlag& operator=(const StageOwnedFlag&) = delete;
 };
@@ -105,13 +135,31 @@ struct StageRenderableList {
   void push_back(const StageRenderable& r) { items.push_back(r); }
   void push_back(StageRenderable&& r) { items.push_back(std::move(r)); }
   template <typename... Args>
-  StageRenderable& emplace_back(Args&&... args) { return items.emplace_back(std::forward<Args>(args)...); }
-  iterator erase(const_iterator pos) { ++eraseGen; return items.erase(pos); }
-  iterator erase(const_iterator first, const_iterator last) { ++eraseGen; return items.erase(first, last); }
-  void clear() { ++eraseGen; items.clear(); }
+  StageRenderable& emplace_back(Args&&... args) {
+    return items.emplace_back(std::forward<Args>(args)...);
+  }
+  iterator erase(const_iterator pos) {
+    ++eraseGen;
+    return items.erase(pos);
+  }
+  iterator erase(const_iterator first, const_iterator last) {
+    ++eraseGen;
+    return items.erase(first, last);
+  }
+  void clear() {
+    ++eraseGen;
+    items.clear();
+  }
 };
 
-enum class StageTexFormat : uint8_t { Rgba8 = 0, Rgba16f = 1, Depth32f = 2, R8 = 3, Rg8 = 4, Depth24 = 5 };
+enum class StageTexFormat : uint8_t {
+  Rgba8 = 0,
+  Rgba16f = 1,
+  Depth32f = 2,
+  R8 = 3,
+  Rg8 = 4,
+  Depth24 = 5
+};
 
 enum class StageTexUsage : uint32_t {
   Sampleable = 1u << 0,
@@ -128,7 +176,13 @@ struct StageViewport {
   uint32_t width = 0, height = 0;
 };
 
-enum class StageSamplerMode : uint8_t { NearestClamp = 0, LinearClamp = 1, LinearMipClamp = 2, LinearRepeat = 3, LinearMipRepeat = 4 };
+enum class StageSamplerMode : uint8_t {
+  NearestClamp = 0,
+  LinearClamp = 1,
+  LinearMipClamp = 2,
+  LinearRepeat = 3,
+  LinearMipRepeat = 4
+};
 enum class StageLightType : uint8_t { Sun = 0, Spot = 1, Point = 2 };
 
 struct StageLightState {

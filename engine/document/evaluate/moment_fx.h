@@ -98,7 +98,18 @@ void doc_layers_fx(Doc& d);
 // Triggers: W3C backdrop blend modes, adjustment layers, or glass material.
 // Handled in stacking order; Filament layer masks isolate each backdrop.
 void doc_layers_read(Doc& d,
-                     const std::vector<std::pair<int, DocShownLayer*>>& laid);
+                     const std::vector<std::pair<int, DocShownLayer*>>& laid,
+                     bool includeBlendReads = true);
+
+struct PendingLayerPass {
+  int layer = 0;
+  std::function<void()> run;
+};
+struct PendingLayerPassStore {
+  const Doc* doc = nullptr;
+  std::vector<PendingLayerPass> passes;
+};
+PendingLayerPassStore& doc_pending_layer_passes();
 
 }  // namespace motolii
 

@@ -279,6 +279,7 @@ struct ScreenStack {
     return true;
   }
   filament::Texture* seen = nullptr;
+  WGPUTexture seenWgpu = nullptr;
   std::function<std::vector<float>(const std::string& file,
                                    const std::string& name, bool fft, int wide)>
       sounds;

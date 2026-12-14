@@ -580,6 +580,17 @@ DawnItemStatus build_dawn_layer_item(
   return DawnItemStatus::Eligible;
 }
 
+DawnCompositor* ensure_dawn_compositor(Stage& s) {
+  if (!s.compositor || s.compositorHost != s.dawn) {
+    s.dawnMatteTex.reset();
+    s.dawnMatteW = s.dawnMatteH = 0;
+    s.compositor.reset();
+    s.compositorHost = s.dawn;
+    s.compositor = std::make_unique<DawnCompositor>();
+  }
+  return s.compositor.get();
+}
+
 std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
     Stage& s, std::vector<DawnLayerItem> items, bool clearBg,
     std::array<float, 4> bgClear, bool hasSolidBg) {
@@ -600,12 +611,7 @@ std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
         if (filament::Scene* ovSc = stage_view_get_scene(s.view_overlay))
           s.continuousRasterize(s, ovSc, *cam, vp);
     }
-    if (!s.compositor || s.compositorHost != s.dawn) {
-      s.dawnMatteTex.reset(); s.dawnMatteW = s.dawnMatteH = 0;
-      s.compositor.reset();
-      s.compositorHost = s.dawn;
-      s.compositor = std::make_unique<DawnCompositor>();
-    }
+    if (!ensure_dawn_compositor(s)) return false;
 
     const mat4f view(stage_cam_view(cam)),
         viewProj(stage_cam_proj(cam) * stage_cam_view(cam));
@@ -771,7 +777,7 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
   s.dawnCompose = nullptr;
   s.dawnOverlay = nullptr;
   if (!s.dawn || s.behindRead || s.backdropRead || s.view_through != nullptr ||
-      !d.effects.reads.empty() || !s.after.empty())
+      !s.after.empty())
     return;
 
   const auto tops = doc_mask_group_tops(d, evaluation.lie);
@@ -869,6 +875,38 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
 
 }  // namespace
 
+bool doc_dawn_draw_single_layer(Stage& s, Canvas2D* drawn, Video* video,
+                                const filament::math::mat4f& world,
+                                const filament::Camera* cam,
+                                filament::View* view, WGPUTexture target,
+                                uint32_t w, uint32_t h) {
+  if (!s.dawn || !cam || !target || !w || !h) return false;
+  DawnCompositor* comp = ensure_dawn_compositor(s);
+  if (!comp) return false;
+  if (drawn && drawn->vector && s.continuousRasterize && view)
+    if (filament::Scene* sc = stage_view_get_scene(view))
+      stage_render_continuous_vectors(s, sc, *cam, view);
+  const mat4f viewProj(stage_cam_proj(cam) * stage_cam_view(cam));
+  DawnLayerQuad q{};
+  bool hasQuad = false;
+  if (video) {
+    hasQuad = build_dawn_video_quad(video, world, viewProj, q);
+    if (!hasQuad) return false;
+  } else if (drawn && drawn->target && drawn->sheet && drawn->sheet->pos.size() >= 4) {
+    bool usedAsMatte = false;
+    for (size_t ridx : stage_renderables_for(s, drawn->sheet))
+      if (s.renderables[ridx].matte) { usedAsMatte = true; break; }
+    hasQuad = build_dawn_quad(drawn, world, viewProj, usedAsMatte, q);
+    if (!hasQuad && !(drawn->vector && !usedAsMatte && !drawn->lottie))
+      return false;
+  } else {
+    return false;
+  }
+  DawnComposePass pass{target, w, h, /*clear=*/true};
+  if (hasQuad) pass.layers = &q, pass.layerCount = 1;
+  return comp->compose(*s.dawn, pass);
+}
+
 void doc_register_eval_host() {
   static std::once_flag once;
   std::call_once(once, [] {
@@ -928,7 +966,6 @@ void doc_evaluate(Doc& d, double now) {
   // Build per-layer FX racks before checking NEEDS_SCENE workers.
   doc_layers_fx(d);
   populate_scene_bodies(evaluation);
-  evaluate_layers_read(evaluation);
   evaluate_depth_of_field(evaluation);
   evaluate_layers(evaluation);
   evaluate_shadow_type(evaluation);
@@ -936,6 +973,11 @@ void doc_evaluate(Doc& d, double now) {
   evaluate_clipping(evaluation);
   evaluate_composition_layers(evaluation);
   prepare_dawn_compose(evaluation);
+  evaluate_layers_read(evaluation, /*includeBlendReads=*/!s.dawnCompose);
+  if (!d.effects.reads.empty() && s.dawnOverlay) {
+    s.dawnOverlay = nullptr;
+    s.hasOverlay = true;
+  }
 }
 
 }  // namespace motolii

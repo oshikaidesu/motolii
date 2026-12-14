@@ -119,6 +119,8 @@ inline PooledLayerSlot* screen_pool_acquire_wgpu_slot(Stage& s, uint32_t w,
                                                       bool hdr = false) {
   return screen_pool_acquire_layer(s, w, h, false, hdr, false);
 }
+bool screen_pool_ensure_filament(Stage& s, PooledLayerSlot& slot,
+                                 bool withDepth = false);
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
 SharedImage* screen_pool_find_shared(Stage& s, WGPUTexture wtex);
 bool screen_tone_shared(

@@ -858,10 +858,11 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_NE(live->desk, nullptr);
 
   auto drawCameraCenterR = [&]() -> int {
-    const uint64_t before = s.dawnComposeCount;
+    const uint64_t before = s.dawnComposeCount, beforeFil = s.filamentRenderCount;
     god_view(s, false); s.desk.w = 0;
     live_draw(s, live); s.dawn->wait_idle();
     EXPECT_EQ(s.dawnComposeCount, before + 1);
+    EXPECT_EQ(s.filamentRenderCount, beforeFil);
     const int slot = (live->next + Live::N - 1) % Live::N;
     std::vector<uint8_t> rgba(320u * 180u * 4u, 0);
     EXPECT_TRUE(s.dawn->readback_rgba8(live->shared[slot], 320, 180, rgba.data()));
@@ -884,9 +885,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
 
   // Export readback (`draw(s, &pic)`) also routes through pure DawnCompositor.
   std::vector<uint8_t> expPic;
-  const uint64_t beforeExport = s.dawnComposeCount;
+  const uint64_t beforeExport = s.dawnComposeCount, beforeExportFil = s.filamentRenderCount;
   ASSERT_TRUE(draw(s, &expPic, true));
   EXPECT_EQ(s.dawnComposeCount, beforeExport + 1);
+  EXPECT_EQ(s.filamentRenderCount, beforeExportFil);
   const size_t expMid = (90u * 320u + 160u) * 4u;
   EXPECT_GT(expPic[expMid + 0], 230); EXPECT_LT(expPic[expMid + 1], 20);
   const auto rectIt = d.on_stage.shown.find(rect2d);
@@ -907,9 +909,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(doc_frame(d, offRect, 0.0, offFrame));
   s.desk.w = 400; s.desk.h = 240; s.desk.x = 100.0; s.desk.y = 60.0;
   s.desk.scale = 0.5; s.desk.point = 1.0;
-  const uint64_t beforeDesk = s.dawnComposeCount;
+  const uint64_t beforeDesk = s.dawnComposeCount, beforeDeskFil = s.filamentRenderCount;
   live_draw(s, live); s.dawn->wait_idle();
   EXPECT_EQ(s.dawnComposeCount, beforeDesk + 1);
+  EXPECT_EQ(s.filamentRenderCount, beforeDeskFil);
   const int deskSlot = (live->desk->next + Live::N - 1) % Live::N;
   std::vector<uint8_t> deskRgba(400u * 240u * 4u, 0);
   ASSERT_TRUE(s.dawn->readback_rgba8(live->desk->shared[deskSlot], 400, 240,
@@ -944,9 +947,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_FALSE(ms.scissors.empty());
   ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
   std::vector<uint8_t> cropPic;
-  const uint64_t beforeCrop = ms.dawnComposeCount;
+  const uint64_t beforeCrop = ms.dawnComposeCount, beforeCropFil = ms.filamentRenderCount;
   ASSERT_TRUE(draw(ms, &cropPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeCrop + 1);
+  EXPECT_EQ(ms.filamentRenderCount, beforeCropFil);
   const size_t cLeft = (80u * 160u + 40u) * 4u, cRight = (80u * 160u + 120u) * 4u;
   EXPECT_EQ(cropPic[cLeft + 3], 0);
   EXPECT_GT(cropPic[cRight + 0], 200);
@@ -976,9 +980,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
 
   std::vector<uint8_t> mPic;
-  const uint64_t beforeMatte = ms.dawnComposeCount;
+  const uint64_t beforeMatte = ms.dawnComposeCount, beforeMatteFil = ms.filamentRenderCount;
   ASSERT_TRUE(draw(ms, &mPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 1);
+  EXPECT_EQ(ms.filamentRenderCount, beforeMatteFil);
   const size_t mMid = (80u * 160u + 80u) * 4u, mCorner = (8u * 160u + 8u) * 4u;
   EXPECT_GT(mPic[mMid + 1], 200); EXPECT_LT(mPic[mMid + 0], 60);
   EXPECT_LT(mPic[mCorner + 1], 20);
@@ -993,6 +998,7 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
   ASSERT_TRUE(draw(ms, &mPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeMatte + 2);
+  EXPECT_EQ(ms.filamentRenderCount, beforeMatteFil);
   EXPECT_GT(mPic[mCorner + 1], 200); EXPECT_GT(mPic[mMid + 0], 200);
 
   // 5. Stage post-FX routes through pure Dawn and grades the output.
@@ -1003,9 +1009,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   mEnv.Sync(0.0);
   ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
   std::vector<uint8_t> fxPic;
-  const uint64_t beforeFx = ms.dawnComposeCount;
+  const uint64_t beforeFx = ms.dawnComposeCount, beforeFxFil = ms.filamentRenderCount;
   ASSERT_TRUE(draw(ms, &fxPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeFx + 1);
+  EXPECT_EQ(ms.filamentRenderCount, beforeFxFil);
   EXPECT_GT((int)fxPic[mCorner + 0], (int)mPic[mCorner + 0] + 40);
 
   // 6. Adding a 3D solid cleanly falls back to Filament and still renders.
@@ -1014,9 +1021,10 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   mEnv.Sync(0.0);
   EXPECT_FALSE(static_cast<bool>(ms.dawnCompose));
   std::vector<uint8_t> solidPic;
-  const uint64_t beforeSolid = ms.dawnComposeCount;
+  const uint64_t beforeSolid = ms.dawnComposeCount, beforeSolidFil = ms.filamentRenderCount;
   ASSERT_TRUE(draw(ms, &solidPic, true));
   EXPECT_EQ(ms.dawnComposeCount, beforeSolid);
+  EXPECT_GT(ms.filamentRenderCount, beforeSolidFil);
   EXPECT_GT(solidPic[mCorner + 1], 150);
   const auto fillAfterIt = md.on_stage.shown.find(fillRect);
   ASSERT_NE(fillAfterIt, md.on_stage.shown.end());
@@ -1059,12 +1067,20 @@ TEST(StageDesk, PureDawnLayerFxAndHybrid3DWith2DOverlay) {
     ASSERT_TRUE(static_cast<bool>(ms.dawnCompose));
 
     std::vector<uint8_t> fxPic;
-    const uint64_t beforeFx = ms.dawnComposeCount;
+    const uint64_t beforeFx = ms.dawnComposeCount, beforeFxFil = ms.filamentRenderCount;
     ASSERT_TRUE(draw(ms, &fxPic, true));
     EXPECT_EQ(ms.dawnComposeCount, beforeFx + 1);
+    EXPECT_EQ(ms.filamentRenderCount, beforeFxFil);
+    const auto fxIt = md.effects.layerFx.find(rect);
+    ASSERT_NE(fxIt, md.effects.layerFx.end());
+    EXPECT_EQ(fxIt->second.st.between[0], nullptr);
     EXPECT_GT(fxPic[mid + 0], 80);
     EXPECT_GT((int)rawPic[mid + 0] - (int)fxPic[mid + 0], 40)
         << "expected bleach_bypass layer FX to visibly darken red on pure Dawn";
+    // Second frame hits FX cache with zero Filament renders.
+    ASSERT_TRUE(draw(ms, &fxPic, true));
+    EXPECT_EQ(ms.dawnComposeCount, beforeFx + 2);
+    EXPECT_EQ(ms.filamentRenderCount, beforeFxFil);
   }
 
   // 2. Hybrid 3D solid (Filament s.view) + 2D overlay (Dawn s.dawnOverlay, no s.view_overlay).
@@ -1090,14 +1106,166 @@ TEST(StageDesk, PureDawnLayerFxAndHybrid3DWith2DOverlay) {
     ASSERT_TRUE(static_cast<bool>(hs.dawnOverlay));
 
     std::vector<uint8_t> hybridPic;
-    const uint64_t beforeHybrid = hs.dawnComposeCount;
+    const uint64_t beforeHybrid = hs.dawnComposeCount, beforeHybridFil = hs.filamentRenderCount;
     ASSERT_TRUE(draw(hs, &hybridPic, true));
     EXPECT_EQ(hs.dawnComposeCount, beforeHybrid + 1);
+    EXPECT_GT(hs.filamentRenderCount, beforeHybridFil);
     const size_t mid = (80u * 160u + 80u) * 4u, corner = (8u * 160u + 8u) * 4u;
     EXPECT_GT(hybridPic[mid + 1], 180);
     EXPECT_LT(hybridPic[mid + 0], 80);
     EXPECT_GT(hybridPic[corner + 2], 50);
     EXPECT_LT(hybridPic[corner + 1], 60);
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+TEST(StageDesk, PureDawnStaticTextMatteLayerFxAndAdvancedBlends) {
+  const uint64_t errBefore = runtime_error_count();
+
+  // 1. Plain static Text + Text Track Matte stay 100% pure Dawn (`filamentRenderCount == 0`).
+  {
+    StageDoc env(240, 160);
+    Stage& s = env.stage;
+    Doc& d = *env.doc;
+    ASSERT_NE(s.dawn, nullptr);
+    ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
+    ASSERT_TRUE(doc_say(d, 0, "background", "000000"));
+    const std::string font = find_repo_file(
+        env.cwd.prev, "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+    ASSERT_FALSE(font.empty());
+    const int txt = doc_add(d, "text", font.c_str());
+    ASSERT_GT(txt, 0);
+    ASSERT_TRUE(doc_say(d, txt, "text", "HI"));
+    ASSERT_TRUE(doc_say(d, txt, "fill", "ffffff"));
+    ASSERT_TRUE(doc_set(d, txt, "size", 2.0));
+    env.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+    const auto txtIt = d.on_stage.shown.find(txt);
+    ASSERT_NE(txtIt, d.on_stage.shown.end());
+    ASSERT_NE(txtIt->second.drawn, nullptr);
+    EXPECT_FALSE(txtIt->second.drawn->cut);
+    EXPECT_NE(txtIt->second.drawn->target, nullptr);
+    EXPECT_EQ(txtIt->second.drawn->texture, nullptr);
+
+    std::vector<uint8_t> txtPic;
+    const uint64_t beforeDawn = s.dawnComposeCount, beforeFil = s.filamentRenderCount;
+    ASSERT_TRUE(draw(s, &txtPic, true));
+    EXPECT_GT(s.dawnComposeCount, beforeDawn);
+    EXPECT_EQ(s.filamentRenderCount, beforeFil);
+    int brightPx = 0;
+    for (size_t i = 0; i < txtPic.size(); i += 4)
+      if (txtPic[i] > 180 && txtPic[i + 1] > 180 && txtPic[i + 2] > 180) ++brightPx;
+    EXPECT_GT(brightPx, 50) << "expected visible static text pixels on pure Dawn";
+
+    const int fillRect = doc_add(d, "shape", "rect");
+    ASSERT_GT(fillRect, 0);
+    ASSERT_TRUE(doc_say(d, fillRect, "fill", "20ff40"));
+    ASSERT_TRUE(doc_say(d, fillRect, "stroke", ""));
+    ASSERT_TRUE(doc_set(d, fillRect, "wide", 4.0));
+    ASSERT_TRUE(doc_set(d, fillRect, "size", 4.0));
+    ASSERT_TRUE(doc_set(d, fillRect, "clip", 1.0));
+    ASSERT_TRUE(doc_say(d, fillRect, "clip_matte", "alpha"));
+    env.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+    std::vector<uint8_t> mattePic;
+    const uint64_t beforeMatteDawn = s.dawnComposeCount, beforeMatteFil = s.filamentRenderCount;
+    ASSERT_TRUE(draw(s, &mattePic, true));
+    EXPECT_GT(s.dawnComposeCount, beforeMatteDawn);
+    EXPECT_EQ(s.filamentRenderCount, beforeMatteFil);
+    int greenPx = 0;
+    for (size_t i = 0; i < mattePic.size(); i += 4)
+      if (mattePic[i + 1] > 180 && mattePic[i] < 80) ++greenPx;
+    EXPECT_GT(greenPx, 50) << "expected green pixels inside text track matte";
+    const size_t corner = (4u * 240u + 4u) * 4u;
+    EXPECT_LT(mattePic[corner + 1], 20);
+  }
+
+  // 2. Rotated 2D Shape with WGSL Layer FX uses `flatDawnDraw` with zero Filament renders.
+  {
+    StageDoc fEnv(160, 160);
+    Stage& fs = fEnv.stage;
+    Doc& fd = *fEnv.doc;
+    ASSERT_NE(fs.dawn, nullptr);
+    ASSERT_TRUE(doc_say(fd, 0, "behind", "colour"));
+    ASSERT_TRUE(doc_say(fd, 0, "background", "000000"));
+    const std::string fxPath =
+        find_repo_file(fEnv.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
+    ASSERT_FALSE(fxPath.empty());
+    const int rect = doc_add(fd, "shape", "rect");
+    ASSERT_GT(rect, 0);
+    ASSERT_TRUE(doc_say(fd, rect, "fill", "ff2020"));
+    ASSERT_TRUE(doc_say(fd, rect, "stroke", ""));
+    ASSERT_TRUE(doc_set(fd, rect, "wide", 4.0));
+    ASSERT_TRUE(doc_set(fd, rect, "size", 4.0));
+    ASSERT_TRUE(doc_set(fd, rect, "rotate", 25.0));
+    ASSERT_TRUE(doc_say(fd, rect, "fx", fxPath.c_str()));
+    fEnv.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(fs.dawnCompose));
+    std::vector<uint8_t> fxPic;
+    const uint64_t beforeDawn = fs.dawnComposeCount, beforeFil = fs.filamentRenderCount;
+    ASSERT_TRUE(draw(fs, &fxPic, true));
+    EXPECT_GT(fs.dawnComposeCount, beforeDawn);
+    EXPECT_EQ(fs.filamentRenderCount, beforeFil);
+    const size_t mid = (80u * 160u + 80u) * 4u;
+    EXPECT_GT(fxPic[mid + 0], 80);
+    EXPECT_LT(fxPic[mid + 0], 210);
+  }
+
+  // 3. 2D `difference` & `overlay` blend modes run on pure Dawn without backdrop reads,
+  //    while a 3D `cube` increments `filamentRenderCount`.
+  {
+    StageDoc bEnv(160, 160);
+    Stage& bs = bEnv.stage;
+    Doc& bd = *bEnv.doc;
+    ASSERT_NE(bs.dawn, nullptr);
+    ASSERT_TRUE(doc_say(bd, 0, "behind", "colour"));
+    ASSERT_TRUE(doc_say(bd, 0, "background", "000000"));
+    const int baseRect = doc_add(bd, "shape", "rect");
+    const int topRect = doc_add(bd, "shape", "rect");
+    ASSERT_GT(baseRect, 0);
+    ASSERT_GT(topRect, 0);
+    ASSERT_TRUE(doc_say(bd, baseRect, "fill", "cc3366") && doc_say(bd, baseRect, "stroke", ""));
+    ASSERT_TRUE(doc_set(bd, baseRect, "wide", 4.0) && doc_set(bd, baseRect, "size", 4.0));
+    ASSERT_TRUE(doc_say(bd, topRect, "fill", "33cc99") && doc_say(bd, topRect, "stroke", ""));
+    ASSERT_TRUE(doc_set(bd, topRect, "wide", 4.0) && doc_set(bd, topRect, "size", 4.0));
+    ASSERT_TRUE(doc_say(bd, topRect, "blend", "difference"));
+    bEnv.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(bs.dawnCompose));
+    EXPECT_TRUE(bd.effects.reads.empty());
+
+    const size_t mid = (80u * 160u + 80u) * 4u;
+    std::vector<uint8_t> diffPic;
+    uint64_t beforeDawn = bs.dawnComposeCount, beforeFil = bs.filamentRenderCount;
+    ASSERT_TRUE(draw(bs, &diffPic, true));
+    EXPECT_GT(bs.dawnComposeCount, beforeDawn);
+    EXPECT_EQ(bs.filamentRenderCount, beforeFil);
+    EXPECT_NEAR((int)diffPic[mid + 0], 153, 18);
+    EXPECT_NEAR((int)diffPic[mid + 1], 153, 18);
+    EXPECT_NEAR((int)diffPic[mid + 2], 51, 18);
+
+    ASSERT_TRUE(doc_say(bd, topRect, "blend", "overlay"));
+    bEnv.Sync(0.0);
+    ASSERT_TRUE(static_cast<bool>(bs.dawnCompose));
+    EXPECT_TRUE(bd.effects.reads.empty());
+    std::vector<uint8_t> ovPic;
+    beforeDawn = bs.dawnComposeCount, beforeFil = bs.filamentRenderCount;
+    ASSERT_TRUE(draw(bs, &ovPic, true));
+    EXPECT_GT(bs.dawnComposeCount, beforeDawn);
+    EXPECT_EQ(bs.filamentRenderCount, beforeFil);
+    EXPECT_NEAR((int)ovPic[mid + 0], 173, 18);
+    EXPECT_NEAR((int)ovPic[mid + 1], 82, 18);
+    EXPECT_NEAR((int)ovPic[mid + 2], 122, 18);
+
+    const int cube = doc_add(bd, "solid", "cube");
+    ASSERT_GT(cube, 0);
+    bEnv.Sync(0.0);
+    EXPECT_FALSE(static_cast<bool>(bs.dawnCompose));
+    std::vector<uint8_t> cubePic;
+    beforeFil = bs.filamentRenderCount;
+    ASSERT_TRUE(draw(bs, &cubePic, true));
+    EXPECT_GT(bs.filamentRenderCount, beforeFil);
   }
 
   EXPECT_EQ(runtime_error_count(), errBefore)

@@ -365,6 +365,7 @@ void filament_render_offscreen(Stage& s, View* view) {
     stage_run_before_filament(s);
     s.renderer->renderStandaloneView(view);
   }
+  ++s.filamentRenderCount;
 }
 
 void filament_sync_submit(Stage& s) {
@@ -415,6 +416,7 @@ void render_matte_views(Stage& s, bool standalone) {
       filament_render_offscreen(s, m.view);
     } else {
       s.renderer->render(m.view);
+      ++s.filamentRenderCount;
     }
     if (m.soft && m.frameTexture) m.frameTexture->generateMipmaps(*s.engine);
   }
@@ -479,10 +481,15 @@ void textures_of(Stage& s) {
   if (s.behindRead && stage_ensure_behind(s)) {
     stage_fit_backdrop(s, s.film);
     s.renderer->render(s.view_behind);
+    ++s.filamentRenderCount;
   }
-  if (s.view_through) s.renderer->render(s.view_through);
+  if (s.view_through) {
+    s.renderer->render(s.view_through);
+    ++s.filamentRenderCount;
+  }
   stage_fit_backdrop(s, s.camera);
   s.renderer->render(s.view);
+  ++s.filamentRenderCount;
   if (s.hasOverlay && s.view_overlay) {
     const auto clearWas = s.renderer->getClearOptions();
     auto overlayClear = clearWas;
@@ -493,6 +500,7 @@ void textures_of(Stage& s) {
     s.view_overlay->setViewport(s.view->getViewport());
     s.view_overlay->setCamera(&s.view->getCamera());
     s.renderer->render(s.view_overlay);
+    ++s.filamentRenderCount;
     s.renderer->setClearOptions(clearWas);
   }
   for (const auto& one : s.after) one();

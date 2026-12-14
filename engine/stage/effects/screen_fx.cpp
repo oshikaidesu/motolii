@@ -297,7 +297,8 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     stage_destroy_rt(s, st.betweenTarget[k]);
     stage_destroy_texture(s, st.between[k]);
   }
-  st.backdropWgpu = nullptr, st.backdropSrgbWgpu = nullptr, st.seen = nullptr;
+  st.backdropWgpu = nullptr, st.backdropSrgbWgpu = nullptr;
+  st.seen = nullptr, st.seenWgpu = nullptr;
   st.files.clear();
 }
 

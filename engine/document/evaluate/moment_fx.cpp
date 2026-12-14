@@ -1,8 +1,6 @@
 #include "document/evaluate/moment_fx.h"
 
 #include <algorithm>
-#include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -18,6 +16,7 @@
 #include "community/three/solid_three.h"
 #include "document/card_table.h"
 #include "document/edit/arrange.h"
+#include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/shown.h"
@@ -27,6 +26,7 @@
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_extrude.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
@@ -163,9 +163,8 @@ bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
   const double across = fx.ortho[0] + fx.ortho[1], tall = fx.ortho[2] + fx.ortho[3];
   if (across <= 1e-9 || tall <= 1e-9) return false;
   outModel = fx.square *
-             math::mat4::translation(math::double3{
-                 (fx.ortho[1] - fx.ortho[0]) / 2.0,
-                 (fx.ortho[3] - fx.ortho[2]) / 2.0, 0.0}) *
+             math::mat4::translation(math::double3{(fx.ortho[1] - fx.ortho[0]) / 2.0,
+                                                   (fx.ortho[3] - fx.ortho[2]) / 2.0, 0.0}) *
              math::mat4::scaling(math::double3{across / 2.0, tall / 2.0, 1.0});
   return true;
 }
@@ -258,8 +257,7 @@ bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
   for (const std::string& file : doc_fx_list(d, layer))
     if (DocScript* sc = doc_script_of(d, file); sc && sc->viewer)
       told.push_back(viewer_said(file, sc->parameters, [&](size_t k) {
-        return doc_number(d, layer, sc->names[k].c_str(), now,
-                          sc->parameters[k].usual);
+        return doc_number(d, layer, sc->names[k].c_str(), now, sc->parameters[k].usual);
       }));
   return !tmWord.empty() || !told.empty();
 }
@@ -338,16 +336,13 @@ bool doc_holds_fx(Doc& d, int layer) {
 
 bool doc_layer_own_lighting(Doc& d, int layer) {
   if (doc_word(d, layer, "kind") == "environment") return false;
-  return !doc_word(d, layer, "hdr_file").empty() ||
-         !doc_word(d, layer, "room").empty() ||
-         doc_number(d, layer, "use_scene_lights", d.stage ? d.stage->now : 0.0,
-                    1.0) < 0.5;
+  return !doc_word(d, layer, "hdr_file").empty() || !doc_word(d, layer, "room").empty() ||
+         doc_number(d, layer, "use_scene_lights", d.stage ? d.stage->now : 0.0, 1.0) < 0.5;
 }
 
 bool doc_own_fx(Doc& d, int layer) {
   if (doc_group_is_each(d, layer)) return false;
-  if (doc_layer_own_lighting(d, layer) || doc_layer_has_grade(d, layer))
-    return true;
+  if (doc_layer_own_lighting(d, layer) || doc_layer_has_grade(d, layer)) return true;
   const DocShownLayer* sh = shown_of(d, layer);
   if (sh && sh->shape && sh->shape->objects) {
     // Direct 3D meshes deform in-place; only non-points FX need offscreen passes.
@@ -362,8 +357,7 @@ bool doc_own_fx(Doc& d, int layer) {
   return sh && sh->space == 2 &&
          (sh->solid || sh->shape ||
           (sh->drawn && sh->drawn->boxed.z > 0.f &&
-           doc_literal(d, layer, "scale_z", d.stage ? d.stage->now : 0.0, 1) !=
-               0.0));
+           doc_literal(d, layer, "scale_z", d.stage ? d.stage->now : 0.0, 1) != 0.0));
 }
 
 std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
@@ -392,8 +386,7 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
 }
 
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
-  if (doc_layer_own_lighting(d, layer) ||
-      doc_word(d, layer, "depth_composite") == "z_merge" ||
+  if (doc_layer_own_lighting(d, layer) || doc_word(d, layer, "depth_composite") == "z_merge" ||
       doc_layer_has_grade(d, layer))
     return false;
   thing_effects(*d.stage, e.st, build_layer_fx_steps(d, layer, d.stage->now));
@@ -412,19 +405,17 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
 
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   const std::string dc = doc_word(d, layer, "depth_composite");
-  if (dc == "layer" || (dc != "z_merge" && !doc_layer_own_lighting(d, layer) &&
-                        doc_layer_has_grade(d, layer)))
+  if (dc == "layer" ||
+      (dc != "z_merge" && !doc_layer_own_lighting(d, layer) && doc_layer_has_grade(d, layer)))
     return false;
   thing_effects(*d.stage, e.st, build_layer_fx_steps(d, layer, d.stage->now));
   if (any_layer_fx_matches(d, layer, solid_is)) return false;
   const DocShownLayer* sh = shown_of(d, layer);
   float2 half{0.f};
   float deep = 0.f;
-  const bool is3dMesh =
-      sh && (sh->solid || (sh->shape && !sh->grains && !sh->sketch) ||
-             (doc_half(d, layer, &half, &deep) && deep > 0.f));
-  return is3dMesh && sh->space != 2 && !e.st.readsBehind && !e.st.wide &&
-         !e.st.hasExternalSteps();
+  const bool is3dMesh = sh && (sh->solid || (sh->shape && !sh->grains && !sh->sketch) ||
+                               (doc_half(d, layer, &half, &deep) && deep > 0.f));
+  return is3dMesh && sh->space != 2 && !e.st.readsBehind && !e.st.wide && !e.st.hasExternalSteps();
 }
 
 namespace {
@@ -601,33 +592,58 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
 void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, double now) {
   const int parentLayer = (int)std::lround(doc_number(d, layer, "parent", 0, 0));
   const std::string pm = parentLayer > 0 ? doc_word(d, parentLayer, "group_mask") : "";
-  if (e.ownGrading || !e.world || e.shell || !e.solidFile.empty() || e.st.rack.empty() ||
-      pm == "mask" || pm == "exclude" || doc_members(d, layer) != 1 ||
-      !doc_sheet_material(d, layer).empty() || doc_word(d, layer, "fill") == "behind" ||
-      doc_number(d, layer, "emissive", now, 0) != 0.0 || !stage_mi_has_param(e.look, "opacity") ||
-      !sh.drawn || !sh.drawn->target || !sh.drawn->sheet || sh.drawn->sheet->pos.size() < 4 ||
-      sh.video || sh.sketch || sh.solid || sh.grains || !sh.deep.empty() || sh.clipped)
+  if (e.ownGrading || e.shell || !e.solidFile.empty() || e.st.rack.empty() ||
+      e.st.needsDepth() || doc_holds_fx(d, layer) || pm == "mask" ||
+      pm == "exclude" || doc_members(d, layer) != 1 ||
+      !doc_sheet_material(d, layer).empty() ||
+      doc_word(d, layer, "fill") == "behind" ||
+      doc_number(d, layer, "emissive", now, 0) != 0.0 ||
+      !stage_mi_has_param(e.look, "opacity") || sh.sketch || sh.solid ||
+      sh.shape || sh.look || !sh.customMatFile.empty() || sh.grains ||
+      !sh.deep.empty() || sh.clipped)
     return;
-  const Canvas2D& c = *sh.drawn;
-  if (c.cut || c.vector || c.inLight || c.boxed.z != 0.f || !c.fx.wear.empty() ||
-      c.edgeLook || !c.letters.empty())
-    return;
+  Stage& s = *d.stage;
   const math::mat4 place = doc_shown_at(d, layer, now);
-  const double sx = length(place[0].xyz), sy = length(place[1].xyz),
-               across = e.ortho[0] + e.ortho[1], tall = e.ortho[2] + e.ortho[3];
-  float2 shHalf{0.f};
-  if (sx <= 1e-6 || sy <= 1e-6 || across <= 1e-9 || tall <= 1e-9 ||
-      std::fabs(dot(place[0].xyz, place[1].xyz)) > 1e-5 * sx * sy ||
-      !mesh_half_extents(c.sheet, shHalf))
+  const auto bindDawnDraw = [&](Canvas2D* cPtr, Video* vPtr) {
+    e.flatBypass = true;
+    e.flatDawnDraw = [&s, cPtr, vPtr, world = mat4f(place), cam = e.camera,
+                      view = e.view](WGPUTexture t, uint32_t w, uint32_t h) {
+      return doc_dawn_draw_single_layer(s, cPtr, vPtr, world, cam, view, t, w, h);
+    };
+  };
+  if (sh.video && !sh.drawn) {
+    if (!sh.video->hasAlpha && !sh.video->inLight &&
+        doc_number(d, layer, "depth", now, 0.0) <= 1e-4 && sh.video->sheet &&
+        sh.video->sheet->pos.size() >= 4 && video_current_wgpu(sh.video))
+      bindDawnDraw(nullptr, sh.video);
     return;
-  const double hx = shHalf.x * sx, hy = shHalf.y * sy,
-               uw = (2.0 * hx) / across, vh = (2.0 * hy) / tall;
-  if (uw <= 1e-6 || vh <= 1e-6) return;
-  e.flatBypass = true, e.flatWgpu = c.target;
-  e.flatRect[0] = (float)((e.ortho[0] - hx) / across),
-  e.flatRect[1] = (float)((e.ortho[3] - hy) / tall);
-  e.flatRect[2] = (float)(1.0 / uw), e.flatRect[3] = (float)(1.0 / vh);
-  for (int i = 0; i < 4; ++i) e.flatWash[i] = c.wash[i];
+  }
+  if (!sh.drawn || sh.video) return;
+  const Canvas2D& c = *sh.drawn;
+  if (c.cut || c.inLight || c.boxed.z != 0.f || !c.fx.wear.empty() ||
+      c.fx.bevel || c.fx.thick || c.fx.split || c.edgeLook ||
+      !c.letters.empty() || !c.sheet || c.sheet->pos.size() < 4 || !c.target)
+    return;
+  if (e.world && !c.vector) {
+    const double sx = length(place[0].xyz), sy = length(place[1].xyz),
+                 across = e.ortho[0] + e.ortho[1], tall = e.ortho[2] + e.ortho[3];
+    float2 shHalf{0.f};
+    if (sx > 1e-6 && sy > 1e-6 && across > 1e-9 && tall > 1e-9 &&
+        std::fabs(dot(place[0].xyz, place[1].xyz)) <= 1e-5 * sx * sy &&
+        mesh_half_extents(c.sheet, shHalf)) {
+      const double hx = shHalf.x * sx, hy = shHalf.y * sy,
+                   uw = (2.0 * hx) / across, vh = (2.0 * hy) / tall;
+      if (uw > 1e-6 && vh > 1e-6) {
+        e.flatBypass = true, e.flatWgpu = c.target;
+        e.flatRect[0] = (float)((e.ortho[0] - hx) / across),
+        e.flatRect[1] = (float)((e.ortho[3] - hy) / tall);
+        e.flatRect[2] = (float)(1.0 / uw), e.flatRect[3] = (float)(1.0 / vh);
+        for (int i = 0; i < 4; ++i) e.flatWash[i] = c.wash[i];
+        return;
+      }
+    }
+  }
+  if (c.wash.w <= 1e-4f) bindDawnDraw(sh.drawn, nullptr);
 }
 
 bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
@@ -670,7 +686,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
   std::copy(e.cachedLayerRect, e.cachedLayerRect + 4, e.st.layerRectPx);
   e.st.splitPieces.clear();
   e.st.layerText = doc_word(d, layer, "kind") == "text" ? doc_word(d, layer, "text") : "";
-  e.flatBypass = false, e.flatWgpu = nullptr;
+  e.flatBypass = false, e.flatWgpu = nullptr, e.flatDawnDraw = nullptr;
   if (const DocShownLayer* sh = shown_of(d, layer)) {
     if (sh->drawn && sh->drawn->letters.size() > 1) {
       const Canvas2D& c = *sh->drawn;
@@ -731,11 +747,14 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       uint64_t h = kFnv1aOffset;
       mix_vals(h, sh->drawn, sh->shape, sh->in), mix_str(h, sh->of);
       if (c) {
-        const uint64_t bc = s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
-        mix_vals(h, c->target, c->sheet, c->wash, c->trimmed, c->bent, c->bentSteps.size(),
-                 c->bentVoxel, c->joined.how, c->joined.much, c->joined.at.size(),
-                 c->morphed.how, c->morphed.much, c->morphed.at.size(), c->traced.how,
-                 c->traced.at.size(), bc);
+        const uint64_t bc =
+            s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
+        mix_vals(h, c->target, c->sheet, c->wash, c->trimmed, c->bent,
+                 c->bentSteps.size(), c->bentVoxel, c->joined.how,
+                 c->joined.much, c->joined.at.size(), c->morphed.how,
+                 c->morphed.much, c->morphed.at.size(), c->traced.how,
+                 c->traced.at.size(), bc, vector_content_version(c),
+                 c->outlineRev);
         for (const PathOpStep& ps : c->bentSteps) mix_vals(h, ps);
       }
       mix_vals(h, doc_dag_fx_version(d, layer));
@@ -757,9 +776,23 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       e.cacheValid = false;
     }
   }
-  refresh_matte_picture(d, layer, thing_fx_seen(e.st));
+  if (e.st.outSlot && !e.st.between[0]) {
+    s.beforeFilament[&e] = [&s, &d, layer, &e] {
+      if (!e.st.outSlot) return;
+      if (!e.st.between[0] && screen_pool_ensure_filament(s, *e.st.outSlot, false))
+        e.st.between[0] = e.st.outSlot->tex, e.st.betweenTarget[0] = e.st.outSlot->colorTarget;
+      if (!e.st.between[0]) return;
+      refresh_matte_picture(d, layer, e.st.between[0]);
+      if (e.look) doc_bind_texture(e.look, "image", e.st.between[0], !e.shell);
+    };
+  } else {
+    s.beforeFilament.erase(&e);
+    if (Texture* seen = thing_fx_seen(e.st)) {
+      refresh_matte_picture(d, layer, seen);
+      if (e.look) doc_bind_texture(e.look, "image", seen, !e.shell);
+    }
+  }
   if (!e.look) return;
-  doc_bind_texture(e.look, "image", thing_fx_seen(e.st), !e.shell);
   // Keep offscreen unlit renderables linear (toneKeep=0) and apply toneKeep once on sheet.
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
   stage_param_float(e.look, "glowing", (float)doc_number(d, layer, "emissive", d.stage->now, 0));
@@ -947,45 +980,17 @@ ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
   };
 }
 
-void destroy_read_resources(Stage& s, DocEffects::Read& r) {
-  stage_destroy_rt(s, r.into);
-  const bool hadSeen = r.seen != nullptr;
-  stage_destroy_texture(s, r.seen);
-  if (hadSeen && r.seenWgpu) filament_sync_submit(s);
-  if (s.dawn) s.dawn->release_texture(r.seenWgpu);
-  stage_destroy_texture(s, r.deep);
-}
-
-void ensure_read_target(Stage& s, DocEffects::Read& r, uint32_t rw, uint32_t rh) {
-  if (r.seen && r.w == rw && r.h == rh) return;
-  destroy_read_resources(s, r);
-  r.w = rw, r.h = rh;
-  r.seenWgpu = s.dawn->create_texture(
-      rw, rh, WGPUTextureFormat_RGBA16Float,
-      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
-          WGPUTextureUsage_CopySrc,
-      "layer_backdrop");
-  r.seen = stage_tex_import_native(
-      s, rw, rh, 1, StageTexFormat::Rgba16f,
-      (uint32_t)StageTexUsage::ColorAttachment | (uint32_t)StageTexUsage::Sampleable,
-      (intptr_t)r.seenWgpu);
-  if (r.seen) stage_register_wgpu(s, r.seen, r.seenWgpu);
-  r.deep = stage_tex_create_2d(s, rw, rh, 1, StageTexFormat::Depth24,
-                               (uint32_t)StageTexUsage::DepthAttachment);
-  r.into = stage_make_rt(s, r.seen, r.deep);
-}
-
-struct LayerPass { int layer = 0; std::function<void()> run; };
-struct PendingLayerPasses { const Doc* doc = nullptr; std::vector<LayerPass> passes; };
-PendingLayerPasses& pending_layer_passes() { thread_local PendingLayerPasses p; return p; }
-
 }  // namespace
 
 void doc_layers_fx(Doc& d) {
   Stage& s = *d.stage;
-  s.before.clear(), s.aim.clear(), s.after.clear(), d.effects.beforeOf.clear();
-  PendingLayerPasses& pending = pending_layer_passes();
-  pending.doc = &d, pending.passes.clear();
+  s.before.clear();
+  s.aim.clear();
+  s.after.clear();
+  d.effects.beforeOf.clear();
+  PendingLayerPassStore& pending = doc_pending_layer_passes();
+  pending.doc = &d;
+  pending.passes.clear();
   const auto order = sort_layer_fx_order(d);
   std::shared_ptr<FrameAimCache> aimCache;
   if (!order.empty()) {
@@ -1038,126 +1043,17 @@ void doc_layers_fx(Doc& d) {
   }
 }
 
-void doc_layers_read(Doc& d, const std::vector<std::pair<int, DocShownLayer*>>& laid) {
-  Stage& s = *d.stage;
-  std::vector<LayerPass> passes;
-  if (PendingLayerPasses& pending = pending_layer_passes(); pending.doc == &d)
-    passes = std::move(pending.passes), pending.passes.clear(), pending.doc = nullptr;
-  const auto reads = [&](int layer) {
-    const ThingFx* fx = layer_fx_of(d, layer);
-    return (fx && fx->st.readsBehind) || doc_blend_way_sample(d, layer, s.now) > 0.5f ||
-           doc_word(d, layer, "fill") == "behind" || doc_sheet_material(d, layer) == "glass";
-  };
-  for (auto r = d.effects.reads.begin(); r != d.effects.reads.end();) {
-    if (d.on_stage.shown.count(r->first) && reads(r->first)) { ++r; continue; }
-    if (ThingFx* fx = layer_fx_of(d, r->first)) fx->st.backdropWgpu = nullptr;
-    if (DocShownLayer* sh = shown_of(d, r->first)) doc_reading(s, *sh, 0.f, 0.f, white_point(s));
-    doc_sheet_reads(d, r->first, 0.f, white_point(s));
-    destroy_read_resources(s, r->second);
-    r = d.effects.reads.erase(r);
-  }
-  if (std::none_of(laid.begin(), laid.end(), [&](const auto& l) { return reads(l.first); })) {
-    s.before.reserve(s.before.size() + passes.size());
-    for (LayerPass& pass : passes) s.before.push_back(std::move(pass.run));
-    return;
-  }
-
-  std::vector<uint8_t> emitted(passes.size(), 0);
-  std::unordered_map<int, size_t> passIdx;
-  passIdx.reserve(passes.size());
-  for (size_t k = 0; k < passes.size(); ++k) passIdx[passes[k].layer] = k;
-
-  const auto& finalImgs = d.dag.sync_cache().finalImgByLayer;
-  std::vector<size_t> needed;
-  std::vector<int> layerStack;
-  std::unordered_set<int> visitedLayers;
-  const auto emit_fx_for = [&](int rootLayer) {
-    if (!passIdx.count(rootLayer) && !d.on_stage.cuts.count(rootLayer)) return;
-    needed.clear(), visitedLayers.clear(), layerStack = {rootLayer};
-    while (!layerStack.empty()) {
-      const int lid = layerStack.back();
-      layerStack.pop_back();
-      if (!visitedLayers.insert(lid).second) continue;
-      if (const auto kIt = passIdx.find(lid); kIt != passIdx.end() && !emitted[kIt->second])
-        needed.push_back(kIt->second);
-      if (const auto it = finalImgs.find(lid); it != finalImgs.end()) {
-        std::vector<uint32_t> nodeStack = {it->second};
-        std::unordered_set<uint32_t> seenNodes;
-        while (!nodeStack.empty()) {
-          const uint32_t nid = nodeStack.back();
-          nodeStack.pop_back();
-          if (!seenNodes.insert(nid).second) continue;
-          if (const core::DagNode* node = d.dag.node(nid)) {
-            if (node->layerId > 0 && node->layerId != lid) layerStack.push_back(node->layerId);
-            nodeStack.insert(nodeStack.end(), node->inputs.begin(), node->inputs.end());
-          }
-        }
-      }
-      if (const auto cutIt = d.on_stage.cuts.find(lid);
-          cutIt != d.on_stage.cuts.end() && cutIt->second.from > 0)
-        layerStack.push_back(cutIt->second.from);
-      if (const ThingFx* e = layer_fx_of(d, lid))
-        if (filament::Scene* const ownScene = stage_view_get_scene(e->view))
-          for (const auto& [cid, cfx] : d.effects.layerFx)
-            if (cid != lid && cfx.in == ownScene) layerStack.push_back(cid);
-    }
-    std::sort(needed.begin(), needed.end());
-    for (size_t k : needed)
-      if (!emitted[k]) emitted[k] = 1, s.before.push_back(std::move(passes[k].run));
-  };
-
-  std::vector<utils::Entity> parts;
-  std::vector<size_t> from(laid.size());
-  for (size_t i = 0; i < laid.size(); ++i) {
-    from[i] = parts.size();
-    doc_entities(s, *laid[i].second, [&](utils::Entity e) { parts.push_back(e); });
-    if (const ThingFx* own = layer_fx_of(d, laid[i].first))
-      for (const Stage::Renderable& made : s.renderables)
-        if (made.of == own->sheet) parts.push_back(made.thing);
-  }
-  for (size_t i = 0; i < laid.size(); ++i) {
-    const int layer = laid[i].first;
-    if (reads(layer)) {
-      DocEffects::Read& r = d.effects.reads[layer];
-      const uint32_t rw = s.desk.w ? s.desk.w : (uint32_t)s.w,
-                     rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
-      ensure_read_target(s, r, rw, rh);
-      const float way = doc_blend_way_sample(d, layer, s.now);
-      ThingFx* fx = layer_fx_of(d, layer);
-      if (fx) fx->st.backdropWgpu = r.seenWgpu;
-      doc_reading(s, *laid[i].second, fx ? 0.f : way,
-                  doc_word(d, layer, "fill") == "behind" ? 1.f : 0.f, r.seen);
-      doc_sheet_reads(d, layer, way, r.seen);
-      s.before.push_back([&s, over = std::vector<utils::Entity>(parts.begin() + (long)from[i], parts.end()),
-                          into = r.into, rw, rh] {
-        if (!stage_ensure_behind(s)) return;
-        std::vector<uint8_t> masks;
-        masks.reserve(over.size());
-        for (utils::Entity e : over)
-          masks.push_back(stage_entity_layer_mask(s, e)), stage_entity_set_layer_mask(s, e, 0xFF, 0x02);
-        RenderTarget* const was = stage_view_get_rt(s.view_behind);
-        const StageViewport wasVp = stage_view_viewport(s.view_behind);
-        stage_view_set_rt(s.view_behind, into), stage_set_view_viewport(s.view_behind, {0, 0, rw, rh});
-        filament_render_offscreen(s, s.view_behind), filament_sync_submit(s);
-        stage_view_set_rt(s.view_behind, was), stage_set_view_viewport(s.view_behind, wasVp);
-        for (size_t k = 0; k < over.size(); ++k)
-          stage_entity_set_layer_mask(s, over[k], 0xFF, masks[k]);
-      });
-    }
-    emit_fx_for(layer);
-  }
-  // Never drop FX passes for layers absent from `laid` (e.g. matte/off-stack).
-  for (size_t k = 0; k < passes.size(); ++k)
-    if (!emitted[k]) s.before.push_back(std::move(passes[k].run));
-}
-
 void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
   Stage& s = *d.stage;
+  e.flatBypass = false;
+  e.flatWgpu = nullptr;
+  e.flatDawnDraw = nullptr;
   math::mat4 place;
   float2 half{0.5f};
   {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    place = doc_place(d, layer, d.stage->now), doc_half(d, layer, &half);
+    place = doc_place(d, layer, d.stage->now);
+    doc_half(d, layer, &half);
     e.cachedClipTime = d.stage->now - doc_number(d, layer, "start", 0, 0);
     e.cachedClipLength = doc_lasts(d, layer);
     e.hasCachedLayerRect = false;
@@ -1172,195 +1068,19 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
                    e.solidRepeat ? 1 : 0);
 }
 
-void doc_layer_shell(Doc& d, int layer, ThingFx& e, bool on) {
-  std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-  DocShownLayer* sh = shown_of(d, layer);
-  if (!sh || on != e.looks.empty()) return;
-  size_t n = 0;
-  doc_entities(*d.stage, *sh, [&](utils::Entity ent) {
-    size_t part = 0;
-    stage_entity_for_each_material(*d.stage, ent, [&](MaterialInstance* cur) {
-      if (on)
-        e.looks.push_back(cur),
-            stage_entity_set_material_at(*d.stage, ent, part, e.look);
-      else if (n < e.looks.size() && cur == e.look)
-        stage_entity_set_material_at(*d.stage, ent, part, e.looks[n]);
-      ++part, ++n;
-    });
-  });
-  if (!on) e.looks.clear();
-}
-
-// Quantize to 256pt steps to reuse textures across small moves; cap at 3x stage.
-void doc_fx_sides(Doc& d, const math::mat4& place, double seen, double* sides) {
-  const math::double3 x = normalize(place[0].xyz),
-                      y = normalize(place[1].xyz - dot(place[1].xyz, x) * x);
-  const math::double2 at = doc_seen(d, place[3].xyz),
-                      across = doc_seen(d, place[3].xyz + x) - at,
-                      up = doc_seen(d, place[3].xyz + y) - at;
-  const double det = across.x * up.y - across.y * up.x, w = d.stage->w, h = d.stage->h;
-  std::fill(sides, sides + 4, 0.0);
-  if (std::fabs(det) < 1e-9 || seen <= 0.0) return;
-  for (const math::double2& q : {math::double2{0, 0}, {w, 0}, {0, h}, {w, h}}) {
-    const math::double2 v = q - at;
-    const double a = (v.x * up.y - v.y * up.x) / det,
-                 b = (across.x * v.y - across.y * v.x) / det;
-    sides[0] = std::max(sides[0], -a), sides[1] = std::max(sides[1], a);
-    sides[2] = std::max(sides[2], -b), sides[3] = std::max(sides[3], b);
-  }
-  const double most = 3.0 * std::max(w, h) / seen, step = 256.0 / seen;
-  for (int i = 0; i < 4; ++i)
-    sides[i] = std::ceil(std::min(sides[i], most) / step) * step;
-}
-
-void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
-  math::mat4 place;
-  float2 half{0.5f};
-  double seen = 0.0;
-  {
-    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    place = doc_shown_at(d, layer, d.stage->now), doc_half(d, layer, &half);
-    seen = length(doc_seen(d, place[3].xyz + normalize(d.camera.facing[0].xyz)) -
-                  doc_seen(d, place[3].xyz));
-    if (e.st.boundPadPx > 0.0) {
-      double stageSides[4];
-      doc_fx_sides(d, place, seen, stageSides);
-      // Quantize spill margin to 64px steps to avoid reallocations while animating.
-      const double padWorld =
-          std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0 / std::max(seen, 1.0);
-      const double hx = half.x * length(place[0].xyz) + padWorld,
-                   hy = half.y * length(place[1].xyz) + padWorld;
-      for (int i = 0; i < 4; ++i) e.sides[i] = std::min(stageSides[i], i < 2 ? hx : hy);
-    } else if (e.st.boundPadPx == 0.0 || e.st.allPointwiseTight) {
-      std::fill(e.sides, e.sides + 4, 0.0);
-    } else {
-      doc_fx_sides(d, place, seen, e.sides);
-    }
-  }
-  thing_fx_stand(*d.stage, e, place, half, seen);
-}
-
-bool doc_fx_frame(Doc& d, int layer, const ThingFx& e, double* frame) {
-  if (!e.world) return doc_frame(d, layer, d.stage->now, frame);
-  std::copy(e.own, e.own + 4, frame), frame[4] = 0;
-  return true;
-}
-
-void doc_layer_solid(Doc& d, int layer, ThingFx& e, const ScreenNumbers& numbers,
+void doc_layer_solid(Doc& d, int layer, ThingFx& e,
+                     const ScreenNumbers& numbers,
                      const ScreenTextures& textures) {
   Stage& s = *d.stage;
   thing_effects_draw(s, e.st, e.view, numbers, textures, &e);
-  const bool moves = solid_moves(e.solidFile), reads = solid_reads(e.solidFile);
+  const bool moves = solid_moves(e.solidFile);
+  const bool reads = solid_reads(e.solidFile);
   if (moves) e.parameters["time"] = e.cachedClipTime;
   if (reads) {
     const auto it = e.parameters.find("precision");
     thing_fx_cover(s, e, (int)(it != e.parameters.end() ? it->second : 160));
   }
   if (reads || moves) thing_fx_solid(s, e, true);
-}
-
-double doc_aviutl_asked(Doc& d, int layer, const double* box,
-                        const std::string& name, double usual) {
-  const std::vector<int>& laid = doc_laid(d);
-  const auto layerOf = [&](int t) {
-    const auto at = std::find(laid.begin(), laid.end(), t);
-    return at == laid.end() ? NAN : (double)(at - laid.begin() + 1);
-  };
-  const auto viewPpp = [&]() {
-    return (double)stage_view_viewport(d.stage->view).width / std::max(1, d.stage->w);
-  };
-  if (name == "aviutl.layer") return std::isnan(layerOf(layer)) ? usual : layerOf(layer);
-  if (name == "aviutl.layer_max") return (double)std::max<size_t>(1, laid.size());
-  // Return delta relative to current frame so outer layer transform is not double-applied.
-  if (name.rfind("aviutl.self.", 0) == 0) {
-    const size_t atPos = name.find('@', 12);
-    if (atPos == std::string::npos) return usual;
-    const std::string_view what(name.data() + 12, atPos - 12);
-    const double now = d.stage->now,
-                 target = doc_number(d, layer, "start", 0, 0) +
-                          std::strtod(name.c_str() + atPos + 1, nullptr);
-    const auto delta = [&](const char* k) {
-      return doc_number(d, layer, k, target, 0) - doc_number(d, layer, k, now, 0);
-    };
-    const auto ratio = [&](const char* k, double scale) {
-      const double v = doc_number(d, layer, k, now, 1);
-      return std::abs(v) > 1e-6 ? scale * doc_number(d, layer, k, target, 1) / v : scale;
-    };
-    if (what == "x" || what == "y") {
-      double fNow[8], fAt[8];
-      if (!doc_frame(d, layer, now, fNow) || !doc_frame(d, layer, target, fAt)) return usual;
-      const int idx = what == "x" ? 0 : 1;
-      return usual + (fAt[idx] - fNow[idx]) * viewPpp();
-    }
-    if (what == "z") return delta("z") * viewPpp();
-    if (what == "rx" || what == "ry" || what == "rz")
-      return delta(what == "rx" ? "rotate_x" : what == "ry" ? "rotate_y" : "rotate");
-    return what == "zoom" ? ratio("scale_x", 100.0)
-         : what == "alpha" ? ratio("opacity", 1.0)
-                           : usual;
-  }
-  if (name.rfind("aviutl.group", 0) == 0 && name.size() > 12 &&
-      std::all_of(name.begin() + 12, name.end(), [](unsigned char c) { return std::isdigit(c); })) {
-    int in = layer;
-    for (int n = std::min(std::atoi(name.c_str() + 12), 64); in && n >= 0; --n)
-      in = (int)doc_number(d, in, "parent", d.stage->now, 0);
-    return in ? layerOf(in) : NAN;
-  }
-  if (name.rfind("aviutl.layer", 0) != 0) return NAN;
-  size_t p = 12;
-  while (p < name.size() && std::isdigit((unsigned char)name[p])) ++p;
-  unsigned long long parsed = 0;
-  if (p == 12 ||
-      std::from_chars(name.data() + 12, name.data() + p, parsed).ec != std::errc{} ||
-      parsed < 1 || parsed > laid.size())
-    return NAN;
-  const int other = laid[(size_t)parsed - 1];
-  std::string_view what;
-  std::string atSpec;
-  if (p < name.size() && name[p] == '.') {
-    const size_t wStart = ++p;
-    while (p < name.size() && (std::isalnum((unsigned char)name[p]) || name[p] == '_')) ++p;
-    if (p == wStart) return NAN;
-    what = std::string_view(name.data() + wStart, p - wStart);
-  }
-  if (p < name.size() && name[p] == '@') {
-    if (p + 1 >= name.size()) return NAN;
-    atSpec = name.substr(p + 1), p = name.size();
-  }
-  if (p != name.size()) return NAN;
-  if (what.empty()) return 1;
-  const double start = doc_number(d, other, "start", 0, 0),
-               now = !atSpec.empty() ? start + std::atof(atSpec.c_str()) : d.stage->now;
-  if (what == "time") return now - start;
-  double frame[8];
-  if (!doc_frame(d, other, now, frame)) return NAN;
-  if (what == "x" || what == "y") {
-    const int k = what == "x" ? 0 : 1;
-    return (frame[k] - (box[k] + box[k + 2]) / 2) * viewPpp();
-  }
-  if (what == "z" || what == "rx" || what == "ry" || what == "cx" || what == "cy" || what == "cz")
-    return 0;
-  return what == "rz"      ? frame[4]
-         : what == "alpha" ? doc_number(d, other, "opacity", now, 1)
-         : what == "zoom"  ? 100
-                           : NAN;
-}
-
-void doc_reading(Stage& s, DocShownLayer& t, float way, float behind, Texture* picture) {
-  const Camera* eye = stage_view_get_camera(s.view);
-  const mat4f seen = mat4f(stage_cam_proj(eye) * stage_cam_view(eye));
-  doc_entities(s, t, [&](utils::Entity ent) {
-    stage_entity_for_each_material(s, ent, [&](MaterialInstance* look) {
-      if (!stage_mi_has_param(look, "blendWay")) return;
-      stage_param_float(look, "blendWay", way), stage_param_float(look, "behind", behind);
-      stage_param_mat4(look, "behindEye", seen), doc_bind_texture(look, "backdrop", picture);
-    });
-  });
-}
-
-void doc_sheet_reads(Doc& d, int layer, float way, Texture* picture) {
-  if (ThingFx* own = layer_fx_of(d, layer); own && stage_mi_has_param(own->look, "blendWay"))
-    stage_param_float(own->look, "blendWay", way), doc_bind_texture(own->look, "backdrop", picture);
 }
 
 }  // namespace motolii

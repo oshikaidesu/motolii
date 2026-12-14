@@ -16,11 +16,8 @@
 
 #include "community/css/text.h"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_vector.h"
-#include "stage/canvas/path_operations.h"
-#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -331,13 +328,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
             vertical ? 1 : 0, kinsoku.empty() ? "normal" : kinsoku.c_str(),
             hanging ? 1 : 0, features.c_str(), &extras);
       };
-  // Plain text uses libtess2 cut meshes; animated/decorated text uses Skia Graphite.
-  const bool tryMesh = !fx.wordsMove && !fx.thick && !fx.bevel && !fx.split &&
-                       !fx.hasTextBg && fx.media.empty() &&
-                       fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
-                       fx.rims.empty() && fx.edgeAlign == 0 && ranges.empty();
-  const auto canSkia = [&] { return s.dawn_device() && s.ensure_skia(); };
-  if (!tryMesh && !canSkia()) return nullptr;
+  if (!s.dawn_device() || !s.ensure_skia()) return nullptr;
   const Set layout(set(words, fine));
   if (!layout.t) return nullptr;
 
@@ -350,54 +341,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   motolii_text_font(layout.t, &ascent, &descent);
   const float emPx = fine * kPixelsPerPoint;
 
-  if (tryMesh) {
-    const bool hasColorGlyphs =
-        motolii_text_color_layer_count(layout.t) > 0 ||
-        motolii_text_svg_glyph_count(layout.t) > 0;
-    TextBounds tb;
-    if (!hasColorGlyphs && layout.get<8>(motolii_text_colors).empty() &&
-        verbCount > 0 && pointCount > 0 &&
-        measure_text_bounds(lined, points, pointCount, nullptr, tb)) {
-      const float tallBy =
-          ascent + descent > 0.f ? tb.tall / (ascent + descent) : 1.f;
-      const float stroke = std::max(0.f, edge.w * tb.tall);
-      const float dx = -tb.x0 + 0.5f * stroke, dy = -tb.y0 + 0.5f * stroke;
-      const float w = tb.wide + stroke, h = tb.tall + stroke;
-
-      Canvas2D* d = new Canvas2D;
-      d->fx = fx;
-      d->tallBy = tallBy;
-      d->sheetHigh = high * tallBy;
-      d->cutW = w;
-      d->plainHigh = h;
-      d->plainSide = std::min(w, h);
-      d->hollow = fx.hollow;
-      d->edgeWide = stroke;
-      d->strokeScale = tb.tall;
-      d->livePrimaryStroke = edge.w;
-      d->em = emPx / h;
-      const float base = lined[0][0] + dy;
-      d->line = {(base - ascent) / h, (base + descent) / h};
-      d->fine = -std::max(emPx / 48.f, 0.5f);
-      copy_text_path(verbs, verbCount, points, pointCount, dx, dy, d->plain,
-                     d->plainAt);
-      d->outline = tvg::Shape::gen();
-      tvg_finalize_path(d->outline, d->plain.data(), (uint32_t)d->plain.size(),
-                        d->plainAt.data(), (uint32_t)d->plainAt.size(), d->fine);
-      d->sheet = new Mesh;
-      const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
-      d->cut = true;
-      d->wideBy = w / h;
-      d->ownHalf = {0.5f * d->sheetHigh * d->wideBy, 0.5f * d->sheetHigh};
-      if (!canvas_attach_cut_mesh(s, d, place, ends, colour, lay, edge, fx)) {
-        delete d->sheet, d->sheet = nullptr, delete d;
-        return nullptr;
-      }
-      return d;
-    }
-  }
   TextBounds tb;
-  if (!canSkia() || !measure_text_bounds(lined, points, pointCount, layout.t, tb))
+  if (!measure_text_bounds(lined, points, pointCount, layout.t, tb))
     return nullptr;
 
   VectorTextSpec spec;

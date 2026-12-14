@@ -124,6 +124,7 @@ void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
                           const std::vector<tvg::Matrix>& moves,
                           filament::math::float3 baseColour);
 void vector_mark_dirty(Canvas2D* d);
+uint64_t vector_content_version(const Canvas2D* d);
 
 // Exact curve-accurate hit test for Path-kind continuous vector layers in
 // layer-local coordinates (z = 0, y up). Returns false when `d` is not a

@@ -710,4 +710,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
   for (Canvas2D* d : needMips) canvas_refresh_mips(s, d);
 }
 
+uint64_t vector_content_version(const Canvas2D* d) {
+  return (d && d->vector) ? d->vector->contentVersion : 0ull;
+}
+
 }  // namespace motolii
