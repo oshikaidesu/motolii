@@ -327,8 +327,8 @@ bool build_dawn_quad(Canvas2D* drawn, const mat4f& world, const mat4f& viewProj,
     if (outScreenBox) *outScreenBox = sb;
     return true;
   }
-  // Screen-space vectors set screenBox=0 when completely off-screen.
-  if (drawn->vector && !usedAsMatte && !drawn->lottie) return false;
+  // Skip off-screen continuous vectors without dropping local-space fallback quads.
+  if (drawn->vectorCulled && !usedAsMatte) return false;
   float cx, cy, hx, hy;
   if (!mesh_quad_bounds(drawn->sheet, cx, cy, hx, hy)) return false;
   const mat4f mvp = viewProj * world * mat4f::translation(float3{cx, cy, 0.f});

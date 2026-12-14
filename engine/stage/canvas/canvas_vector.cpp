@@ -598,6 +598,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
       float minPx = 0.f, minPy = 0.f, maxPx = 0.f, maxPy = 0.f, minW = 1.f;
       if (!project_quad_crop(mvp, d->sheet->pos, vpW, vpH, minPx, minPy, maxPx,
                              maxPy, minW)) {
+        d->vectorCulled = true;
         clear_screen_box(s, d, v);
         continue;
       }
@@ -624,53 +625,58 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                               total[1][3] * (0.5f * v.logicalH) + total[3][3];
         const float wNorm = std::fabs(wCenter) > 1e-5f ? wCenter : total[3][3];
         if (std::fabs(wNorm) > 1e-6f) total = total * (1.f / wNorm);
-        if (std::fabs(total[0][3]) < 1e-6f && std::fabs(total[1][3]) < 1e-6f)
-          total[0][3] = 0.f, total[1][3] = 0.f, total[3][3] = 1.f;
-        const uint64_t h =
-            hash_all(v.contentVersion, wantW, wantH, cropW, cropH, total);
-        if (h != v.lastRenderHash || !d->target || v.allocW != wantW ||
-            v.allocH != wantH || v.allocMips != 1) {
-          if (!ensure_backing_texture(s, d, v, wantW, wantH, false)) continue;
-          if (v.kind == VectorScene::Kind::Lottie) {
-            const tvg::Matrix hom{total[0][0], total[1][0], total[3][0],
-                                  total[0][1], total[1][1], total[3][1],
-                                  total[0][3], total[1][3], total[3][3]};
-            render_lottie_target(
-                s, d, wantW, wantH, (int32_t)cropW, (int32_t)cropH,
-                "screen-space", [&] {
-                  v.lottiePaint->size(v.lottieSrcW, v.lottieSrcH);
-                  v.lottiePaint->transform(hom);
-                });
-          } else if (skia) {
-            ensure_batch();
-            // Keep z' = z so SkM44 stays invertible for shaders/gradients.
-            const SkM44 m44(total[0][0], total[1][0], 0.f, total[3][0],
-                            total[0][1], total[1][1], 0.f, total[3][1],
-                            0.f,         0.f,         1.f, 0.f,
-                            total[0][3], total[1][3], 0.f, total[3][3]);
-            skia->draw(d->target, [&](SkCanvas& c) {
-              c.clear(SK_ColorTRANSPARENT);
-              c.save();
-              c.clipRect(SkRect::MakeWH((float)cropW, (float)cropH));
-              c.concat(m44);
-              draw_vector_content(c, v, true);
-              c.restore();
-            });
+        const bool hasPersp =
+            std::fabs(total[0][3]) >= 1e-6f || std::fabs(total[1][3]) >= 1e-6f;
+        if (!hasPersp) total[0][3] = 0.f, total[1][3] = 0.f, total[3][3] = 1.f;
+        // SkSVGDOM strokes directly via SkCanvas; avoid Graphite perspective stroke inflation.
+        if (v.kind != VectorScene::Kind::Svg || !hasPersp) {
+          d->vectorCulled = false;
+          const uint64_t h =
+              hash_all(v.contentVersion, wantW, wantH, cropW, cropH, total);
+          if (h != v.lastRenderHash || !d->target || v.allocW != wantW ||
+              v.allocH != wantH || v.allocMips != 1) {
+            if (!ensure_backing_texture(s, d, v, wantW, wantH, false)) continue;
+            if (v.kind == VectorScene::Kind::Lottie) {
+              const tvg::Matrix hom{total[0][0], total[1][0], total[3][0],
+                                    total[0][1], total[1][1], total[3][1],
+                                    total[0][3], total[1][3], total[3][3]};
+              render_lottie_target(
+                  s, d, wantW, wantH, (int32_t)cropW, (int32_t)cropH,
+                  "screen-space", [&] {
+                    v.lottiePaint->size(v.lottieSrcW, v.lottieSrcH);
+                    v.lottiePaint->transform(hom);
+                  });
+            } else if (skia) {
+              ensure_batch();
+              // Keep z' = z so SkM44 stays invertible for shaders/gradients.
+              const SkM44 m44(total[0][0], total[1][0], 0.f, total[3][0],
+                              total[0][1], total[1][1], 0.f, total[3][1],
+                              0.f,         0.f,         1.f, 0.f,
+                              total[0][3], total[1][3], 0.f, total[3][3]);
+              skia->draw(d->target, [&](SkCanvas& c) {
+                c.clear(SK_ColorTRANSPARENT);
+                c.save();
+                c.clipRect(SkRect::MakeWH((float)cropW, (float)cropH));
+                c.concat(m44);
+                draw_vector_content(c, v, true);
+                c.restore();
+              });
+            }
+            v.lastRenderHash = h;
           }
-          v.lastRenderHash = h;
+          const float4 sb{minPx / vpW, minPy / vpH, vpW / (float)v.allocW,
+                          vpH / (float)v.allocH};
+          for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
+            if (stage_mi_has_param(mi, "screenBox"))
+              stage_param_float4(mi, "screenBox", sb);
+            if (stage_mi_has_param(mi, "screenEye"))
+              stage_param_mat4(mi, "screenEye", viewProj);
+          });
+          v.screenBoxActive = true;
+          if (!s.dawnCompose && d->target && !d->texture)
+            canvas_sync_filament_texture(s, d);
+          continue;
         }
-        const float4 sb{minPx / vpW, minPy / vpH, vpW / (float)v.allocW,
-                        vpH / (float)v.allocH};
-        for_each_sheet_material(s, d, [&](filament::MaterialInstance* mi) {
-          if (stage_mi_has_param(mi, "screenBox"))
-            stage_param_float4(mi, "screenBox", sb);
-          if (stage_mi_has_param(mi, "screenEye"))
-            stage_param_mat4(mi, "screenEye", viewProj);
-        });
-        v.screenBoxActive = true;
-        if (!s.dawnCompose && d->target && !d->texture)
-          canvas_sync_filament_texture(s, d);
-        continue;
       }
     }
     clear_screen_box(s, d, v);
@@ -683,7 +689,11 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         maxProjH = std::max(maxProjH, y1 - y0);
       }
     }
-    if (maxProjW <= 0.f || maxProjH <= 0.f) continue;
+    if (maxProjW <= 0.f || maxProjH <= 0.f) {
+      d->vectorCulled = true;
+      continue;
+    }
+    d->vectorCulled = false;
     const float qW = std::max(v.quadMaxX - v.quadMinX, 1e-6f);
     const float qH = std::max(v.quadMaxY - v.quadMinY, 1e-6f);
     const float aspect = qW / qH;

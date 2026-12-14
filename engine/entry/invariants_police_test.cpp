@@ -1058,5 +1058,342 @@ TEST(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
   }
 }
 
+// ============================================================================
+// INVARIANT 5: Stage (Desk / Edit View / Two Views) vs Camera View vs Export
+//   A) Rendering the same composition at different output heights (preview vs
+//      export) must preserve identical stroke-to-fill ratios (no s.h leak into
+//      comp-pixel units).
+//   B) Rendering a 2.5D/3D stroked shape + text in Stage (live->desk, zoomed,
+//      working_camera / Two Views, alongside a 3D extruded shape + active
+//      Camera) must preserve the same stroke-to-fill ratio as Camera View /
+//      Export — no 3x-5x stroke inflation or swallowed fills in Stage.
+// ============================================================================
+TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
+  PoliceCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+
+  // Helper: count red-stroke vs light-blue-fill pixels (flower) in an RGBA frame.
+  struct StrokeFillRatio {
+    int strokePx = 0;
+    int fillPx = 0;
+    double ratio() const {
+      return fillPx > 0 ? (double)strokePx / (double)fillPx : -1.0;
+    }
+  };
+  auto measure_flower = [](const std::vector<uint8_t>& rgba, int w, int h) {
+    StrokeFillRatio out;
+    for (int i = 0; i < w * h; ++i) {
+      const int r = rgba[(size_t)i * 4 + 0];
+      const int g = rgba[(size_t)i * 4 + 1];
+      const int b = rgba[(size_t)i * 4 + 2];
+      const int a = rgba[(size_t)i * 4 + 3];
+      if (a < 200) continue;
+      // Red stroke #e84545 -> high R, low G/B
+      if (r > 180 && g < 120 && b < 120) ++out.strokePx;
+      // Blue-grey fill #cbd5e1 (distinct from white #f8fafc and grey veil)
+      else if (b > r + 10 && b > 170 && r < 225 && g > 175)
+        ++out.fillPx;
+    }
+    return out;
+  };
+
+  auto build_scene = [](Doc& d, bool withCameraAndExtrude) {
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "f8fafc");
+    doc_set(d, 0, "wide", 1920.0);
+    doc_set(d, 0, "high", 1080.0);
+    if (withCameraAndExtrude) {
+      const int gear = doc_add(d, "shape", "rect");
+      doc_say(d, gear, "space", "3d");
+      doc_say(d, gear, "fill", "04060d");
+      doc_say(d, gear, "stroke", "808080");
+      doc_say(d, gear, "stroke_align", "center");
+      doc_set(d, gear, "stroke_width", 14.57);
+      doc_set(d, gear, "scale_z", -5.527);
+      doc_set(d, gear, "size", 1.58);
+      doc_set(d, gear, "wide", 1.21);
+      doc_set(d, gear, "x", -5.84);
+      doc_set(d, gear, "y", 1.34);
+      doc_set(d, gear, "rotate", -1277.0);
+      doc_set(d, gear, "rotate_x", 171.8);
+      doc_set(d, gear, "rotate_y", 552.8);
+
+      const int cam = doc_add(d, "camera", "camera");
+      doc_set(d, cam, "focus", 2.62);
+      doc_set(d, cam, "x", -3.3);
+      doc_set(d, cam, "y", 0.9);
+      doc_set(d, cam, "z", 0.95);
+      doc_set(d, cam, "rotate_x", 12.0);
+      doc_set(d, cam, "rotate_y", 198.0);
+    }
+
+    const int flower = doc_add(d, "shape", "rect");
+    doc_say(d, flower, "space", "2.5d");
+    doc_say(d, flower, "fill", "cbd5e1");
+    doc_say(d, flower, "stroke", "e84545");
+    doc_say(d, flower, "stroke_align", "outside");
+    doc_say(d, flower, "path_ops", "bloat");
+    doc_set(d, flower, "stroke_width", 29.14);
+    doc_set(d, flower, "bloat", 1.4214);
+    doc_set(d, flower, "points", 4.2168);
+    doc_set(d, flower, "wide", 1.2121);
+    doc_set(d, flower, "size", 1.5825);
+    doc_set(d, flower, "scale_x", 0.6137);
+    doc_set(d, flower, "scale_y", 0.6137);
+    doc_set(d, flower, "scale_z", 0.0);
+    if (withCameraAndExtrude) {
+      doc_set(d, flower, "x", -1.96);
+      doc_set(d, flower, "y", -0.47);
+      doc_set(d, flower, "rotate", -1417.8);
+      doc_set(d, flower, "rotate_x", 196.87);
+      doc_set(d, flower, "rotate_y", 582.11);
+    }
+    return flower;
+  };
+
+  // --- A) Resolution independence: 320x180 vs 640x360 vs 1280x720 ---
+  {
+    SCOPED_TRACE("resolution_independence_preview_vs_export");
+    auto render_at_res = [&](int w, int h) -> StrokeFillRatio {
+      Stage s = open_stage(w, h);
+      EXPECT_NE(s.dawn, nullptr);
+      Doc* d = doc_open(s, ":memory:");
+      build_scene(*d, false);
+      s.now = 0.0;
+      EXPECT_TRUE(doc_match(*d)) << d->error;
+      doc_evaluate(*d, 0.0);
+      std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4u, 0);
+      EXPECT_TRUE(draw(s, &rgba, true));
+      const auto r = measure_flower(rgba, w, h);
+      doc_teardown(*d);
+      doc_close_file(*d);
+      delete d;
+      close_stage(s);
+      return r;
+    };
+    const auto rLow = render_at_res(320, 180);
+    const auto rMid = render_at_res(640, 360);
+    const auto rHi = render_at_res(1280, 720);
+    ASSERT_GT(rLow.fillPx, 50) << "low-res flower fill missing";
+    ASSERT_GT(rMid.fillPx, 200) << "mid-res flower fill missing";
+    ASSERT_GT(rHi.fillPx, 800) << "hi-res flower fill missing";
+    EXPECT_NEAR(rLow.ratio(), rHi.ratio(), 0.25 * std::max(0.2, rHi.ratio()))
+        << "Stroke/fill ratio diverged across resolutions! low(320x180)="
+        << rLow.ratio() << " (s=" << rLow.strokePx << " f=" << rLow.fillPx
+        << ") mid(640x360)=" << rMid.ratio() << " (s=" << rMid.strokePx
+        << " f=" << rMid.fillPx << ") hi(1280x720)=" << rHi.ratio()
+        << " (s=" << rHi.strokePx << " f=" << rHi.fillPx << ")";
+  }
+
+  // --- B) Two Views: Stage (live->desk, workingView, zoomed 0.22x) vs Camera View ---
+  {
+    SCOPED_TRACE("stage_desk_working_view_vs_camera_view");
+    const int compW = 960, compH = 540;
+    const int deskW = 720, deskH = 600;
+    Stage s = open_stage(compW, compH);
+    ASSERT_NE(s.dawn, nullptr);
+    Doc* d = doc_open(s, ":memory:");
+    build_scene(*d, true);
+
+    Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
+    ASSERT_NE(live, nullptr);
+    live->desk = live_open(s, (uint32_t)deskW, (uint32_t)deskH);
+    ASSERT_NE(live->desk, nullptr);
+
+    // 1) Render Stage (desk + workingView + zoomed out like 22% in Two Views).
+    d->working_camera.asked = true;
+    d->working_camera.position[0] = 0.0;
+    d->working_camera.position[1] = 0.0;
+    d->working_camera.position[2] = 1.0;
+    d->working_camera.focus[0] = -2.0;
+    d->working_camera.focus[1] = 0.0;
+    d->working_camera.focus[2] = 0.0;
+    s.desk.w = (uint32_t)deskW;
+    s.desk.h = (uint32_t)deskH;
+    s.desk.scale = 0.44;  // matches 22% of 1920 at compW=960
+    s.desk.x = 0.5 * (deskW - compW * s.desk.scale);
+    s.desk.y = 0.5 * (deskH - compH * s.desk.scale);
+    s.desk.point = 1.0;
+    s.desk.workingView = true;
+
+    s.now = 0.0;
+    ASSERT_TRUE(doc_match(*d)) << d->error;
+    doc_evaluate(*d, 0.0);
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int deskSlot = (live->desk->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> rgbaDesk((size_t)deskW * (size_t)deskH * 4u, 0);
+    ASSERT_TRUE(s.dawn->readback_rgba8(live->desk->shared[deskSlot], deskW,
+                                       deskH, rgbaDesk.data()));
+    const auto rDesk = measure_flower(rgbaDesk, deskW, deskH);
+
+    // 2) Render Camera View (workingView OFF, desk OFF — exact live_camera sequence).
+    d->working_camera.asked = false;
+    s.desk.workingView = false;
+    s.desk.w = 0;
+    doc_evaluate(*d, 0.0);
+    live_draw(s, live);
+    s.dawn->wait_idle();
+    const int camSlot = (live->next + Live::N - 1) % Live::N;
+    std::vector<uint8_t> rgbaCam((size_t)compW * (size_t)compH * 4u, 0);
+    ASSERT_TRUE(s.dawn->readback_rgba8(live->shared[camSlot], compW, compH,
+                                       rgbaCam.data()));
+    const auto rCam = measure_flower(rgbaCam, compW, compH);
+
+    // 3) Render Export (draw() directly).
+    std::vector<uint8_t> rgbaExport((size_t)compW * (size_t)compH * 4u, 0);
+    ASSERT_TRUE(draw(s, &rgbaExport, true));
+    const auto rExport = measure_flower(rgbaExport, compW, compH);
+
+    // Verify outside, center, and inside strokes stay parity-locked under
+    // 3D perspective + zoomed Stage desk (no Graphite perspective stroke bloat
+    // and no swallowed fill on center stroke).
+    for (const char* align : {"outside", "center", "inside"}) {
+      SCOPED_TRACE(std::string("perspective_stroke_align_") + align);
+      auto run_view = [&](bool useDesk, bool useWorking,
+                          double deskScale) -> StrokeFillRatio {
+        Stage ps = open_stage(640, 360);
+        Doc* pd = doc_open(ps, ":memory:");
+        doc_say(*pd, 0, "behind", "colour");
+        doc_say(*pd, 0, "background", "f8fafc");
+        doc_set(*pd, 0, "wide", 1920.0);
+        doc_set(*pd, 0, "high", 1080.0);
+        const int cam = doc_add(*pd, "camera", "camera");
+        doc_set(*pd, cam, "focus", 2.62);
+        doc_set(*pd, cam, "x", -3.3);
+        doc_set(*pd, cam, "y", 0.9);
+        doc_set(*pd, cam, "z", 0.95);
+        doc_set(*pd, cam, "rotate_x", 12.0);
+        doc_set(*pd, cam, "rotate_y", 198.0);
+        const int fl = doc_add(*pd, "shape", "rect");
+        doc_say(*pd, fl, "space", "2.5d");
+        doc_say(*pd, fl, "fill", "cbd5e1");
+        doc_say(*pd, fl, "stroke", "e84545");
+        doc_say(*pd, fl, "stroke_align", align);
+        doc_say(*pd, fl, "path_ops", "bloat");
+        doc_set(*pd, fl, "stroke_width", 29.14);
+        doc_set(*pd, fl, "bloat", 1.4214);
+        doc_set(*pd, fl, "points", 4.2168);
+        doc_set(*pd, fl, "wide", 1.2121);
+        doc_set(*pd, fl, "size", 1.5825);
+        doc_set(*pd, fl, "scale_x", 0.6137);
+        doc_set(*pd, fl, "scale_y", 0.6137);
+        doc_set(*pd, fl, "scale_z", 0.0);
+        doc_set(*pd, fl, "x", -1.96);
+        doc_set(*pd, fl, "y", -0.47);
+        doc_set(*pd, fl, "rotate", -1417.8);
+        doc_set(*pd, fl, "rotate_x", 196.87);
+        doc_set(*pd, fl, "rotate_y", 582.11);
+        Live* pl = live_open(ps, 640, 360);
+        pl->desk = live_open(ps, 540, 420);
+        pd->working_camera.asked = useWorking;
+        pd->working_camera.position[0] = 20.0;
+        pd->working_camera.position[1] = -12.0;
+        pd->working_camera.position[2] = 1.0;
+        pd->working_camera.focus[0] = -2.0;
+        ps.desk.w = useDesk ? 540u : 0u;
+        ps.desk.h = 420u;
+        ps.desk.scale = deskScale;
+        ps.desk.x = 0.5 * (540.0 - 640.0 * deskScale);
+        ps.desk.y = 0.5 * (420.0 - 360.0 * deskScale);
+        ps.desk.point = 1.0;
+        ps.desk.workingView = useWorking;
+        ps.now = 0.0;
+        EXPECT_TRUE(doc_match(*pd));
+        doc_evaluate(*pd, 0.0);
+        live_draw(ps, pl);
+        ps.dawn->wait_idle();
+        const int w = useDesk ? 540 : 640, h = useDesk ? 420 : 360;
+        Live* src = useDesk ? pl->desk : pl;
+        const int sl = (src->next + Live::N - 1) % Live::N;
+        std::vector<uint8_t> buf((size_t)w * (size_t)h * 4u, 0);
+        ps.dawn->readback_rgba8(src->shared[sl], w, h, buf.data());
+        const auto r = measure_flower(buf, w, h);
+        live_close(ps, pl->desk);
+        pl->desk = nullptr;
+        live_close(ps, pl);
+        doc_teardown(*pd);
+        doc_close_file(*pd);
+        delete pd;
+        close_stage(ps);
+        return r;
+      };
+      const auto rCamAlign = run_view(false, false, 1.0);
+      const auto rDeskAlign = run_view(true, true, 0.44);
+      EXPECT_GT(rCamAlign.fillPx, 200) << "CameraView fill swallowed for " << align;
+      EXPECT_GT(rDeskAlign.fillPx, 40) << "StageDesk fill swallowed for " << align;
+      EXPECT_NEAR(rDeskAlign.ratio(), rCamAlign.ratio(),
+                  0.30 * std::max(0.25, rCamAlign.ratio()))
+          << "StageDesk != CameraView for stroke_align=" << align
+          << " desk=" << rDeskAlign.ratio() << " cam=" << rCamAlign.ratio();
+    }
+
+    // Verify 3D-tilted SVG with stroke stays visible and un-bloated in pure Dawn.
+    {
+      SCOPED_TRACE("pure_dawn_3d_tilted_svg_with_stroke");
+      const fs::path svgPath =
+          fs::temp_directory_path() / "motolii_police_tilted_stroke.svg";
+      {
+        std::ofstream out(svgPath);
+        out << R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <rect x="40" y="40" width="120" height="120" rx="18" fill="#cbd5e1" stroke="#e84545" stroke-width="14"/>
+</svg>)SVG";
+      }
+      Stage ps = open_stage(640, 360);
+      Doc* pd = doc_open(ps, ":memory:");
+      doc_say(*pd, 0, "behind", "colour");
+      doc_say(*pd, 0, "background", "f8fafc");
+      const int img = doc_add(*pd, "image", svgPath.generic_string().c_str());
+      doc_say(*pd, img, "space", "3d");
+      doc_set(*pd, img, "size", 1.2);
+      doc_set(*pd, img, "rotate_x", 0.0);
+      doc_set(*pd, img, "rotate_y", 0.0);
+      ps.now = 0.0;
+      ASSERT_TRUE(doc_match(*pd)) << pd->error;
+      doc_evaluate(*pd, 0.0);
+      std::vector<uint8_t> flatBuf(640u * 360u * 4u, 0);
+      ASSERT_TRUE(draw(ps, &flatBuf, true));
+      const auto rFlat = measure_flower(flatBuf, 640, 360);
+
+      doc_set(*pd, img, "rotate_x", 28.0);
+      doc_set(*pd, img, "rotate_y", 36.0);
+      doc_evaluate(*pd, 0.0);
+      std::vector<uint8_t> tiltBuf(640u * 360u * 4u, 0);
+      ASSERT_TRUE(draw(ps, &tiltBuf, true));
+      const auto rTilt = measure_flower(tiltBuf, 640, 360);
+      doc_teardown(*pd);
+      doc_close_file(*pd);
+      delete pd;
+      close_stage(ps);
+      std::error_code ec;
+      fs::remove(svgPath, ec);
+      EXPECT_GT(rTilt.fillPx, 500) << "3D-tilted SVG disappeared in pure Dawn!";
+      EXPECT_GT(rTilt.strokePx, 100) << "3D-tilted SVG stroke missing!";
+      EXPECT_NEAR(rTilt.ratio(), rFlat.ratio(), 0.25 * std::max(0.2, rFlat.ratio()))
+          << "3D-tilted SVG stroke/fill ratio diverged! flat=" << rFlat.ratio()
+          << " tilt=" << rTilt.ratio();
+    }
+
+    live_close(s, live->desk);
+    live->desk = nullptr;
+    live_close(s, live);
+    doc_teardown(*d);
+    doc_close_file(*d);
+    delete d;
+    close_stage(s);
+
+    ASSERT_GT(rCam.fillPx, 100) << "CameraView flower fill missing";
+    ASSERT_GT(rDesk.fillPx, 50) << "StageDesk flower fill missing";
+    EXPECT_NEAR(rCam.ratio(), rExport.ratio(), 0.05 * std::max(0.2, rExport.ratio()))
+        << "CameraView != Export stroke/fill ratio";
+    EXPECT_NEAR(rDesk.ratio(), rCam.ratio(), 0.25 * std::max(0.2, rCam.ratio()))
+        << "Stage(desk) != CameraView stroke/fill ratio! desk=" << rDesk.ratio()
+        << " cam=" << rCam.ratio();
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

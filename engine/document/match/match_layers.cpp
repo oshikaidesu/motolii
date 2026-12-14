@@ -15,6 +15,7 @@
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
 #include "document/kinds.h"
+#include "document/marks.h"
 #include "document/match/match_image.h"
 #include "document/match/match_light.h"
 #include "document/match/match_look.h"
@@ -284,7 +285,7 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
     // Canonical stage units at z=0 (45mm lens at z=6 -> height 3.2) avoid camera-zoom baking.
     constexpr double kStageUnitHigh = 2.0 * 6.0 * (12.0 / 45.0);
     build.up = {0.0, 2.0 / kStageUnitHigh, 0.0, 1.0};
-    build.units = (double)build.s.h / kStageUnitHigh;
+    build.units = std::max(1.0, doc_comp_high(build.d)) / kStageUnitHigh;
     if (build.traits.canFill) match_fill(build);
     if (build.traits.canStroke) match_stroke(build);
     if (build.traits.canFlatLook)

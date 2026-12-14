@@ -40,12 +40,8 @@ SkColor4f clamped_color(float r, float g, float b, float a = 1.f) {
   return {std::clamp(r, 0.f, 1.f), std::clamp(g, 0.f, 1.f),
           std::clamp(b, 0.f, 1.f), std::clamp(a, 0.f, 1.f)};
 }
-SkColor4f clamped_color(float3 c, float a = 1.f) {
-  return clamped_color(c.x, c.y, c.z, a);
-}
-SkColor4f clamped_color(float4 c) {
-  return clamped_color(c.x, c.y, c.z, c.w);
-}
+SkColor4f clamped_color(float3 c) { return clamped_color(c.x, c.y, c.z); }
+SkColor4f clamped_color(float4 c) { return clamped_color(c.x, c.y, c.z, c.w); }
 
 template <typename... Ts>
 void mix_vals(uint64_t& h, const Ts&... vs) {
@@ -276,14 +272,24 @@ void draw_stroke_aligned(SkCanvas& c, const SkPath& path,
   SkPaint p = make_stroke_paint(band, trimFx, true);
   set_paint_fill(p, rgb, ramp, rampAt, v, gradOx, gradOy, gradW, gradH,
                  shaderSlot);
+  SkPath drawPath = path;
+  // Graphite inflates kStroke_Style under perspective CTM; expand locally to fill.
+  if (c.getTotalMatrix().hasPerspective()) {
+    SkPathBuilder filled;
+    if (skpathutils::FillPathWithPaint(path, p, &filled)) {
+      drawPath = filled.detach();
+      p.setStyle(SkPaint::kFill_Style);
+      p.setPathEffect(nullptr);
+    }
+  }
   if (band.align == 0) {
-    c.drawPath(path, p);
+    c.drawPath(drawPath, p);
   } else {
     c.save();
     c.clipPath(path,
                band.align < 0 ? SkClipOp::kIntersect : SkClipOp::kDifference,
                true);
-    c.drawPath(path, p);
+    c.drawPath(drawPath, p);
     c.restore();
   }
 }
@@ -340,28 +346,26 @@ void for_each_arrowhead_path(const VectorScene& v, float primaryW, Fn&& fn) {
         pb.addCircle(ax, ay, 0.4f * l);
         break;
       case 2:
-        add_quad(pb, pt(0.35f, -0.35f), pt(0.35f, 0.35f), pt(-0.35f, 0.35f),
-                 pt(-0.35f, -0.35f));
+        add_quad(pb, pt(0.35f, -0.35f), pt(0.35f, 0.35f),
+                 pt(-0.35f, 0.35f), pt(-0.35f, -0.35f));
         break;
       case 3: {
         const float w = 0.5f * primaryW / l;
-        add_quad(pb, pt(0.5f, w), pt(0.5f, -w), pt(-0.4f, -0.45f - w),
-                 pt(-0.4f, -0.45f + w));
-        add_quad(pb, pt(0.5f, -w), pt(0.5f, w), pt(-0.4f, 0.45f + w),
-                 pt(-0.4f, 0.45f - w));
+        add_quad(pb, pt(0.5f, w), pt(0.5f, -w),
+                 pt(-0.4f, -0.45f - w), pt(-0.4f, -0.45f + w));
+        add_quad(pb, pt(0.5f, -w), pt(0.5f, w),
+                 pt(-0.4f, 0.45f + w), pt(-0.4f, 0.45f - w));
         break;
       }
       case 4: {
         const float w = 0.5f * primaryW / l;
-        add_quad(pb, pt(w, -0.45f), pt(w, 0.45f), pt(-w, 0.45f),
-                 pt(-w, -0.45f));
+        add_quad(pb, pt(w, -0.45f), pt(w, 0.45f),
+                 pt(-w, 0.45f), pt(-w, -0.45f));
         break;
       }
       default:
-        pb.moveTo(pt(0.5f, 0.f))
-            .lineTo(pt(-0.5f, 0.4f))
-            .lineTo(pt(-0.5f, -0.4f))
-            .close();
+        pb.moveTo(pt(0.5f, 0.f)).lineTo(pt(-0.5f, 0.4f))
+            .lineTo(pt(-0.5f, -0.4f)).close();
         break;
     }
     const SkPath sp = pb.detach();
@@ -442,16 +446,9 @@ StrokeStack compute_stroke_stack(const VectorScene& v) {
       v.openLine ? SkPaint::kRound_Cap : SkPaint::kButt_Cap;
   const int primaryAlign = v.openLine ? 0 : v.fx.edgeAlign;
   if (primaryW > 0.f) {
-    st.primary = {0u,
-                  true,
-                  primaryW,
-                  primaryAlign,
-                  v.fx.cap,
-                  v.fx.join,
-                  v.openLine ? defCap : SkPaint::kButt_Cap,
-                  defJoin,
-                  v.fx.dash * v.strokeScale,
-                  v.fx.gap * v.strokeScale,
+    st.primary = {0u, true, primaryW, primaryAlign, v.fx.cap, v.fx.join,
+                  v.openLine ? defCap : SkPaint::kButt_Cap, defJoin,
+                  v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
                   v.fx.dashFrom * v.strokeScale};
   }
   const float baseOut = primaryW <= 0.f     ? 0.f
@@ -489,16 +486,9 @@ StrokeStack compute_stroke_stack(const VectorScene& v) {
       st.maxStrokeOut = std::max(st.maxStrokeOut, 0.5f * rw);
       if (rimMiter) st.hasMiter = true;
     }
-    const StrokeBand band{i,
-                          false,
-                          drawW,
-                          rim.align,
-                          rim.cap,
-                          rim.join,
-                          SkPaint::kButt_Cap,
-                          SkPaint::kMiter_Join,
-                          rim.dash * v.strokeScale,
-                          rim.gap * v.strokeScale,
+    const StrokeBand band{i, false, drawW, rim.align, rim.cap, rim.join,
+                          SkPaint::kButt_Cap, SkPaint::kMiter_Join,
+                          rim.dash * v.strokeScale, rim.gap * v.strokeScale,
                           rim.dashFrom * v.strokeScale};
     (rim.align > 0 ? st.behind : st.ahead).push_back(band);
   }
@@ -668,10 +658,10 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
     const auto& ramp = useEdge ? v.fx.edgeRamp : v.fx.ramp;
     const auto& rampAt = useEdge ? v.fx.edgeRampAt : v.fx.rampAt;
     const float ox = v.openLine ? 0.f : gx, oy = v.openLine ? 0.f : gy;
-    const float sw = v.openLine ? v.logicalW : gw,
-                sh = v.openLine ? v.logicalH : gh;
-    draw_stroke_aligned(c, v.path, strokes.primary, rgb, ramp, rampAt, v, trimFx,
-                        ox, oy, sw, sh, v.edgeShaderCache);
+    const float sw = v.openLine ? v.logicalW : gw;
+    const float sh = v.openLine ? v.logicalH : gh;
+    draw_stroke_aligned(c, v.path, strokes.primary, rgb, ramp, rampAt, v,
+                        trimFx, ox, oy, sw, sh, v.edgeShaderCache);
     if (v.fx.heads)
       draw_arrowheads(c, v, strokes.primaryW, rgb, ramp, rampAt, ox, oy, sw, sh,
                       v.edgeShaderCache);

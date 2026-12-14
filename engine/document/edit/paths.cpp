@@ -33,6 +33,7 @@ extern "C" {
 #include "document/document.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/marks.h"
 #include "document/edit/stroke_put.h"
 #include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
@@ -565,26 +566,22 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
 
   // Match stroke/rim and text_bg padding from canvas_type.cpp.
   out.outline = 0.f;
-  if (d.stage && d.stage->h > 0) {
-    constexpr double kStageUnitHigh = 2.0 * 6.0 * (12.0 / 45.0);
-    const double units = (double)d.stage->h / kStageUnitHigh;
-    if (units > 1e-6) {
-      const auto strokePx = [&](const char* k) {
-        return (float)((std::max(0.0, num(k, 0.0)) / units) * (double)out.tall);
-      };
-      if (has_valid_hex_color(word("stroke"))) {
-        const float px = strokePx("stroke_width");
-        const int edgeAlign = parse_stroke_align(word("stroke_align"));
-        out.outline += edgeAlign > 0 ? 2.f * px : edgeAlign < 0 ? 0.f : px;
-      }
-      for (const std::string& entry : doc_stroke_list(d, layer)) {
-        const std::string id = fx_entry_id(entry);
-        if (id.empty() || !has_valid_hex_color(word((id + ":stroke").c_str())))
-          continue;
-        if (parse_stroke_align(word((id + ":stroke_align").c_str())) >= 0)
-          out.outline += 2.f * strokePx((id + ":stroke_width").c_str());
-      }
-    }
+  constexpr double kStageUnitHigh = 2.0 * 6.0 * (12.0 / 45.0);
+  const double units = std::max(1.0, doc_comp_high(d)) / kStageUnitHigh;
+  const auto strokePx = [&](const char* k) {
+    return (float)((std::max(0.0, num(k, 0.0)) / units) * (double)out.tall);
+  };
+  if (has_valid_hex_color(word("stroke"))) {
+    const float px = strokePx("stroke_width");
+    const int edgeAlign = parse_stroke_align(word("stroke_align"));
+    out.outline += edgeAlign > 0 ? 2.f * px : edgeAlign < 0 ? 0.f : px;
+  }
+  for (const std::string& entry : doc_stroke_list(d, layer)) {
+    const std::string id = fx_entry_id(entry);
+    if (id.empty() || !has_valid_hex_color(word((id + ":stroke").c_str())))
+      continue;
+    if (parse_stroke_align(word((id + ":stroke_align").c_str())) >= 0)
+      out.outline += 2.f * strokePx((id + ":stroke_width").c_str());
   }
   const bool hasBg = has_valid_hex_color(word("text_bg"));
   const float bgPadX =

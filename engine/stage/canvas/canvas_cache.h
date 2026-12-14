@@ -135,6 +135,7 @@ struct Canvas2D {
   std::atomic<bool> stale{true};
 
   std::shared_ptr<VectorScene> vector;
+  bool vectorCulled = false;
   tvg::Shape* shape = nullptr;
   float strokeScale = 0.f;
   float livePrimaryStroke = -1.f;
