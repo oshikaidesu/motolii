@@ -14,6 +14,8 @@ All commands run from the repository root unless noted.
 | **Flutter (full)** | `./app/tool/test.sh --all` | Includes `skipUnlessEveryTest()` characterization tests (`MOTOLII_RUN_EVERY_TEST=yes`) |
 | **Flutter (single file)** | `cd app && flutter test --no-pub test/...` | Always pass `--no-pub` |
 | **C++ unit (`ctest`)** | `engine/build.sh test [module]` | Auto-discovers `<name>_test.cpp`; filter cases via `ctest --test-dir engine/out/cmake -R '<regex>'` |
+| **GPU Invariant Police** | `engine/build.sh test InvariantPolice` | Schema-driven `doc_values[]` GPU continuity, non-clipping, and 2.5D Billboard invariance |
+| **Static Police & Gate** | `./tools/gate.sh` | Runs `ast-grep`, `path_check`, `tools/invariant_police.py --ratchet`, structural ratchets, `dart analyze` |
 | **Rust CSS crate** | `cargo test --release --manifest-path engine/community/css/Cargo.toml --target-dir engine/out/cargo_test` | Not invoked by CMake |
 | **Snapshot diff** | `engine/snapshot_parts_check.sh` | Verifies incremental deltas match [`app/BRIDGE.md`](app/BRIDGE.md) |
 | **Edit fuzzer** | `engine/random_edits_check.sh` | Random edits/undo/redo (`SEED=40 STEPS=1000 RUNS=10`); auto-minimizes failures |

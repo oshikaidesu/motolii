@@ -1,0 +1,11 @@
+id: no-graphite-recorder-without-image-provider
+language: cpp
+severity: error
+message: 'Skia Graphite makeRecorder() without RecorderOptions.fImageProvider silently drops all raster SkImage draws (edged_photo, fill_media, sketch bitmaps). Pass RecorderOptions with an ImageProvider.'
+rule:
+  pattern: $CTX->makeRecorder()
+ignores:
+  - third_party/**
+  - deps/**
+  - out/**
+  - '**/*_test.cpp'

@@ -18,7 +18,8 @@ import 'package:motolii/workspace/dock/common/shelf_footer.dart'
     show ShelfFooter;
 import 'package:motolii/workspace/dock/effects/effects_shelf.dart'
     show EffectsFooter;
-import 'package:motolii/workspace/inspector_feed/values.dart' show writeFlags;
+import 'package:motolii/workspace/inspector_feed/values.dart'
+    show layerFlags, writeFlags;
 import 'package:motolii/workspace/stage/stage.dart' show stageToolCommands;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -43,23 +44,31 @@ void main() {
       expect(keyLabel(zoomBack), isNotEmpty);
     });
 
-    test(
-      'writeFlags accepts arbitrary inspector view flags without refusing',
-      () {
-        final ws = WorkspaceController();
-        addTearDown(ws.dispose);
-        final ok = writeFlags(ws, const {
-          'v.Blur.fold.Composite': true,
-          'transform.preview_rotate': true,
-          'text.smart': true,
-        });
-        expect(ok, isTrue);
-        expect(ws.view['inspector.v.Blur.fold.Composite'], isTrue);
-        expect(ws.view['inspector.transform.preview_rotate'], isTrue);
-        expect(ws.view['inspector.text.smart'], isTrue);
-        expect(ws.notice, isNull);
-      },
-    );
+    test('every inspector view flag in lib/inspector round-trips through writeFlags with zero notice', () {
+      final root = Directory('lib/inspector');
+      expect(root.existsSync(), isTrue);
+      final callRx = RegExp(r"\.flag\(\s*'([^'$]+)'");
+      final constRx = RegExp(r"Flag\s*=\s*'([^'$]+)'");
+      final flags = <String>{'v.Blur.fold.Composite', 'fold.Transform'};
+      for (final ent in root.listSync(recursive: true)) {
+        if (ent is! File || !ent.path.endsWith('.dart')) continue;
+        final src = ent.readAsStringSync();
+        for (final rx in [callRx, constRx]) {
+          for (final m in rx.allMatches(src)) {
+            final name = m.group(1);
+            if (name != null && name.isNotEmpty) flags.add(name);
+          }
+        }
+      }
+      expect(flags.length, greaterThanOrEqualTo(5));
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      for (final flag in flags) {
+        expect(writeFlags(ws, {flag: true}), isTrue, reason: flag);
+        expect(layerFlags(ws)[flag], isTrue, reason: flag);
+        expect(ws.notice, isNull, reason: 'writeFlags refused $flag');
+      }
+    });
 
     testWidgets(
       'HomeSettingsPopover registers ModalCard.isAnyOpen while open and releases on dispose',

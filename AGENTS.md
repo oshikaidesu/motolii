@@ -36,5 +36,6 @@ Motolii の本質は 3D ソフトではなくコンポジットソフトであ�
 | C++ ユニットテスト | `engine/build.sh test [module]` |
 | ミューテーション検査 | `cd app && mutation_test -b <xml>`（現在 Quality A: `inspector_sync.dart`・`inspector_values.dart`・`field_selection.dart`） |
 
-- **機械ガード**：`ast-grep scan`（`app/`・`engine/`）、`motolii.h` 変更時は `cd app && dart run ffigen --config ffigen.yaml`、配布対象は `packaging/bundle_manifest.json` を正本とする。ASan+UBSan は `engine/build.sh sanitize [filter]`。
+- **機械ガード**：`./tools/gate.sh`（`ast-grep scan` ＋ `tools/invariant_police.py --ratchet` ＋構造ラチェット）、`motolii.h` 変更時は `cd app && dart run ffigen --config ffigen.yaml`、配布対象は `packaging/bundle_manifest.json` を正本とする。ASan+UBSan は `engine/build.sh sanitize [filter]`。
+- **無言揉み消し禁止の 4 不変条件（警察）**：①連続パラメータの `0 → ±ε` でライティング・描画経路をポップさせない、②キーフレーム付き `0` と静的 `0`・ライブドラッグと確定値を一致させる、③パス操作／ストローク／押し出し／ベベル／グラデで初期枠に無言クリッピングしない、④`2.5D` はコンプカメラ向き Billboard（3D 押し出し・回転・ライティング併用可）とし Edit View で向きを消さない。エンジン変更時は `./engine/build.sh test InvariantPolice` で検証する。
 - **独立検証ルール**：セキュリティ境界（sandbox・FFI・Lua・QuickJS）・配布スクリプト・ライフサイクル変更時は、修正後に文脈を分けた独立ブラインド検証を 1 パス挟む。

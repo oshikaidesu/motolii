@@ -1,0 +1,12 @@
+id: no-edit-view-facing-override
+language: cpp
+severity: error
+message: '2.5D is a composition-camera Billboard: never wipe camera.facing based on working_camera (Edit View / Two Views).'
+rule:
+  kind: assignment_expression
+  regex: 'camera\.facing\s*=[\s\S]*working_camera'
+ignores:
+  - third_party/**
+  - deps/**
+  - out/**
+  - '**/*_test.cpp'

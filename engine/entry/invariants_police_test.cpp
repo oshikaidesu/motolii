@@ -308,7 +308,7 @@ double mat4_diff(const math::mat4& a, const math::mat4& b) {
 
 // Properties whose 0 value is intentionally structural/discrete or non-visual
 // (e.g. opacity=0 hides the layer, scale_x=0 collapses width, time/ID/index).
-bool is_non_continuity_param(const std::string& name) {
+const std::set<std::string>& non_continuity_params() {
   static const std::set<std::string> kSkip = {
       // Visibility / degenerate zero scale / layout-wrapping collapse
       "opacity", "scale_x", "scale_y", "size", "wide", "tall", "visible",
@@ -336,7 +336,11 @@ bool is_non_continuity_param(const std::string& name) {
       "distance", "focal_length", "focus", "blur_level", "cone", "falloff",
       "sun_size", "sun_halo",
   };
-  return kSkip.count(name) != 0;
+  return kSkip;
+}
+
+bool is_non_continuity_param(const std::string& name) {
+  return non_continuity_params().count(name) != 0;
 }
 
 double epsilon_for_param(const DocValue& v) {
@@ -989,8 +993,69 @@ TEST(InvariantPolice, NoSilentFeatureDrop_ExtrudedFeaturesStayActive) {
         << "2.5D must preserve 3D extrusion when scale_z != 0";
   }
 
+  // 4) fill_media on shape must render non-empty texture via Graphite
+  //    ImageProvider (never silently drop drawImageRect).
+  {
+    SCOPED_TRACE("shape_fill_media_renders_via_graphite");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    const std::string png = ensure_test_png();
+    const int shape = doc_add(d, "shape", "rect");
+    doc_say(d, shape, "space", "2.5d");
+    doc_say(d, shape, "fill", "ffffff");
+    doc_say(d, shape, "fill_media", png.c_str());
+    doc_say(d, shape, "stroke", "");
+    doc_set(d, shape, "size", 0.7);
+    const auto fMedia = rig.Render(0.0);
+    const Silhouette sMedia =
+        measure_silhouette(fMedia, PoliceRig::kW, PoliceRig::kH);
+    EXPECT_GT(sMedia.pixelCount, 400)
+        << "shape fill_media was silently dropped by Skia Graphite!";
+  }
+
+  // 5) 3D solid (cube) continuity across metallic/emissive/clear_coat 0 -> eps
+  //    and keyframed 0 == static 0.
+  {
+    SCOPED_TRACE("solid_cube_continuity_and_keyframed_zero");
+    for (const char* param : {"metallic", "emissive", "clear_coat"}) {
+      SCOPED_TRACE(param);
+      rig.ResetDoc();
+      Doc& d = *rig.doc;
+      const int light = doc_add(d, "light", "sun");
+      doc_set(d, light, "intensity", 2.0);
+      const int cube = doc_add(d, "solid", "cube");
+      doc_say(d, cube, "space", "3d");
+      doc_say(d, cube, "fill", "a14e4f");
+      doc_set(d, cube, "size", 0.6);
+      doc_set(d, cube, param, 0.0);
+      const auto f0 = rig.Render(0.0);
+      doc_set(d, cube, param, 0.01);
+      const auto fEps = rig.Render(0.0);
+      const FrameDiff dEps = compare_frames(f0, fEps);
+      EXPECT_LT(dEps.p99Abs, 12.0)
+          << "solid cube " << param << " 0 -> 0.01 pop! p99=" << dEps.p99Abs
+          << " max=" << dEps.maxAbs;
+
+      doc_key(d, cube, param, 0.0, 0.0);
+      doc_key(d, cube, param, 1.0, 0.0);
+      const auto fKey0 = rig.Render(0.0);
+      EXPECT_LE(compare_frames(f0, fKey0).maxAbs, 2)
+          << "solid cube keyframed 0 != static 0 for " << param;
+    }
+  }
+
   EXPECT_EQ(runtime_error_count(), errBefore)
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
+TEST(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
+  std::set<std::string> schemaNames;
+  for (const DocValue& v : doc_values) schemaNames.insert(v.name);
+  for (const std::string& name : non_continuity_params()) {
+    EXPECT_TRUE(schemaNames.count(name) != 0)
+        << "Stale exemption in is_non_continuity_param: '" << name
+        << "' does not exist in doc_values[]";
+  }
 }
 
 }  // namespace

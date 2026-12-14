@@ -1,0 +1,11 @@
+id: no-implicit-metallic-lit
+language: cpp
+severity: error
+message: 'Do not gate lighting on doc_on(..., "metallic"): it causes an Unlit->PBR Lit blackout pop at 0 -> 0.01 when no scene light exists.'
+rule:
+  pattern: doc_on($D, $L, "metallic")
+ignores:
+  - third_party/**
+  - deps/**
+  - out/**
+  - '**/*_test.cpp'
