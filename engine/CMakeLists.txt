@@ -692,6 +692,7 @@ add_library(motolii_document STATIC
   document/evaluate/shown.cpp
   document/evaluate/sketch.cpp
   document/evaluate/value_at.cpp
+  document/signals/signals_eval.cpp
   document/marks.cpp
   document/core_bridge.cpp
   document/match.cpp
