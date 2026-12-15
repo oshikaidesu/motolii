@@ -14,7 +14,7 @@ import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show ensurePrivateDir;
-import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneCacheEntries;
+import 'package:motolii/storage/io/disk.dart' show pruneCacheEntries;
 
 const _channel = MethodChannel('motolii/stage');
 

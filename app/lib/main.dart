@@ -13,6 +13,7 @@ import 'package:motolii/bridge/worker_status.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/io/window_shade.dart';
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/workspace.dart';
 
 void main() {
@@ -33,7 +34,7 @@ void main() {
     return false; // Let the platform also handle it (crash reporter etc.).
   };
   ColorTheme.setSkinRoots(shelves: motoliiShelves, own: motoliiOwn);
-  ExternalWorkers.syncSavedOverrides();
+  ExternalWorkers.syncSavedOverrides((id) => WindowFile.get('WorkerPath_$id'));
   runZonedGuarded(
     () {
       if (kDebugMode) {

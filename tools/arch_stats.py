@@ -114,11 +114,12 @@ def iter_files(root_dir: str, exts: set[str], skip_shelves: bool = True):
     if not root.exists():
         return
     skip = SKIP_DIRS if skip_shelves else (SKIP_DIRS - {"shelves"})
-    for p in root.rglob("*"):
-        if any(s in skip for s in p.parts) or not p.is_file():
-            continue
-        if p.suffix.lower() in exts:
-            yield p
+    for dp, dns, fns in os.walk(root):
+        dns[:] = [d for d in dns if d not in skip and not d.startswith(".")]
+        for f in fns:
+            p = Path(dp) / f
+            if p.suffix.lower() in exts:
+                yield p
 
 
 def is_prod_code(p: Path) -> bool:
@@ -358,7 +359,16 @@ def compute_stats(cpp_prod: list[Path], bridge_files: list[Path]):
     churn: Counter[str] = Counter()
     try:
         log = subprocess.check_output(
-            ["git", "log", "--since=30 days ago", "--name-only", "--pretty=format:"],
+            [
+                "git",
+                "log",
+                "--since=30 days ago",
+                "--name-only",
+                "--pretty=format:",
+                "--",
+                "engine",
+                "app/lib",
+            ],
             text=True,
             errors="ignore",
         )
@@ -426,6 +436,53 @@ def print_stats(st: dict):
             print(f"    - {f} ({c} edits x {n} NLOC = {score:,d})")
 
 
+def count_layer_boundary_edges(
+    cpp_prod: list[Path],
+) -> dict[str, int]:
+    """Count tracked cross-layer edges in engine/ and app/lib/."""
+    inc_rx = re.compile(r'^\s*#include\s+"([a-zA-Z0-9_]+)/', re.M)
+    stage_to_comm = 0
+    doc_to_stage = 0
+    for p in cpp_prod:
+        if len(p.parts) < 3:
+            continue
+        src = p.parts[1]
+        if src not in {"stage", "document"}:
+            continue
+        for m in inc_rx.finditer(p.read_text(errors="ignore")):
+            dst = m.group(1)
+            if src == "stage" and dst == "community":
+                stage_to_comm += 1
+            elif src == "document" and dst == "stage":
+                doc_to_stage += 1
+
+    dart_rx = re.compile(
+        r"""^\s*import\s+['"](?:package:motolii/)?([^'"]+)['"]""", re.M
+    )
+    widgets_to_ws = 0
+    for p in iter_files("app/lib/widgets", {".dart"}):
+        for m in dart_rx.finditer(p.read_text(errors="ignore")):
+            imp = m.group(1)
+            if imp.startswith("workspace/") or "/workspace/" in imp:
+                widgets_to_ws += 1
+
+    bridge_to_high_storage = 0
+    for p in iter_files("app/lib/bridge", {".dart"}):
+        if p.name == "motolii_bindings.dart":
+            continue
+        for m in dart_rx.finditer(p.read_text(errors="ignore")):
+            imp = m.group(1)
+            if imp.startswith("storage/") and not imp.startswith("storage/io/"):
+                bridge_to_high_storage += 1
+
+    return {
+        "widgets_to_workspace_imports": widgets_to_ws,
+        "bridge_to_high_storage_imports": bridge_to_high_storage,
+        "stage_to_community_includes": stage_to_comm,
+        "document_to_stage_includes": doc_to_stage,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gate", action="store_true", help="Run boundary & diff-complexity gate")
@@ -473,6 +530,7 @@ def main() -> int:
             "filament_include_files": fil_count,
             "cpu_readback_files": rb_count,
             "ffi_exported_functions": count_ffi_exports(),
+            **count_layer_boundary_edges(cpp_prod),
         }
         if dylib_links is not None:
             metrics["dylib_external_links"] = dylib_links
@@ -480,7 +538,7 @@ def main() -> int:
         for k, v in metrics.items():
             lim = base[k]
             status = "OK" if v <= lim else "FAIL"
-            print(f"  [{status:4s}] {k:24s}: {v:7,d} / {lim:7,d} ceiling")
+            print(f"  [{status:4s}] {k:30s}: {v:7,d} / {lim:7,d} ceiling")
             if v > lim:
                 errors.append(f"{k} exceeded ceiling ({v} > {lim})")
 

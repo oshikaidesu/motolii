@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
-import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 
 class WorkerStatus {
   const WorkerStatus({
@@ -86,14 +85,16 @@ class ExternalWorkers {
     return Motolii.sharedBindings();
   }
 
-  /// Applies saved per-worker executable overrides from WindowFile to the engine once.
-  static void syncSavedOverrides() {
+  /// Applies saved per-worker executable overrides from [readOverride] to the engine once.
+  static void syncSavedOverrides(
+    String? Function(String runnerId) readOverride,
+  ) {
     if (_syncedSaved || testBackend != null) return;
     _syncedSaved = true;
     final b = _ensureBindings();
     if (b == null) return;
     for (final w in list()) {
-      final saved = WindowFile.get('WorkerPath_${w.id}') ?? '';
+      final saved = readOverride(w.id) ?? '';
       if (saved.isNotEmpty && saved != w.overridePath) {
         using((a) {
           b.motolii_worker_set_path(
@@ -134,7 +135,6 @@ class ExternalWorkers {
 
   static bool setPath(String runnerId, String exePath) {
     final trimmed = exePath.trim();
-    WindowFile.set('WorkerPath_$runnerId', trimmed);
     if (testBackend case final fake?) return fake.setPath(runnerId, trimmed);
     final b = _ensureBindings();
     if (b == null) return false;

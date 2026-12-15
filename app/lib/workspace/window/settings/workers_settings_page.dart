@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -24,7 +25,9 @@ class _WorkersSettingsViewState extends State<WorkersSettingsView> {
   @override
   void initState() {
     super.initState();
-    ExternalWorkers.syncSavedOverrides();
+    ExternalWorkers.syncSavedOverrides(
+      (id) => WindowFile.get('WorkerPath_$id'),
+    );
     _workers = ExternalWorkers.list();
   }
 
@@ -44,7 +47,9 @@ class _WorkersSettingsViewState extends State<WorkersSettingsView> {
   }
 
   void _applyPath(String id, String value) {
-    ExternalWorkers.setPath(id, value);
+    final trimmed = value.trim();
+    WindowFile.set('WorkerPath_$id', trimmed);
+    ExternalWorkers.setPath(id, trimmed);
     setState(() {
       _editingId = null;
       _workers = ExternalWorkers.list();

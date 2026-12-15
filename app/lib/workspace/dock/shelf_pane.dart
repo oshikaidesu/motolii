@@ -196,6 +196,17 @@ class _ShelfPaneState extends State<ShelfPane> {
     super.dispose();
   }
 
+  Widget _buildSearchField(WorkspaceController ws) {
+    final req = ws.requests;
+    return ShelfSearchField(
+      controller: _search,
+      hint: widget.hint,
+      focusRequest: req.dockSearchAsked,
+      isFocusAwaited: () => req.dockSearchAwaited,
+      onFocusHandled: () => req.dockSearchAwaited = false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.read(context), name = widget.name;
@@ -400,11 +411,7 @@ class _ShelfPaneState extends State<ShelfPane> {
             ],
           ],
         ),
-        ShelfSearchField(
-          controller: _search,
-          hint: widget.hint,
-          listenGlobalSearch: true,
-        ),
+        _buildSearchField(ws),
         Builder(
           builder: (context) {
             // Ranked, virtualized tag completions with item counts and match highlights (handles 1,000+ tags smoothly).

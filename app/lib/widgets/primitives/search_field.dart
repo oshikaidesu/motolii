@@ -12,9 +12,6 @@ import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show PanelRequests;
-import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The search field at the top of a shelf, with a hint while empty, an optional
 /// `#` tag-search trigger for tag-capable shelves, and a clear button once it has text.
@@ -23,13 +20,17 @@ class ShelfSearchField extends StatefulWidget {
     super.key,
     required this.controller,
     required this.hint,
-    this.listenGlobalSearch = false,
+    this.focusRequest,
+    this.isFocusAwaited,
+    this.onFocusHandled,
   });
   final TextEditingController controller;
   final String hint;
 
-  /// When true, responds to [PanelRequests.dockSearchAsked] requests while visible.
-  final bool listenGlobalSearch;
+  /// Optional external signal requesting keyboard focus while visible.
+  final Listenable? focusRequest;
+  final bool Function()? isFocusAwaited;
+  final VoidCallback? onFocusHandled;
 
   @override
   State<ShelfSearchField> createState() => _ShelfSearchFieldState();
@@ -37,7 +38,7 @@ class ShelfSearchField extends StatefulWidget {
 
 class _ShelfSearchFieldState extends State<ShelfSearchField> {
   late final _ime = ImeGuard(controller: widget.controller);
-  PanelRequests? _requests;
+  Listenable? _focusRequest;
 
   late final FocusNode _focus = FocusNode(
     onKeyEvent: (_, event) {
@@ -55,16 +56,14 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     },
   );
 
-  void _syncRequests() {
-    final next = widget.listenGlobalSearch
-        ? WorkspaceScope.maybeRead(context)?.requests
-        : null;
-    if (next == _requests) return;
-    _requests?.dockSearchAsked.removeListener(_asked);
-    _requests = next;
+  void _syncFocusRequest() {
+    final next = widget.focusRequest;
+    if (next == _focusRequest) return;
+    _focusRequest?.removeListener(_asked);
+    _focusRequest = next;
     if (next != null) {
-      next.dockSearchAsked.addListener(_asked);
-      if (next.dockSearchAwaited) {
+      next.addListener(_asked);
+      if (widget.isFocusAwaited?.call() ?? false) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
       }
     }
@@ -75,12 +74,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     super.initState();
     _focus.addListener(_r);
     widget.controller.addListener(_r);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncRequests();
+    _syncFocusRequest();
   }
 
   @override
@@ -91,8 +85,8 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
       widget.controller.addListener(_r);
       _ime.attach(widget.controller);
     }
-    if (oldWidget.listenGlobalSearch != widget.listenGlobalSearch) {
-      _syncRequests();
+    if (oldWidget.focusRequest != widget.focusRequest) {
+      _syncFocusRequest();
     }
   }
 
@@ -102,11 +96,11 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
 
   void _asked() {
     if (!mounted ||
-        !widget.listenGlobalSearch ||
+        widget.focusRequest == null ||
         !TickerMode.valuesOf(context).enabled) {
       return;
     }
-    _requests?.dockSearchAwaited = false;
+    widget.onFocusHandled?.call();
     _focus.requestFocus();
     // The press that asked gives the keys back to the panel it came from one frame later (see inspector_panel.dart),
     // so ask again after that frame.
@@ -126,7 +120,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   void dispose() {
     _ime.dispose();
     widget.controller.removeListener(_r);
-    _requests?.dockSearchAsked.removeListener(_asked);
+    _focusRequest?.removeListener(_asked);
     _focus.removeListener(_r);
     _focus.dispose();
     super.dispose();

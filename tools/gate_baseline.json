@@ -4,6 +4,10 @@
   "cpu_readback_files": 5,
   "dylib_external_links": 18,
   "ffi_exported_functions": 84,
+  "widgets_to_workspace_imports": 0,
+  "bridge_to_high_storage_imports": 0,
+  "stage_to_community_includes": 28,
+  "document_to_stage_includes": 133,
   "max_touched_fn_ccn": 40,
   "max_touched_fn_nloc": 250,
   "max_duplication_percent": 1.0

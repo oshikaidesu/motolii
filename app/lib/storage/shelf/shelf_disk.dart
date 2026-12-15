@@ -10,6 +10,8 @@ import 'package:motolii/storage/io/host_platform.dart' show slashed;
 import 'package:motolii/storage/io/json_file.dart'
     show fileJson, fileKeep, fileList;
 
+export 'package:motolii/storage/io/disk.dart' show pruneCacheEntries;
+
 /// The environment variable [name], or null when it is not set.
 String? envVar(String name) => Platform.environment[name];
 
@@ -107,61 +109,6 @@ void replaceFolderAtomically(String tmpDir, String targetDir) {
       Directory(backupPath).deleteSync(recursive: true);
     } catch (_) {}
   }
-}
-
-/// Removes cache files/directories in [cacheDir] older than [maxAge] or exceeding [keep] newest entries.
-/// When [extension] is set, only matching regular files are considered.
-int pruneCacheEntries(
-  String cacheDir, {
-  int? keep = 120,
-  Duration? maxAge = const Duration(days: 30),
-  String? extension,
-  bool filesOnly = false,
-}) {
-  final dir = Directory(cacheDir);
-  if (!dir.existsSync()) return 0;
-  final now = DateTime.now();
-  final cutoff = maxAge == null ? null : now.subtract(maxAge);
-  final staleTmpCutoff = now.subtract(const Duration(minutes: 10));
-  final live = <(FileSystemEntity, DateTime)>[];
-  var removed = 0;
-
-  void deleteEntity(FileSystemEntity e) {
-    try {
-      e.deleteSync(recursive: true);
-      removed++;
-    } catch (_) {}
-  }
-
-  for (final e in dir.listSync(followLinks: false)) {
-    if ((filesOnly || extension != null) && e is! File) continue;
-    final name = slashed(e.path).split('/').last;
-    if (extension != null && !name.endsWith(extension)) continue;
-    DateTime mtime;
-    try {
-      mtime = e.statSync().modified;
-    } catch (_) {
-      continue;
-    }
-    if (extension == null &&
-        (name.contains('.tmp') || name.contains('.old.'))) {
-      if (mtime.isBefore(staleTmpCutoff)) deleteEntity(e);
-      continue;
-    }
-    if (cutoff != null && mtime.isBefore(cutoff)) {
-      deleteEntity(e);
-    } else {
-      live.add((e, mtime));
-    }
-  }
-
-  if (keep != null && live.length > keep) {
-    live.sort((a, b) => a.$2.compareTo(b.$2));
-    for (final (e, _) in live.take(live.length - keep)) {
-      deleteEntity(e);
-    }
-  }
-  return removed;
 }
 
 /// What a tool printed, and how it ended. [text] is its stdout as text, and [bytes] the raw stdout when it was asked for
