@@ -92,6 +92,14 @@ hop_valhead:
     Makes split letters hop up and land in a continuous looping wave for bouncy titles and playful text motion.
 
     - `--dur`: Sets how long one full hop cycle takes.
+impact_lyric:
+  author: motolii
+  guide: |
+    Stamps, glides, or flashes split letters one by one with manga/PV impact timing—oversized 1-2 frame punch landings, Kanji rhythm holds, BPM beat-snapping, and optional stepped frame rate.
+
+    - `Mode`: Switches between `Stamp` (oversized punch snap), `Slide` (clean glide-in), and `Flash` (rapid background fill).
+    - `Start Delay` / `Delay` / `Impact Sec`: Controls phrase onset offset, per-letter cadence, and landing duration.
+    - `Punch Scale` / `Snap`: Sets the initial oversized impact scale and blends smooth ease-out into crisp 1-frame comic snaps.
 lyric:
   author: motolii
   guide: |
