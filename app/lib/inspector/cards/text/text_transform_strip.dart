@@ -224,6 +224,30 @@ bool _isInlineRubyBar(List<int> runes, int barIdx) {
   return false;
 }
 
+/// Strips inline ruby markup (`｜親《ルビ》` / `親《ルビ》`) matching `extract_inline_ruby` in Rust.
+String stripInlineRuby(String raw) {
+  final runes = raw.runes.toList();
+  final out = <int>[];
+  var i = 0;
+  while (i < runes.length) {
+    final ch = runes[i];
+    if (ch == 0x300A) {
+      final close = _inlineRubyClose(runes, i);
+      if (close > i) {
+        i = close + 1;
+        continue;
+      }
+    }
+    if ((ch == 0xFF5C || ch == 0x007C) && _isInlineRubyBar(runes, i)) {
+      i++;
+      continue;
+    }
+    out.add(ch);
+    i++;
+  }
+  return String.fromCharCodes(out);
+}
+
 /// Maps a clean-text rune index (inline ruby `《...》` stripped) to raw rune index.
 int cleanToRawTextIndex(String raw, int cleanIdx) {
   final runes = raw.runes.toList();

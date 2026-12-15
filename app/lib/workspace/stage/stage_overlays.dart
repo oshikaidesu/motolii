@@ -222,6 +222,7 @@ class StageCanvasStack extends StatelessWidget {
     required this.onExitPathEdit,
     required this.onExitCrop,
     this.editingGlyphs = false,
+    this.glyphScopeLabel,
     this.onExitGlyphEdit,
   });
 
@@ -249,6 +250,7 @@ class StageCanvasStack extends StatelessWidget {
   final VoidCallback onExitPathEdit;
   final VoidCallback onExitCrop;
   final bool editingGlyphs;
+  final String? glyphScopeLabel;
   final VoidCallback? onExitGlyphEdit;
 
   @override
@@ -372,7 +374,9 @@ class StageCanvasStack extends StatelessWidget {
         else if (!quiet && editingGlyphs && onExitGlyphEdit != null)
           StageModePill(
             rulerHeight: rulerHeight,
-            label: 'Transform Letters',
+            label: glyphScopeLabel == null
+                ? 'Transform Letters'
+                : 'Transform Letters ($glyphScopeLabel)',
             onDone: onExitGlyphEdit!,
           ),
         if (draw.brush case final way?)

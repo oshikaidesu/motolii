@@ -1,7 +1,7 @@
 // The stage's painters: the view (guides, grid, boxes, handles and captions), the rulers, and a path's points.
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
@@ -66,6 +66,9 @@ class ViewPainter extends CustomPainter {
     this.glyphBasis,
     this.glyphRangeStart,
     this.glyphRangeEnd,
+    this.glyphClassMatched = const {},
+    this.glyphOverridden = const {},
+    this.glyphClassRep,
     this.hoverGlyph,
     this.showGlyphOutlines = false,
   });
@@ -97,6 +100,9 @@ class ViewPainter extends CustomPainter {
   final ({Offset ex, Offset ey})? glyphBasis;
   final int? glyphRangeStart;
   final int? glyphRangeEnd;
+  final Set<int> glyphClassMatched;
+  final Set<int> glyphOverridden;
+  final int? glyphClassRep;
   final int? hoverGlyph;
   final bool showGlyphOutlines;
 
@@ -234,6 +240,9 @@ class ViewPainter extends CustomPainter {
         cleanEnd: glyphRangeEnd,
         hoverGlyph: hoverGlyph,
         showAllOutlines: showGlyphOutlines,
+        classMatchedGlyphs: glyphClassMatched,
+        overriddenGlyphs: glyphOverridden,
+        classRepGlyph: glyphClassRep,
       );
     }
     if (hasDesk) {
@@ -652,6 +661,9 @@ class ViewPainter extends CustomPainter {
         !identical(o.glyphQuads, glyphQuads) ||
         o.glyphRangeStart != glyphRangeStart ||
         o.glyphRangeEnd != glyphRangeEnd ||
+        !setEquals(o.glyphClassMatched, glyphClassMatched) ||
+        !setEquals(o.glyphOverridden, glyphOverridden) ||
+        o.glyphClassRep != glyphClassRep ||
         o.hoverGlyph != hoverGlyph ||
         o.showGlyphOutlines != showGlyphOutlines ||
         !listEquals(o.crop, crop);

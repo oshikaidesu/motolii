@@ -14,7 +14,8 @@ import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
-import 'package:motolii/widgets/gestures/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
@@ -287,6 +288,7 @@ class _StageViewState extends State<StageView>
     _glyphs = StageGlyphController(
       ws: () => WorkspaceScope.read(context),
       rebuild: _rebuild,
+      editingGlyphsLayer: () => _editingGlyphs,
     );
     _camera = CameraGestures(this, _drag)..addListener(_rebuild);
     _draw = DrawTools(this)..addListener(_rebuild);
@@ -302,6 +304,7 @@ class _StageViewState extends State<StageView>
       cursor: widget.cursor,
     );
     wordsPicked.addListener(_rebuild);
+    textClassPicked.addListener(_rebuild);
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_enter);
   }
@@ -372,6 +375,7 @@ class _StageViewState extends State<StageView>
     }
     WidgetsBinding.instance.removeObserver(this);
     wordsPicked.removeListener(_rebuild);
+    textClassPicked.removeListener(_rebuild);
     _glyphs.endDrag(keep: false);
     _zoomTicker.dispose();
     desk.release();
@@ -616,11 +620,19 @@ class _StageViewState extends State<StageView>
             final glyphBasis = activeGlyphId == null
                 ? null
                 : stageTextGlyphBasis(wsNow, activeGlyphId);
+            final glyphRaw = activeGlyphId == null
+                ? ''
+                : layerWord(wsNow, activeGlyphId, 'text');
             final glyphRange = activeGlyphId == null
                 ? null
-                : activeGlyphRange(
-                    layerWord(wsNow, activeGlyphId, 'text'),
+                : activeGlyphRange(glyphRaw, glyphQuads.length);
+            final glyphClass = activeGlyphId == null
+                ? null
+                : _glyphs.classScopeState(
+                    activeGlyphId,
+                    glyphRaw,
                     glyphQuads.length,
+                    layerWord(wsNow, activeGlyphId, 'text_styles'),
                   );
             final stageSelected = is2dLayer(wsNow, widget.selected)
                 ? null
@@ -662,6 +674,9 @@ class _StageViewState extends State<StageView>
               glyphBasis: glyphBasis,
               glyphRangeStart: glyphRange?.cleanStart,
               glyphRangeEnd: glyphRange?.cleanEnd,
+              glyphClassMatched: glyphClass?.matched ?? const {},
+              glyphOverridden: glyphClass?.overridden ?? const {},
+              glyphClassRep: glyphClass?.rep,
               hoverGlyph: _glyphs.hoverGlyph,
               showGlyphOutlines:
                   _editingGlyphs != null && _editingGlyphs == widget.selected,
@@ -931,6 +946,9 @@ class _StageViewState extends State<StageView>
                                 editingGlyphs:
                                     _editingGlyphs != null &&
                                     _editingGlyphs == widget.selected,
+                                glyphScopeLabel: glyphClass == null
+                                    ? null
+                                    : '@${glyphClass.rule}',
                                 onExitGlyphEdit: () => setState(() {
                                   wordsPicked.value = null;
                                   _editingGlyphs = null;

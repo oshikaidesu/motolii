@@ -701,16 +701,16 @@ TEST(PathsContinuity, Pillar2_TextOnPathArcWaveCirclePivotAndClip) {
     ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.0));
     env.Sync(0.0);
     ASSERT_EQ(doc_members(d, txt), 5);
-    const math::mat4 m0 = doc_place(d, txt, 0.0, 0, 2, true);
+    const math::mat4 m0 = doc_place(d, txt, 0.0, 0, 1, true);
     ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 1e-4));
     env.Sync(0.0);
-    const math::mat4 mEps = doc_place(d, txt, 0.0, 0, 2, true);
+    const math::mat4 mEps = doc_place(d, txt, 0.0, 0, 1, true);
     EXPECT_NEAR(mEps[3].x, m0[3].x, 1e-3);
     EXPECT_NEAR(mEps[3].y, m0[3].y, 1e-3);
 
-    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 50.0));
+    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.5));
     env.Sync(0.0);
-    const math::mat4 mBent = doc_place(d, txt, 0.0, 0, 2, true);
+    const math::mat4 mBent = doc_place(d, txt, 0.0, 0, 1, true);
     EXPECT_GT(std::hypot(mBent[3].x - m0[3].x, mBent[3].y - m0[3].y), 0.004);
   }
 
@@ -862,6 +862,89 @@ TEST(PathsContinuity, Domain4_MissingMediaRecoveryAndDocPackRelativeReload) {
 
   close_stage(stage);
   fs::remove_all(tmpRoot, ec);
+}
+
+TEST(PathsContinuity, StaggerModeTotalVsStepAndTextPathFitWaveArcLength) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "ABCDE"));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
+  ASSERT_TRUE(doc_set(d, txt, "stagger", 0.2));
+  env.Sync(0.0);
+
+  // Default mode is "total": total span equals stagger (0.2s) regardless of letter count.
+  EXPECT_NEAR(doc_delay(d, txt, 0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 2), 0.1, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 4), 0.2, 1e-6);
+  ASSERT_TRUE(doc_say(d, txt, "stagger_from", "centre"));
+  EXPECT_NEAR(doc_delay(d, txt, 0), 0.2, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 1), 0.1, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 2), 0.0, 1e-6);
+
+  // Explicit "step" mode: fixed per-letter delay without 2x bug on centre/edges.
+  ASSERT_TRUE(doc_say(d, txt, "stagger_mode", "step"));
+  ASSERT_TRUE(doc_say(d, txt, "stagger_from", "start"));
+  EXPECT_NEAR(doc_delay(d, txt, 0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 1), 0.2, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 4), 0.8, 1e-6);
+  ASSERT_TRUE(doc_say(d, txt, "stagger_from", "centre"));
+  EXPECT_NEAR(doc_delay(d, txt, 0), 0.4, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 1), 0.2, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 2), 0.0, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 4), 0.4, 1e-6);
+  ASSERT_TRUE(doc_say(d, txt, "stagger_from", "edges"));
+  EXPECT_NEAR(doc_delay(d, txt, 0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 1), 0.2, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 2), 0.4, 1e-6);
+  EXPECT_NEAR(doc_delay(d, txt, 4), 0.0, 1e-6);
+
+  const auto letterPos = [&](int i) {
+    return (doc_place(d, txt, 0.0, 0, i, true) *
+            math::double4{doc_letter_middle(d, txt, i), 0.0, 0.0, 1.0})
+        .xyz;
+  };
+  // Wave text_path preserves letter-to-letter chord/arc spacing when bend grows (no stretch).
+  ASSERT_TRUE(doc_say(d, txt, "text_path", "wave"));
+  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.0));
+  env.Sync(0.0);
+  const auto p0_flat = letterPos(0);
+  const auto p4_flat = letterPos(4);
+  const double flatSpan = length(p4_flat - p0_flat);
+  ASSERT_GT(flatSpan, 0.05);
+  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.5));
+  env.Sync(0.0);
+  double waveChordSum = 0.0;
+  auto prev = letterPos(0);
+  for (int i = 1; i < 5; ++i) {
+    const auto cur = letterPos(i);
+    waveChordSum += length(cur - prev);
+    prev = cur;
+  }
+  EXPECT_NEAR(waveChordSum, flatSpan, flatSpan * 0.08);
+
+  // Layer/SVG text_path_fit: flow keeps real typography width; fit stretches to full pathLen.
+  ASSERT_TRUE(doc_say(d, txt, "text_path", "M 0 0 L 3 0"));
+  ASSERT_TRUE(doc_say(d, txt, "text_path_fit", "flow"));
+  env.Sync(0.0);
+  const auto f0 = letterPos(0);
+  const auto f4 = letterPos(4);
+  const double flowDist = std::fabs(f4.x - f0.x);
+  EXPECT_NEAR(flowDist, flatSpan, 0.02);
+
+  ASSERT_TRUE(doc_say(d, txt, "text_path_fit", "fit"));
+  env.Sync(0.0);
+  const auto s0 = letterPos(0);
+  const auto s4 = letterPos(4);
+  const double fitDist = std::fabs(s4.x - s0.x);
+  EXPECT_GT(fitDist, flowDist * 2.0);
+  EXPECT_GT(fitDist, 2.2);
 }
 
 }  // namespace

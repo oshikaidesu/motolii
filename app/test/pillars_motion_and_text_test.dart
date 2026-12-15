@@ -4,7 +4,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/cards/text/text_transform_strip.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart'
+    show textClassPicked;
 import 'package:motolii/workspace/easing/ease.dart';
+import 'package:motolii/workspace/stage/stage_glyph_edit.dart';
 import 'package:motolii/workspace/stage/stage_trail_edit.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -252,6 +255,39 @@ void main() {
       expect(sibs.map((s) => s.name), containsAll(['rotate', 'scale_x']));
       expect(sibs.first.peakSpeed, greaterThan(1.2));
       expect(formatSpeedPeakBadge(0.42, 2.4), '2.4× @ 42%');
+    });
+
+    test('Stage @class/@regex scope matches clean ruby text, prefers non-overridden rep, and stays off outside glyph edit mode', () {
+      const raw = '｜東京《とうきょう》123!';
+      // Clean text is "東京123!" (6 glyphs: 0=東, 1=京, 2=1, 3=2, 4=3, 5=!).
+      expect(stripInlineRuby(raw), '東京123!');
+      expect(matchingCleanGlyphs(raw, 6, 'kanji'), equals({0, 1}));
+      expect(matchingCleanGlyphs(raw, 6, r'/\d+/'), equals({2, 3, 4}));
+      expect(matchingCleanGlyphs(raw, 6, r'/!/'), equals({5}));
+
+      // Positional override on first kanji ('東', raw index 1 after '｜') marks clean index 0 overridden.
+      const styles = '1 1 rotate: 20deg';
+      final overridden = positionalTransformOverriddenGlyphs(raw, 6, styles);
+      expect(overridden, equals({0}));
+      // Representative skips overridden glyph 0 and chooses glyph 1 unless explicitly clicked.
+      expect(representativeClassGlyph({0, 1}, overridden), 1);
+      expect(representativeClassGlyph({0, 1}, overridden, preferred: 0), 0);
+
+      // Safety: StageGlyphController ignores textClassPicked unless editingGlyphsLayer == layer.
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      textClassPicked.value = 'kanji';
+      addTearDown(() => textClassPicked.value = null);
+      int? editLayer;
+      final ctrl = StageGlyphController(
+        ws: () => ws,
+        rebuild: () {},
+        editingGlyphsLayer: () => editLayer,
+      );
+      expect(ctrl.activeClassRule(1, raw, 6), isNull);
+      editLayer = 1;
+      expect(ctrl.activeClassRule(1, raw, 6), 'kanji');
+      expect(ctrl.classScopeState(1, raw, 6, styles)?.rep, 1);
     });
   });
 }

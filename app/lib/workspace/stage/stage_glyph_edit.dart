@@ -4,9 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/cards/text/text_ranges.dart'
+    show charMatchesClassAt, isRegexRule, regexMatchRunes;
 import 'package:motolii/inspector/cards/text/text_transform_strip.dart';
+import 'package:motolii/skin/tokens.dart' show Grey;
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/gestures/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
@@ -117,6 +121,56 @@ void setPickedGlyphRange(String rawText, int cleanStart, int cleanEnd) {
   wordsPicked.value = (text: rawText, start: u0, end: u1);
 }
 
+/// Clean glyph indices in [rawText] matched by a `@class` or `@/regex/` [rule].
+Set<int> matchingCleanGlyphs(String rawText, int glyphCount, String rule) {
+  if (glyphCount <= 0 || rule.isEmpty) return const {};
+  final clean = stripInlineRuby(rawText);
+  if (clean.isEmpty) return const {};
+  if (isRegexRule(rule)) {
+    return {
+      for (final i in regexMatchRunes(clean, rule))
+        if (i >= 0 && i < glyphCount) i,
+    };
+  }
+  final runes = clean.runes.toList();
+  final limit = math.min(glyphCount, runes.length);
+  return {
+    for (var i = 0; i < limit; i++)
+      if (charMatchesClassAt(runes, i, rule)) i,
+  };
+}
+
+/// Clean glyph indices that have an explicit positional transform overriding `@class`/`@/regex/`.
+Set<int> positionalTransformOverriddenGlyphs(
+  String rawText,
+  int glyphCount,
+  String styles,
+) {
+  if (glyphCount <= 0 || styles.isEmpty) return const {};
+  final out = <int>{};
+  for (var i = 0; i < glyphCount; i++) {
+    final rawIdx = cleanToRawTextIndex(rawText, i);
+    if (!parseGlyphTransform(styles, rawIdx, 1).isIdentity) out.add(i);
+  }
+  return out;
+}
+
+/// Picks the single representative glyph whose local box hosts handles for a class/regex scope,
+/// preferring non-overridden glyphs so the user grabs a letter that visibly responds.
+int? representativeClassGlyph(
+  Set<int> matched,
+  Set<int> overridden, {
+  int? preferred,
+}) {
+  if (matched.isEmpty) return null;
+  if (preferred != null && matched.contains(preferred)) return preferred;
+  final sorted = matched.toList()..sort();
+  for (final i in sorted) {
+    if (!overridden.contains(i)) return i;
+  }
+  return sorted.first;
+}
+
 class _GlyphDragSnap {
   _GlyphDragSnap({
     required this.layer,
@@ -124,6 +178,7 @@ class _GlyphDragSnap {
     required this.grip,
     required this.rawStart,
     required this.rawCount,
+    required this.activeClass,
     required this.startStyles,
     required this.startPerChar,
     required this.startLocal,
@@ -138,6 +193,7 @@ class _GlyphDragSnap {
   final String? grip;
   final int rawStart;
   final int rawCount;
+  final String? activeClass;
   final String startStyles;
   final List<GlyphTransformState> startPerChar;
   final Offset startLocal;
@@ -150,34 +206,78 @@ class _GlyphDragSnap {
 
 /// Manages Stage Touch-Type glyph hover, selection, and 1-Undo live drag transforms.
 class StageGlyphController {
-  StageGlyphController({required this.ws, required this.rebuild});
+  StageGlyphController({
+    required this.ws,
+    required this.rebuild,
+    this.editingGlyphsLayer,
+  });
 
   final WorkspaceController Function() ws;
   final VoidCallback rebuild;
+  final int? Function()? editingGlyphsLayer;
 
   int? hoverGlyph;
   _GlyphDragSnap? _drag;
   int? _anchorClean;
+  int? _classRepClean;
 
   bool get isDragging => _drag != null;
 
-  /// Screen-space handles for the active selected glyph(s), or empty.
+  /// Active `@class`/`@/regex/` rule for [layer] ONLY while explicitly inside Touch-Type mode
+  /// (`editingGlyphs == layer`) with no character range picked, preventing Fonts shelf accidents.
+  String? activeClassRule(int layer, String raw, int glyphCount) {
+    if (editingGlyphsLayer?.call() != layer) return null;
+    if (activeGlyphRange(raw, glyphCount) != null) return null;
+    final cls = textClassPicked.value;
+    return (cls != null && cls.isNotEmpty) ? cls : null;
+  }
+
+  /// Resolves visual class/regex overlay state `(rule, matched, overridden, representative)` for [layer].
+  ({String rule, Set<int> matched, Set<int> overridden, int? rep})?
+  classScopeState(int layer, String raw, int glyphCount, String styles) {
+    final rule = activeClassRule(layer, raw, glyphCount);
+    if (rule == null) return null;
+    final matched = matchingCleanGlyphs(raw, glyphCount, rule);
+    if (matched.isEmpty) return null;
+    final overridden = positionalTransformOverriddenGlyphs(
+      raw,
+      glyphCount,
+      styles,
+    );
+    final rep = representativeClassGlyph(
+      matched,
+      overridden,
+      preferred: _classRepClean,
+    );
+    return (rule: rule, matched: matched, overridden: overridden, rep: rep);
+  }
+
+  /// Screen-space handles for the active selected glyph(s) or representative class glyph.
   Map<String, Offset> handles(StageViewport v, int layer) {
     final w = ws();
     final quads = stageTextGlyphQuads(w, layer);
     if (quads.isEmpty) return const {};
     final raw = layerWord(w, layer, 'text');
-    final range = activeGlyphRange(raw, quads.length);
-    if (range == null) return const {};
     final basis = stageTextGlyphBasis(w, layer);
-    final box = glyphSelectionBox(
-      quads,
-      range.cleanStart,
-      range.cleanEnd,
-      basis: basis,
-    );
-    if (box == null) return const {};
-    return selectionHandles(v.toScreen, box, knob: true);
+    final range = activeGlyphRange(raw, quads.length);
+    if (range != null) {
+      final box = glyphSelectionBox(
+        quads,
+        range.cleanStart,
+        range.cleanEnd,
+        basis: basis,
+      );
+      return box == null
+          ? const {}
+          : selectionHandles(v.toScreen, box, knob: true);
+    }
+    final styles = layerWord(w, layer, 'text_styles');
+    final cs = classScopeState(layer, raw, quads.length, styles);
+    if (cs == null || cs.rep == null) return const {};
+    final box = glyphSelectionBox(quads, cs.rep!, cs.rep! + 1, basis: basis);
+    return box == null
+        ? const {}
+        : selectionHandles(v.toScreen, box, knob: true);
   }
 
   /// Returns the clean glyph index under [local], or null.
@@ -200,11 +300,21 @@ class StageGlyphController {
     return true;
   }
 
-  /// Clicks a glyph on stage, syncing [wordsPicked] (Shift extends range).
+  /// Clicks a glyph on stage, syncing [wordsPicked] (or switching representative in class scope).
   bool tapGlyph(StageViewport v, int layer, Offset local) {
     final idx = hitGlyphAt(v, layer, local);
     if (idx == null) return false;
-    final raw = layerWord(ws(), layer, 'text');
+    final w = ws();
+    final raw = layerWord(w, layer, 'text');
+    final quads = stageTextGlyphQuads(w, layer);
+    final styles = layerWord(w, layer, 'text_styles');
+    final cs = classScopeState(layer, raw, quads.length, styles);
+    if (cs != null && cs.matched.contains(idx)) {
+      _classRepClean = idx;
+      rebuild();
+      return true;
+    }
+    textClassPicked.value = null;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (shift && _anchorClean != null) {
       final a = math.min(_anchorClean!, idx);
@@ -245,37 +355,63 @@ class StageGlyphController {
     final w = ws();
     final raw = layerWord(w, layer, 'text');
     final quads = stageTextGlyphQuads(w, layer);
+    final startStyles = layerWord(w, layer, 'text_styles');
     var (by, grip) = found;
+    var cs = classScopeState(layer, raw, quads.length, startStyles);
     if (by.startsWith('pick_move:')) {
       final gi = int.parse(by.substring(10));
-      _anchorClean = gi;
-      setPickedGlyphRange(raw, gi, gi + 1);
+      if (cs != null && cs.matched.contains(gi)) {
+        _classRepClean = gi;
+        cs = classScopeState(layer, raw, quads.length, startStyles);
+      } else {
+        textClassPicked.value = null;
+        cs = null;
+        _anchorClean = gi;
+        setPickedGlyphRange(raw, gi, gi + 1);
+      }
       by = 'move';
     }
-    final range = activeGlyphRange(raw, quads.length);
-    if (range == null) return false;
     final basis =
         stageTextGlyphBasis(w, layer) ??
         (ex: const Offset(48, 0), ey: const Offset(0, 48));
-    final box = glyphSelectionBox(
-      quads,
-      range.cleanStart,
-      range.cleanEnd,
-      basis: basis,
-    );
+    final String? activeClass;
+    final int rawStart, rawCount;
+    final ArtBox? box;
+    final List<GlyphTransformState> startPerChar;
+    if (cs != null && cs.rep != null) {
+      activeClass = cs.rule;
+      rawStart = 0;
+      rawCount = 1;
+      box = glyphSelectionBox(quads, cs.rep!, cs.rep! + 1, basis: basis);
+      startPerChar = [
+        parseGlyphTransform(startStyles, 0, 0, activeClass: cs.rule),
+      ];
+    } else {
+      final range = activeGlyphRange(raw, quads.length);
+      if (range == null) return false;
+      activeClass = null;
+      rawStart = range.rawStart;
+      rawCount = range.rawCount;
+      box = glyphSelectionBox(
+        quads,
+        range.cleanStart,
+        range.cleanEnd,
+        basis: basis,
+      );
+      startPerChar = [
+        for (var i = 0; i < range.rawCount; i++)
+          parseGlyphTransform(startStyles, range.rawStart + i, 1),
+      ];
+    }
     if (box == null) return false;
-    final startStyles = layerWord(w, layer, 'text_styles');
-    final startPerChar = [
-      for (var i = 0; i < range.rawCount; i++)
-        parseGlyphTransform(startStyles, range.rawStart + i, 1),
-    ];
     w.live.hold(layer, onCancel: _clearDrag);
     _drag = _GlyphDragSnap(
       layer: layer,
       by: by,
       grip: grip,
-      rawStart: range.rawStart,
-      rawCount: range.rawCount,
+      rawStart: rawStart,
+      rawCount: rawCount,
+      activeClass: activeClass,
       startStyles: startStyles,
       startPerChar: startPerChar,
       startLocal: local,
@@ -294,18 +430,23 @@ class StageGlyphController {
     if (d == null) return;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     var next = d.startStyles;
+    void writeChar(int i, GlyphTransformState tf) {
+      next = applyGlyphTransformToStyles(
+        next,
+        d.rawStart + i,
+        1,
+        tf,
+        activeClass: d.activeClass,
+      );
+    }
+
     if (d.altSkew) {
       final delta = local - d.startLocal;
       final dSkx = (delta.dx * 0.35).clamp(-80.0, 80.0);
       final dSky = shift ? 0.0 : (delta.dy * 0.35).clamp(-80.0, 80.0);
       for (var i = 0; i < d.rawCount; i++) {
         final s = d.startPerChar[i];
-        next = applyGlyphTransformToStyles(
-          next,
-          d.rawStart + i,
-          1,
-          s.copyWith(skx: s.skx + dSkx, sky: s.sky + dSky),
-        );
+        writeChar(i, s.copyWith(skx: s.skx + dSkx, sky: s.sky + dSky));
       }
     } else if (d.by == 'move') {
       final dc = v.toComposition(local) - d.startComp;
@@ -325,12 +466,7 @@ class StageGlyphController {
       }
       for (var i = 0; i < d.rawCount; i++) {
         final s = d.startPerChar[i];
-        next = applyGlyphTransformToStyles(
-          next,
-          d.rawStart + i,
-          1,
-          s.copyWith(tx: s.tx + dEmX, ty: s.ty + dEmY),
-        );
+        writeChar(i, s.copyWith(tx: s.tx + dEmX, ty: s.ty + dEmY));
       }
     } else if (d.by == 'turn') {
       final a0 = (d.startLocal - d.centerLocal).direction;
@@ -346,12 +482,7 @@ class StageGlyphController {
         final s = d.startPerChar[i];
         var target = s.rot + deg;
         if (shift) target = (target / 15.0).round() * 15.0;
-        next = applyGlyphTransformToStyles(
-          next,
-          d.rawStart + i,
-          1,
-          s.copyWith(rot: target),
-        );
+        writeChar(i, s.copyWith(rot: target));
       }
     } else if (d.by == 'scale' || d.by == 'edge') {
       final v0 = d.startLocal - d.centerLocal;
@@ -385,12 +516,7 @@ class StageGlyphController {
       }
       for (var i = 0; i < d.rawCount; i++) {
         final s = d.startPerChar[i];
-        next = applyGlyphTransformToStyles(
-          next,
-          d.rawStart + i,
-          1,
-          s.copyWith(sx: s.sx * fx, sy: s.sy * fy),
-        );
+        writeChar(i, s.copyWith(sx: s.sx * fx, sy: s.sy * fy));
       }
     }
     if (next != d.lastWritten) {
@@ -426,7 +552,25 @@ Paint _glyphStroke(Color c, [double w = 1]) => Paint()
   ..strokeJoin = StrokeJoin.round
   ..color = c;
 
-/// Paints glyph hover boxes and active glyph selection handles (works on GPU Desk & Golden).
+void _drawDashedQuad(Canvas c, List<Offset> pts, Paint paint) {
+  if (pts.length != 4) return;
+  const dash = 4.0, gap = 3.0;
+  for (var i = 0; i < 4; i++) {
+    final a = pts[i], b = pts[(i + 1) & 3];
+    final d = b - a;
+    final len = d.distance;
+    if (len < 1e-3) continue;
+    final u = d / len;
+    var pos = 0.0;
+    while (pos < len) {
+      final end = math.min(len, pos + dash);
+      c.drawLine(a + u * pos, a + u * end, paint);
+      pos += dash + gap;
+    }
+  }
+}
+
+/// Paints glyph hover boxes, class/regex scope outlines, and active glyph selection handles.
 void paintStageGlyphOverlay(
   Canvas c,
   StageViewport v, {
@@ -436,15 +580,35 @@ void paintStageGlyphOverlay(
   required int? cleanEnd,
   required int? hoverGlyph,
   required bool showAllOutlines,
+  Set<int> classMatchedGlyphs = const {},
+  Set<int> overriddenGlyphs = const {},
+  int? classRepGlyph,
 }) {
   if (quads.isEmpty) return;
   final accent = WindowTokens.accent;
   if (showAllOutlines) {
-    final subtle = _glyphStroke(accent.withValues(alpha: 0.24), 1.0);
+    final subtle = _glyphStroke(accent.withValues(alpha: 0.22), 1.0);
     for (var i = 0; i < quads.length; i++) {
+      if (classMatchedGlyphs.contains(i)) continue;
       final p = Path()
         ..addPolygon([for (final q in quads[i]) v.toScreen(q)], true);
       c.drawPath(p, subtle);
+    }
+  }
+  if (classMatchedGlyphs.isNotEmpty) {
+    final matchFill = Paint()..color = accent.withValues(alpha: 0.07);
+    final matchStroke = _glyphStroke(accent.withValues(alpha: 0.55), 1.15);
+    final overrideStroke = _glyphStroke(Grey.g63.withValues(alpha: 0.85), 1.2);
+    for (final i in classMatchedGlyphs) {
+      if (i < 0 || i >= quads.length) continue;
+      final scr = [for (final q in quads[i]) v.toScreen(q)];
+      if (overriddenGlyphs.contains(i)) {
+        _drawDashedQuad(c, scr, overrideStroke);
+      } else {
+        final p = Path()..addPolygon(scr, true);
+        c.drawPath(p, matchFill);
+        c.drawPath(p, matchStroke);
+      }
     }
   }
   if (hoverGlyph != null && hoverGlyph >= 0 && hoverGlyph < quads.length) {
@@ -453,8 +617,21 @@ void paintStageGlyphOverlay(
     c.drawPath(p, Paint()..color = accent.withValues(alpha: 0.10));
     c.drawPath(p, _glyphStroke(accent.withValues(alpha: 0.65), 1.25));
   }
+  final int? handleStart, handleEnd;
   if (cleanStart != null && cleanEnd != null && cleanEnd > cleanStart) {
-    final box = glyphSelectionBox(quads, cleanStart, cleanEnd, basis: basis);
+    handleStart = cleanStart;
+    handleEnd = cleanEnd;
+  } else if (classRepGlyph != null &&
+      classRepGlyph >= 0 &&
+      classRepGlyph < quads.length) {
+    handleStart = classRepGlyph;
+    handleEnd = classRepGlyph + 1;
+  } else {
+    handleStart = null;
+    handleEnd = null;
+  }
+  if (handleStart != null && handleEnd != null) {
+    final box = glyphSelectionBox(quads, handleStart, handleEnd, basis: basis);
     if (box != null) {
       final h = selectionHandles(v.toScreen, box, knob: true);
       paintSelectionHandles(c, h, v.toScreen(box.top));

@@ -405,8 +405,9 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   }
   bool copies = has.find(" copies ") == std::string::npos;
   std::string copied;
-  for (const char* n : {"stagger", "stagger_from", "copy_fill", "copy_fill_way",
-                        "copy_opacity_end", "tall", "copy_tall"})
+  for (const char* n : {"stagger", "stagger_mode", "stagger_from", "copy_fill",
+                        "copy_fill_way", "copy_opacity_end", "tall",
+                        "copy_tall"})
     if (has.find(" " + std::string(n) + " ") != std::string::npos)
       copied += std::string(" ") + n;
   if (layer != 0)

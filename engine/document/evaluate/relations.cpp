@@ -383,9 +383,17 @@ double doc_delay(Doc& d, int layer, int nth) {
   const double stagger = doc_number(d, layer, "stagger", now, 0);
   const int n = doc_members(d, layer);
   if (stagger <= 0.0 || n < 2) return 0.0;
+  const std::string from = doc_word_at(d, layer, "stagger_from", now);
+  if (doc_word_at(d, layer, "stagger_mode", now) == "step") {
+    const double mid = 0.5 * (double)(n - 1);
+    const double dist = std::fabs((double)nth - mid);
+    return stagger * (from == "centre"  ? dist
+                      : from == "end"   ? (double)(n - 1 - nth)
+                      : from == "edges" ? mid - dist
+                                        : (double)nth);
+  }
   const double along = (double)nth / (double)(n - 1),
                centre = std::fabs(along - 0.5) * 2.0;
-  const std::string from = doc_word_at(d, layer, "stagger_from", now);
   return stagger * (from == "centre"  ? centre
                     : from == "end"   ? 1.0 - along
                     : from == "edges" ? 1.0 - centre

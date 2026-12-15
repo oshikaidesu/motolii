@@ -47,8 +47,8 @@ inline const DocCard doc_cards[] = {
      "italic writing metrics kinsoku hanging hyphens auto_fit text_locale "
      "font_features font_palette tab_stops box_shape avoid_shape avoid_pad "
      "text_bg text_bg_mode text_bg_pad_x text_bg_pad_y text_bg_radius "
-     "wrap wrap_at text_path text_path_bend copy_on copy_on_offset "
-     "text_clip text_pivot",
+     "wrap wrap_at text_path text_path_bend text_path_fit copy_on "
+     "copy_on_offset text_clip text_pivot stagger stagger_mode stagger_from",
      nullptr, nullptr, false, false, core::kMaskText},
     {"Fill",
      "fill fill_media gradient gradient_angle gradient_scale gradient_spread "

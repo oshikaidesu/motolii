@@ -27,10 +27,14 @@ import 'package:motolii/widgets/primitives/controls.dart'
 const textPathDrawn = {
   'text_path',
   'text_path_bend',
+  'text_path_fit',
   'copy_on',
   'copy_on_offset',
   'text_clip',
   'text_pivot',
+  'stagger',
+  'stagger_mode',
+  'stagger_from',
 };
 
 const _pathModes = ['', 'arc', 'wave', 'circle', 'layer'];
@@ -91,10 +95,14 @@ class TextPathControls extends StatelessWidget {
     final raw = (doc.strings[pathKey] ?? '').trim();
     final modeIdx = _pathModeIndex(raw);
     final bendParam = layer['text_path_bend'];
+    final fitParam = layer['text_path_fit'];
     final slideParam = layer['copy_on_offset'];
     final onParam = layer['copy_on'];
     final isPreset = modeIdx == 1 || modeIdx == 2 || modeIdx == 3;
     final isLayer = modeIdx == 4;
+    final fitIdx = (doc.get(InspectorKey.value('text_path_fit')) ?? 0)
+        .round()
+        .clamp(0, 1);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -262,6 +270,30 @@ class TextPathControls extends StatelessWidget {
                 ),
             ],
           ),
+          if (fitParam != null) ...[
+            SizedBox(height: Shape.s(4)),
+            Row(
+              children: [
+                SizedBox(
+                  width: Shape.z(40),
+                  child: Text('Fit', style: TextStyles.micro(Grey.g63)),
+                ),
+                Expanded(
+                  child: Segmented(
+                    key: const ValueKey('text:path_fit'),
+                    items: const ['Flow', 'Fit'],
+                    index: fitIdx,
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => doc.set(
+                      InspectorKey.value('text_path_fit'),
+                      i.toDouble(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
         SizedBox(height: Shape.s(6)),
       ],
@@ -280,12 +312,36 @@ class TextMotionControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasPivot = layer.containsKey('text_pivot');
     final hasClip = layer.containsKey('text_clip');
-    if (!hasPivot && !hasClip) return const SizedBox.shrink();
+    final staggerParam = layer['stagger'];
+    final hasStagger = staggerParam != null;
+    if (!hasPivot && !hasClip && !hasStagger) return const SizedBox.shrink();
     final pivRaw = doc.get(InspectorKey.value('text_pivot')) ?? 0.0;
     final pivIdx = pivRaw < -25 ? 0 : (pivRaw > 25 ? 2 : 1);
     final clipIdx = (doc.get(InspectorKey.value('text_clip')) ?? 0)
         .round()
         .clamp(0, 2);
+    final staggerModeIdx = (doc.get(InspectorKey.value('stagger_mode')) ?? 0)
+        .round()
+        .clamp(0, 1);
+    final staggerFromIdx = (doc.get(InspectorKey.value('stagger_from')) ?? 0)
+        .round()
+        .clamp(0, 3);
+    final staggerVal = doc.get(InspectorKey.value('stagger')) ?? 0.0;
+    final stepStaggerParam = staggerParam == null
+        ? null
+        : (staggerModeIdx == 1
+              ? Parameter(
+                  id: staggerParam.id,
+                  label: staggerParam.label,
+                  look: staggerParam.look,
+                  unit: staggerParam.unit,
+                  dec: 3,
+                  min: 0,
+                  max: 0.5,
+                  def: 0,
+                  open: true,
+                )
+              : staggerParam);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,6 +392,73 @@ class TextMotionControls extends StatelessWidget {
               ),
             ],
           ),
+        ],
+        if (stepStaggerParam != null) ...[
+          SizedBox(height: Shape.s(6)),
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(40),
+                child: Text('Delay', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                flex: 5,
+                child: RowInfo(
+                  keys:
+                      doc.keys[InspectorKey.value('stagger')] ??
+                      KeyframeState.off,
+                  child: InspectorNumberField(
+                    stepStaggerParam,
+                    id: InspectorKey.value('stagger'),
+                    caption: '',
+                    compact: true,
+                    showUnitWhenCompact: true,
+                  ),
+                ),
+              ),
+              if (layer.containsKey('stagger_mode')) ...[
+                SizedBox(width: InspectorSkin.tileGap),
+                Expanded(
+                  flex: 6,
+                  child: Segmented(
+                    key: const ValueKey('text:stagger_mode'),
+                    items: const ['Total', 'Step'],
+                    index: staggerModeIdx,
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => doc.set(
+                      InspectorKey.value('stagger_mode'),
+                      i.toDouble(),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (staggerVal > 1e-6 && layer.containsKey('stagger_from')) ...[
+            SizedBox(height: Shape.s(4)),
+            Row(
+              children: [
+                SizedBox(
+                  width: Shape.z(40),
+                  child: Text('From', style: TextStyles.micro(Grey.g63)),
+                ),
+                Expanded(
+                  child: Segmented(
+                    key: const ValueKey('text:stagger_from'),
+                    items: const ['Start', 'Mid', 'End', 'Edge'],
+                    index: staggerFromIdx,
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => doc.set(
+                      InspectorKey.value('stagger_from'),
+                      i.toDouble(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ],
     );

@@ -214,7 +214,8 @@ void look_text(LayerBuild& build) {
                     textClip = build.word("text_clip");
   // Placement-only params: register in `used` without adding frame-rebuild deps.
   for (const char* k :
-       {"text_path_bend", "text_pivot", "copy_on", "copy_on_offset"})
+       {"text_path_bend", "text_path_fit", "text_pivot", "copy_on",
+        "copy_on_offset", "stagger", "stagger_mode", "stagger_from"})
     build.made.used.insert(k);
   const bool defaultSplit = split.empty() || split == "none";
   if (defaultSplit && textClip == "line" &&

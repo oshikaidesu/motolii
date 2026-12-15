@@ -39,6 +39,12 @@ const _textParams = <String, Parameter>{
     def: 0,
     unit: '%',
   ),
+  'text_path_fit': Parameter(
+    id: 'text_path_fit',
+    label: 'Path fit',
+    look: ParameterLook.choice,
+    options: ['Flow', 'Fit'],
+  ),
   'copy_on': Parameter(
     id: 'copy_on',
     label: 'Guide',
@@ -68,6 +74,27 @@ const _textParams = <String, Parameter>{
     label: 'Mask',
     look: ParameterLook.choice,
     options: ['None', 'Line', 'Letter'],
+  ),
+  'stagger': Parameter(
+    id: 'stagger',
+    label: 'Delay',
+    look: ParameterLook.scrub,
+    min: 0,
+    max: 3,
+    def: 0,
+    unit: 's',
+  ),
+  'stagger_mode': Parameter(
+    id: 'stagger_mode',
+    label: 'Timing',
+    look: ParameterLook.choice,
+    options: ['Total', 'Step'],
+  ),
+  'stagger_from': Parameter(
+    id: 'stagger_from',
+    label: 'From',
+    look: ParameterLook.choice,
+    options: ['Start', 'Centre', 'End', 'Edges'],
   ),
 };
 
@@ -167,7 +194,7 @@ void main() {
       Offset(0.38, 1.0),
     );
     final sibs = _mockSiblings();
-    tester.view.physicalSize = const Size(1120, 440);
+    tester.view.physicalSize = const Size(1120, 500);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -260,12 +287,16 @@ void main() {
                   children: [
                     _inspectorBox(
                       numbers: {
-                        InspectorKey.value('text_path_bend'): 45,
+                        InspectorKey.value('copy_on'): 1,
                         InspectorKey.value('copy_on_offset'): 12,
+                        InspectorKey.value('text_path_fit'): 1,
                         InspectorKey.value('text_pivot'): -100,
                         InspectorKey.value('text_clip'): 2,
+                        InspectorKey.value('stagger'): 0.06,
+                        InspectorKey.value('stagger_mode'): 1,
+                        InspectorKey.value('stagger_from'): 1,
                       },
-                      words: {InspectorKey.value('text_path'): 'arc'},
+                      words: {InspectorKey.value('text_path'): 'layer'},
                       child: (doc) => Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [

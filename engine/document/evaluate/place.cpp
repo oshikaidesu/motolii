@@ -579,7 +579,7 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
         std::vector<float> dummy;
         sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
                     (uint32_t)wp.size(), nullptr, 1, 0.f, dummy, &totalW);
-        const float dist = (float)((u_i + offset) * (double)totalW);
+        const float dist = 0.5f * totalW + (float)(s_i + offset * span);
         std::vector<float> res;
         if (sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
                         (uint32_t)wp.size(), &dist, 1, 0.f, res) == 1) {
@@ -621,6 +621,8 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
         const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
         const bool typoSpacing =
             hasTextPath && isSplit && (textPath == "layer" || textPath[0] == 'M');
+        const bool fitMode =
+            typoSpacing && doc_literal_word(d, layer, "text_path_fit") == "fit";
         DocPlaceCache::Along& kept = d.place_cache.along[layer];
         uint64_t h = kFnv1aOffset;
         const auto mix = [&](uint64_t v) { fnv1a64_mix_u64(h, v); };
@@ -635,7 +637,7 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
         mix((uint64_t)cmdsCnt);
         mix((uint64_t)ptsCnt);
         mix((uint64_t)(uint32_t)n);
-        mix(typoSpacing ? 1ull : 0ull);
+        mix(fitMode ? 2ull : (typoSpacing ? 1ull : 0ull));
         mix_f((float)from);
         const double align = typoSpacing ? doc_literal(d, layer, "align", now, 0.5) : 0.0;
         const double layerSz = doc_literal(d, layer, "size", now, 1);
@@ -669,8 +671,11 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
                                (double)selfDrawn->letters[(size_t)k].y)
                       : (n > 1 ? (double)k / (double)(n - 1) : 0.5);
               dists[(size_t)k] =
-                  (float)(from * (double)pathLen +
-                          align * ((double)pathLen - spanPath) + uk * spanPath);
+                  fitMode
+                      ? (float)((from + uk) * (double)pathLen)
+                      : (float)(from * (double)pathLen +
+                                align * ((double)pathLen - spanPath) +
+                                uk * spanPath);
             }
             sk_along_at(cmds, cmdsCnt, pts, ptsCnt, dists.data(), n, 0.f,
                         kept.each);
