@@ -308,126 +308,116 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   }
 }
 
-void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
-                        const ScreenNumbers& numbers,
-                        const ScreenTextures& textures, ThingFx* owner) {
-  if (owner && owner->culled) return;
-  screen_frame_begin(s);
-  const bool hasFlatDraw =
-      owner && owner->flatBypass && (bool)owner->flatDawnDraw && !st.rack.empty();
-  const bool useFlatTex =
-      owner && owner->flatBypass && owner->flatWgpu && !hasFlatDraw && !st.rack.empty();
-  bool useFlat = hasFlatDraw || useFlatTex;
-  thing_fx_textures(s, st, v, !useFlat);
-  const StageViewport vp = stage_view_viewport(v);
-  const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width),
-                 h = (uint32_t)std::max(1, vp.y + (int)vp.height);
-  const auto renderLayer = [&](RenderTarget* target) {
-    if (s.continuousRasterize && v)
-      if (Scene* sc = stage_view_get_scene(v);
-          sc && stage_view_get_camera(v))
-        stage_render_continuous_vectors(s, sc, *stage_view_get_camera(v), v);
-    RenderTarget* const was = stage_view_get_rt(v);
-    stage_view_set_rt(v, target);
-    stage_renderer_render_offscreen_clear(s, v);
-    stage_view_set_rt(v, was);
-  };
-  if (st.rack.empty()) {
-    renderLayer(st.target);
-    st.seen = st.shot, st.seenWgpu = st.shotSlot ? st.shotSlot->wgpu() : nullptr;
-    if (owner) owner->cacheValid = false;
-    return;
-  }
-  for (const auto& plugin : st.rack)
-    if (plugin) plugin->refresh(s);
-  st.allPointwiseTight = is_pointwise_tight(st);
+namespace {
 
-  const auto step_comp = [&](size_t stepIdx) -> const StepComposite* {
-    return stepIdx < st.stepComposites.size() ? &st.stepComposites[stepIdx]
-                                              : nullptr;
-  };
-  const auto step_auto_self = [&](size_t stepIdx, const FxPlugin& plugin) {
-    if (st.isAdjustmentLayer) return false;
-    if (const StepComposite* comp = step_comp(stepIdx);
-        comp && comp->bgOpacity > 1e-4f)
-      return true;
-    return plugin.gpuFx() && plugin.gpuFx()->fillsAlpha;
-  };
-  const bool step0OpaqueGenerator = [&]() {
-    if (st.rack.empty() || !st.rack[0] || !st.rack[0]->caps().opaqueGenerator)
-      return false;
-    const StepComposite* comp = step_comp(0);
-    if (comp && comp->opacity <= 1e-4f) return false;
-    const bool autoSelf = step_auto_self(0, *st.rack[0]);
-    return !(comp ? comp->active(autoSelf) : autoSelf);
-  }();
-  uint64_t fullKey = 0;
-  WGPUTexture outWgpu = st.outSlot ? st.outSlot->wgpu() : nullptr;
-  const bool canCache =
-      owner && owner->cacheEligible && st.allExternalCacheable() &&
-      (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
-      outWgpu && st.outSlot->w == w && st.outSlot->h == h;
-  const auto storeCache = [&]() {
-    if (!canCache) return;
-    owner->cacheValid = true, owner->cacheLastKey = fullKey;
-    owner->cacheW = w, owner->cacheH = h;
-  };
-  if (canCache) {
-    fullKey = owner->cacheBaseKey;
-    mix_vals(fullKey, w, h);
-    for (const auto& plugin : st.rack)
-      if (plugin) plugin->mixCacheKey(s, numbers, fullKey);
-    for (ScreenFx* fx : st.fx) {
-      mix_vals(fullKey, fx->stamp.time_since_epoch().count(), fx->gpuPass,
-               fx->fillsAlpha);
-      if (fx->bytes == 0) continue;
-      const double* srcFrame = fx->source ? st.own : st.frame;
-      std::copy(srcFrame, srcFrame + 4, fx->frame);
-      std::copy(fx->frame, fx->frame + 4, fx->pass);
-      fx->paramBuf.resize(fx->bytes / 4);
-      screen_fill_parameters(s, *fx, numbers, fx->paramBuf.data(), 0, w, h);
-      fx->paramBufFrame = s.frameCount, fx->paramBufW = w, fx->paramBufH = h,
-      fx->paramBufPass = 0;
-      if (fx->usesTime || !fx->hasTimeFields) {
-        fnv1a64_mix(fullKey, fx->paramBuf.data(), fx->bytes);
-      } else {
-        for (size_t fi = 0, n = fx->bytes / 4; fi < n; ++fi) {
-          const bool skip = fi < 64
-                                ? ((fx->timeSkipBits >> fi) & 1ull) != 0
-                                : (fi < fx->timeSkipMask.size() &&
-                                   fx->timeSkipMask[fi] != 0);
-          if (!skip) mix_vals(fullKey, fx->paramBuf[fi]);
-        }
+struct ActiveStep {
+  FxPlugin* plugin = nullptr;
+  size_t stepIdx = 0;
+  bool compActive = false, autoSelf = false;
+  float weight = 1.f, tailOpacity = 1.f;
+};
+
+struct PlanStep {
+  enum Kind { ToSrgb, FlatBlit, Fused, Plugin, ToLinear } kind;
+  std::vector<ScreenFx*> fusedNodes;
+  FxPlugin* plugin = nullptr;
+  bool foldSrgb = false, foldLinear = false, foldFlat = false;
+  size_t stepIdx = 0;
+  bool compActive = false, autoSelf = false;
+  float weight = 1.f, tailOpacity = 1.f;
+};
+
+const StepComposite* step_comp_of(const ScreenStack& st, size_t stepIdx) {
+  return stepIdx < st.stepComposites.size() ? &st.stepComposites[stepIdx]
+                                            : nullptr;
+}
+
+bool step_auto_self_of(const ScreenStack& st, size_t stepIdx,
+                       const FxPlugin& plugin) {
+  if (st.isAdjustmentLayer) return false;
+  if (const StepComposite* comp = step_comp_of(st, stepIdx);
+      comp && comp->bgOpacity > 1e-4f)
+    return true;
+  return plugin.gpuFx() && plugin.gpuFx()->fillsAlpha;
+}
+
+bool is_step0_opaque_generator(const ScreenStack& st) {
+  if (st.rack.empty() || !st.rack[0] || !st.rack[0]->caps().opaqueGenerator)
+    return false;
+  const StepComposite* comp = step_comp_of(st, 0);
+  if (comp && comp->opacity <= 1e-4f) return false;
+  const bool autoSelf = step_auto_self_of(st, 0, *st.rack[0]);
+  return !(comp ? comp->active(autoSelf) : autoSelf);
+}
+
+void render_layer_offscreen(Stage& s, View* v, RenderTarget* target) {
+  if (s.continuousRasterize && v) {
+    if (Scene* sc = stage_view_get_scene(v); sc && stage_view_get_camera(v))
+      stage_render_continuous_vectors(s, sc, *stage_view_get_camera(v), v);
+  }
+  RenderTarget* const was = stage_view_get_rt(v);
+  stage_view_set_rt(v, target);
+  stage_renderer_render_offscreen_clear(s, v);
+  stage_view_set_rt(v, was);
+}
+
+uint64_t compute_thing_fx_cache_key(Stage& s, ScreenStack& st,
+                                    const ThingFx& owner,
+                                    const ScreenNumbers& numbers, uint32_t w,
+                                    uint32_t h) {
+  uint64_t fullKey = owner.cacheBaseKey;
+  mix_vals(fullKey, w, h);
+  for (const auto& plugin : st.rack)
+    if (plugin) plugin->mixCacheKey(s, numbers, fullKey);
+  for (ScreenFx* fx : st.fx) {
+    mix_vals(fullKey, fx->stamp.time_since_epoch().count(), fx->gpuPass,
+             fx->fillsAlpha);
+    if (fx->bytes == 0) continue;
+    const double* srcFrame = fx->source ? st.own : st.frame;
+    std::copy(srcFrame, srcFrame + 4, fx->frame);
+    std::copy(fx->frame, fx->frame + 4, fx->pass);
+    fx->paramBuf.resize(fx->bytes / 4);
+    screen_fill_parameters(s, *fx, numbers, fx->paramBuf.data(), 0, w, h);
+    fx->paramBufFrame = s.frameCount;
+    fx->paramBufW = w;
+    fx->paramBufH = h;
+    fx->paramBufPass = 0;
+    if (fx->usesTime || !fx->hasTimeFields) {
+      fnv1a64_mix(fullKey, fx->paramBuf.data(), fx->bytes);
+    } else {
+      for (size_t fi = 0, n = fx->bytes / 4; fi < n; ++fi) {
+        const bool skip = fi < 64
+                              ? ((fx->timeSkipBits >> fi) & 1ull) != 0
+                              : (fi < fx->timeSkipMask.size() &&
+                                 fx->timeSkipMask[fi] != 0);
+        if (!skip) mix_vals(fullKey, fx->paramBuf[fi]);
       }
     }
-    mix_vals(fullKey, st.isAdjustmentLayer, st.dualActive, st.dualSplit,
-             st.dualU);
-    for (float sw : st.stepWeights) mix_vals(fullKey, sw);
-    for (const StepComposite& c : st.stepComposites)
-      mix_step_composite(fullKey, c);
-    if (owner->cacheValid && st.seenWgpu == outWgpu && owner->cacheW == w &&
-        owner->cacheH == h && owner->cacheLastKey == fullKey)
-      return;
-  } else if (owner) {
-    owner->cacheValid = false;
   }
+  mix_vals(fullKey, st.isAdjustmentLayer, st.dualActive, st.dualSplit,
+           st.dualU);
+  for (float sw : st.stepWeights) mix_vals(fullKey, sw);
+  for (const StepComposite& c : st.stepComposites)
+    mix_step_composite(fullKey, c);
+  return fullKey;
+}
 
-  const auto is_bypassed = [&](const ScreenFx& fx) -> bool {
-    if (fx.bypassField < 0 || (size_t)fx.bypassField >= fx.fields.size())
-      return false;
-    const ScreenFx::Field& f = fx.fields[(size_t)fx.bypassField];
-    const float val =
-        (fx.paramValsFrame == s.frameCount && f.useCachedVal)
-            ? f.paramVal[0]
-            : (float)numbers(fx.numbers_key(), f.paramNames[0], f.usual[0]);
-    return val <= fx.bypassBelow;
-  };
-  struct ActiveStep {
-    FxPlugin* plugin = nullptr;
-    size_t stepIdx = 0;
-    bool compActive = false, autoSelf = false;
-    float weight = 1.f, tailOpacity = 1.f;
-  };
+bool is_screen_fx_bypassed(const Stage& s, const ScreenFx& fx,
+                           const ScreenNumbers& numbers) {
+  if (fx.bypassField < 0 || (size_t)fx.bypassField >= fx.fields.size())
+    return false;
+  const ScreenFx::Field& f = fx.fields[(size_t)fx.bypassField];
+  const float val =
+      (fx.paramValsFrame == s.frameCount && f.useCachedVal)
+          ? f.paramVal[0]
+          : (float)numbers(fx.numbers_key(), f.paramNames[0], f.usual[0]);
+  return val <= fx.bypassBelow;
+}
+
+std::vector<ActiveStep> collect_active_fx_steps(const Stage& s,
+                                                const ScreenStack& st,
+                                                const ScreenNumbers& numbers,
+                                                bool doDual) {
   std::vector<ActiveStep> active;
   active.reserve(st.rack.size());
   for (size_t si = 0; si < st.rack.size(); ++si) {
@@ -437,51 +427,463 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         si < st.stepWeights.size() ? std::clamp(st.stepWeights[si], 0.f, 1.f)
                                    : 1.f;
     if (weight <= 1e-4f) continue;
-    const StepComposite* comp = step_comp(si);
+    const StepComposite* comp = step_comp_of(st, si);
     if (comp && comp->opacity <= 1e-4f) continue;
-    const bool autoSelf = step_auto_self(si, *plugin);
+    const bool autoSelf = step_auto_self_of(st, si, *plugin);
     bool compActive = comp ? comp->active(autoSelf) : autoSelf;
     float tailOpacity = 1.f;
     if (ScreenFx* fx = plugin->gpuFx()) {
-      if (weight >= 0.9999f && !compActive && is_bypassed(*fx)) continue;
+      if (weight >= 0.9999f && !compActive &&
+          is_screen_fx_bypassed(s, *fx, numbers))
+        continue;
       if (weight < 0.9999f) {
         if (fx->strengthField < 0) {
-          tailOpacity = weight, compActive = true;
+          tailOpacity = weight;
+          compActive = true;
         } else if (fx->bypassField < 0 && fx->strengthNeutral > 0.f &&
                    weight < 0.12f) {
           // Smooth micro-landing when shader parameter minimum is non-zero.
-          tailOpacity = weight / 0.12f, compActive = true;
+          tailOpacity = weight / 0.12f;
+          compActive = true;
         }
       }
     } else if (weight < 0.9999f) {
-      tailOpacity = weight, compActive = true;
+      tailOpacity = weight;
+      compActive = true;
     }
     active.push_back({plugin, si, compActive, autoSelf, weight, tailOpacity});
   }
-  const bool doDual =
-      st.dualActive && st.dualU > 1e-4f && st.dualU < 1.f - 1e-4f &&
-      st.dualSplit <= st.rack.size();
-  // During causal roll-up, trailing stateless steps after last feedback don't affect future frames.
+  // During causal roll-up, trailing stateless steps after last feedback don't
+  // affect future frames.
   if (!doDual && s.rollingUp && !s.backdropRead && !active.empty()) {
     int lastFb = -1;
-    for (int i = 0; i < (int)active.size(); ++i)
+    for (int i = 0; i < (int)active.size(); ++i) {
       if (active[(size_t)i].plugin &&
           active[(size_t)i].plugin->caps().needsFeedback)
         lastFb = i;
+    }
     if (lastFb >= 0 && lastFb + 1 < (int)active.size())
       active.resize((size_t)lastFb + 1);
   }
+  return active;
+}
+
+std::vector<PlanStep> build_fx_plan(const std::vector<ActiveStep>& sub,
+                                    bool headIsOpaqueGenerator, bool useFlat,
+                                    bool useFlatTex,
+                                    const PooledLayerSlot* flatShotSlot) {
+  const bool anyLinear =
+      std::any_of(sub.begin(), sub.end(), [](const ActiveStep& a) {
+        const ScreenFx* fx = a.plugin ? a.plugin->gpuFx() : nullptr;
+        return fx && fx->linearSpace;
+      });
+  const auto make_plugin_step = [](const ActiveStep& a) -> PlanStep {
+    return {PlanStep::Plugin, {}, a.plugin, false, false, false, a.stepIdx,
+            a.compActive, a.autoSelf, a.weight, a.tailOpacity};
+  };
+  std::vector<PlanStep> plan;
+  if (anyLinear) {
+    bool inLinear = !useFlat;
+    if (useFlatTex && !headIsOpaqueGenerator) {
+      plan.push_back({PlanStep::FlatBlit});
+      inLinear = false;
+    }
+    for (size_t i = 0; i < sub.size(); ++i) {
+      const ScreenFx* fx = sub[i].plugin ? sub[i].plugin->gpuFx() : nullptr;
+      const bool wantsLin = fx && fx->linearSpace;
+      if (!(i == 0 && headIsOpaqueGenerator)) {
+        if (wantsLin && !inLinear) {
+          plan.push_back({PlanStep::ToLinear});
+          inLinear = true;
+        } else if (!wantsLin && inLinear) {
+          plan.push_back({PlanStep::ToSrgb});
+          inLinear = false;
+        }
+      }
+      plan.push_back(make_plugin_step(sub[i]));
+      inLinear = wantsLin;
+    }
+    if (!inLinear) plan.push_back({PlanStep::ToLinear});
+    return plan;
+  }
+
+  const auto is_fused_node = [&](size_t idx) {
+    ScreenFx* nf = sub[idx].plugin->gpuFx();
+    return nf && !sub[idx].compActive && sub[idx].weight >= 0.9999f &&
+           nf->pointwise;
+  };
+  bool srgbFolded = false;
+  bool linearFolded = false;
+  for (size_t i = 0; i < sub.size();) {
+    if (is_fused_node(i)) {
+      std::vector<ScreenFx*> nodes;
+      size_t j = i;
+      for (; j < sub.size() && is_fused_node(j); ++j)
+        nodes.push_back(sub[j].plugin->gpuFx());
+      const bool atStart = (i == 0);
+      const bool atEnd = (j == sub.size());
+      if (atStart || atEnd || nodes.size() >= 2) {
+        srgbFolded |= atStart;
+        linearFolded |= atEnd;
+        plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
+                        atStart && !useFlat, atEnd, atStart && useFlatTex});
+      } else {
+        for (size_t k = i; k < j; ++k) plan.push_back(make_plugin_step(sub[k]));
+      }
+      i = j;
+      continue;
+    }
+    plan.push_back(make_plugin_step(sub[i++]));
+  }
+  if (!srgbFolded && !headIsOpaqueGenerator && !flatShotSlot) {
+    plan.insert(plan.begin(),
+                {useFlatTex ? PlanStep::FlatBlit : PlanStep::ToSrgb});
+  }
+  if (!linearFolded) plan.push_back({PlanStep::ToLinear});
+  return plan;
+}
+
+void run_fused_plan_step(Stage& s, ScreenStack& st, const ThingFx* owner,
+                         const PlanStep& step, const FxSurface& cur,
+                         const FxSurface& dest, const FxSurface& scratchSurf,
+                         const FxSurface& finalSurf,
+                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
+                         bool wantHdr) {
+  const size_t n = step.fusedNodes.size();
+  WGPUTexture curW = read_wgpu(cur);
+  WGPUTexture destW = write_wgpu(dest);
+  if (screen_draw_fused_wgpu(
+          s, st, step.fusedNodes.data(), n, step.foldSrgb, step.foldLinear,
+          curW, destW, numbers, w, h, false,
+          step.foldFlat ? owner->flatRect : nullptr,
+          step.foldFlat ? owner->flatWash : nullptr))
+    return;
+
+  PooledLayerSlot* tmp = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
+  WGPUTexture fCur = curW;
+  const size_t subTotal = n + ((step.foldSrgb || step.foldFlat) ? 1 : 0) +
+                          (step.foldLinear ? 1 : 0);
+  size_t subIdx = 0;
+  const auto nextDt = [&]() -> WGPUTexture {
+    if (((subTotal - subIdx++) % 2) == 1 && fCur != destW) return destW;
+    if (tmp && tmp->wgpu() && fCur != tmp->wgpu()) return tmp->wgpu();
+    if (scratchSurf.wgpu && fCur != scratchSurf.wgpu) return scratchSurf.wgpu;
+    return finalSurf.wgpu;
+  };
+  const auto runSub = [&](auto&& fn) {
+    WGPUTexture dt = nextDt();
+    fn(dt);
+    fCur = dt;
+  };
+  if (step.foldFlat) {
+    runSub([&](WGPUTexture dt) {
+      screen_blit_flat_wgpu(s, fCur, dt, owner->flatRect, owner->flatWash,
+                            false);
+    });
+  } else if (step.foldSrgb) {
+    runSub([&](WGPUTexture dt) { screen_tone_wgpu(s, fCur, dt, true); });
+  }
+  for (ScreenFx* node : step.fusedNodes) {
+    node->othersWgpu.clear();
+    runSub([&](WGPUTexture dt) {
+      screen_draw_wgpu(s, st, *node, fCur, dt, numbers, w, h);
+    });
+  }
+  if (step.foldLinear) screen_tone_wgpu(s, fCur, nextDt(), false);
+  if (tmp) screen_pool_release_layer(s, tmp);
+}
+
+void run_plugin_plan_step(Stage& s, ScreenStack& st, View* v,
+                          const ThingFx* owner, const PlanStep& step,
+                          const FxSurface& cur, const FxSurface& dest,
+                          WGPUTexture layerDepthW,
+                          const ScreenNumbers& numbers,
+                          const ScreenTextures& textures, uint32_t w,
+                          uint32_t h, bool wantHdr) {
+  PooledLayerSlot* compSlot =
+      step.compActive ? screen_pool_acquire_wgpu_slot(s, w, h, wantHdr)
+                      : nullptr;
+  const FxSurface stepDest = compSlot ? surface_of(compSlot) : dest;
+  // Force uniform refill when two slots share one compiled ScreenFx at
+  // different weights.
+  ScreenFx* gpuFx = step.plugin->gpuFx();
+  const float prevScale = gpuFx ? gpuFx->strengthScale : 1.f;
+  const bool scaleStrength =
+      gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0;
+  if (scaleStrength) {
+    gpuFx->strengthScale = step.weight;
+    gpuFx->paramBufFrame = 0;
+  }
+  step.plugin->process(FxProcessContext{
+      s, st, cur.wgpu, layerDepthW, stepDest.wgpu, w, h, numbers, textures,
+      owner ? owner->workerMesh : nullptr,
+      owner ? owner->workerMeshModel : math::mat4{}, false, cur.shared,
+      stepDest.shared});
+  if (scaleStrength) {
+    gpuFx->strengthScale = prevScale;
+    gpuFx->paramBufFrame = 0;
+  }
+  if (!compSlot) return;
+
+  static const StepComposite kDefaultComp;
+  const StepComposite* c = step_comp_of(st, step.stepIdx);
+  StepComposite comp = c ? *c : kDefaultComp;
+  if (step.tailOpacity < 0.9999f) comp.opacity *= step.tailOpacity;
+  PooledLayerSlot* maskSlot = nullptr;
+  WGPUTexture maskW = comp.externalMaskStack
+                          ? thing_fx_seen_wgpu(*comp.externalMaskStack)
+                          : (comp.externalMaskCanvas
+                                 ? comp.externalMaskCanvas->target
+                                 : comp.externalMaskWgpu);
+  if (!maskW && comp.externalMaskStack)
+    maskW = stage_wgpu_of(s, thing_fx_seen(*comp.externalMaskStack));
+  if (!maskW && comp.externalMaskMesh && v &&
+      comp.resolvedMask(step.autoSelf) == StepComposite::MaskExternal) {
+    maskSlot = screen_pool_acquire_wgpu_slot(s, w, h, false);
+    if (maskSlot && screen_render_mesh_mask_wgpu(
+                        s, comp.externalMaskMesh, comp.externalMaskPlace,
+                        stage_view_get_camera(v), maskSlot->wgpu(), w, h))
+      maskW = maskSlot->wgpu();
+  }
+  screen_composite_wgpu(s, read_wgpu(cur), read_wgpu(stepDest), maskW,
+                        write_wgpu(dest), comp, step.autoSelf);
+  screen_pool_release_layer(s, maskSlot);
+  screen_pool_release_layer(s, compSlot);
+}
+
+struct SubchainEnv {
+  Stage& s;
+  ScreenStack& st;
+  View* v;
+  const ThingFx* owner;
+  const ScreenNumbers& numbers;
+  const ScreenTextures& textures;
+  uint32_t w, h;
+  bool useFlat, useFlatTex, wantHdr;
+  PooledLayerSlot* flatShotSlot;
+};
+
+void blit_passthrough(const SubchainEnv& env, bool sourceReady,
+                      WGPUTexture dstW) {
+  if (env.flatShotSlot) {
+    screen_tone_wgpu(env.s, env.flatShotSlot->wgpu(), dstW, false);
+  } else if (env.useFlatTex) {
+    screen_blit_flat_wgpu(env.s, env.owner->flatWgpu, dstW,
+                          env.owner->flatRect, env.owner->flatWash, true);
+  } else {
+    if (!sourceReady) render_layer_offscreen(env.s, env.v, env.st.target);
+    WGPUTexture shotW = env.st.shotSlot ? env.st.shotSlot->wgpu()
+                                        : stage_wgpu_of(env.s, env.st.shot);
+    screen_place_wgpu(env.s, shotW, dstW, env.h);
+  }
+}
+
+bool run_fx_subchain(const SubchainEnv& env, const std::vector<ActiveStep>& sub,
+                     bool sourceReady, const FxSurface& finalSurf) {
+  if (sub.empty()) {
+    blit_passthrough(env, sourceReady, finalSurf.wgpu);
+    return true;
+  }
+  const bool headIsOpaqueGenerator =
+      !sub[0].compActive && sub[0].plugin->caps().opaqueGenerator;
+  const std::vector<PlanStep> plan = build_fx_plan(
+      sub, headIsOpaqueGenerator, env.useFlat, env.useFlatTex, env.flatShotSlot);
+
+  const bool usesDirectDawn = std::any_of(
+      sub.begin(), sub.end(),
+      [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
+  if (!sourceReady && !env.useFlat && !headIsOpaqueGenerator)
+    render_layer_offscreen(env.s, env.v, env.st.target);
+  PooledLayerSlot* scratchSlot =
+      plan.size() > 1
+          ? screen_pool_acquire_wgpu_slot(env.s, env.w, env.h, env.wantHdr)
+          : nullptr;
+  const FxSurface scratchSurf = surface_of(scratchSlot);
+  FxSurface cur =
+      headIsOpaqueGenerator
+          ? FxSurface{}
+          : (env.flatShotSlot
+                 ? surface_of(env.flatShotSlot)
+                 : (env.useFlatTex
+                        ? FxSurface{env.owner->flatWgpu, nullptr}
+                        : (env.st.shotSlot
+                               ? surface_of(env.st.shotSlot)
+                               : surface_of(env.s, env.st.shot))));
+  const size_t total = plan.size();
+  if (!finalSurf.wgpu || (total > 1 && !scratchSurf.wgpu)) {
+    if (scratchSlot) screen_pool_release_layer(env.s, scratchSlot);
+    return false;
+  }
+  WGPUTexture layerDepthW =
+      (!env.useFlat && !headIsOpaqueGenerator && env.st.shotSlot &&
+       env.st.shotSlot->withDepth)
+          ? stage_wgpu_of(env.s, screen_pool_depth(env.s, env.w, env.h))
+          : (env.s.behindDepthWgpu ? env.s.behindDepthWgpu
+                                   : stage_wgpu_of(env.s, env.s.behindDepth));
+  for (size_t k = 0; k < total; ++k) {
+    const FxSurface dest = (((total - k) % 2) == 1) ? finalSurf : scratchSurf;
+    const PlanStep& step = plan[k];
+    switch (step.kind) {
+      case PlanStep::ToSrgb:
+      case PlanStep::ToLinear: {
+        const bool toSrgb = step.kind == PlanStep::ToSrgb;
+        const bool nextBL = toSrgb && (k + 1 < total) &&
+                            plan[k + 1].kind == PlanStep::Plugin &&
+                            plan[k + 1].plugin &&
+                            plan[k + 1].plugin->caps().wantsBottomLeft;
+        if (usesDirectDawn && cur.shared && dest.shared) {
+          screen_tone_shared(env.s, *cur.shared, *dest.shared, toSrgb,
+                             nextBL ? SharedImageOrigin::BottomLeft
+                                    : SharedImageOrigin::TopLeft);
+        } else {
+          screen_tone_wgpu(env.s, read_wgpu(cur), write_wgpu(dest), toSrgb);
+        }
+        break;
+      }
+      case PlanStep::FlatBlit:
+        screen_blit_flat_wgpu(env.s, read_wgpu(cur), write_wgpu(dest),
+                              env.owner->flatRect, env.owner->flatWash, false);
+        break;
+      case PlanStep::Fused:
+        run_fused_plan_step(env.s, env.st, env.owner, step, cur, dest,
+                            scratchSurf, finalSurf, env.numbers, env.w, env.h,
+                            env.wantHdr);
+        break;
+      case PlanStep::Plugin:
+        run_plugin_plan_step(env.s, env.st, env.v, env.owner, step, cur, dest,
+                             layerDepthW, env.numbers, env.textures, env.w,
+                             env.h, env.wantHdr);
+        break;
+    }
+    cur = dest;
+  }
+  screen_pool_release_layer(env.s, scratchSlot);
+  return true;
+}
+
+PooledLayerSlot* prepare_backdrop_slot(Stage& s, ScreenStack& st,
+                                       const std::vector<ActiveStep>& active,
+                                       uint32_t w, uint32_t h, bool wantHdr) {
+  st.backdropSrgbWgpu = nullptr;
+  WGPUTexture backW = st.backdropWgpu;
+  if (!backW) return nullptr;
+  const bool needsBack = std::any_of(
+      active.begin(), active.end(), [](const ActiveStep& a) {
+        return a.plugin->caps().hasEndImage ||
+               a.plugin->caps().readsBackdropDirect;
+      });
+  if (!needsBack) return nullptr;
+  PooledLayerSlot* slot = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
+  if (slot) {
+    static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    screen_project_backdrop_wgpu(
+        s, backW, slot->wgpu(),
+        st.hasBackdropHomography ? st.backdropHomography : kIdentityH,
+        s.toneKeep);
+    st.backdropSrgbWgpu = slot->wgpu();
+  }
+  return slot;
+}
+
+bool run_dual_fx_chains(const SubchainEnv& env,
+                        const std::vector<ActiveStep>& active,
+                        const FxSurface& chainFinal) {
+  std::vector<ActiveStep> chainA, chainB;
+  for (const ActiveStep& a : active)
+    (a.stepIdx < env.st.dualSplit ? chainA : chainB).push_back(a);
+  if (!env.useFlat) render_layer_offscreen(env.s, env.v, env.st.target);
+  PooledLayerSlot* slotA =
+      screen_pool_acquire_wgpu_slot(env.s, env.w, env.h, env.wantHdr);
+  PooledLayerSlot* slotB =
+      screen_pool_acquire_wgpu_slot(env.s, env.w, env.h, env.wantHdr);
+  bool ok = false;
+  if (slotA && slotB && chainFinal.wgpu) {
+    const FxSurface surfA = surface_of(slotA);
+    const FxSurface surfB = surface_of(slotB);
+    if (run_fx_subchain(env, chainA, true, surfA) &&
+        run_fx_subchain(env, chainB, true, surfB)) {
+      StepComposite blend;
+      blend.maskAuto = false;
+      blend.maskMode = StepComposite::MaskNone;
+      blend.opacity = env.st.dualU;
+      screen_composite_wgpu(env.s, read_wgpu(surfA), read_wgpu(surfB), nullptr,
+                            write_wgpu(chainFinal), blend, false);
+      ok = true;
+    }
+  }
+  screen_pool_release_layer(env.s, slotA);
+  screen_pool_release_layer(env.s, slotB);
+  return ok;
+}
+
+}  // namespace
+
+void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
+                        const ScreenNumbers& numbers,
+                        const ScreenTextures& textures, ThingFx* owner) {
+  if (owner && owner->culled) return;
+  screen_frame_begin(s);
+  const bool hasFlatDraw = owner && owner->flatBypass &&
+                           (bool)owner->flatDawnDraw && !st.rack.empty();
+  const bool useFlatTex = owner && owner->flatBypass && owner->flatWgpu &&
+                          !hasFlatDraw && !st.rack.empty();
+  bool useFlat = hasFlatDraw || useFlatTex;
+  thing_fx_textures(s, st, v, !useFlat);
+  const StageViewport vp = stage_view_viewport(v);
+  const uint32_t w = (uint32_t)std::max(1, vp.x + (int)vp.width);
+  const uint32_t h = (uint32_t)std::max(1, vp.y + (int)vp.height);
+  if (st.rack.empty()) {
+    render_layer_offscreen(s, v, st.target);
+    st.seen = st.shot;
+    st.seenWgpu = st.shotSlot ? st.shotSlot->wgpu() : nullptr;
+    if (owner) owner->cacheValid = false;
+    return;
+  }
+  for (const auto& plugin : st.rack)
+    if (plugin) plugin->refresh(s);
+  st.allPointwiseTight = is_pointwise_tight(st);
+
+  uint64_t fullKey = 0;
+  WGPUTexture outWgpu = st.outSlot ? st.outSlot->wgpu() : nullptr;
+  const bool canCache =
+      owner && owner->cacheEligible && st.allExternalCacheable() &&
+      (!owner->cacheNeedsGeneratorHead || is_step0_opaque_generator(st)) &&
+      outWgpu && st.outSlot->w == w && st.outSlot->h == h;
+  const auto storeCache = [&]() {
+    if (!canCache) return;
+    owner->cacheValid = true;
+    owner->cacheLastKey = fullKey;
+    owner->cacheW = w;
+    owner->cacheH = h;
+  };
+  if (canCache) {
+    fullKey = compute_thing_fx_cache_key(s, st, *owner, numbers, w, h);
+    if (owner->cacheValid && st.seenWgpu == outWgpu && owner->cacheW == w &&
+        owner->cacheH == h && owner->cacheLastKey == fullKey)
+      return;
+  } else if (owner) {
+    owner->cacheValid = false;
+  }
+
+  const bool doDual =
+      st.dualActive && st.dualU > 1e-4f && st.dualU < 1.f - 1e-4f &&
+      st.dualSplit <= st.rack.size();
+  std::vector<ActiveStep> active =
+      collect_active_fx_steps(s, st, numbers, doDual);
   const bool wantHdr = !st.hasExternalSteps();
-  const bool skipFlatSource =
-      !doDual && !active.empty() && !active[0].compActive &&
-      active[0].plugin->caps().opaqueGenerator;
+  const bool skipFlatSource = !doDual && !active.empty() &&
+                              !active[0].compActive &&
+                              active[0].plugin->caps().opaqueGenerator;
   PooledLayerSlot* flatShotSlot = nullptr;
   if (hasFlatDraw && !skipFlatSource) {
     flatShotSlot = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
     if (flatShotSlot && owner->flatDawnDraw(flatShotSlot->wgpu(), w, h)) {
       mark_top_left(flatShotSlot->shared.get());
     } else {
-      if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot), flatShotSlot = nullptr;
+      if (flatShotSlot) {
+        screen_pool_release_layer(s, flatShotSlot);
+        flatShotSlot = nullptr;
+      }
       thing_fx_textures(s, st, v, true);
       outWgpu = st.outSlot ? st.outSlot->wgpu() : nullptr;
       useFlat = false;
@@ -490,299 +892,28 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const FxSurface chainFinal =
       st.outSlot ? surface_of(st.outSlot)
                  : surface_of(s, st.between[0], st.betweenTarget[0]);
-  const auto blitPassthrough = [&](bool sourceReady, WGPUTexture dstW) {
-    if (flatShotSlot) {
-      screen_tone_wgpu(s, flatShotSlot->wgpu(), dstW, false);
-    } else if (useFlatTex) {
-      screen_blit_flat_wgpu(s, owner->flatWgpu, dstW,
-                            owner->flatRect, owner->flatWash, true);
-    } else {
-      if (!sourceReady) renderLayer(st.target);
-      WGPUTexture shotW =
-          st.shotSlot ? st.shotSlot->wgpu() : stage_wgpu_of(s, st.shot);
-      screen_place_wgpu(s, shotW, dstW, h);
-    }
-  };
+  const SubchainEnv env{s, st, v, owner, numbers, textures, w, h,
+                        useFlat, useFlatTex, wantHdr, flatShotSlot};
   if (active.empty()) {
-    blitPassthrough(false, chainFinal.wgpu);
+    blit_passthrough(env, false, chainFinal.wgpu);
     if (flatShotSlot) screen_pool_release_layer(s, flatShotSlot);
-    st.seen = st.between[0], st.seenWgpu = outWgpu;
+    st.seen = st.between[0];
+    st.seenWgpu = outWgpu;
     storeCache();
     return;
   }
 
-  struct PlanStep {
-    enum Kind { ToSrgb, FlatBlit, Fused, Plugin, ToLinear } kind;
-    std::vector<ScreenFx*> fusedNodes;
-    FxPlugin* plugin = nullptr;
-    bool foldSrgb = false, foldLinear = false, foldFlat = false;
-    size_t stepIdx = 0;
-    bool compActive = false, autoSelf = false;
-    float weight = 1.f, tailOpacity = 1.f;
-  };
-  PooledLayerSlot* backdropSlot = nullptr;
-  st.backdropSrgbWgpu = nullptr;
-  if (WGPUTexture backW = st.backdropWgpu;
-      backW &&
-      std::any_of(active.begin(), active.end(), [](const ActiveStep& a) {
-        return a.plugin->caps().hasEndImage ||
-               a.plugin->caps().readsBackdropDirect;
-      })) {
-    backdropSlot = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
-    if (backdropSlot) {
-      static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-      screen_project_backdrop_wgpu(
-          s, backW, backdropSlot->wgpu(),
-          st.hasBackdropHomography ? st.backdropHomography : kIdentityH,
-          s.toneKeep);
-      st.backdropSrgbWgpu = backdropSlot->wgpu();
-    }
-  }
-  const auto run_subchain = [&](const std::vector<ActiveStep>& sub,
-                                bool sourceReady,
-                                const FxSurface& finalSurf) -> bool {
-    if (sub.empty()) return blitPassthrough(sourceReady, finalSurf.wgpu), true;
-    const bool headIsOpaqueGenerator =
-        !sub[0].compActive && sub[0].plugin->caps().opaqueGenerator;
-    const bool anyLinear =
-        std::any_of(sub.begin(), sub.end(), [](const ActiveStep& a) {
-          const ScreenFx* fx = a.plugin ? a.plugin->gpuFx() : nullptr;
-          return fx && fx->linearSpace;
-        });
-    const auto make_plugin_step = [](const ActiveStep& a) -> PlanStep {
-      return {PlanStep::Plugin, {}, a.plugin, false, false, false, a.stepIdx,
-              a.compActive, a.autoSelf, a.weight, a.tailOpacity};
-    };
-    std::vector<PlanStep> plan;
-    const auto is_fused_node = [&](size_t idx) {
-      ScreenFx* nf = sub[idx].plugin->gpuFx();
-      return nf && !sub[idx].compActive && sub[idx].weight >= 0.9999f &&
-             nf->pointwise;
-    };
-    if (anyLinear) {
-      bool inLinear = !useFlat;
-      if (useFlatTex && !headIsOpaqueGenerator)
-        plan.push_back({PlanStep::FlatBlit}), inLinear = false;
-      for (size_t i = 0; i < sub.size(); ++i) {
-        const ScreenFx* fx = sub[i].plugin ? sub[i].plugin->gpuFx() : nullptr;
-        const bool wantsLin = fx && fx->linearSpace;
-        if (!(i == 0 && headIsOpaqueGenerator)) {
-          if (wantsLin && !inLinear)
-            plan.push_back({PlanStep::ToLinear}), inLinear = true;
-          else if (!wantsLin && inLinear)
-            plan.push_back({PlanStep::ToSrgb}), inLinear = false;
-        }
-        plan.push_back(make_plugin_step(sub[i]));
-        inLinear = wantsLin;
-      }
-      if (!inLinear) plan.push_back({PlanStep::ToLinear});
-    } else {
-      bool srgbFolded = false, linearFolded = false;
-      for (size_t i = 0; i < sub.size();) {
-        if (is_fused_node(i)) {
-          std::vector<ScreenFx*> nodes;
-          size_t j = i;
-          for (; j < sub.size() && is_fused_node(j); ++j)
-            nodes.push_back(sub[j].plugin->gpuFx());
-          const bool atStart = (i == 0), atEnd = (j == sub.size());
-          if (atStart || atEnd || nodes.size() >= 2) {
-            srgbFolded |= atStart, linearFolded |= atEnd;
-            plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
-                            atStart && !useFlat, atEnd, atStart && useFlatTex});
-          } else {
-            for (size_t k = i; k < j; ++k)
-              plan.push_back(make_plugin_step(sub[k]));
-          }
-          i = j;
-          continue;
-        }
-        plan.push_back(make_plugin_step(sub[i++]));
-      }
-      if (!srgbFolded && !headIsOpaqueGenerator && !flatShotSlot)
-        plan.insert(plan.begin(),
-                    {useFlatTex ? PlanStep::FlatBlit : PlanStep::ToSrgb});
-      if (!linearFolded) plan.push_back({PlanStep::ToLinear});
-    }
-
-    const bool usesDirectDawn = std::any_of(
-        sub.begin(), sub.end(),
-        [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
-    if (!sourceReady && !useFlat && !headIsOpaqueGenerator)
-      renderLayer(st.target);
-    PooledLayerSlot* scratchSlot =
-        plan.size() > 1 ? screen_pool_acquire_wgpu_slot(s, w, h, wantHdr)
-                        : nullptr;
-    const FxSurface scratchSurf = surface_of(scratchSlot);
-    FxSurface cur =
-        headIsOpaqueGenerator
-            ? FxSurface{}
-            : (flatShotSlot
-                   ? surface_of(flatShotSlot)
-                   : (useFlatTex ? FxSurface{owner->flatWgpu, nullptr}
-                                 : (st.shotSlot ? surface_of(st.shotSlot)
-                                                : surface_of(s, st.shot))));
-    const size_t total = plan.size();
-    if (!finalSurf.wgpu || (total > 1 && !scratchSurf.wgpu)) {
-      if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
-      return false;
-    }
-    WGPUTexture layerDepthW =
-        (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
-         st.shotSlot->withDepth)
-            ? stage_wgpu_of(s, screen_pool_depth(s, w, h))
-            : (s.behindDepthWgpu ? s.behindDepthWgpu
-                                 : stage_wgpu_of(s, s.behindDepth));
-    for (size_t k = 0; k < total; ++k) {
-      const FxSurface dest = (((total - k) % 2) == 1) ? finalSurf : scratchSurf;
-      const PlanStep& step = plan[k];
-      switch (step.kind) {
-        case PlanStep::ToSrgb:
-        case PlanStep::ToLinear: {
-          const bool toSrgb = step.kind == PlanStep::ToSrgb;
-          const bool nextBL = toSrgb && (k + 1 < total) &&
-                              plan[k + 1].kind == PlanStep::Plugin &&
-                              plan[k + 1].plugin &&
-                              plan[k + 1].plugin->caps().wantsBottomLeft;
-          if (usesDirectDawn && cur.shared && dest.shared)
-            screen_tone_shared(s, *cur.shared, *dest.shared, toSrgb,
-                               nextBL ? SharedImageOrigin::BottomLeft
-                                      : SharedImageOrigin::TopLeft);
-          else
-            screen_tone_wgpu(s, read_wgpu(cur), write_wgpu(dest), toSrgb);
-          break;
-        }
-        case PlanStep::FlatBlit:
-          screen_blit_flat_wgpu(s, read_wgpu(cur), write_wgpu(dest),
-                                owner->flatRect, owner->flatWash, false);
-          break;
-        case PlanStep::Fused: {
-          const size_t n = step.fusedNodes.size();
-          WGPUTexture curW = read_wgpu(cur), destW = write_wgpu(dest);
-          if (!screen_draw_fused_wgpu(
-                  s, st, step.fusedNodes.data(), n, step.foldSrgb,
-                  step.foldLinear, curW, destW, numbers, w, h, false,
-                  step.foldFlat ? owner->flatRect : nullptr,
-                  step.foldFlat ? owner->flatWash : nullptr)) {
-            PooledLayerSlot* tmp = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
-            WGPUTexture fCur = curW;
-            const size_t subTotal = n + ((step.foldSrgb || step.foldFlat) ? 1 : 0) +
-                                    (step.foldLinear ? 1 : 0);
-            size_t subIdx = 0;
-            const auto nextDt = [&]() -> WGPUTexture {
-              if (((subTotal - subIdx++) % 2) == 1 && fCur != destW) return destW;
-              if (tmp && tmp->wgpu() && fCur != tmp->wgpu()) return tmp->wgpu();
-              if (scratchSurf.wgpu && fCur != scratchSurf.wgpu)
-                return scratchSurf.wgpu;
-              return finalSurf.wgpu;
-            };
-            const auto runSub = [&](auto&& fn) {
-              WGPUTexture dt = nextDt();
-              fn(dt), fCur = dt;
-            };
-            if (step.foldFlat)
-              runSub([&](WGPUTexture dt) {
-                screen_blit_flat_wgpu(s, fCur, dt, owner->flatRect,
-                                      owner->flatWash, false);
-              });
-            else if (step.foldSrgb)
-              runSub([&](WGPUTexture dt) { screen_tone_wgpu(s, fCur, dt, true); });
-            for (ScreenFx* node : step.fusedNodes) {
-              node->othersWgpu.clear();
-              runSub([&](WGPUTexture dt) {
-                screen_draw_wgpu(s, st, *node, fCur, dt, numbers, w, h);
-              });
-            }
-            if (step.foldLinear) screen_tone_wgpu(s, fCur, nextDt(), false);
-            if (tmp) screen_pool_release_layer(s, tmp);
-          }
-          break;
-        }
-        case PlanStep::Plugin: {
-          PooledLayerSlot* compSlot =
-              step.compActive ? screen_pool_acquire_wgpu_slot(s, w, h, wantHdr)
-                              : nullptr;
-          const FxSurface stepDest = compSlot ? surface_of(compSlot) : dest;
-          // Force uniform refill when two slots share one compiled ScreenFx at different weights.
-          ScreenFx* gpuFx = step.plugin->gpuFx();
-          const float prevScale = gpuFx ? gpuFx->strengthScale : 1.f;
-          const bool scaleStrength =
-              gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0;
-          if (scaleStrength) gpuFx->strengthScale = step.weight, gpuFx->paramBufFrame = 0;
-          step.plugin->process(FxProcessContext{
-              s, st, cur.wgpu, layerDepthW, stepDest.wgpu, w, h, numbers,
-              textures, owner ? owner->workerMesh : nullptr,
-              owner ? owner->workerMeshModel : math::mat4{}, false, cur.shared,
-              stepDest.shared});
-          if (scaleStrength) gpuFx->strengthScale = prevScale, gpuFx->paramBufFrame = 0;
-          if (compSlot) {
-            static const StepComposite kDefaultComp;
-            const StepComposite* c = step_comp(step.stepIdx);
-            StepComposite comp = c ? *c : kDefaultComp;
-            if (step.tailOpacity < 0.9999f) comp.opacity *= step.tailOpacity;
-            PooledLayerSlot* maskSlot = nullptr;
-            WGPUTexture maskW = comp.externalMaskStack
-                                    ? thing_fx_seen_wgpu(*comp.externalMaskStack)
-                                    : (comp.externalMaskCanvas
-                                           ? comp.externalMaskCanvas->target
-                                           : comp.externalMaskWgpu);
-            if (!maskW && comp.externalMaskStack)
-              maskW = stage_wgpu_of(s, thing_fx_seen(*comp.externalMaskStack));
-            if (!maskW && comp.externalMaskMesh && v &&
-                comp.resolvedMask(step.autoSelf) == StepComposite::MaskExternal) {
-              maskSlot = screen_pool_acquire_wgpu_slot(s, w, h, false);
-              if (maskSlot && screen_render_mesh_mask_wgpu(
-                                  s, comp.externalMaskMesh,
-                                  comp.externalMaskPlace,
-                                  stage_view_get_camera(v), maskSlot->wgpu(), w,
-                                  h))
-                maskW = maskSlot->wgpu();
-            }
-            screen_composite_wgpu(s, read_wgpu(cur), read_wgpu(stepDest), maskW,
-                                  write_wgpu(dest), comp, step.autoSelf);
-            screen_pool_release_layer(s, maskSlot);
-            screen_pool_release_layer(s, compSlot);
-          }
-          break;
-        }
-      }
-      cur = dest;
-    }
-    screen_pool_release_layer(s, scratchSlot);
-    return true;
-  };
-
-  bool ok = false;
-  if (doDual) {
-    std::vector<ActiveStep> chainA, chainB;
-    for (const ActiveStep& a : active)
-      (a.stepIdx < st.dualSplit ? chainA : chainB).push_back(a);
-    if (!useFlat) renderLayer(st.target);
-    PooledLayerSlot* slotA = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
-    PooledLayerSlot* slotB = screen_pool_acquire_wgpu_slot(s, w, h, wantHdr);
-    if (slotA && slotB && chainFinal.wgpu) {
-      const FxSurface surfA = surface_of(slotA), surfB = surface_of(slotB);
-      if (run_subchain(chainA, true, surfA) &&
-          run_subchain(chainB, true, surfB)) {
-        StepComposite blend;
-        blend.maskAuto = false;
-        blend.maskMode = StepComposite::MaskNone;
-        blend.opacity = st.dualU;
-        screen_composite_wgpu(s, read_wgpu(surfA), read_wgpu(surfB), nullptr,
-                              write_wgpu(chainFinal), blend, false);
-        ok = true;
-      }
-    }
-    screen_pool_release_layer(s, slotA);
-    screen_pool_release_layer(s, slotB);
-  } else {
-    ok = run_subchain(active, false, chainFinal);
-  }
+  PooledLayerSlot* backdropSlot =
+      prepare_backdrop_slot(s, st, active, w, h, wantHdr);
+  const bool ok = doDual ? run_dual_fx_chains(env, active, chainFinal)
+                         : run_fx_subchain(env, active, false, chainFinal);
 
   screen_pool_release_layer(s, flatShotSlot);
   st.backdropSrgbWgpu = nullptr;
   screen_pool_release_layer(s, backdropSlot);
   if (!ok) return;
-  st.seen = st.between[0], st.seenWgpu = outWgpu;
+  st.seen = st.between[0];
+  st.seenWgpu = outWgpu;
   storeCache();
 }
 

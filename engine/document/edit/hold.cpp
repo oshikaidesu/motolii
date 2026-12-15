@@ -316,495 +316,718 @@ double doc_own_clock_tail(Doc& d, int t, double cut_tail) {
   return spd < 0.0 ? cut_tail * (-spd) : 0.0;
 }
 
+namespace {
+
+struct CarryCtx {
+  Doc& d;
+  DocHeld& h;
+  double now = 0.0;
+  DragAxes axes;
+  bool even = false;
+  bool leadHasAncestor = false;
+  bool matched = false;
+
+  double was(const char* n) { return held_was(d, h.layer, h.from, now, n); }
+  double was_base(const char* n) {
+    return held_was_base(d, h.layer, h.from, now, n);
+  }
+  bool tries(const char* n, double v) {
+    return held_tries(d, h.layer, h.tried, n, v);
+  }
+  double peer_was(DocHeld::Peer& p, const char* n) {
+    return held_was(d, p.layer, p.from, now, n);
+  }
+  double peer_was_base(DocHeld::Peer& p, const char* n) {
+    return held_was_base(d, p.layer, p.from, now, n);
+  }
+  bool peer_tries(DocHeld::Peer& p, const char* n, double v) {
+    return held_tries(d, p.layer, p.tried, n, v);
+  }
+};
+
+bool carry_place_one(Doc& d, double now, int lid,
+                     std::map<std::string, double>& from,
+                     std::map<std::string, double>& tried, const DragAxes& ax,
+                     double a, double b, bool apply, bool shortCircuit) {
+  if (!from.count(" point")) {
+    from[" point"] = doc_point(d, lid, now);
+    const math::double3 mp = doc_motion_path_offset(d, lid, now);
+    const auto keyedAxis = [&](const char* name) {
+      return d.keying.on || doc_keys_of(d, lid, name).at.size() > 1;
+    };
+    from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
+    from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
+    from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
+  }
+  const double x = held_was_base(d, lid, from, now, "x") + from[" mp_x"];
+  const double y = held_was_base(d, lid, from, now, "y") + from[" mp_y"];
+  const double z =
+      ax.moveZ ? held_was_base(d, lid, from, now, "z") + from[" mp_z"] : 0.0;
+  const double pt = std::max(1e-3, from[" point"]);
+  const math::double3 delta =
+      inverse(doc_above(d, lid, now).upperLeft()) *
+      (ax.camWays * math::double3{a / pt, -b / pt, 0.0});
+  if (!apply) return true;
+  const bool ox = held_tries(d, lid, tried, "x", x + delta.x);
+  const bool oy =
+      (!shortCircuit || ox) && held_tries(d, lid, tried, "y", y + delta.y);
+  const bool oz =
+      !ax.moveZ || ((!shortCircuit || (ox && oy)) &&
+                    held_tries(d, lid, tried, "z", z + delta.z));
+  return ox && oy && oz;
+}
+
+bool carry_place(CarryCtx& cx, double a, double b) {
+  bool ok = carry_place_one(cx.d, cx.now, cx.h.layer, cx.h.from, cx.h.tried,
+                            cx.axes, a, b, !cx.leadHasAncestor, true);
+  if (ok) {
+    for (auto& p : cx.h.peers) {
+      if (!peer_has_held_ancestor(cx.d, cx.h, p.layer)) {
+        carry_place_one(cx.d, cx.now, p.layer, p.from, p.tried,
+                        layer_drag_axes(cx.d, p.layer), a, b, true, false);
+      }
+    }
+  }
+  return ok;
+}
+
+bool carry_grip(CarryCtx& cx, double a, double b) {
+  double frame[8];
+  if (!doc_frame(cx.d, cx.h.layer, cx.now, frame)) {
+    cx.d.error = "it has no frame on the picture";
+    return false;
+  }
+  const auto shown = cx.d.on_stage.shown.find(cx.h.layer);
+  cx.h.from[" grip x"] = a;
+  cx.h.from[" grip y"] = b;
+  cx.h.from[" pivot x"] = frame[5];
+  cx.h.from[" pivot y"] = frame[6];
+  cx.h.from[" turned"] = frame[4];
+  cx.h.from[" middle x"] = frame[0];
+  cx.h.from[" middle y"] = frame[1];
+  cx.h.from[" wide"] = frame[2];
+  cx.h.from[" high"] = frame[3];
+  cx.h.from[" point"] = doc_point(cx.d, cx.h.layer, cx.now);
+  // 3D/tilted screen bounds do not match local X/Y; scale uniformly across X/Y/Z.
+  const bool uniform3d =
+      (shown != cx.d.on_stage.shown.end() &&
+       (shown->second.solid != nullptr || shown->second.shape != nullptr)) ||
+      doc_word(cx.d, cx.h.layer, "kind") == "solid" ||
+      doc_number(cx.d, cx.h.layer, "rotate_x", cx.now, 0) != 0.0 ||
+      doc_number(cx.d, cx.h.layer, "rotate_y", cx.now, 0) != 0.0;
+  cx.h.from[" uniform3d"] = uniform3d ? 1.0 : 0.0;
+  for (const char* k : {"scale_x", "scale_y", "rotate", "rotate_x", "rotate_y",
+                        "anchor_x", "anchor_y", "x", "y"})
+    cx.was(k);
+  if (doc_knows(cx.d, cx.h.layer, "scale_z")) cx.was("scale_z");
+  if (doc_knows(cx.d, cx.h.layer, "anchor_z")) cx.was("anchor_z");
+  if (cx.axes.moveZ) cx.was("z");
+  return true;
+}
+
+bool carry_scale(CarryCtx& cx, double a, double b) {
+  if (!cx.h.from.count(" grip x")) {
+    cx.d.error = "the hand has not said where it took hold (grip)";
+    return false;
+  }
+  const double px = cx.h.from[" pivot x"];
+  const double py = cx.h.from[" pivot y"];
+  const double gx = cx.h.from[" grip x"] - px;
+  const double gy = cx.h.from[" grip y"] - py;
+  const double hx = gx + a;
+  const double hy = gy + b;
+  const double turned = cx.h.from[" turned"] * (double)TAU / 360.0;
+  const double c = std::cos(-turned);
+  const double s = std::sin(-turned);
+  const double g0 = c * gx - s * gy;
+  const double g1 = s * gx + c * gy;
+  const double n0 = c * hx - s * hy;
+  const double n1 = s * hx + c * hy;
+  bool on0 = std::fabs(g0) >= 2.0;
+  bool on1 = std::fabs(g1) >= 2.0;
+  double k0 = on0 ? n0 / g0 : 1.0;
+  double k1 = on1 ? n1 / g1 : 1.0;
+  const bool uniform3d =
+      cx.h.from.count(" uniform3d") && cx.h.from[" uniform3d"] > 0.5;
+  if (cx.even || uniform3d) unify_scale_axes(k0, k1, on0, on1, g0, g1, n0, n1);
+  bool ok = true;
+  if (!cx.leadHasAncestor) {
+    ok = cx.tries("scale_x",
+                  on0 ? cx.was_base("scale_x") * k0 : cx.was_base("scale_x")) &&
+         cx.tries("scale_y",
+                  on1 ? cx.was_base("scale_y") * k1 : cx.was_base("scale_y"));
+    if (ok && doc_knows(cx.d, cx.h.layer, "scale_z") &&
+        cx.was_base("scale_z") != 0.0 &&
+        (uniform3d || cx.h.tried.count("scale_z"))) {
+      ok = cx.tries("scale_z", uniform3d && (on0 || on1)
+                                   ? cx.was_base("scale_z") * k0
+                                   : cx.was_base("scale_z"));
+    }
+    // Reset position if switching from "side" to "scale" (Alt) mid-drag.
+    for (const char* ax : {"x", "y", "z"})
+      if (ok && cx.h.tried.count(ax)) ok = cx.tries(ax, cx.was_base(ax));
+  }
+  if (ok) {
+    for (auto& p : cx.h.peers) {
+      if (peer_has_held_ancestor(cx.d, cx.h, p.layer)) continue;
+      if (on0) cx.peer_tries(p, "scale_x", cx.peer_was_base(p, "scale_x") * k0);
+      if (on1) cx.peer_tries(p, "scale_y", cx.peer_was_base(p, "scale_y") * k1);
+      if (doc_knows(cx.d, p.layer, "scale_z") &&
+          (uniform3d || p.tried.count("scale_z"))) {
+        cx.peer_tries(p, "scale_z",
+                      uniform3d && (on0 || on1)
+                          ? cx.peer_was_base(p, "scale_z") * k0
+                          : cx.peer_was_base(p, "scale_z"));
+      }
+      for (const char* ax : {"x", "y", "z"})
+        if (p.tried.count(ax)) cx.peer_tries(p, ax, cx.peer_was_base(p, ax));
+    }
+  }
+  return ok;
+}
+
+bool carry_turn(CarryCtx& cx, double a, double b) {
+  if (!cx.h.from.count(" grip x")) {
+    cx.d.error = "the hand has not said where it took hold (grip)";
+    return false;
+  }
+  const double gx = cx.h.from[" grip x"] - cx.h.from[" pivot x"];
+  const double gy = cx.h.from[" grip y"] - cx.h.from[" pivot y"];
+  const double sweep = std::atan2(gy + b, gx + a) - std::atan2(gy, gx);
+  const double rawTo = cx.was_base("rotate") - sweep * 360.0 / (double)TAU;
+  const double to = cx.even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
+  bool ok = cx.leadHasAncestor ? true : cx.tries("rotate", to);
+  if (ok) {
+    const double delta = to - cx.was_base("rotate");
+    for (auto& p : cx.h.peers) {
+      if (!peer_has_held_ancestor(cx.d, cx.h, p.layer))
+        cx.peer_tries(p, "rotate", cx.peer_was_base(p, "rotate") + delta);
+    }
+  }
+  return ok;
+}
+
+bool carry_pivot(CarryCtx& cx, double a, double b) {
+  if (!cx.h.from.count(" grip x")) {
+    cx.d.error = "the hand has not said where it took hold (grip)";
+    return false;
+  }
+  float2 half{0.5f};
+  float deep = 0.f;
+  doc_anchor_half(cx.d, cx.h.layer, &half, &deep);
+  const double pt = std::max(1e-3, cx.h.from[" point"]);
+  const double size = cx.was("size") == 0.0
+                          ? 1.0
+                          : doc_number(cx.d, cx.h.layer, "size", cx.now, 1);
+  const math::double3 move =
+      inverse(doc_above(cx.d, cx.h.layer, cx.now).upperLeft()) *
+      (cx.axes.camWays * math::double3{a / pt, -b / pt, 0.0});
+  const auto rad = [](double deg) { return deg * (double)TAU / 360.0; };
+  const math::mat3 rot =
+      (math::mat4::rotation(rad(cx.was("rotate")), math::double3{0, 0, 1}) *
+       math::mat4::rotation(rad(cx.was("rotate_y")), math::double3{0, 1, 0}) *
+       math::mat4::rotation(rad(cx.was("rotate_x")), math::double3{1, 0, 0}))
+          .upperLeft();
+  const math::double3 local = transpose(rot) * move;
+  const auto nz = [](double v) { return v == 0.0 ? 1.0 : v; };
+  const double fx = size * nz(cx.was("scale_x")) * std::max(half.x, 1e-6f);
+  const double fy = size * nz(cx.was("scale_y")) * std::max(half.y, 1e-6f);
+  const bool useZ = deep > 1e-6f && doc_knows(cx.d, cx.h.layer, "anchor_z");
+  const double sz =
+      doc_knows(cx.d, cx.h.layer, "scale_z") ? cx.was("scale_z") : 1.0;
+  const double fz = useZ ? size * nz(sz) * deep : 1.0;
+  const double dax = local.x / fx;
+  const double day = local.y / fy;
+  const double daz = useZ ? local.z / fz : 0.0;
+  bool ok = cx.tries("anchor_x", cx.was("anchor_x") + dax) &&
+            cx.tries("anchor_y", cx.was("anchor_y") + day) &&
+            (!useZ || cx.tries("anchor_z", cx.was("anchor_z") + daz));
+  const math::double3 shift =
+      rot * math::double3{dax * fx, day * fy, useZ ? daz * fz : 0.0};
+  return ok && cx.tries("x", cx.was("x") + shift.x) &&
+         cx.tries("y", cx.was("y") + shift.y) &&
+         (!(!cx.axes.is2d && (cx.axes.moveZ || std::fabs(shift.z) > 1e-9)) ||
+          cx.tries("z", cx.was("z") + shift.z));
+}
+
+void refine_side_scale_frame(CarryCtx& cx, double mx, double my, double w,
+                             double hi, double c, double s,
+                             const math::double2& o, bool on0, bool on1,
+                             bool lockUniform, const math::mat3& invAbove,
+                             double& kCur0, double& kCur1, double& posX,
+                             double& posY, double& posZ) {
+  const math::double2 targetO{mx + c * o.x + s * o.y, my - s * o.x + c * o.y};
+  const double targetW = on0 ? std::fabs(kCur0) * w : w;
+  const double targetH = on1 ? std::fabs(kCur1) * hi : hi;
+  const auto span_of = [&](double sw, double sh) {
+    return (on0 && on1) ? std::hypot(sw, sh) : (on0 ? sw : sh);
+  };
+  const double targetSpan = std::fabs(kCur0) * span_of(w, hi);
+  const double oxSign =
+      o.x == 0.0 ? 0.0 : (o.x > 0.0 ? 1.0 : -1.0) * (kCur0 < 0.0 ? -1.0 : 1.0);
+  const double oySign =
+      o.y == 0.0 ? 0.0 : (o.y > 0.0 ? 1.0 : -1.0) * (kCur1 < 0.0 ? -1.0 : 1.0);
+  const auto corner_of = [&](const double f[8]) -> math::double2 {
+    const double ct = std::cos(f[4] * (double)TAU / 360.0);
+    const double st = std::sin(f[4] * (double)TAU / 360.0);
+    const double ox = oxSign * 0.5 * f[2];
+    const double oy = oySign * 0.5 * f[3];
+    return {f[0] + ct * ox - st * oy, f[1] + st * ox + ct * oy};
+  };
+  for (int iter = 0; iter < 5; ++iter) {
+    double cur[8];
+    if (!doc_frame(cx.d, cx.h.layer, cx.now, cur)) break;
+    const math::double2 errO = targetO - corner_of(cur);
+    const double sizeErr =
+        lockUniform ? std::fabs(targetSpan - span_of(cur[2], cur[3]))
+                    : std::hypot(on0 ? (targetW - cur[2]) : 0.0,
+                                 on1 ? (targetH - cur[3]) : 0.0);
+    if (std::hypot(errO.x, errO.y) < 0.05 && sizeErr < 0.05) break;
+    if (sizeErr >= 0.05) {
+      if (lockUniform) {
+        const double curSpan = span_of(cur[2], cur[3]);
+        if (curSpan > 1e-3 && targetSpan > 1e-3) {
+          const double ratio = std::clamp(targetSpan / curSpan, 0.25, 4.0);
+          kCur0 *= ratio;
+          kCur1 *= ratio;
+          if (on0) cx.tries("scale_x", cx.was("scale_x") * kCur0);
+          if (on1) cx.tries("scale_y", cx.was("scale_y") * kCur1);
+          if (doc_knows(cx.d, cx.h.layer, "scale_z") && cx.was("scale_z") != 0.0)
+            cx.tries("scale_z", cx.was("scale_z") * kCur0);
+        }
+      } else {
+        if (on0 && cur[2] > 1e-3 && targetW > 1e-3) {
+          kCur0 *= std::clamp(targetW / cur[2], 0.25, 4.0);
+          cx.tries("scale_x", cx.was("scale_x") * kCur0);
+        }
+        if (on1 && cur[3] > 1e-3 && targetH > 1e-3) {
+          kCur1 *= std::clamp(targetH / cur[3], 0.25, 4.0);
+          cx.tries("scale_y", cx.was("scale_y") * kCur1);
+        }
+      }
+      if (!doc_frame(cx.d, cx.h.layer, cx.now, cur)) break;
+    }
+    const math::double2 fixO = targetO - corner_of(cur);
+    if (std::hypot(fixO.x, fixO.y) >= 0.05) {
+      const double curPt = std::max(1e-3, doc_point(cx.d, cx.h.layer, cx.now));
+      const math::double3 fix =
+          invAbove *
+          (cx.axes.camWays * math::double3{fixO.x / curPt, -fixO.y / curPt, 0.0});
+      posX += fix.x;
+      posY += fix.y;
+      if (cx.axes.moveZ) posZ += fix.z;
+      cx.tries("x", posX);
+      cx.tries("y", posY);
+      if (cx.axes.moveZ) cx.tries("z", posZ);
+    }
+  }
+}
+
+void apply_side_scale_peers(CarryCtx& cx, bool on0, bool on1, bool uniform3d,
+                            double kApplied0, double kApplied1) {
+  for (auto& p : cx.h.peers) {
+    if (peer_has_held_ancestor(cx.d, cx.h, p.layer)) continue;
+    if (on0) cx.peer_tries(p, "scale_x", cx.peer_was(p, "scale_x") * kApplied0);
+    if (on1) cx.peer_tries(p, "scale_y", cx.peer_was(p, "scale_y") * kApplied1);
+    if (doc_knows(cx.d, p.layer, "scale_z") &&
+        cx.peer_was(p, "scale_z") != 0.0 &&
+        (uniform3d || p.tried.count("scale_z"))) {
+      cx.peer_tries(p, "scale_z",
+                    uniform3d && (on0 || on1)
+                        ? cx.peer_was(p, "scale_z") * kApplied0
+                        : cx.peer_was(p, "scale_z"));
+    }
+  }
+}
+
+bool carry_side_lead(CarryCtx& cx, double mx, double my, double w, double hi,
+                     double c, double s, const math::double2& o,
+                     const math::double2& pivot, bool on0, bool on1,
+                     bool uniform3d, double k0, double k1, double& kApplied0,
+                     double& kApplied1) {
+  bool ok =
+      cx.tries("scale_x",
+               on0 ? cx.was_base("scale_x") * k0 : cx.was_base("scale_x")) &&
+      cx.tries("scale_y",
+               on1 ? cx.was_base("scale_y") * k1 : cx.was_base("scale_y"));
+  if (ok && doc_knows(cx.d, cx.h.layer, "scale_z") &&
+      cx.was_base("scale_z") != 0.0 &&
+      (uniform3d || cx.h.tried.count("scale_z"))) {
+    ok = cx.tries("scale_z", uniform3d && (on0 || on1)
+                                 ? cx.was_base("scale_z") * k0
+                                 : cx.was_base("scale_z"));
+  }
+  const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
+                           (1.0 - k1) * (o.y - pivot.y)};
+  const double dx = c * back.x + s * back.y;
+  const double dy = -s * back.x + c * back.y;
+  const double pt = std::max(1e-3, cx.h.from[" point"]);
+  const math::mat3 invAbove =
+      inverse(doc_above(cx.d, cx.h.layer, cx.now).upperLeft());
+  const math::double3 move =
+      invAbove * (cx.axes.camWays * math::double3{dx / pt, -dy / pt, 0.0});
+  double posX = cx.was_base("x") + move.x;
+  double posY = cx.was_base("y") + move.y;
+  double posZ = cx.axes.moveZ ? cx.was_base("z") + move.z : 0.0;
+  ok = ok && cx.tries("x", posX) && cx.tries("y", posY) &&
+       (!cx.axes.moveZ || cx.tries("z", posZ));
+  // Refine scale/position against doc_frame for nonlinear perspective/parent
+  // AABBs.
+  const bool hasParent = doc_number(cx.d, cx.h.layer, "parent", 0, 0) != 0.0;
+  if (ok && (uniform3d || hasParent) && cx.d.stage && cx.d.stage->camera &&
+      (on0 || on1) && std::fabs(k0) > 1e-4 && std::fabs(k1) > 1e-4) {
+    refine_side_scale_frame(cx, mx, my, w, hi, c, s, o, on0, on1,
+                            cx.even || uniform3d, invAbove, kApplied0,
+                            kApplied1, posX, posY, posZ);
+  }
+  return ok;
+}
+
+bool carry_side(CarryCtx& cx, double a, double b) {
+  if (!cx.h.from.count(" grip x")) {
+    cx.d.error = "the hand has not said where it took hold (grip)";
+    return false;
+  }
+  const double turned = cx.h.from[" turned"] * (double)TAU / 360.0;
+  const double c = std::cos(-turned);
+  const double s = std::sin(-turned);
+  const auto own = [&](double x, double y) {
+    return math::double2{c * x - s * y, s * x + c * y};
+  };
+  const double mx = cx.h.from[" middle x"];
+  const double my = cx.h.from[" middle y"];
+  const double w = cx.h.from[" wide"];
+  const double hi = cx.h.from[" high"];
+  const math::double2 grip =
+      own(cx.h.from[" grip x"] - mx, cx.h.from[" grip y"] - my);
+  const math::double2 o{
+      std::fabs(grip.x) > w / 4.0 ? -std::copysign(w / 2.0, grip.x) : 0.0,
+      std::fabs(grip.y) > hi / 4.0 ? -std::copysign(hi / 2.0, grip.y) : 0.0};
+  const math::double2 pivot =
+      own(cx.h.from[" pivot x"] - mx, cx.h.from[" pivot y"] - my);
+  const math::double2 g = grip - o;
+  const math::double2 n =
+      own(cx.h.from[" grip x"] + a - mx, cx.h.from[" grip y"] + b - my) - o;
+  bool on0 = o.x != 0.0 && std::fabs(g.x) >= 2.0;
+  bool on1 = o.y != 0.0 && std::fabs(g.y) >= 2.0;
+  double k0 = on0 ? n.x / g.x : 1.0;
+  double k1 = on1 ? n.y / g.y : 1.0;
+  const bool uniform3d =
+      cx.h.from.count(" uniform3d") && cx.h.from[" uniform3d"] > 0.5;
+  if (cx.even || uniform3d)
+    unify_scale_axes(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
+  double kApplied0 = k0;
+  double kApplied1 = k1;
+  bool ok = true;
+  if (!cx.leadHasAncestor) {
+    ok = carry_side_lead(cx, mx, my, w, hi, c, s, o, pivot, on0, on1, uniform3d,
+                         k0, k1, kApplied0, kApplied1);
+  }
+  if (ok)
+    apply_side_scale_peers(cx, on0, on1, uniform3d, kApplied0, kApplied1);
+  return ok;
+}
+
+bool carry_point(CarryCtx& cx, double a, double b) {
+  if (!cx.h.from.count(" grip x")) {
+    cx.d.error = "the hand has not said where it took hold (grip)";
+    return false;
+  }
+  if (!cx.h.said.count(" path")) {
+    int nearest = -1;
+    double near = 12.0;
+    for (const bool handles : {false, true}) {
+      std::vector<double> xy(2048);
+      int n = doc_points(cx.d, cx.h.layer, cx.now, xy.data(),
+                         (int)(xy.size() / 2), handles);
+      if (n > (int)(xy.size() / 2)) {
+        xy.resize((size_t)n * 2);
+        n = doc_points(cx.d, cx.h.layer, cx.now, xy.data(), n, handles);
+      }
+      for (int i = 0; i < n; ++i) {
+        const double far = std::hypot(xy[2 * i] - cx.h.from[" grip x"],
+                                      xy[2 * i + 1] - cx.h.from[" grip y"]);
+        if (far < near - 0.5) {
+          near = far;
+          nearest = i;
+          cx.h.from[" handle"] = handles;
+        }
+      }
+    }
+    if (nearest < 0) {
+      cx.d.error = "no point of its path where the hand took hold";
+      return false;
+    }
+    cx.h.from[" point"] = nearest;
+    cx.h.said[" path"] = doc_word(cx.d, cx.h.layer, "path");
+  }
+  const DocPlane plane(cx.d, cx.h.layer, cx.now);
+  const math::double2 from =
+      plane.own(cx.h.from[" grip x"], cx.h.from[" grip y"]);
+  const math::double2 to =
+      plane.own(cx.h.from[" grip x"] + a, cx.h.from[" grip y"] + b);
+  std::string moved;
+  const float falloff =
+      (float)doc_number(cx.d, cx.h.layer, "path_falloff", cx.now, 0.35);
+  const bool didMove =
+      plane.seen &&
+      (cx.h.from[" handle"] != 0.0
+           ? sk_svg_move_handle(cx.h.said[" path"].c_str(),
+                                (int)cx.h.from[" point"], (float)(to.x - from.x),
+                                (float)(to.y - from.y), moved)
+           : sk_svg_move(cx.h.said[" path"].c_str(), (int)cx.h.from[" point"],
+                         (float)(to.x - from.x), (float)(to.y - from.y), moved,
+                         falloff));
+  if (!didMove) {
+    cx.d.error = "its point could not be moved";
+    return false;
+  }
+  cx.h.said["path"] = moved;
+  const auto shown = cx.d.on_stage.shown.find(cx.h.layer);
+  Canvas2D* drawn = cx.d.stage && shown != cx.d.on_stage.shown.end()
+                        ? shown->second.drawn
+                        : nullptr;
+  const bool inPlaceOk =
+      cx.d.stage && drawn &&
+      (drawn->cut ||
+       (drawn->vector && drawn->fx.ramp.size() <= 1 &&
+        drawn->fx.edgeRamp.size() <= 1 && drawn->fx.media.empty())) &&
+      canvas_update_plain_svg(*cx.d.stage, drawn, moved.c_str());
+  if (!inPlaceOk) {
+    cx.matched = true;
+    return doc_match(cx.d);
+  }
+  return true;
+}
+
+bool carry_cam_pan(CarryCtx& cx, double a, double b) {
+  if (!cx.d.stage || !cx.d.stage->camera) {
+    cx.d.error = "no stage camera";
+    return false;
+  }
+  if (!cx.h.from.count(" point")) {
+    cx.h.from[" point"] = doc_point(cx.d, cx.h.layer, cx.now);
+    const math::double3 mp = doc_motion_path_offset(cx.d, cx.h.layer, cx.now);
+    const auto keyedAxis = [&](const char* name) {
+      return cx.d.keying.on || doc_keys_of(cx.d, cx.h.layer, name).at.size() > 1;
+    };
+    cx.h.from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
+    cx.h.from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
+    cx.h.from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
+  }
+  const double pt = std::max(1e-3, cx.h.from[" point"]);
+  const DocCameraFrame frame = doc_camera_frame_world(
+      cx.d, cx.h.layer, cx.now, (int)cx.d.stage->w, (int)cx.d.stage->h);
+  const math::double3 worldDelta =
+      frame.round.upperLeft() * math::double3{-a / pt, b / pt, 0.0};
+  const math::mat3 above = doc_above(cx.d, cx.h.layer, cx.now).upperLeft();
+  const double det = dot(above[0], cross(above[1], above[2]));
+  const math::double3 delta =
+      std::fabs(det) > 1e-9 ? (inverse(above) * worldDelta) : worldDelta;
+  return cx.tries("x", cx.was_base("x") + cx.h.from[" mp_x"] + delta.x) &&
+         cx.tries("y", cx.was_base("y") + cx.h.from[" mp_y"] + delta.y) &&
+         cx.tries("z", cx.was_base("z") + cx.h.from[" mp_z"] + delta.z);
+}
+
+bool carry_cam_frame_roll(CarryCtx& cx, bool isFrame, double a, double b) {
+  const Stage* stp = cx.d.stage;
+  if (!stp || !stp->camera || stp->w == 0 || stp->h == 0) {
+    cx.d.error = "no stage camera";
+    return false;
+  }
+  const Stage& st = *stp;
+  if (!cx.h.from.count(" cf_nx")) {
+    const DocCameraFrame f0 =
+        doc_camera_frame_world(cx.d, cx.h.layer, cx.now, (int)st.w, (int)st.h);
+    const math::double3 normal =
+        normalize((f0.round * math::double4{0, 0, 1, 0}).xyz);
+    const double hw = std::max(1e-5, length(f0.rightVec));
+    const double hh = std::max(1e-5, length(f0.upVec));
+    store_vec3(cx.h.from, " cf_c", f0.frameCenter);
+    store_vec3(cx.h.from, " cf_n", normal);
+    store_vec3(cx.h.from, " cf_r", f0.rightVec / hw);
+    store_vec3(cx.h.from, " cf_u", f0.upVec / hh);
+    cx.h.from[" cf_hw"] = hw;
+    cx.h.from[" cf_hh"] = hh;
+    (void)cx.was_base("distance");
+    (void)cx.was_base("rotate");
+  }
+  const math::double3 center = load_vec3(cx.h.from, " cf_c");
+  const math::double3 normal = load_vec3(cx.h.from, " cf_n");
+  const math::double3 rAxis = load_vec3(cx.h.from, " cf_r");
+  const math::double3 uAxis = load_vec3(cx.h.from, " cf_u");
+  const double hw = cx.h.from[" cf_hw"];
+  const double hh = cx.h.from[" cf_hh"];
+  // Use ndcZ=0 (not +1) because Filament's infinite far plane has w=0 at +1.
+  const double ndcX = (2.0 * a / double(st.w)) - 1.0;
+  const double ndcY = 1.0 - (2.0 * b / double(st.h));
+  const math::mat4 P = st.desk.active ? st.desk.was : stage_cam_proj(st.camera);
+  const math::mat4 invVP = inverse(P * stage_cam_view(st.camera));
+  const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
+  const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 0.0, 1.0};
+  if (std::fabs(pNear.w) <= 1e-9 || std::fabs(pFar.w) <= 1e-9) return true;
+  const math::double3 o = pNear.xyz / pNear.w;
+  const math::double3 dir = (pFar.xyz / pFar.w) - o;
+  const double denom = dot(dir, normal);
+  if (std::fabs(denom) <= 1e-6) return true;
+  const math::double3 rel = o + dir * (dot(center - o, normal) / denom) - center;
+  const double lx = dot(rel, rAxis);
+  const double ly = dot(rel, uAxis);
+  if (isFrame) {
+    const double rNow = std::hypot(lx / hw, ly / hh);
+    if (!cx.h.from.count(" cf_r0")) cx.h.from[" cf_r0"] = std::max(0.15, rNow);
+    const double ratio =
+        std::clamp(rNow / std::max(0.15, cx.h.from[" cf_r0"]), 0.05, 50.0);
+    return cx.tries("distance",
+                    std::clamp(cx.was_base("distance") * ratio, 0.05, 100.0));
+  }
+  const double ang = std::atan2(ly, lx);
+  if (!cx.h.from.count(" cf_last")) {
+    cx.h.from[" cf_last"] = ang;
+    cx.h.from[" cf_acc"] = 0.0;
+  }
+  const double last = cx.h.from[" cf_last"];
+  const double acc =
+      cx.h.from[" cf_acc"] +
+      std::atan2(std::sin(ang - last), std::cos(ang - last));
+  cx.h.from[" cf_last"] = ang;
+  cx.h.from[" cf_acc"] = acc;
+  const double rawTo = cx.was_base("rotate") + acc * 360.0 / (double)TAU;
+  return cx.tries("rotate", cx.even ? std::round(rawTo / 15.0) * 15.0 : rawTo);
+}
+
+bool carry_timeline_bar(CarryCtx& cx, const char* by, double a, double b) {
+  if (!strcmp(by, "bar")) {
+    cx.h.from[" bar"] = 1.0;
+    if (cx.h.bar_from_start.empty()) {
+      cx.h.bar_from_start[cx.h.layer] = cx.was("start");
+      record_bar_children(cx.d, cx.h.layer, cx.h.bar_from_start);
+    }
+    double min_start = 1e18;
+    for (const auto& [id, s0] : cx.h.bar_from_start)
+      min_start = std::min(min_start, s0);
+    cx.h.bar_shift = min_start < 1e17 ? std::max(-min_start, a) : a;
+    if (const auto lead = cx.h.bar_from_start.find(cx.h.layer);
+        lead != cx.h.bar_from_start.end())
+      return cx.tries("start", std::max(0.0, lead->second + cx.h.bar_shift));
+    return true;
+  }
+  if (!strcmp(by, "head")) {
+    const double start = cx.was("start");
+    const double base_end =
+        start + std::max(core::kMinLayerDuration, cx.was("duration"));
+    const double to = std::clamp(
+        start + a, 0.0, std::max(0.0, base_end - core::kMinLayerDuration));
+    bool ok = cx.tries("start", to) &&
+              cx.tries("duration",
+                       std::max(core::kMinLayerDuration, base_end - to));
+    if (const double on = doc_own_clock(cx.d, cx.h.layer, to - start);
+        ok && on != 0.0)
+      ok = cx.tries("begin", std::max(0.0, cx.was("begin") + on));
+    return ok;
+  }
+  if (!strcmp(by, "tail")) {
+    const double lasts = std::max(core::kMinLayerDuration, cx.was("duration"));
+    const double nextLasts = std::max(core::kMinLayerDuration, lasts + a);
+    bool ok = cx.tries("duration", nextLasts);
+    if (const double tailOn =
+            doc_own_clock_tail(cx.d, cx.h.layer, lasts - nextLasts);
+        ok && (tailOn != 0.0 || cx.h.from.count("begin")))
+      ok = cx.tries("begin", std::max(0.0, cx.was("begin") + tailOn));
+    return ok;
+  }
+  cx.h.bar_spans.clear();
+  const double start0 = cx.was("start");
+  const double lasts0 = std::max(core::kMinLayerDuration, cx.was("duration"));
+  const double nextStart = std::max(0.0, a);
+  const double nextDur = std::max(core::kMinLayerDuration, b);
+  bool ok = cx.tries("start", nextStart) && cx.tries("duration", nextDur);
+  const double cutTail = (start0 + lasts0) - (nextStart + nextDur);
+  if (const double on = doc_own_clock(cx.d, cx.h.layer, nextStart - start0) +
+                        doc_own_clock_tail(cx.d, cx.h.layer, cutTail);
+      ok && (on != 0.0 || cx.h.from.count("begin")))
+    ok = cx.tries("begin", std::max(0.0, cx.was("begin") + on));
+  return ok;
+}
+
+bool carry_property(CarryCtx& cx, const char* by, double a) {
+  // Subtract macro/signal offsets so dragging edits Base(t) directly.
+  const double beforeBase = cx.was_base(by);
+  const double nextVal = doc_signal_own(
+      cx.d, cx.h.layer, by, cx.now, doc_macro_own(cx.d, cx.h.layer, by, cx.now, a));
+  const bool inherited = is_inherited_prop(by);
+  const bool skipLead = inherited && cx.leadHasAncestor;
+  bool ok = skipLead ? true : cx.tries(by, nextVal);
+  const auto needsStrokeToggle = [&](int lid, double prev, double next) {
+    const auto it = cx.d.on_stage.shown.find(lid);
+    return doc_prop_base(by) == "stroke_width" &&
+           ((prev > 0.0) != (next > 0.0)) && it != cx.d.on_stage.shown.end() &&
+           it->second.drawn && it->second.drawn->cut;
+  };
+  bool needsMatch = ok && !skipLead && cx.d.stage &&
+                    (doc_needs_match_for(cx.d, cx.h.layer, by) ||
+                     needsStrokeToggle(cx.h.layer, beforeBase, nextVal));
+  if (ok && !cx.h.peers.empty()) {
+    const double delta = nextVal - beforeBase;
+    for (auto& p : cx.h.peers) {
+      if (inherited && peer_has_held_ancestor(cx.d, cx.h, p.layer)) continue;
+      const double pBefore = cx.peer_was_base(p, by);
+      const double pNext = pBefore + delta;
+      if (cx.peer_tries(p, by, pNext) && cx.d.stage && !needsMatch &&
+          (doc_needs_match_for(cx.d, p.layer, by) ||
+           needsStrokeToggle(p.layer, pBefore, pNext)))
+        needsMatch = true;
+    }
+  }
+  if (needsMatch) {
+    cx.matched = true;
+    ok = doc_match(cx.d);
+  }
+  return ok;
+}
+
+}  // namespace
+
 bool doc_carry(Doc& d, const char* by, double a, double b) {
   DocHeld& h = d.held;
   const bool even = !strncmp(by, "even_", 5);
   if (even) by += 5;
   if (h.layer < 0) return d.error = "nothing is held", false;
   const double now = d.stage ? d.stage->now : 0.0;
-  const auto shown = d.on_stage.shown.find(h.layer);
-  const DragAxes axes = layer_drag_axes(d, h.layer);
-  const auto was = [&](const char* n) { return held_was(d, h.layer, h.from, now, n); };
-  const auto was_base = [&](const char* n) {
-    return held_was_base(d, h.layer, h.from, now, n);
+  CarryCtx cx{
+      d,
+      h,
+      now,
+      layer_drag_axes(d, h.layer),
+      even,
+      !h.peers.empty() && peer_has_held_ancestor(d, h, h.layer),
+      false,
   };
-  const auto tries = [&](const char* n, double v) {
-    return held_tries(d, h.layer, h.tried, n, v);
-  };
-  const auto peer_was = [&](DocHeld::Peer& p, const char* n) {
-    return held_was(d, p.layer, p.from, now, n);
-  };
-  const auto peer_was_base = [&](DocHeld::Peer& p, const char* n) {
-    return held_was_base(d, p.layer, p.from, now, n);
-  };
-  const auto peer_tries = [&](DocHeld::Peer& p, const char* n, double v) {
-    return held_tries(d, p.layer, p.tried, n, v);
-  };
-  const bool leadHasAncestor =
-      !h.peers.empty() && peer_has_held_ancestor(d, h, h.layer);
-  bool ok = true, matched = false;
-
-  if (!strcmp(by, "place")) {
-    const auto place_one = [&](int lid, std::map<std::string, double>& from,
-                               std::map<std::string, double>& tried,
-                               const DragAxes& ax, bool apply, bool shortCircuit) {
-      if (!from.count(" point")) {
-        from[" point"] = doc_point(d, lid, now);
-        const math::double3 mp = doc_motion_path_offset(d, lid, now);
-        const auto keyedAxis = [&](const char* name) {
-          return d.keying.on || doc_keys_of(d, lid, name).at.size() > 1;
-        };
-        from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
-        from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
-        from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
-      }
-      const double x = held_was_base(d, lid, from, now, "x") + from[" mp_x"],
-                   y = held_was_base(d, lid, from, now, "y") + from[" mp_y"],
-                   z = ax.moveZ ? held_was_base(d, lid, from, now, "z") + from[" mp_z"] : 0.0,
-                   pt = std::max(1e-3, from[" point"]);
-      const math::double3 delta =
-          inverse(doc_above(d, lid, now).upperLeft()) *
-          (ax.camWays * math::double3{a / pt, -b / pt, 0.0});
-      if (!apply) return true;
-      const bool ox = held_tries(d, lid, tried, "x", x + delta.x);
-      const bool oy = (!shortCircuit || ox) && held_tries(d, lid, tried, "y", y + delta.y);
-      const bool oz = !ax.moveZ || ((!shortCircuit || (ox && oy)) &&
-                                    held_tries(d, lid, tried, "z", z + delta.z));
-      return ox && oy && oz;
-    };
-    ok = place_one(h.layer, h.from, h.tried, axes, !leadHasAncestor, true);
-    if (ok)
-      for (auto& p : h.peers)
-        if (!peer_has_held_ancestor(d, h, p.layer))
-          place_one(p.layer, p.from, p.tried, layer_drag_axes(d, p.layer), true, false);
-  } else if (!strcmp(by, "grip")) {
-    double frame[8];
-    if (!doc_frame(d, h.layer, now, frame))
-      return d.error = "it has no frame on the picture", false;
-    h.from[" grip x"] = a, h.from[" grip y"] = b, h.from[" pivot x"] = frame[5],
-    h.from[" pivot y"] = frame[6], h.from[" turned"] = frame[4];
-    h.from[" middle x"] = frame[0], h.from[" middle y"] = frame[1],
-    h.from[" wide"] = frame[2], h.from[" high"] = frame[3];
-    h.from[" point"] = doc_point(d, h.layer, now);
-    // 3D/tilted screen bounds do not match local X/Y; scale uniformly across X/Y/Z.
-    const bool uniform3d =
-        (shown != d.on_stage.shown.end() &&
-         (shown->second.solid != nullptr || shown->second.shape != nullptr)) ||
-        doc_word(d, h.layer, "kind") == "solid" ||
-        doc_number(d, h.layer, "rotate_x", now, 0) != 0.0 ||
-        doc_number(d, h.layer, "rotate_y", now, 0) != 0.0;
-    h.from[" uniform3d"] = uniform3d ? 1.0 : 0.0;
-    for (const char* k : {"scale_x", "scale_y", "rotate", "rotate_x",
-                          "rotate_y", "anchor_x", "anchor_y", "x", "y"})
-      was(k);
-    if (doc_knows(d, h.layer, "scale_z")) was("scale_z");
-    if (doc_knows(d, h.layer, "anchor_z")) was("anchor_z");
-    if (axes.moveZ) was("z");
-  } else if (!strcmp(by, "scale") || !strcmp(by, "turn") || !strcmp(by, "pivot")) {
-    if (!h.from.count(" grip x"))
-      return d.error = "the hand has not said where it took hold (grip)", false;
-    const double px = h.from[" pivot x"], py = h.from[" pivot y"],
-                 gx = h.from[" grip x"] - px, gy = h.from[" grip y"] - py,
-                 hx = gx + a, hy = gy + b;
-    const double turned = h.from[" turned"] * (double)TAU / 360.0,
-                 c = std::cos(-turned), s = std::sin(-turned);
-    if (!strcmp(by, "scale")) {
-      const double g0 = c * gx - s * gy, g1 = s * gx + c * gy,
-                   n0 = c * hx - s * hy, n1 = s * hx + c * hy;
-      bool on0 = std::fabs(g0) >= 2.0, on1 = std::fabs(g1) >= 2.0;
-      double k0 = on0 ? n0 / g0 : 1.0, k1 = on1 ? n1 / g1 : 1.0;
-      const bool uniform3d = h.from.count(" uniform3d") && h.from[" uniform3d"] > 0.5;
-      if (even || uniform3d) unify_scale_axes(k0, k1, on0, on1, g0, g1, n0, n1);
-      if (!leadHasAncestor) {
-        ok = tries("scale_x", on0 ? was_base("scale_x") * k0 : was_base("scale_x")) &&
-             tries("scale_y", on1 ? was_base("scale_y") * k1 : was_base("scale_y"));
-        if (ok && doc_knows(d, h.layer, "scale_z") && was_base("scale_z") != 0.0 &&
-            (uniform3d || h.tried.count("scale_z")))
-          ok = tries("scale_z",
-                     uniform3d && (on0 || on1) ? was_base("scale_z") * k0
-                                               : was_base("scale_z"));
-        // Reset position if switching from "side" to "scale" (Alt) mid-drag.
-        for (const char* ax : {"x", "y", "z"})
-          if (ok && h.tried.count(ax)) ok = tries(ax, was_base(ax));
-      }
-      if (ok) {
-        for (auto& p : h.peers) {
-          if (peer_has_held_ancestor(d, h, p.layer)) continue;
-          if (on0) peer_tries(p, "scale_x", peer_was_base(p, "scale_x") * k0);
-          if (on1) peer_tries(p, "scale_y", peer_was_base(p, "scale_y") * k1);
-          if (doc_knows(d, p.layer, "scale_z") &&
-              (uniform3d || p.tried.count("scale_z")))
-            peer_tries(p, "scale_z",
-                       uniform3d && (on0 || on1) ? peer_was_base(p, "scale_z") * k0
-                                                 : peer_was_base(p, "scale_z"));
-          for (const char* ax : {"x", "y", "z"})
-            if (p.tried.count(ax)) peer_tries(p, ax, peer_was_base(p, ax));
-        }
-      }
-    } else if (!strcmp(by, "turn")) {
-      const double sweep = std::atan2(hy, hx) - std::atan2(gy, gx),
-                   rawTo = was_base("rotate") - sweep * 360.0 / (double)TAU,
-                   to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
-      if (!leadHasAncestor) ok = tries("rotate", to);
-      if (ok) {
-        const double delta = to - was_base("rotate");
-        for (auto& p : h.peers)
-          if (!peer_has_held_ancestor(d, h, p.layer))
-            peer_tries(p, "rotate", peer_was_base(p, "rotate") + delta);
-      }
-    } else {
-      float2 half{0.5f};
-      float deep = 0.f;
-      doc_anchor_half(d, h.layer, &half, &deep);
-      const double pt = std::max(1e-3, h.from[" point"]),
-                   size = was("size") == 0.0 ? 1.0 : doc_number(d, h.layer, "size", now, 1);
-      const math::double3 move =
-          inverse(doc_above(d, h.layer, now).upperLeft()) *
-          (axes.camWays * math::double3{a / pt, -b / pt, 0.0});
-      const auto rad = [](double deg) { return deg * (double)TAU / 360.0; };
-      const math::mat3 rot =
-          (math::mat4::rotation(rad(was("rotate")), math::double3{0, 0, 1}) *
-           math::mat4::rotation(rad(was("rotate_y")), math::double3{0, 1, 0}) *
-           math::mat4::rotation(rad(was("rotate_x")), math::double3{1, 0, 0}))
-              .upperLeft();
-      const math::double3 local = transpose(rot) * move;
-      const auto nz = [](double v) { return v == 0.0 ? 1.0 : v; };
-      const double fx = size * nz(was("scale_x")) * std::max(half.x, 1e-6f),
-                   fy = size * nz(was("scale_y")) * std::max(half.y, 1e-6f);
-      const bool useZ = deep > 1e-6f && doc_knows(d, h.layer, "anchor_z");
-      const double sz = doc_knows(d, h.layer, "scale_z") ? was("scale_z") : 1.0;
-      const double fz = useZ ? size * nz(sz) * deep : 1.0;
-      const double dax = local.x / fx, day = local.y / fy,
-                   daz = useZ ? local.z / fz : 0.0;
-      ok = tries("anchor_x", was("anchor_x") + dax) &&
-           tries("anchor_y", was("anchor_y") + day) &&
-           (!useZ || tries("anchor_z", was("anchor_z") + daz));
-      const math::double3 shift = rot * math::double3{dax * fx, day * fy, useZ ? daz * fz : 0.0};
-      ok = ok && tries("x", was("x") + shift.x) && tries("y", was("y") + shift.y) &&
-           (!(!axes.is2d && (axes.moveZ || std::fabs(shift.z) > 1e-9)) ||
-            tries("z", was("z") + shift.z));
-    }
-  } else if (!strcmp(by, "side")) {
-    if (!h.from.count(" grip x"))
-      return d.error = "the hand has not said where it took hold (grip)", false;
-    const double turned = h.from[" turned"] * (double)TAU / 360.0,
-                 c = std::cos(-turned), s = std::sin(-turned);
-    const auto own = [&](double x, double y) {
-      return math::double2{c * x - s * y, s * x + c * y};
-    };
-    const double mx = h.from[" middle x"], my = h.from[" middle y"],
-                 w = h.from[" wide"], hi = h.from[" high"];
-    const math::double2 grip = own(h.from[" grip x"] - mx, h.from[" grip y"] - my);
-    const math::double2 o{
-        std::fabs(grip.x) > w / 4.0 ? -std::copysign(w / 2.0, grip.x) : 0.0,
-        std::fabs(grip.y) > hi / 4.0 ? -std::copysign(hi / 2.0, grip.y) : 0.0};
-    const math::double2 pivot = own(h.from[" pivot x"] - mx, h.from[" pivot y"] - my),
-                        g = grip - o,
-                        n = own(h.from[" grip x"] + a - mx,
-                                h.from[" grip y"] + b - my) - o;
-    bool on0 = o.x != 0.0 && std::fabs(g.x) >= 2.0,
-         on1 = o.y != 0.0 && std::fabs(g.y) >= 2.0;
-    double k0 = on0 ? n.x / g.x : 1.0, k1 = on1 ? n.y / g.y : 1.0;
-    const bool uniform3d = h.from.count(" uniform3d") && h.from[" uniform3d"] > 0.5;
-    if (even || uniform3d) unify_scale_axes(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
-    double kApplied0 = k0, kApplied1 = k1;
-    if (!leadHasAncestor) {
-      ok = tries("scale_x", on0 ? was_base("scale_x") * k0 : was_base("scale_x")) &&
-           tries("scale_y", on1 ? was_base("scale_y") * k1 : was_base("scale_y"));
-      if (ok && doc_knows(d, h.layer, "scale_z") && was_base("scale_z") != 0.0 &&
-          (uniform3d || h.tried.count("scale_z")))
-        ok = tries("scale_z",
-                   uniform3d && (on0 || on1) ? was_base("scale_z") * k0
-                                             : was_base("scale_z"));
-      const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
-                               (1.0 - k1) * (o.y - pivot.y)};
-      const double dx = c * back.x + s * back.y, dy = -s * back.x + c * back.y,
-                   pt = std::max(1e-3, h.from[" point"]);
-      const math::mat3 invAbove = inverse(doc_above(d, h.layer, now).upperLeft());
-      const math::double3 move =
-          invAbove * (axes.camWays * math::double3{dx / pt, -dy / pt, 0.0});
-      double posX = was_base("x") + move.x, posY = was_base("y") + move.y,
-             posZ = axes.moveZ ? was_base("z") + move.z : 0.0;
-      ok = ok && tries("x", posX) && tries("y", posY) &&
-           (!axes.moveZ || tries("z", posZ));
-      // Refine scale/position against doc_frame for nonlinear perspective/parent AABBs.
-      const bool hasParent = doc_number(d, h.layer, "parent", 0, 0) != 0.0;
-      if (ok && (uniform3d || hasParent) && d.stage && d.stage->camera &&
-          (on0 || on1) && std::fabs(k0) > 1e-4 && std::fabs(k1) > 1e-4) {
-        const math::double2 targetO{mx + c * o.x + s * o.y, my - s * o.x + c * o.y};
-        const double targetW = on0 ? std::fabs(k0) * w : w,
-                     targetH = on1 ? std::fabs(k1) * hi : hi;
-        const auto span_of = [&](double sw, double sh) {
-          return (on0 && on1) ? std::hypot(sw, sh) : (on0 ? sw : sh);
-        };
-        const double targetSpan = std::fabs(k0) * span_of(w, hi);
-        const bool lockUniform = even || uniform3d;
-        const double oxSign = o.x == 0.0 ? 0.0 : (o.x > 0.0 ? 1.0 : -1.0) * (k0 < 0.0 ? -1.0 : 1.0);
-        const double oySign = o.y == 0.0 ? 0.0 : (o.y > 0.0 ? 1.0 : -1.0) * (k1 < 0.0 ? -1.0 : 1.0);
-        const auto corner_of = [&](const double f[8]) -> math::double2 {
-          const double ct = std::cos(f[4] * (double)TAU / 360.0),
-                       st = std::sin(f[4] * (double)TAU / 360.0);
-          const double ox = oxSign * 0.5 * f[2], oy = oySign * 0.5 * f[3];
-          return {f[0] + ct * ox - st * oy, f[1] + st * ox + ct * oy};
-        };
-        double kCur0 = k0, kCur1 = k1;
-        for (int iter = 0; iter < 5; ++iter) {
-          double cur[8];
-          if (!doc_frame(d, h.layer, now, cur)) break;
-          const math::double2 errO = targetO - corner_of(cur);
-          const double sizeErr =
-              lockUniform
-                  ? std::fabs(targetSpan - span_of(cur[2], cur[3]))
-                  : std::hypot(on0 ? (targetW - cur[2]) : 0.0,
-                               on1 ? (targetH - cur[3]) : 0.0);
-          if (std::hypot(errO.x, errO.y) < 0.05 && sizeErr < 0.05) break;
-          if (sizeErr >= 0.05) {
-            if (lockUniform) {
-              const double curSpan = span_of(cur[2], cur[3]);
-              if (curSpan > 1e-3 && targetSpan > 1e-3) {
-                const double ratio = std::clamp(targetSpan / curSpan, 0.25, 4.0);
-                kCur0 *= ratio, kCur1 *= ratio;
-                if (on0) tries("scale_x", was("scale_x") * kCur0);
-                if (on1) tries("scale_y", was("scale_y") * kCur1);
-                if (doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0)
-                  tries("scale_z", was("scale_z") * kCur0);
-              }
-            } else {
-              if (on0 && cur[2] > 1e-3 && targetW > 1e-3) {
-                kCur0 *= std::clamp(targetW / cur[2], 0.25, 4.0);
-                tries("scale_x", was("scale_x") * kCur0);
-              }
-              if (on1 && cur[3] > 1e-3 && targetH > 1e-3) {
-                kCur1 *= std::clamp(targetH / cur[3], 0.25, 4.0);
-                tries("scale_y", was("scale_y") * kCur1);
-              }
-            }
-            if (!doc_frame(d, h.layer, now, cur)) break;
-          }
-          const math::double2 fixO = targetO - corner_of(cur);
-          if (std::hypot(fixO.x, fixO.y) >= 0.05) {
-            const double curPt = std::max(1e-3, doc_point(d, h.layer, now));
-            const math::double3 fix =
-                invAbove *
-                (axes.camWays * math::double3{fixO.x / curPt, -fixO.y / curPt, 0.0});
-            posX += fix.x, posY += fix.y;
-            if (axes.moveZ) posZ += fix.z;
-            tries("x", posX), tries("y", posY);
-            if (axes.moveZ) tries("z", posZ);
-          }
-        }
-        kApplied0 = kCur0, kApplied1 = kCur1;
-      }
-    }
-    if (ok) {
-      for (auto& p : h.peers) {
-        if (peer_has_held_ancestor(d, h, p.layer)) continue;
-        if (on0) peer_tries(p, "scale_x", peer_was(p, "scale_x") * kApplied0);
-        if (on1) peer_tries(p, "scale_y", peer_was(p, "scale_y") * kApplied1);
-        if (doc_knows(d, p.layer, "scale_z") && peer_was(p, "scale_z") != 0.0 &&
-            (uniform3d || p.tried.count("scale_z")))
-          peer_tries(p, "scale_z",
-                     uniform3d && (on0 || on1) ? peer_was(p, "scale_z") * kApplied0
-                                               : peer_was(p, "scale_z"));
-      }
-    }
-  } else if (!strcmp(by, "point")) {
-    if (!h.from.count(" grip x"))
-      return d.error = "the hand has not said where it took hold (grip)", false;
-    if (!h.said.count(" path")) {
-      int nearest = -1;
-      double near = 12.0;
-      for (const bool handles : {false, true}) {
-        std::vector<double> xy(2048);
-        int n = doc_points(d, h.layer, now, xy.data(), (int)(xy.size() / 2), handles);
-        if (n > (int)(xy.size() / 2)) {
-          xy.resize((size_t)n * 2);
-          n = doc_points(d, h.layer, now, xy.data(), n, handles);
-        }
-        for (int i = 0; i < n; ++i)
-          if (const double far = std::hypot(xy[2 * i] - h.from[" grip x"],
-                                            xy[2 * i + 1] - h.from[" grip y"]);
-              far < near - 0.5)
-            near = far, nearest = i, h.from[" handle"] = handles;
-      }
-      if (nearest < 0)
-        return d.error = "no point of its path where the hand took hold", false;
-      h.from[" point"] = nearest;
-      h.said[" path"] = doc_word(d, h.layer, "path");
-    }
-    const DocPlane plane(d, h.layer, now);
-    const math::double2 from = plane.own(h.from[" grip x"], h.from[" grip y"]),
-                        to = plane.own(h.from[" grip x"] + a, h.from[" grip y"] + b);
-    std::string moved;
-    const float falloff = (float)doc_number(d, h.layer, "path_falloff", now, 0.35);
-    const bool didMove =
-        plane.seen &&
-        (h.from[" handle"] != 0.0
-             ? sk_svg_move_handle(h.said[" path"].c_str(), (int)h.from[" point"],
-                                  (float)(to.x - from.x), (float)(to.y - from.y), moved)
-             : sk_svg_move(h.said[" path"].c_str(), (int)h.from[" point"],
-                           (float)(to.x - from.x), (float)(to.y - from.y), moved, falloff));
-    if (!didMove) return d.error = "its point could not be moved", false;
-    h.said["path"] = moved;
-    // Update plain SVG in place during vertex drags to avoid GPU pipeline rebuilds.
-    Canvas2D* drawn =
-        d.stage && shown != d.on_stage.shown.end() ? shown->second.drawn : nullptr;
-    const bool inPlaceOk =
-        d.stage && drawn &&
-        (drawn->cut ||
-         (drawn->vector && drawn->fx.ramp.size() <= 1 &&
-          drawn->fx.edgeRamp.size() <= 1 && drawn->fx.media.empty())) &&
-        canvas_update_plain_svg(*d.stage, drawn, moved.c_str());
-    if (!inPlaceOk) ok = doc_match(d), matched = true;
-  } else if (!strcmp(by, "cam_pan")) {
-    if (!d.stage || !d.stage->camera) return d.error = "no stage camera", false;
-    if (!h.from.count(" point")) {
-      h.from[" point"] = doc_point(d, h.layer, now);
-      const math::double3 mp = doc_motion_path_offset(d, h.layer, now);
-      const auto keyedAxis = [&](const char* name) {
-        return d.keying.on || doc_keys_of(d, h.layer, name).at.size() > 1;
-      };
-      h.from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
-      h.from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
-      h.from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
-    }
-    const double pt = std::max(1e-3, h.from[" point"]);
-    const DocCameraFrame frame = doc_camera_frame_world(
-        d, h.layer, now, (int)d.stage->w, (int)d.stage->h);
-    const math::double3 worldDelta =
-        frame.round.upperLeft() * math::double3{-a / pt, b / pt, 0.0};
-    const math::mat3 above = doc_above(d, h.layer, now).upperLeft();
-    const double det = dot(above[0], cross(above[1], above[2]));
-    const math::double3 delta =
-        std::fabs(det) > 1e-9 ? (inverse(above) * worldDelta) : worldDelta;
-    ok = tries("x", was_base("x") + h.from[" mp_x"] + delta.x) &&
-         tries("y", was_base("y") + h.from[" mp_y"] + delta.y) &&
-         tries("z", was_base("z") + h.from[" mp_z"] + delta.z);
-  } else if (!strcmp(by, "cam_frame") || !strcmp(by, "cam_roll")) {
-    if (!d.stage || !d.stage->camera || d.stage->w == 0 || d.stage->h == 0)
-      return d.error = "no stage camera", false;
-    const Stage& st = *d.stage;
-    if (!h.from.count(" cf_nx")) {
-      const DocCameraFrame f0 =
-          doc_camera_frame_world(d, h.layer, now, (int)st.w, (int)st.h);
-      const math::double3 normal =
-          normalize((f0.round * math::double4{0, 0, 1, 0}).xyz);
-      const double hw = std::max(1e-5, length(f0.rightVec)),
-                   hh = std::max(1e-5, length(f0.upVec));
-      store_vec3(h.from, " cf_c", f0.frameCenter);
-      store_vec3(h.from, " cf_n", normal);
-      store_vec3(h.from, " cf_r", f0.rightVec / hw);
-      store_vec3(h.from, " cf_u", f0.upVec / hh);
-      h.from[" cf_hw"] = hw, h.from[" cf_hh"] = hh;
-      (void)was_base("distance");
-      (void)was_base("rotate");
-    }
-    const math::double3 center = load_vec3(h.from, " cf_c"),
-                        normal = load_vec3(h.from, " cf_n"),
-                        rAxis = load_vec3(h.from, " cf_r"),
-                        uAxis = load_vec3(h.from, " cf_u");
-    const double hw = h.from[" cf_hw"], hh = h.from[" cf_hh"];
-    // Use ndcZ=0 (not +1) because Filament's infinite far plane has w=0 at +1.
-    const double ndcX = (2.0 * a / double(st.w)) - 1.0,
-                 ndcY = 1.0 - (2.0 * b / double(st.h));
-    const math::mat4 P = st.desk.active ? st.desk.was : stage_cam_proj(st.camera);
-    const math::mat4 invVP = inverse(P * stage_cam_view(st.camera));
-    const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
-    const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 0.0, 1.0};
-    if (std::fabs(pNear.w) > 1e-9 && std::fabs(pFar.w) > 1e-9) {
-      const math::double3 o = pNear.xyz / pNear.w, dir = (pFar.xyz / pFar.w) - o;
-      if (const double denom = dot(dir, normal); std::fabs(denom) > 1e-6) {
-        const math::double3 rel = o + dir * (dot(center - o, normal) / denom) - center;
-        const double lx = dot(rel, rAxis), ly = dot(rel, uAxis);
-        if (!strcmp(by, "cam_frame")) {
-          const double rNow = std::hypot(lx / hw, ly / hh);
-          if (!h.from.count(" cf_r0")) h.from[" cf_r0"] = std::max(0.15, rNow);
-          const double ratio =
-              std::clamp(rNow / std::max(0.15, h.from[" cf_r0"]), 0.05, 50.0);
-          ok = tries("distance", std::clamp(was_base("distance") * ratio, 0.05, 100.0));
-        } else {
-          const double ang = std::atan2(ly, lx);
-          if (!h.from.count(" cf_last")) h.from[" cf_last"] = ang, h.from[" cf_acc"] = 0.0;
-          const double last = h.from[" cf_last"];
-          const double acc = h.from[" cf_acc"] +
-                             std::atan2(std::sin(ang - last), std::cos(ang - last));
-          h.from[" cf_last"] = ang, h.from[" cf_acc"] = acc;
-          const double rawTo = was_base("rotate") + acc * 360.0 / (double)TAU;
-          ok = tries("rotate", even ? std::round(rawTo / 15.0) * 15.0 : rawTo);
-        }
-      }
-    }
-  } else if (!strcmp(by, "bar")) {
-    h.from[" bar"] = 1.0;
-    if (h.bar_from_start.empty()) {
-      h.bar_from_start[h.layer] = was("start");
-      record_bar_children(d, h.layer, h.bar_from_start);
-    }
-    double min_start = 1e18;
-    for (const auto& [id, s0] : h.bar_from_start)
-      min_start = std::min(min_start, s0);
-    h.bar_shift = min_start < 1e17 ? std::max(-min_start, a) : a;
-    if (const auto lead = h.bar_from_start.find(h.layer);
-        lead != h.bar_from_start.end())
-      ok = tries("start", std::max(0.0, lead->second + h.bar_shift));
-  } else if (!strcmp(by, "head")) {
-    const double start = was("start"),
-                 base_end = start + std::max(core::kMinLayerDuration, was("duration")),
-                 to = std::clamp(start + a, 0.0,
-                                 std::max(0.0, base_end - core::kMinLayerDuration));
-    ok = tries("start", to) &&
-         tries("duration", std::max(core::kMinLayerDuration, base_end - to));
-    if (const double on = doc_own_clock(d, h.layer, to - start); ok && on != 0.0)
-      ok = tries("begin", std::max(0.0, was("begin") + on));
-  } else if (!strcmp(by, "tail")) {
-    const double lasts = std::max(core::kMinLayerDuration, was("duration")),
-                 nextLasts = std::max(core::kMinLayerDuration, lasts + a);
-    ok = tries("duration", nextLasts);
-    if (const double tailOn = doc_own_clock_tail(d, h.layer, lasts - nextLasts);
-        ok && (tailOn != 0.0 || h.from.count("begin")))
-      ok = tries("begin", std::max(0.0, was("begin") + tailOn));
-  } else if (!strcmp(by, "span")) {
-    h.bar_spans.clear();
-    const double start0 = was("start"),
-                 lasts0 = std::max(core::kMinLayerDuration, was("duration")),
-                 nextStart = std::max(0.0, a),
-                 nextDur = std::max(core::kMinLayerDuration, b);
-    ok = tries("start", nextStart) && tries("duration", nextDur);
-    const double cutTail = (start0 + lasts0) - (nextStart + nextDur);
-    if (const double on = doc_own_clock(d, h.layer, nextStart - start0) +
-                          doc_own_clock_tail(d, h.layer, cutTail);
-        ok && (on != 0.0 || h.from.count("begin")))
-      ok = tries("begin", std::max(0.0, was("begin") + on));
-  } else {
-    // Subtract macro/signal offsets so dragging edits Base(t) directly.
-    const double beforeBase = was_base(by);
-    const double nextVal = doc_signal_own(
-        d, h.layer, by, now, doc_macro_own(d, h.layer, by, now, a));
-    const bool inherited = is_inherited_prop(by);
-    const bool skipLead = inherited && leadHasAncestor;
-    ok = skipLead ? true : tries(by, nextVal);
-    const auto needsStrokeToggle = [&](int lid, double prev, double next) {
-      const auto it = d.on_stage.shown.find(lid);
-      return doc_prop_base(by) == "stroke_width" && ((prev > 0.0) != (next > 0.0)) &&
-             it != d.on_stage.shown.end() && it->second.drawn && it->second.drawn->cut;
-    };
-    bool needsMatch = ok && !skipLead && d.stage &&
-                      (doc_needs_match_for(d, h.layer, by) ||
-                       needsStrokeToggle(h.layer, beforeBase, nextVal));
-    if (ok && !h.peers.empty()) {
-      const double delta = nextVal - beforeBase;
-      for (auto& p : h.peers) {
-        if (inherited && peer_has_held_ancestor(d, h, p.layer)) continue;
-        const double pBefore = peer_was_base(p, by), pNext = pBefore + delta;
-        if (peer_tries(p, by, pNext) && d.stage && !needsMatch &&
-            (doc_needs_match_for(d, p.layer, by) ||
-             needsStrokeToggle(p.layer, pBefore, pNext)))
-          needsMatch = true;
-      }
-    }
-    if (needsMatch) ok = doc_match(d), matched = true;
-  }
-  if (d.stage && !matched) eval_or_defer(d, now);
+  bool ok = true;
+  if (!strcmp(by, "place"))
+    ok = carry_place(cx, a, b);
+  else if (!strcmp(by, "grip"))
+    ok = carry_grip(cx, a, b);
+  else if (!strcmp(by, "scale"))
+    ok = carry_scale(cx, a, b);
+  else if (!strcmp(by, "turn"))
+    ok = carry_turn(cx, a, b);
+  else if (!strcmp(by, "pivot"))
+    ok = carry_pivot(cx, a, b);
+  else if (!strcmp(by, "side"))
+    ok = carry_side(cx, a, b);
+  else if (!strcmp(by, "point"))
+    ok = carry_point(cx, a, b);
+  else if (!strcmp(by, "cam_pan"))
+    ok = carry_cam_pan(cx, a, b);
+  else if (!strcmp(by, "cam_frame") || !strcmp(by, "cam_roll"))
+    ok = carry_cam_frame_roll(cx, !strcmp(by, "cam_frame"), a, b);
+  else if (!strcmp(by, "bar") || !strcmp(by, "head") || !strcmp(by, "tail") ||
+           !strcmp(by, "span"))
+    ok = carry_timeline_bar(cx, by, a, b);
+  else
+    ok = carry_property(cx, by, a);
+  if (d.stage && !cx.matched) eval_or_defer(d, now);
   return ok;
 }
 
