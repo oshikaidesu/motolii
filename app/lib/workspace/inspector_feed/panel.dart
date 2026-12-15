@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
-import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
@@ -27,60 +26,33 @@ import 'package:motolii/inspector/signal_pipes.dart'
         parseSignalLines,
         upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
-import 'package:motolii/skin/tokens.dart' show Shape;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
-import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
-import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
-    show buildCardCustomContent;
-import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
-    show LayerDetachingListenable, runDetachAudio;
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
+import 'package:motolii/workspace/inspector_feed/panel_actions.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
-import 'package:motolii/workspace/code/effect_code.dart';
-import 'package:motolii/workspace/dock/common/tile_moving.dart' show TileMoving;
-import 'package:motolii/workspace/dock/common/shelf_add.dart' show shelfTaken;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
-    show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
-import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show cameraLockTarget, cameraReleaseTarget;
-import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
-    show cardCustomUiOf;
+    show shelfBucketForCode;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
-    show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
+    show cardGuideOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
-import 'package:motolii/workspace/state/window/panel_layout.dart'
-    show StageViewKey;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
-    show createLinkedGroup, linkingGroupsOf, setLayersLinkedToGroup;
+    show linkingGroupsOf;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd, sayWord, setNumber;
-import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue, layerWord;
-import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
-    show
-        codeOfCard,
-        codeSource,
-        codeTitleOf,
-        isAgentCodeFile,
-        isTemporaryCodeFile;
-import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
-    show hasTextStyleExpression, textStyleExpressionPut;
-
-import 'package:motolii/storage/shelf/shelf_meta.dart'
-    show ShelfMeta, shelfMetaByName;
-import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
+    show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/state/window/panel_layout.dart'
+    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
-import 'package:motolii/workspace/workspace.dart';
 
 /// True when [name] is a dynamically created Noise modulator numeric property.
 bool isModNumericProp(String name) =>
@@ -603,13 +575,310 @@ class _InspectorPanelState extends State<InspectorPane> {
     super.dispose();
   }
 
+  ({
+    ({
+      int? lead,
+      List<int> targets,
+      int totalPicked,
+      String? activeKind,
+      List<MultiKindBucket> buckets,
+    })
+    scope,
+    bool isMulti,
+    bool isLocked,
+    bool isHidden,
+    bool isSoloDimmed,
+  })
+  _resolveSelectionFlags(WorkspaceController ws, Layer? l, bool own) {
+    final flags = RowFlags(ws);
+    final scope = own && widget.layer == null
+        ? activeInspectorScope(ws, ws.selected)
+        : (
+            lead: l?.id,
+            targets: l == null ? const <int>[] : [l.id],
+            totalPicked: l == null ? 0 : 1,
+            activeKind: null,
+            buckets: const <MultiKindBucket>[],
+          );
+    final ids = scope.targets;
+    final isMulti = own && l != null && ids.length > 1;
+    final isLocked =
+        l != null &&
+        (isMulti
+            ? ids.every(flags.isEffectivelyLocked)
+            : flags.isEffectivelyLocked(l.id));
+    final isHidden =
+        l != null &&
+        (isMulti
+            ? ids.every((id) {
+                final layer = ws.project.byId[id];
+                return layer != null &&
+                    layer.kind != LayerKind.audio &&
+                    flags.isEffectivelyHidden(id);
+              })
+            : l.kind != LayerKind.audio && flags.isEffectivelyHidden(l.id));
+    final isSoloDimmed =
+        l != null &&
+        flags.anySolo &&
+        (isMulti
+            ? ids.every((id) => !flags.isEffectivelySolo(id))
+            : !flags.isEffectivelySolo(l.id));
+    return (
+      scope: scope,
+      isMulti: isMulti,
+      isLocked: isLocked,
+      isHidden: isHidden,
+      isSoloDimmed: isSoloDimmed,
+    );
+  }
+
+  List<CardDeclaration>? _resolveShownCards(
+    WorkspaceController ws,
+    Layer? l,
+    bool own,
+    bool isMulti,
+    List<int> activeIds,
+  ) => WorkspaceController.timed('value cards', () {
+    final all = valueCards(
+      ws,
+      l?.id,
+      cache: _cardCache,
+    )?.where((c) => own || widget.only!.contains(c.name)).toList();
+    if (all == null) return null;
+    final filtered = isMulti
+        ? commonMultiSelectCards(all, [
+            for (final peerId in activeIds)
+              if (peerId != l!.id)
+                {
+                  for (final c
+                      in valueCards(ws, peerId, cache: _cardCache) ??
+                          const <CardDeclaration>[])
+                    if (!isInstanceSpecificCard(c)) c.name,
+                },
+          ])
+        : all;
+    return [
+      ...filtered.where((c) => hostCards.containsKey(c.name)),
+      ...filtered.where((c) => !hostCards.containsKey(c.name)),
+    ];
+  });
+
+  InspectedLayer _buildInspectedLayer(
+    WorkspaceController ws,
+    Layer? l,
+    bool own,
+    ({
+      ({
+        int? lead,
+        List<int> targets,
+        int totalPicked,
+        String? activeKind,
+        List<MultiKindBucket> buckets,
+      })
+      scope,
+      bool isMulti,
+      bool isLocked,
+      bool isHidden,
+      bool isSoloDimmed,
+    })
+    sel,
+    List<CardDeclaration>? shownCards,
+    Set<String> mixed,
+  ) {
+    final isMulti = sel.isMulti;
+    final activeIds = sel.scope.targets;
+    return InspectedLayer(
+      kind: l?.kind,
+      cards: shownCards,
+      title: l?.name,
+      movable: isMulti || !own ? const [] : effectTitles(ws, l?.id ?? 0),
+      moreCards: isMulti || !own || l == null
+          ? const []
+          : [
+              for (final c in moreCardTitles(ws, l.id))
+                if (l.kind != LayerKind.audio || c == 'Media') c,
+            ],
+      cardsOff: isMulti ? const [] : effectsOff(ws, l?.id ?? 0),
+      pickedCount: isMulti ? activeIds.length : (l != null ? 1 : 0),
+      totalPickedCount: sel.scope.totalPicked,
+      multiKinds: sel.scope.buckets,
+      activeMultiKind: sel.scope.activeKind,
+      locked: sel.isLocked,
+      hidden: sel.isHidden,
+      soloDimmed: sel.isSoloDimmed,
+      multiOp: multiEditOpOf(ws),
+      mixed: mixed,
+      linkedByGroups: !isMulti && l != null
+          ? [
+              for (final g in linkingGroupsOf(ws.layers, l.id))
+                (id: g.id, name: g.name, color: g.tone),
+            ]
+          : const [],
+    );
+  }
+
+  InspectorEdits _buildInspectorEdits(
+    WorkspaceController ws,
+    Layer? l,
+    bool own,
+    bool pinnedForeign,
+  ) {
+    var inBatch = false;
+    var grouped = false;
+    void ensureGroup() {
+      if (inBatch && !grouped) {
+        groupBegin(ws);
+        grouped = true;
+      }
+    }
+
+    return InspectorEdits(
+      onRoute: ws.route,
+      onAim: (at) => ws.aim = InspectorKey.stripValue(at),
+      onWords: (changed, {required live}) {
+        if (!live) ensureGroup();
+        return writeWords(
+          ws,
+          l?.id,
+          changed,
+          live: live,
+          singleTarget: pinnedForeign,
+        );
+      },
+      onAnimateAll: (on) => ws.animating = on,
+      onFlags: (own || pinnedForeign)
+          ? (changed) => writeFlags(ws, changed)
+          : null,
+      onValues: (changed, {required live}) {
+        if (!live) ensureGroup();
+        writeNumbers(
+          ws,
+          l?.id,
+          changed,
+          live: live,
+          singleTarget: pinnedForeign,
+        );
+      },
+      onDrop: () => putDownValue(ws),
+      onKey: (prop, mark) {
+        ensureGroup();
+        applyKeyframeMark(ws, l?.id, prop, mark, singleTarget: pinnedForeign);
+      },
+      together: (tells) {
+        // Open an engine undo group lazily so view-only notifications skip empty FFI round-trips.
+        inBatch = true;
+        grouped = false;
+        try {
+          tells();
+        } finally {
+          inBatch = false;
+          if (grouped) {
+            grouped = false;
+            ws.after(_stepEnd = groupEnd(ws));
+          }
+        }
+      },
+      whenTaken: (taken) =>
+          projectOpen(ws) ? ws.after(_stepEnd, (_, _) => taken()) : taken(),
+    );
+  }
+
+  Widget _buildInspectorHost(
+    WorkspaceController ws,
+    Layer? l,
+    Layer? selectedLayer,
+    bool own,
+    bool pinnedForeign,
+    List<PinnedCardEntry> pinnedList,
+    int? pickPropGroupId,
+    Widget child,
+  ) {
+    // Avoid running disk/YAML guide resolution twice per card within one build.
+    final guideCache = <String, CardGuide?>{};
+    CardGuide? guideFor(String title, List<String> names) =>
+        guideCache.putIfAbsent(
+          '$title\x00${names.join('\x1f')}',
+          () => cardGuideOf(ws, l?.id ?? 0, title, names),
+        );
+    final sel = _resolveSelectionFlags(ws, l, own);
+    final activeIds = sel.scope.targets;
+    final shownCards = _resolveShownCards(ws, l, own, sel.isMulti, activeIds);
+    final leadNumbers = WorkspaceController.timed(
+      'transform',
+      () => layerTransform(ws, l?.id),
+    );
+    final leadWords = WorkspaceController.timed(
+      'words',
+      () => inspectorWords(ws, l?.id),
+    );
+    final mixed = sel.isMulti && shownCards != null
+        ? computeMixedKeys(
+            cards: shownCards,
+            leadNumbers: leadNumbers,
+            leadWords: leadWords,
+            peers: [
+              for (final peerId in activeIds)
+                if (peerId != l!.id)
+                  (
+                    numbers: layerTransform(ws, peerId),
+                    words: inspectorWords(ws, peerId),
+                  ),
+            ],
+          )
+        : const <String>{};
+
+    // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost state.
+    return InspectorHost(
+      key: ValueKey((l?.kind, l?.id)),
+      layer: _buildInspectedLayer(ws, l, own, sel, shownCards, mixed),
+      actions: buildInspectorCardActions(
+        InspectorCardActionsInput(
+          ws: ws,
+          layer: l,
+          selectedLayer: selectedLayer,
+          own: own,
+          pinnedForeign: pinnedForeign,
+          isMulti: sel.isMulti,
+          isLocked: sel.isLocked,
+          isHidden: sel.isHidden,
+          activeIds: activeIds,
+          buckets: sel.scope.buckets,
+          pinnedList: pinnedList,
+          pickPropGroupId: pickPropGroupId,
+          guideFor: guideFor,
+          cachedShelfBucket: _cachedShelfBucket,
+          buildForeignPinnedCard: (pin) => LayerCards(
+            key: ValueKey('pinned-foreign:${pin.layerId}:${pin.cardName}'),
+            layer: pin.layerId,
+            only: [pin.cardName],
+            pinnedForeign: true,
+          ),
+        ),
+      ),
+      snapshot: InspectorSnapshot(
+        numbers: leadNumbers,
+        words: leadWords,
+        animating: ws.animating,
+        flags: (own || pinnedForeign)
+            ? WorkspaceController.timed('flags', () => layerFlags(ws))
+            : const {},
+        keyMarks: WorkspaceController.timed(
+          'key marks',
+          () => keyframeMarks(ws, l?.id),
+        ),
+      ),
+      edits: _buildInspectorEdits(ws, l, own, pinnedForeign),
+      live: _live,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ws = WorkspaceScope.read(context),
-        l = _layerOf(ws),
-        k = l?.kind,
-        own = widget.only == null,
-        pinnedForeign = widget.pinnedForeign;
+    final ws = WorkspaceScope.read(context);
+    final l = _layerOf(ws);
+    final own = widget.only == null;
+    final pinnedForeign = widget.pinnedForeign;
     final selectedLayer = own
         ? l
         : (ws.selected == null ? null : ws.project.byId[ws.selected!]);
@@ -623,634 +892,22 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (!identical(_projectToken, project)) {
       _resetProjectCaches(project);
     }
-    if (!projectOpen(ws)) {
+    if (!projectOpen(ws) || (!own && l == null)) {
       return const SizedBox.shrink();
     }
-    if (!own && l == null) {
-      return const SizedBox.shrink(); // (never the stage's cards)
-    }
-    // Avoid running disk/YAML guide resolution twice per card (cardGuide + cardOpenGuide) within one build.
-    final guideCache = <String, CardGuide?>{};
-    CardGuide? guideFor(String title, List<String> names) =>
-        guideCache.putIfAbsent(
-          '$title\x00${names.join('\x1f')}',
-          () => cardGuideOf(ws, l?.id ?? 0, title, names),
-        );
-    final flags = RowFlags(ws);
-    final scope = own && widget.layer == null
-        ? activeInspectorScope(ws, ws.selected)
-        : (
-            lead: l?.id,
-            targets: l == null ? const <int>[] : [l.id],
-            totalPicked: l == null ? 0 : 1,
-            activeKind: null,
-            buckets: const <MultiKindBucket>[],
-          );
-    final activeIds = scope.targets;
-    final isMulti = own && l != null && activeIds.length > 1;
-    final isLocked =
-        l != null &&
-        (isMulti
-            ? activeIds.every(flags.isEffectivelyLocked)
-            : flags.isEffectivelyLocked(l.id));
-    final isHidden =
-        l != null &&
-        (isMulti
-            ? activeIds.every((id) {
-                final layer = ws.project.byId[id];
-                return layer != null &&
-                    layer.kind != LayerKind.audio &&
-                    flags.isEffectivelyHidden(id);
-              })
-            : l.kind != LayerKind.audio && flags.isEffectivelyHidden(l.id));
-    final isSoloDimmed =
-        l != null &&
-        flags.anySolo &&
-        (isMulti
-            ? activeIds.every((id) => !flags.isEffectivelySolo(id))
-            : !flags.isEffectivelySolo(l.id));
-    // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost and its subtree state.
-    Widget host(Widget child) {
-      var inBatch = false;
-      var grouped = false;
-      void ensureGroup() {
-        if (inBatch && !grouped) {
-          groupBegin(ws);
-          grouped = true;
-        }
-      }
-
-      final shownCards = WorkspaceController.timed('value cards', () {
-        final all = valueCards(
-          ws,
-          l?.id,
-          cache: _cardCache,
-        )?.where((c) => own || widget.only!.contains(c.name)).toList();
-        if (all == null) return null;
-        final filtered = isMulti
-            ? commonMultiSelectCards(all, [
-                for (final peerId in activeIds)
-                  if (peerId != l.id)
-                    {
-                      for (final c
-                          in valueCards(ws, peerId, cache: _cardCache) ??
-                              const <CardDeclaration>[])
-                        if (!isInstanceSpecificCard(c)) c.name,
-                    },
-              ])
-            : all;
-        return [
-          ...filtered.where((c) => hostCards.containsKey(c.name)),
-          ...filtered.where((c) => !hostCards.containsKey(c.name)),
-        ];
-      });
-      final leadNumbers = WorkspaceController.timed(
-        'transform',
-        () => layerTransform(ws, l?.id),
-      );
-      final leadWords = WorkspaceController.timed(
-        'words',
-        () => inspectorWords(ws, l?.id),
-      );
-      final mixed = isMulti && shownCards != null
-          ? computeMixedKeys(
-              cards: shownCards,
-              leadNumbers: leadNumbers,
-              leadWords: leadWords,
-              peers: [
-                for (final peerId in activeIds)
-                  if (peerId != l.id)
-                    (
-                      numbers: layerTransform(ws, peerId),
-                      words: inspectorWords(ws, peerId),
-                    ),
-              ],
-            )
-          : const <String>{};
-
-      return InspectorHost(
-        key: ValueKey((k, l?.id)),
-        layer: InspectedLayer(
-          kind: k,
-          cards: shownCards,
-          title: l?.name,
-          movable: isMulti || !own
-              ? const []
-              : effectTitles(
-                  ws,
-                  l?.id ?? 0,
-                ), // (its effects, up or down their stack)
-          moreCards: isMulti || !own || l == null
-              ? const []
-              : [
-                  for (final c in moreCardTitles(ws, l.id))
-                    if (l.kind != LayerKind.audio || c == 'Media') c,
-                ], // (a sound's speed, Alight Motion's; nothing else)
-          cardsOff: isMulti ? const [] : effectsOff(ws, l?.id ?? 0),
-          pickedCount: isMulti ? activeIds.length : (l != null ? 1 : 0),
-          totalPickedCount: scope.totalPicked,
-          multiKinds: scope.buckets,
-          activeMultiKind: scope.activeKind,
-          locked: isLocked,
-          hidden: isHidden,
-          soloDimmed: isSoloDimmed,
-          multiOp: multiEditOpOf(ws),
-          mixed: mixed,
-          linkedByGroups: !isMulti && l != null
-              ? [
-                  for (final g in linkingGroupsOf(ws.layers, l.id))
-                    (id: g.id, name: g.name, color: g.tone),
-                ]
-              : const [],
-        ),
-        actions: CardActions(
-          onCardMove: isMulti || !own
-              ? null
-              : (title, by) => moveEffect(ws, l?.id ?? 0, title, by),
-          onSum: (sum) => workOutSum(ws, sum),
-          onMoreCard: isMulti || !own || l == null
-              ? null
-              : (title) => askMoreCard(ws, l.id, title),
-          onAddEffect:
-              isMulti ||
-                  !own ||
-                  (l != null &&
-                      (l.kind == LayerKind.audio || l.kind == LayerKind.light))
-              ? null
-              : () {
-                  // Opens Effects shelf for both layers and Stage (layer 0).
-                  ws.front('Effects');
-                  ws.requests.askDockSearch();
-                },
-          onCardRemove: isMulti
-              ? null
-              : (title, names) => removeCard(ws, l?.id ?? 0, title, names),
-          canHideCard: isMulti || !own || l == null
-              ? null
-              : (title) => isMoreCardAsked(ws, l.id, title),
-          onCardHide: isMulti || !own || l == null
-              ? null
-              : (title, names) => hideMoreCard(ws, l.id, title, names),
-          onAddStroke: isMulti || l == null || !l.kind.canStroke
-              ? null
-              : () => addStroke(ws, l.id),
-          cardEdit: (title, names) {
-            final targetId = l?.id ?? 0;
-            return EffectCode.ofCard(ws, targetId, title, names) == null
-                ? null
-                : () => EffectCode.show(ws, title, tab: 'code');
-          },
-          cardTemporary: isMulti || l == null
-              ? null
-              : (title, names) {
-                  final info = codeOfCard(ws, l.id, title, names);
-                  if (info == null || !isTemporaryCodeFile(info.word)) {
-                    return null;
-                  }
-                  final src = codeSource(info.word);
-                  final bucket = _cachedShelfBucket(src);
-                  final suggested = title == 'Script'
-                      ? codeTitleOf(info.word)
-                      : title;
-                  return (
-                    isAgent: isAgentCodeFile(info.word),
-                    suggestedName: suggested,
-                    shelfLabel: shelfLabelForBucket(bucket),
-                    saveToShelf: (name) => shelfPromoteTemporary(
-                      ws,
-                      l.id,
-                      info.word,
-                      info.slot,
-                      src,
-                      name,
-                      shelfTaken(ws, expression: bucket != 'effects'),
-                    ),
-                  );
-                },
-          cardGuide: guideFor,
-          cardGuideView: (cardName, guide, {onOpenInCode}) => CodeGuideView(
-            cardName: cardName,
-            guide: guide,
-            compact: true,
-            onOpenInCode: onOpenInCode,
-          ),
-          cardOpenGuide: (title, names) => guideFor(title, names) == null
-              ? null
-              : () => EffectCode.show(ws, title, tab: 'guide'),
-          cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),
-          cardIoSummary: (title, names) =>
-              cardIoSummaryOf(ws, l?.id ?? 0, title, names),
-          cardMeta: (title) => _cardMetaOf(shelfMetaByName(title)),
-          cardTagsListenable: ShelfTags.shared,
-          cardOwnTags: (title) => ShelfTags.shared.ownOf('Effects', title),
-          onSetCardTags: (title, tags) =>
-              ShelfTags.shared.setOwn('Effects', title, tags),
-          completeCardTags: (query) =>
-              ShelfTags.shared.completing('Effects', query),
-          cardPreview: (title, names) {
-            final pic = cardPreviewPathOf(ws, l?.id ?? 0, title, names);
-            if (pic == null) return null;
-            return (hover) => ClipRRect(
-              borderRadius: Shape.round(3),
-              child: SizedBox(
-                width: Shape.z(18),
-                height: Shape.z(18),
-                child: TileMoving(pic, playing: hover),
-              ),
-            );
-          },
-          onCardEye: isMulti
-              ? null
-              : (title) => toggleEffect(ws, l?.id ?? 0, title),
-          onCardDuplicate: isMulti
-              ? null
-              : (title) => duplicateEffect(ws, l?.id ?? 0, title),
-          onCardInfo: (title) => ws.notice = aboutEffect(ws, title).isEmpty
-              ? '$title: no description'
-              : '$title: ${aboutEffect(ws, title)}',
-          onCardSave: isMulti || l == null
-              ? null
-              : (title, names) => keepCardPreset(ws, l.id, title, names),
-          onCardReset: !own
-              ? null
-              : (names) => resetCardValues(ws, l?.id ?? 0, names),
-          onCardCopy: isMulti || !own
-              ? null
-              : (names) => copyCardValues(
-                  ws,
-                  l?.id ?? 0,
-                  names,
-                  WorkspaceState.clipboard('card'),
-                ), // (that card's values alone: Alight Motion's copy of one effect)
-          onCardPaste: isMulti || !own
-              ? null
-              : () => pasteCardValues(
-                  ws,
-                  l?.id ?? 0,
-                  WorkspaceState.clipboard('card'),
-                ),
-          shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
-          fontMeta: (path) => fontMetaOf(ws, path),
-          fontAlternates: (path, words) => fontAlternatesOf(ws, path, words),
-          fontGlyphs:
-              (
-                path, {
-                int offset = 0,
-                int limit = 64,
-                bool unencodedOnly = false,
-              }) => fontGlyphsOf(
-                ws,
-                path,
-                offset: offset,
-                limit: limit,
-                unencodedOnly: unencodedOnly,
-              ),
-          textClasses: (words) => textClassesOf(ws, words),
-          hasTextStyleExpr:
-              !isMulti &&
-              l != null &&
-              l.kind == LayerKind.text &&
-              hasTextStyleExpression(ws, l.id),
-          onTextStyleExpr:
-              isMulti || !own || l == null || l.kind != LayerKind.text
-              ? null
-              : (scope) => textStyleExpressionPut(ws, activeScope: scope),
-          layerChoices: l == null
-              ? null
-              : () => [
-                  for (final other in ws.layers)
-                    if (other.id != l.id)
-                      (
-                        id: other.id,
-                        name: other.name,
-                        hasAudio:
-                            other.kind == LayerKind.audio ||
-                            layerWord(ws, other.id, 'kind') == 'video',
-                      ),
-                ],
-          cardCustomContent: (context, card) {
-            final ui = cardCustomUiOf(ws, l?.id ?? 0, card.name, [
-              for (final p in card.params) p.id,
-            ]);
-            return ui == null
-                ? null
-                : buildCardCustomContent(context, card, ui);
-          },
-          pickingTarget:
-              !isMulti &&
-              l?.kind == LayerKind.camera &&
-              ws.viewOf(StageViewKey.pickTarget, false),
-          onPickTarget: isMulti || l?.kind != LayerKind.camera
-              ? null
-              : () => ws.setView(
-                  StageViewKey.pickTarget,
-                  !ws.viewOf(StageViewKey.pickTarget, false),
-                ),
-          onSelectTarget: isMulti || l?.kind != LayerKind.camera
-              ? null
-              : (targetId) {
-                  if (ws.viewOf(StageViewKey.pickTarget, false)) {
-                    ws.setView(StageViewKey.pickTarget, false);
-                  }
-                  if (targetId == null || targetId <= 0) {
-                    cameraReleaseTarget(ws, l!.id);
-                  } else {
-                    cameraLockTarget(ws, l!.id, targetId, keepFraming: true);
-                  }
-                },
-          onReleaseTarget: isMulti || l?.kind != LayerKind.camera
-              ? null
-              : () => cameraReleaseTarget(ws, l!.id),
-          onSelectLayer: (id) => ws.select(id),
-          onDetachAudio:
-              isMulti ||
-                  !own ||
-                  l == null ||
-                  l.kind == LayerKind.audio ||
-                  layerWord(ws, l.id, 'kind') != 'video'
-              ? null
-              : () => unawaited(runDetachAudio(ws, l.id)),
-          detachingAudio:
-              isMulti ||
-                  !own ||
-                  l == null ||
-                  l.kind == LayerKind.audio ||
-                  layerWord(ws, l.id, 'kind') != 'video'
-              ? null
-              : LayerDetachingListenable(l.id),
-          onUnlock: !own || l == null || !isLocked
-              ? null
-              : () => unlockLayers(ws, isMulti ? activeIds : [l.id]),
-          onShow: !own || l == null || !isHidden
-              ? null
-              : () => showLayers(ws, isMulti ? activeIds : [l.id]),
-          onMultiOp: isMulti
-              ? (op) => ws.setView(multiEditOpViewKey, op.name)
-              : null,
-          onMultiKindFilter: own && scope.buckets.length >= 2
-              ? (kind) => setMultiKindFilter(ws, kind)
-              : null,
-          onLinkGroup: own && isMulti && activeIds.length >= 2
-              ? () => createLinkedGroup(ws, activeIds)
-              : null,
-          onUnlinkGroup: own && !isMulti && l != null
-              ? (groupId) => setLayersLinkedToGroup(
-                  ws,
-                  groupId: groupId,
-                  memberIds: [l.id],
-                  linked: false,
-                  groupName: ws.layers
-                      .where((g) => g.id == groupId)
-                      .firstOrNull
-                      ?.name,
-                )
-              : null,
-          onPreviewSignals: (!own && !pinnedForeign) || l == null
-              ? null
-              : (preview) => previewSignalsOnLayer(ws, l.id, preview),
-          baseValueOf: l == null
-              ? null
-              : (prop) => signalBaseOf(ws, l.id, prop),
-          unitReadingOf: l == null
-              ? null
-              : (prop) => unitReadingOf(ws, l.id, prop),
-          isCardPinned: l == null
-              ? null
-              : (name) => pinnedList.contains((layerId: l.id, cardName: name)),
-          onToggleCardPin: (!own && !pinnedForeign) || l == null
-              ? null
-              : (name) =>
-                    togglePinnedCard(ws, l.id, name, selected: selectedLayer),
-          pinnedSource: pinnedForeign && l != null
-              ? (layerId: l.id, name: l.name, color: l.tone)
-              : null,
-          pinSig: Object.hash(Object.hashAll(pinnedList), pinnedList.length),
-          foreignPinnedCards: !own
-              ? null
-              : () => [
-                  for (final pin in pinnedList)
-                    if (pin.layerId != l?.id)
-                      LayerCards(
-                        key: ValueKey(
-                          'pinned-foreign:${pin.layerId}:${pin.cardName}',
-                        ),
-                        layer: pin.layerId,
-                        only: [pin.cardName],
-                        pinnedForeign: true,
-                      ),
-                ],
-          pickingProp: l != null && pickPropGroupId == l.id,
-          propPickActive: pickPropGroupId != null,
-          onTogglePickProp: (!own && !pinnedForeign) || l == null
-              ? null
-              : () => ws.setView(
-                  inspectorPickPropGroupViewKey,
-                  pickPropGroupId == l.id ? null : l.id,
-                ),
-          onCancelPickProp: pickPropGroupId == null
-              ? null
-              : () => ws.setView(inspectorPickPropGroupViewKey, null),
-          onPickProp: pickPropGroupId == null
-              ? null
-              : (prop, {min, max, keepPicking = false}) {
-                  addNoiseModPropToGroup(
-                    ws,
-                    pickPropGroupId,
-                    prop: prop,
-                    min: min,
-                    max: max,
-                  );
-                  if (!keepPicking) {
-                    ws.setView(inspectorPickPropGroupViewKey, null);
-                  }
-                },
-          onExposeToGroup: () {
-            if (isMulti ||
-                !(own || pinnedForeign) ||
-                l == null ||
-                (l.parent ?? 0) <= 0) {
-              return null;
-            }
-            final parentLayer = ws.layers
-                .where((p) => p.id == l.parent)
-                .firstOrNull;
-            if (parentLayer == null || parentLayer.kind != LayerKind.group) {
-              return null;
-            }
-            return (String propName, String label) {
-              final parentId = parentLayer.id;
-              final safeProp = propName.replaceAll(
-                RegExp(r'[^A-Za-z0-9_]'),
-                '_',
-              );
-              final cur = layerWord(ws, parentId, 'exposed').trim();
-              final existingSlot = _findExposedSlot(cur, l.id, propName);
-              final slotKey = existingSlot ?? 'pub_${l.id}_$safeProp';
-              final lines = [
-                for (final line in cur.split('\n'))
-                  if (line.trim().isNotEmpty &&
-                      !line.trim().startsWith('$slotKey ') &&
-                      !_exposedLineMatches(line, l.id, propName))
-                    line.trim(),
-                '$slotKey ${l.id} $propName $label',
-              ];
-              groupBegin(ws);
-              sayWord(ws, parentId, 'exposed', lines.join('\n'));
-              final curVal = layerValue(
-                ws,
-                l.id,
-                propName,
-                ws.frame /
-                    (ws.composition.frameRate > 0
-                        ? ws.composition.frameRate.toDouble()
-                        : 60.0),
-              );
-              if (curVal != null) {
-                setNumber(ws, parentId, slotKey, curVal);
-              } else {
-                final curWord = layerWord(ws, l.id, propName);
-                if (curWord.isNotEmpty) {
-                  sayWord(ws, parentId, slotKey, curWord);
-                }
-              }
-              ws.after(groupEnd(ws), (done, _) {
-                if (done) ws.notice = 'Exposed $label to ${parentLayer.name}';
-              });
-            };
-          }(),
-          isExposedToGroup: isMulti || !(own || pinnedForeign) || l == null
-              ? null
-              : (propName) {
-                  if (l.kind == LayerKind.group &&
-                      propName.startsWith('pub_')) {
-                    final cur = layerWord(ws, l.id, 'exposed');
-                    return cur
-                        .split('\n')
-                        .any((line) => line.trim().startsWith('$propName '));
-                  }
-                  if ((l.parent ?? 0) <= 0) return false;
-                  final parentLayer = ws.layers
-                      .where((p) => p.id == l.parent)
-                      .firstOrNull;
-                  if (parentLayer == null ||
-                      parentLayer.kind != LayerKind.group) {
-                    return false;
-                  }
-                  final cur = layerWord(ws, parentLayer.id, 'exposed');
-                  return _findExposedSlot(cur, l.id, propName) != null;
-                },
-          onUnexposeFromGroup: isMulti || !(own || pinnedForeign) || l == null
-              ? null
-              : (propName) {
-                  int? groupId;
-                  String? slotKey;
-                  if (l.kind == LayerKind.group &&
-                      propName.startsWith('pub_')) {
-                    groupId = l.id;
-                    slotKey = propName;
-                  } else if ((l.parent ?? 0) > 0) {
-                    final parentLayer = ws.layers
-                        .where((p) => p.id == l.parent)
-                        .firstOrNull;
-                    if (parentLayer != null &&
-                        parentLayer.kind == LayerKind.group) {
-                      groupId = parentLayer.id;
-                      final cur = layerWord(ws, parentLayer.id, 'exposed');
-                      slotKey = _findExposedSlot(cur, l.id, propName);
-                    }
-                  }
-                  if (groupId == null || slotKey == null) return;
-                  final cur = layerWord(ws, groupId, 'exposed').trim();
-                  final kept = [
-                    for (final line in cur.split('\n'))
-                      if (line.trim().isNotEmpty &&
-                          !line.trim().startsWith('$slotKey '))
-                        line.trim(),
-                  ];
-                  groupBegin(ws);
-                  sayWord(ws, groupId, 'exposed', kept.join('\n'));
-                  ws.after(groupEnd(ws), (done, _) {
-                    if (done) ws.notice = 'Removed exposed control';
-                  });
-                },
-        ),
-        snapshot: InspectorSnapshot(
-          numbers: leadNumbers,
-          words: leadWords,
-          animating: ws.animating,
-          flags: (own || pinnedForeign)
-              ? WorkspaceController.timed('flags', () => layerFlags(ws))
-              : const {},
-          keyMarks: WorkspaceController.timed(
-            'key marks',
-            () => keyframeMarks(ws, l?.id),
-          ),
-        ),
-        edits: InspectorEdits(
-          onRoute: ws.route,
-          onAim: (at) => ws.aim = InspectorKey.stripValue(at),
-          onWords: (changed, {required live}) {
-            if (!live) ensureGroup();
-            return writeWords(
-              ws,
-              l?.id,
-              changed,
-              live: live,
-              singleTarget: pinnedForeign,
-            );
-          },
-          onAnimateAll: (on) => ws.animating = on,
-          onFlags: (own || pinnedForeign)
-              ? (changed) => writeFlags(ws, changed)
-              : null,
-          onValues: (changed, {required live}) {
-            if (!live) ensureGroup();
-            writeNumbers(
-              ws,
-              l?.id,
-              changed,
-              live: live,
-              singleTarget: pinnedForeign,
-            );
-          },
-          onDrop: () =>
-              putDownValue(ws), // (put down unchanged, without waiting)
-          onKey: (prop, mark) {
-            ensureGroup();
-            applyKeyframeMark(
-              ws,
-              l?.id,
-              prop,
-              mark,
-              singleTarget: pinnedForeign,
-            );
-          },
-          together: (tells) {
-            // Open an engine undo group lazily so view-only notifications skip empty FFI round-trips.
-            inBatch = true;
-            grouped = false;
-            try {
-              tells();
-            } finally {
-              inBatch = false;
-              if (grouped) {
-                grouped = false;
-                ws.after(_stepEnd = groupEnd(ws));
-              }
-            }
-          },
-          // (the engine answers the step's end once it has taken it, its snapshots read first)
-          whenTaken: (taken) =>
-              projectOpen(ws) ? ws.after(_stepEnd, (_, _) => taken()) : taken(),
-        ),
-        live: _live,
-        child: child,
-      );
-    }
-
+    Widget buildHost(Widget child) => _buildInspectorHost(
+      ws,
+      l,
+      selectedLayer,
+      own,
+      pinnedForeign,
+      pinnedList,
+      pickPropGroupId,
+      child,
+    );
     return own
-        ? LayoutBuilder(builder: (context, box) => host(_panelOf(box, ws)))
-        : host(const _Cards());
+        ? LayoutBuilder(builder: (context, box) => buildHost(_panelOf(box, ws)))
+        : buildHost(const _Cards());
   }
 }
 
@@ -1285,30 +942,4 @@ class LayerCards extends StatelessWidget {
     only: only,
     pinnedForeign: pinnedForeign,
   );
-}
-
-CardMetaInfo? _cardMetaOf(ShelfMeta? m) => m == null
-    ? null
-    : CardMetaInfo(
-        author: m.author,
-        license: m.license,
-        source: m.source,
-        origin: m.origin,
-      );
-
-bool _exposedLineMatches(String line, int childId, String propName) {
-  final parts = line.trim().split(RegExp(r'\s+'));
-  if (parts.length < 3) return false;
-  return int.tryParse(parts[1]) == childId && parts[2] == propName;
-}
-
-String? _findExposedSlot(String raw, int childId, String propName) {
-  for (final line in raw.split('\n')) {
-    final parts = line.trim().split(RegExp(r'\s+'));
-    if (parts.length < 3) continue;
-    if (int.tryParse(parts[1]) == childId && parts[2] == propName) {
-      return parts[0];
-    }
-  }
-  return null;
 }
