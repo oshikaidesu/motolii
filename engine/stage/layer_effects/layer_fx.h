@@ -79,7 +79,7 @@ struct ThingFx {
   double own[5] = {0, 0, 0, 0, 0};
   double cachedLayerRect[4] = {0, 0, 0, 0};
   bool hasCachedLayerRect = false;
-  double cachedClipTime = 0.0, cachedClipLength = 0.0;
+  double cachedLayerTime = 0.0, cachedClipTime = 0.0, cachedClipLength = 0.0;
   bool culled = false;
   bool cacheEligible = false;
   bool cacheNeedsGeneratorHead = false;

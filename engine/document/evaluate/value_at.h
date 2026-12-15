@@ -132,6 +132,8 @@ std::string doc_word(Doc& d, int layer, const char* name);
 // Valid until the next store refresh or drag mutation.
 const std::string& doc_word_ref(Doc& d, int layer, const char* name);
 double doc_element_now(Doc& d, int layer, double at);
+// Effective layer clock: nested element retime followed by layer/group frame_rate quantization.
+double doc_layer_time(Doc& d, int layer, double at);
 // Quantizes time to layer frame_rate (after nested element clock).
 double doc_stepped(Doc& d, int layer, const DocKeys& k, double at);
 DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
@@ -156,7 +158,8 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise);
 inline double doc_own_time(Doc& d, int layer, double at, double by) {
-  return std::max(0.0, doc_number(d, layer, "time_remap", at, by));
+  const double lt = doc_layer_time(d, layer, at);
+  return std::max(0.0, doc_number(d, layer, "time_remap", lt, by + (lt - at)));
 }
 bool doc_audio_sample_time(Doc& d, int layer, double at, double* out_sec,
                            double* out_vol = nullptr);

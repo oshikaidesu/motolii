@@ -1,0 +1,22 @@
+/* UI Badge: auto-fits the first child layer as a backdrop plate behind a live
+   Flexbox row of icons, labels, and badges whenever any child's size or text changes. */
+:root {
+  --gap: 24px;
+  --pad-x: 40px;
+  --pad-y: 20px;
+}
+.group {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--pad-y) var(--pad-x);
+}
+.item:first-child {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+}

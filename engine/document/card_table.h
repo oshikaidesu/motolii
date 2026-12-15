@@ -62,7 +62,7 @@ inline const DocCard doc_cards[] = {
     {"Data", "data_file data_row", nullptr, nullptr, true},
     {"Playback", "marker animation", nullptr, nullptr, true, false,
      core::kMaskImage | core::kMaskSolid},
-    {"Time Remap", "time_remap time_remap_loop", nullptr, nullptr, true},
+    {"Time Remap", "time_remap time_remap_loop frame_rate", nullptr, nullptr, true},
     {"Drawing", "cel", "cel", "!0", false, false, 0, false},
     {"Paths",
      "shape points inner path_ops path_smooth path_falloff round bloat offset "

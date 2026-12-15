@@ -104,8 +104,11 @@ void collect_fx_deps(Doc& d, int rootLayer,
       }
     }
     if (const auto cutIt = d.on_stage.cuts.find(lid);
-        cutIt != d.on_stage.cuts.end() && cutIt->second.from > 0)
-      layerStack.push_back(cutIt->second.from);
+        cutIt != d.on_stage.cuts.end()) {
+      if (cutIt->second.from > 0) layerStack.push_back(cutIt->second.from);
+      for (const DocOnStage::CutSlot& extra : cutIt->second.extra)
+        if (extra.from > 0) layerStack.push_back(extra.from);
+    }
     if (const ThingFx* e = layer_fx_of(d, lid))
       if (filament::Scene* const ownScene = stage_view_get_scene(e->view))
         for (const auto& [cid, cfx] : d.effects.layerFx)

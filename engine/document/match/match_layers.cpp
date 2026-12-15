@@ -59,15 +59,25 @@ void drop_matte_cut(Doc& d, Stage& s, int cutLayer, const auto& cut,
     std::erase_if(
         s.cuts, [look = cut.look](const Stage::Cut& c) { return c.look == look; });
   }
-  if (cut.matte >= 0) {
-    if ((size_t)cut.matte < s.mattes.size()) {
-      if (filament::Scene* sc = s.mattes[(size_t)cut.matte].scene)
+  auto dropSlot = [&](int matteIdx) {
+    if (matteIdx < 0) return;
+    if ((size_t)matteIdx < s.mattes.size()) {
+      if (filament::Scene* sc = s.mattes[(size_t)matteIdx].scene)
         doc_unshape(s, [sc](const Stage::Renderable& made) {
           return stage_scene_has(sc, made.thing);
         });
     }
-    release_matte(s, cut.matte);
-  }
+    release_matte(s, matteIdx);
+  };
+  dropSlot(cut.matte);
+  for (const DocOnStage::CutSlot& extra : cut.extra) dropSlot(extra.matte);
+}
+
+bool cut_uses_layer(const DocOnStage::Cut& cut, int layer) {
+  if (cut.from == layer) return true;
+  for (const DocOnStage::CutSlot& extra : cut.extra)
+    if (extra.from == layer) return true;
+  return false;
 }
 
 void take_layer_off(Doc& d, Stage& s,
@@ -86,7 +96,7 @@ void take_layer_off(Doc& d, Stage& s,
     d.on_stage.cuts.erase(cut);
   }
   for (auto cit = d.on_stage.cuts.begin(); cit != d.on_stage.cuts.end();) {
-    if (cit->second.from != layer) {
+    if (!cut_uses_layer(cit->second, layer)) {
       ++cit;
       continue;
     }

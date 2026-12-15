@@ -317,6 +317,31 @@ bool card_reads(Doc& d, int layer, const DocCard& card) {
   return false;
 }
 
+void append_pixel_fx_composite_props(Doc& d, int layer, const std::string& id,
+                                     std::string& card) {
+  auto addKey = [&](const std::string& key) {
+    if ((" " + card + " ").find(" " + key + " ") == std::string::npos)
+      card += (card.empty() ? "" : " ") + key;
+  };
+  auto addComp = [&](const char* prop) {
+    addKey(id.empty() ? std::string(prop) : id + ":" + prop);
+  };
+  const std::string maskKey =
+      id.empty() ? std::string("effect_mask") : id + ":effect_mask";
+  const std::string maskMode = doc_word(d, layer, maskKey.c_str());
+  addComp("effect_mask");
+  if (maskMode == "layer") addComp("effect_mask_layer");
+  if (maskMode == "below" || maskMode == "layer") addComp("effect_mask_mode");
+  addComp("effect_mask_invert");
+  addComp("effect_output");
+  addComp("effect_output_invert");
+  addComp("effect_background");
+  addComp("effect_background_opacity");
+  addComp("effect_blend");
+  addComp("effect_opacity");
+  addKey("effect_space");
+}
+
 }  // namespace
 
 std::string doc_cards_of(Doc& d, int layer, std::string* more) {
@@ -444,27 +469,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       const bool pixelFx = core::layer_traits(lk).isVisual &&
                            doc_fx_files({w}) && !doc_expression(d, w) &&
                            !solid_is(w) && !points_is(w);
-      if (pixelFx) {
-        const auto addComp = [&](const char* prop) {
-          const std::string key = id.empty() ? std::string(prop) : id + ":" + prop;
-          if ((" " + card + " ").find(" " + key + " ") == std::string::npos)
-            card += (card.empty() ? "" : " ") + key;
-        };
-        const std::string maskKey =
-            id.empty() ? std::string("effect_mask") : id + ":effect_mask";
-        const std::string maskMode = doc_word(d, layer, maskKey.c_str());
-        addComp("effect_mask");
-        if (maskMode == "layer") addComp("effect_mask_layer");
-        if (maskMode == "below" || maskMode == "layer")
-          addComp("effect_mask_mode");
-        addComp("effect_mask_invert");
-        addComp("effect_output");
-        addComp("effect_output_invert");
-        addComp("effect_background");
-        addComp("effect_background_opacity");
-        addComp("effect_blend");
-        addComp("effect_opacity");
-      }
+      if (pixelFx) append_pixel_fx_composite_props(d, layer, id, card);
       card = doc_fx_title(w) + ": " + card;
       all += (all.empty() ? "" : "; ") + card;
     }

@@ -322,6 +322,7 @@ inline const DocValue doc_values[] = {
     {"effect_blend", doc_visible_kinds, 0, 0, false,
      "normal add screen multiply overlay"},
     {"effect_opacity", doc_visible_kinds, 0, 1, true, nullptr},
+    {"effect_space", doc_visible_kinds, 0, 0, false, "auto object screen"},
     {"background_media", "stage environment", 0, 0, false, ""}};
 
 }  // namespace motolii

@@ -156,12 +156,19 @@ struct DocShownLayer {
 };
 
 struct DocOnStage {
+  struct CutSlot {
+    int matte = -1, from = 0;
+    const Canvas2D* by = nullptr;
+    filament::Texture* tex = nullptr;
+    std::string how;
+  };
   struct Cut {
     int matte = -1, from = 0;
     const Canvas2D* by = nullptr;
     filament::Texture* tex = nullptr;
     filament::MaterialInstance* look = nullptr;
     std::string how;
+    std::vector<CutSlot> extra;
   };
   std::map<int, Cut> cuts;
   std::map<int, DocShownLayer> shown;

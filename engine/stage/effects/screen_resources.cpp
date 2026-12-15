@@ -118,7 +118,7 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
     float v[4] = {0, 0, 0, 0};
     using K = ScreenFx::FieldKind;
     switch (f.kind) {
-      case K::Time: v[0] = (float)s.now; break;
+      case K::Time: v[0] = (float)numbers(key, "stage_time", s.now); break;
       case K::ClipTime: v[0] = (float)numbers(key, "clip_time", 0); break;
       case K::FrameRect:
         for (int i = 0; i < 4; ++i) v[i] = (float)fx.frame[i];
@@ -136,7 +136,9 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         break;
       case K::Width: v[0] = (float)w; break;
       case K::Height: v[0] = (float)h; break;
-      case K::Frame: v[0] = (float)std::lround(s.now * screen_rate(s)); break;
+      case K::Frame:
+        v[0] = (float)std::lround(numbers(key, "stage_time", s.now) * screen_rate(s));
+        break;
       case K::PassIndex: v[0] = (float)pass; break;
       case K::HistoryHead: v[0] = (float)std::max(0, fx.head); break;
       case K::HistoryCount: v[0] = (float)fx.historyFrames; break;

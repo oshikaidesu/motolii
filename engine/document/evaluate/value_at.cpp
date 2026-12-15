@@ -459,14 +459,7 @@ double doc_prop_at(Doc& d, const core::Property& p, double at,
 
 double doc_stepped_count(Doc& d, int layer, size_t keyCount, double at) {
   if (keyCount < 2 || !layer) return at;
-  at = doc_element_now(d, layer, at);
-  const core::Property* rate = doc_prop_of(d, layer, "frame_rate");
-  if (!rate || !rate->hasNumeric) return at;
-  const double r = rate->key_value(0);
-  if (!(r > 0.0)) return at;
-  const core::Property* from = doc_prop_of(d, layer, "start");
-  const double start = (from && from->hasNumeric) ? from->key_value(0) : 0.0;
-  return at <= start ? at : start + std::floor((at - start) * r + 1e-9) / r;
+  return doc_layer_time(d, layer, at);
 }
 
 // Retimes nested element clock (intro/middle/outro; returns -1e9 if blank).
@@ -531,6 +524,27 @@ double doc_element_now(Doc& d, int layer, double at) {
     if (cur <= -1e8) return cur;
   }
   return cur;
+}
+
+double doc_layer_time(Doc& d, int layer, double at) {
+  if (layer <= 0) return at;
+  at = doc_element_now(d, layer, at);
+  int rateLayer = 0;
+  double r = 0.0;
+  for (int cur = layer, depth = 0; cur > 0 && depth < 64; ++depth) {
+    if (const core::Property* rate = doc_prop_of(d, cur, "frame_rate");
+        rate && rate->hasNumeric && rate->key_value(0) > 0.0) {
+      r = rate->key_value(0);
+      rateLayer = cur;
+      break;
+    }
+    const core::Property* up = doc_prop_of(d, cur, "parent");
+    cur = (up && up->hasNumeric) ? (int)up->key_value(0) : 0;
+  }
+  if (!(r > 0.0)) return at;
+  const core::Property* from = doc_prop_of(d, rateLayer, "start");
+  const double start = (from && from->hasNumeric) ? from->key_value(0) : 0.0;
+  return at <= start ? at : start + std::floor((at - start) * r + 1e-9) / r;
 }
 
 double doc_stepped(Doc& d, int layer, const DocKeys& k, double at) {
@@ -1700,8 +1714,11 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
     s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
   }
-  if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
-    apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
+  if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer)) {
+    EvalCtx pipeCtx = ctx;
+    pipeCtx.time = doc_layer_time(d, layer, ctx.time);
+    apply_pipes_to_sample(d, layer, name, *pipes, pipeCtx, s);
+  }
   // Delegate to ancestor group's published slot when exposed and overridden.
   static thread_local bool in_exposed_sample = false;
   if (!in_exposed_sample && s.is_word && layer > 0 &&
@@ -1969,16 +1986,22 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   double val = otherwise;
   if (const double* tried = held_tried(d, layer, name)) {
     val = *tried;
-    if (const auto pipes = doc_pipes_ref(d, layer, name))
-      val = apply_pipes_num(d, layer, name, *pipes, ctx, val);
+    if (const auto pipes = doc_pipes_ref(d, layer, name)) {
+      EvalCtx pipeCtx = ctx;
+      pipeCtx.time = doc_layer_time(d, layer, ctx.time);
+      val = apply_pipes_num(d, layer, name, *pipes, pipeCtx, val);
+    }
   } else {
     const core::Layer* coreLayer = nullptr;
     const core::Property* p = doc_committed_prop(d, layer, name, coreLayer);
     if (name && !std::strcmp(name, "target"))
       return record(eval_held_target(d, layer, p, at, otherwise));
     val = doc_eval_held_prop(d, layer, name, p, at, otherwise);
-    if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
-      val = apply_pipes_num(d, layer, name, *pipes, ctx, val);
+    if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer)) {
+      EvalCtx pipeCtx = ctx;
+      pipeCtx.time = doc_layer_time(d, layer, ctx.time);
+      val = apply_pipes_num(d, layer, name, *pipes, pipeCtx, val);
+    }
   }
   // Let an ancestor group's published control drive this child before Each-group modulation.
   static thread_local bool in_exposed_num = false;

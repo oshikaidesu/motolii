@@ -244,9 +244,13 @@ bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
 void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
   if (!pic) return;
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-  for (auto& [cutLayer, cut] : d.on_stage.cuts)
+  for (auto& [cutLayer, cut] : d.on_stage.cuts) {
     if (cut.from == layer && cut.matte >= 0 && cut.tex != pic)
       matte_picture(*d.stage, cut.matte, pic), cut.tex = pic;
+    for (DocOnStage::CutSlot& extra : cut.extra)
+      if (extra.from == layer && extra.matte >= 0 && extra.tex != pic)
+        matte_picture(*d.stage, extra.matte, pic), extra.tex = pic;
+  }
 }
 
 bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
@@ -387,12 +391,25 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
 }
 
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
-  if (doc_layer_own_lighting(d, layer) || doc_word(d, layer, "depth_composite") == "z_merge" ||
-      doc_layer_has_grade(d, layer))
+  std::string fxSpace = doc_word(d, layer, "effect_space");
+  if (fxSpace.empty()) {
+    for (const std::string& entry : doc_fx_entries(d, layer)) {
+      const std::string sid = doc_fx_values_id(d, entry);
+      if (sid.empty()) continue;
+      fxSpace = doc_word(d, layer, step_prop_key(sid, "effect_space").c_str());
+      if (!fxSpace.empty()) break;
+    }
+  }
+  if (fxSpace == "screen") return false;
+  const bool forceObject = fxSpace == "object";
+  if (!forceObject &&
+      (doc_layer_own_lighting(d, layer) ||
+       doc_word(d, layer, "depth_composite") == "z_merge" ||
+       doc_layer_has_grade(d, layer)))
     return false;
   thing_effects(*d.stage, e.st, build_layer_fx_steps(d, layer, d.stage->now));
-  if (e.st.readsBackdropDirect || e.st.wide || e.st.hasExternalSteps() ||
-      doc_holds_fx(d, layer) ||
+  if (e.st.readsBackdropDirect || (!forceObject && e.st.wide) ||
+      e.st.hasExternalSteps() || doc_holds_fx(d, layer) ||
       any_layer_fx_matches(d, layer, [](const std::string& w) {
         return solid_is(w) || points_is(w);
       }))
@@ -523,6 +540,7 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
 
 ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
   return [&d, layer, &e](const std::string& file, const std::string& name, double usual) {
+    if (name == "stage_time") return e.cachedLayerTime;
     if (name == "clip_time") return e.cachedClipTime;
     if (name == "clip_length") return e.cachedClipLength;
     if (name.rfind("layerRect_", 0) == 0) {
@@ -674,7 +692,9 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
       hasExternalEffectMask = true;
     }
   }
-  e.cachedClipTime = now - doc_number(d, layer, "start", 0, 0);
+  const double layerNow = doc_layer_time(d, layer, now);
+  e.cachedLayerTime = layerNow;
+  e.cachedClipTime = layerNow - doc_number(d, layer, "start", 0, 0);
   e.cachedClipLength = doc_lasts(d, layer);
   double frame[8];
   if ((e.hasCachedLayerRect = doc_fx_frame(d, layer, e, frame))) {
@@ -998,8 +1018,11 @@ void doc_layers_fx(Doc& d) {
     s.aim.push_back([&d, aimCache] {
       std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
       aimCache->belowMap.clear(), aimCache->maskSources.clear();
-      for (const auto& [cutLayer, cut] : d.on_stage.cuts)
+      for (const auto& [cutLayer, cut] : d.on_stage.cuts) {
         if (cut.from > 0) aimCache->maskSources.insert(cut.from);
+        for (const DocOnStage::CutSlot& extra : cut.extra)
+          if (extra.from > 0) aimCache->maskSources.insert(extra.from);
+      }
       int prev = 0;
       for (int id : doc_laid(d)) {
         aimCache->belowMap[id] = prev;
@@ -1054,7 +1077,9 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     place = doc_place(d, layer, d.stage->now);
     doc_half(d, layer, &half);
-    e.cachedClipTime = d.stage->now - doc_number(d, layer, "start", 0, 0);
+    const double layerNow = doc_layer_time(d, layer, d.stage->now);
+    e.cachedLayerTime = layerNow;
+    e.cachedClipTime = layerNow - doc_number(d, layer, "start", 0, 0);
     e.cachedClipLength = doc_lasts(d, layer);
     e.hasCachedLayerRect = false;
   }

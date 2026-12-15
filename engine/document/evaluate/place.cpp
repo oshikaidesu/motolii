@@ -193,19 +193,20 @@ const std::vector<ScriptCopy>& doc_scripted_copies(
     Doc& d, int layer, const std::vector<DocOwnedScript>& scs, int n,
     double said) {
   DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
+  const double steppedSaid = doc_layer_time(d, layer, said);
   const double gone = doc_literal(d, layer, "begin", 0, 0),
                begins = doc_literal(d, layer, "start", 0, 0) - gone,
-               clock = doc_own_time(d, layer, said, said - begins);
+               clock = doc_own_time(d, layer, steppedSaid, steppedSaid - begins);
   if (const std::string from = d.place_cache.evaluating
                                    ? d.place_cache.placing[layer].from
                                    : doc_expressions_said(d, layer);
-      kept.at != said || kept.own != clock ||
+      kept.at != steppedSaid || kept.own != clock ||
       kept.made != doc_scripts_made(d) || (int)kept.copies.size() != n ||
       kept.from != from) {
-    kept.at = said, kept.own = clock, kept.made = doc_scripts_made(d),
+    kept.at = steppedSaid, kept.own = clock, kept.made = doc_scripts_made(d),
     kept.from = from;
     LayingGuard guard(doc_laying, layer);
-    kept.copies = doc_expressions_lay(d, layer, scs, n, said, clock, gone);
+    kept.copies = doc_expressions_lay(d, layer, scs, n, steppedSaid, clock, gone);
   }
   return kept.copies;
 }

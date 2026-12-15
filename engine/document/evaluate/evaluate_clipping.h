@@ -24,6 +24,10 @@ bool doc_is_descendant_of(Doc& d, int layer, int ancestor);
 std::map<int, int> doc_mask_group_tops(Doc& d, const std::vector<int>& lie);
 std::map<int, int> doc_compute_before_map(Doc& d, const std::vector<int>& lie,
                                           double now = 0.0);
+std::vector<DocClipSpec> doc_resolve_clips(Doc& d, int layer,
+                                           const std::map<int, int>& tops,
+                                           const std::map<int, int>& beforeOf,
+                                           double now);
 DocClipSpec doc_resolve_clip(Doc& d, int layer, const std::map<int, int>& tops,
                              const std::map<int, int>& beforeOf, double now);
 

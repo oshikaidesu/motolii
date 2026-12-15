@@ -1258,5 +1258,180 @@ TEST(PathsContinuity, AuditFixes_MotionPathOvershootHoldWaveCacheAndSlot3) {
   release_matte(env.stage, m2);
 }
 
+TEST(PathsContinuity, GameUiAndMixedFpsMvGaps) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+
+  // 1. Per-group/layer frame_rate (12fps = 2s on 60fps comp) steps keyframes,
+  //    signals, JS expressions, and FX shader time while camera stays smooth 60fps.
+  const int charGrp = doc_add(d, "shape", "null");
+  ASSERT_GT(charGrp, 0);
+  ASSERT_TRUE(doc_set(d, charGrp, "frame_rate", 12.0));
+  const int hero = doc_add(d, "shape", "rect");
+  ASSERT_GT(hero, 0);
+  ASSERT_TRUE(doc_parent(d, hero, charGrp));
+  ASSERT_TRUE(doc_key(d, hero, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, hero, "x", 1.0, 1.0));
+  ASSERT_TRUE(doc_say(d, hero, "signals", "y + -0.5 0.5 wave sine 1.0 0.0"));
+  ASSERT_TRUE(doc_say(d, hero, "script", "shelves/expressions/wave.js"));
+  ASSERT_TRUE(doc_say(d, hero, "fx", "shelves/effects/stylize/sl_halftone.wgsl"));
+
+  const int cam = doc_add(d, "camera", "");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_key(d, cam, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, cam, "x", 1.0, 1.0));
+
+  const double t1 = 1.0 / 60.0, t2 = 3.0 / 60.0, t3 = 6.0 / 60.0;
+  env.Sync(t1);
+  ASSERT_TRUE(draw(env.stage, nullptr));
+  const double hx1 = doc_number(d, hero, "x", t1, -1.0);
+  const double hy1 = doc_number(d, hero, "y", t1, -1.0);
+  const auto hp1 = doc_place(d, hero, t1);
+  ASSERT_TRUE(d.effects.layerFx.count(hero) > 0);
+  const double fxTime1 = d.effects.layerFx.at(hero).cachedLayerTime;
+  const double cx1 = doc_number(d, cam, "x", t1, -1.0);
+
+  env.Sync(t2);
+  ASSERT_TRUE(draw(env.stage, nullptr));
+  const double hx2 = doc_number(d, hero, "x", t2, -1.0);
+  const double hy2 = doc_number(d, hero, "y", t2, -1.0);
+  const auto hp2 = doc_place(d, hero, t2);
+  const double fxTime2 = d.effects.layerFx.at(hero).cachedLayerTime;
+  const double cx2 = doc_number(d, cam, "x", t2, -1.0);
+
+  // Within the first 12fps step [0, 1/12), hero stays strictly held while camera moves smoothly.
+  EXPECT_NEAR(hx1, 0.0, 1e-6);
+  EXPECT_NEAR(hx2, hx1, 1e-6);
+  EXPECT_NEAR(hy2, hy1, 1e-6);
+  EXPECT_NEAR(hp2[3][0], hp1[3][0], 1e-6);
+  EXPECT_NEAR(hp2[3][1], hp1[3][1], 1e-6);
+  EXPECT_NEAR(fxTime1, 0.0, 1e-6);
+  EXPECT_NEAR(fxTime2, 0.0, 1e-6);
+  EXPECT_GT(cx2 - cx1, 0.02);
+
+  // Crossing 1/12s advances all hero clocks together to the 1/12s step.
+  env.Sync(t3);
+  ASSERT_TRUE(draw(env.stage, nullptr));
+  EXPECT_NEAR(doc_number(d, hero, "x", t3, -1.0), 1.0 / 12.0, 1e-6);
+  EXPECT_GT(doc_number(d, hero, "y", t3, -1.0), hy1 + 0.1);
+  EXPECT_NEAR(d.effects.layerFx.at(hero).cachedLayerTime, 1.0 / 12.0, 1e-6);
+
+  // 2. Explicit FX coordinate space (`effect_space`: screen vs object).
+  ASSERT_TRUE(doc_say(d, hero, "effect_space", "screen"));
+  env.Sync(t3);
+  EXPECT_FALSE(d.effects.layerFx.at(hero).world);
+  ASSERT_TRUE(doc_say(d, hero, "effect_space", "object"));
+  env.Sync(t3);
+  EXPECT_TRUE(d.effects.layerFx.at(hero).world);
+  ASSERT_TRUE(doc_say(d, hero, "fx", ""));
+  ASSERT_TRUE(doc_set(d, cam, "visible", 0.0));
+  ASSERT_TRUE(doc_set(d, charGrp, "visible", 0.0));
+  env.stage.now = 0.0;
+
+  // 3. Multi-level nested mattes (`clip = 1` inside `group_mask = "mask"` uses matte0 + matte1).
+  const int panelGrp = doc_add(d, "shape", "null");
+  ASSERT_GT(panelGrp, 0);
+  ASSERT_TRUE(doc_say(d, panelGrp, "group_mask", "mask"));
+  const int baseChar = doc_add(d, "shape", "rect");
+  ASSERT_GT(baseChar, 0);
+  ASSERT_TRUE(doc_parent(d, baseChar, panelGrp));
+  ASSERT_TRUE(doc_say(d, baseChar, "fill", "ff2222"));
+  ASSERT_TRUE(doc_set(d, baseChar, "scale_x", 0.6));
+  ASSERT_TRUE(doc_set(d, baseChar, "scale_y", 0.6));
+  ASSERT_TRUE(doc_set(d, baseChar, "x", -0.25));  // left half
+
+  const int highlight = doc_add(d, "shape", "rect");
+  ASSERT_GT(highlight, 0);
+  ASSERT_TRUE(doc_parent(d, highlight, panelGrp));
+  ASSERT_TRUE(doc_say(d, highlight, "fill", "2255ff"));
+  ASSERT_TRUE(doc_set(d, highlight, "scale_x", 1.8));
+  ASSERT_TRUE(doc_set(d, highlight, "scale_y", 1.8));
+  ASSERT_TRUE(doc_set(d, highlight, "clip", 1.0));  // clips to baseChar AND panelGrp's mask
+
+  const int slashMask = doc_add(d, "shape", "rect");
+  ASSERT_GT(slashMask, 0);
+  ASSERT_TRUE(doc_parent(d, slashMask, panelGrp));
+  ASSERT_TRUE(doc_set(d, slashMask, "scale_x", 0.6));
+  ASSERT_TRUE(doc_set(d, slashMask, "scale_y", 0.6));
+  ASSERT_TRUE(doc_set(d, slashMask, "x", 0.0));  // center overlaps right half of baseChar
+
+  env.Sync(0.0);
+  ASSERT_TRUE(d.on_stage.cuts.count(highlight) > 0);
+  const auto& hcut = d.on_stage.cuts.at(highlight);
+  EXPECT_EQ(hcut.from, baseChar);
+  EXPECT_GE(hcut.matte, 0);
+  ASSERT_EQ(hcut.extra.size(), 1u);
+  EXPECT_EQ(hcut.extra[0].from, slashMask);
+  EXPECT_GE(hcut.extra[0].matte, 0);
+
+  // Verify actual rendered intersection pixels: blue only where BOTH baseChar & slashMask overlap.
+  std::vector<uint8_t> rgba((size_t)env.stage.w * (size_t)env.stage.h * 4, 0);
+  ASSERT_TRUE(draw(env.stage, nullptr));
+  ASSERT_TRUE(draw(env.stage, &rgba));
+  auto sampleAt = [&](double wx, double wy) -> std::array<int, 3> {
+    const auto pt = doc_seen(d, {wx, wy, 0.0});
+    const int px = std::clamp((int)std::lround(pt.x), 0, env.stage.w - 1);
+    const int py = std::clamp((int)std::lround(pt.y), 0, env.stage.h - 1);
+    const size_t off = ((size_t)py * (size_t)env.stage.w + (size_t)px) * 4;
+    return {rgba[off], rgba[off + 1], rgba[off + 2]};
+  };
+  const auto bothIn = sampleAt(-0.12, 0.0);    // inside baseChar [-0.55,+0.05] AND slashMask [-0.30,+0.30]
+  const auto onlyBase = sampleAt(-0.45, 0.0);  // inside baseChar only (clipped out by slashMask)
+  const auto onlySlash = sampleAt(0.18, 0.0);  // inside slashMask only (clipped out by baseChar)
+  EXPECT_GT(bothIn[2], bothIn[0] + 80) << "intersection should render blue highlight";
+  EXPECT_LT(onlyBase[2], 60) << "outside outer group_mask must be clipped";
+  EXPECT_LT(onlySlash[2], 60) << "outside inner clip-to-below must be clipped";
+
+  // Clearing group_mask releases the extra matte slot cleanly.
+  ASSERT_TRUE(doc_say(d, panelGrp, "group_mask", "none"));
+  env.Sync(0.0);
+  EXPECT_TRUE(d.on_stage.cuts.at(highlight).extra.empty());
+  ASSERT_TRUE(doc_set(d, panelGrp, "visible", 0.0));
+
+  // 4. Stylo CSS group (`ui_badge.css`): Signal-driven child resize + nested flex group + auto-fit plate.
+  const int badgeGrp = doc_add(d, "shape", "null");
+  ASSERT_GT(badgeGrp, 0);
+  ASSERT_TRUE(doc_say(d, badgeGrp, "script", "shelves/expressions/ui_badge.css"));
+  const int plate = doc_add(d, "shape", "rect");
+  ASSERT_GT(plate, 0);
+  ASSERT_TRUE(doc_parent(d, plate, badgeGrp));
+  ASSERT_TRUE(doc_set(d, plate, "scale_x", 0.2));
+  ASSERT_TRUE(doc_set(d, plate, "scale_y", 0.2));
+  const int dynIcon = doc_add(d, "shape", "rect");
+  ASSERT_GT(dynIcon, 0);
+  ASSERT_TRUE(doc_parent(d, dynIcon, badgeGrp));
+  ASSERT_TRUE(doc_set(d, dynIcon, "scale_x", 0.2));
+  ASSERT_TRUE(doc_set(d, dynIcon, "scale_y", 0.2));
+  ASSERT_TRUE(doc_say(d, dynIcon, "signals", "scale_x + 0.0 0.8 wave sine 0.5 0.0"));
+
+  const int nestedRow = doc_add(d, "shape", "null");
+  ASSERT_GT(nestedRow, 0);
+  ASSERT_TRUE(doc_parent(d, nestedRow, badgeGrp));
+  ASSERT_TRUE(doc_say(d, nestedRow, "script", "shelves/expressions/flex_row.css"));
+  const int subA = doc_add(d, "shape", "rect");
+  const int subB = doc_add(d, "shape", "rect");
+  ASSERT_GT(subA, 0);
+  ASSERT_GT(subB, 0);
+  ASSERT_TRUE(doc_parent(d, subA, nestedRow));
+  ASSERT_TRUE(doc_parent(d, subB, nestedRow));
+  ASSERT_TRUE(doc_set(d, subA, "scale_x", 0.25));
+  ASSERT_TRUE(doc_set(d, subB, "scale_x", 0.25));
+
+  env.Sync(0.0);
+  const auto plateM0 = doc_place(d, plate, 0.0);
+  const double plateW0 = length(plateM0[0].xyz);
+  const auto nestedM0 = doc_place(d, nestedRow, 0.0);
+  const auto iconM0 = doc_place(d, dynIcon, 0.0);
+  // Nested group must have positive laid width so icon and nestedRow sit apart horizontally.
+  EXPECT_GT(nestedM0[3][0] - iconM0[3][0], 0.15);
+
+  // At t=0.5s, wave signal grows dynIcon's scale_x -> plate auto-expands to wrap it.
+  env.Sync(0.5);
+  const auto plateM1 = doc_place(d, plate, 0.5);
+  const double plateW1 = length(plateM1[0].xyz);
+  EXPECT_GT(plateW1, plateW0 + 0.15) << "auto-fit plate must expand with Signal-driven child";
+}
+
 }  // namespace
 }  // namespace motolii

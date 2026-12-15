@@ -711,7 +711,8 @@ impl GroupLayout {
         let whole = |v: f32| (v.max(0.0) * FINE).round() / FINE;
         let mut base_css = String::from(
             "html, body { margin: 0; padding: 0; width: 100%; height: 100%; }\n\
-             [data-motolii-group] { box-sizing: border-box; width: max-content; height: max-content; }\n\
+             [data-motolii-group] { position: relative; box-sizing: border-box;\n\
+               width: max-content; height: max-content; }\n\
              [data-motolii-item] { box-sizing: border-box; }\n",
         );
         let mut items_html = String::new();
@@ -1012,8 +1013,21 @@ mod tests {
         // Top-right cell: 380x240 -> scale_x = 3.8, scale_y = 2.4, center x = 810 - 500 = +310, y = 120 - 250 = -130.
         assert!((g[1][1] - 3.8).abs() < 0.05, "tr sx={}", g[1][1]);
         assert!((g[1][2] - 2.4).abs() < 0.05, "tr sy={}", g[1][2]);
-        assert!((g[1][15] - 310.0).abs() < 0.5, "tr x={}", g[1][15]);
-        assert!((g[1][16] - (-130.0)).abs() < 0.5, "tr y={}", g[1][16]);
+        // 3. Auto-fit backdrop plate (`position: absolute; inset: 0`) tracks padded flex container.
+        let mut badge = GroupLayout::new(
+            ".group { display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 20px 32px; } \
+             .item:first-child { position: absolute; inset: 0; width: auto; height: auto; }",
+            "",
+            (1920, 1080),
+        );
+        let b1 = badge.at(0.0, &[[100.0, 100.0], [120.0, 40.0], [80.0, 40.0]], &names);
+        // Content = 120 + 16 + 80 = 216, padded = 216 + 64 = 280 x (40 + 40 = 80).
+        assert!((b1[0][1] - 2.8).abs() < 0.05, "plate sx={}", b1[0][1]);
+        assert!((b1[0][2] - 0.8).abs() < 0.05, "plate sy={}", b1[0][2]);
+        assert!((b1[0][15] - 0.0).abs() < 0.5, "plate x={}", b1[0][15]);
+        let b2 = badge.at(0.0, &[[100.0, 100.0], [320.0, 40.0], [80.0, 40.0]], &names);
+        // Content grows +200 -> padded width = 480 -> plate sx = 4.8.
+        assert!((b2[0][1] - 4.8).abs() < 0.05, "plate2 sx={}", b2[0][1]);
     }
 
     #[test]

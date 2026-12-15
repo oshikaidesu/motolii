@@ -101,6 +101,14 @@ String _choiceLabel(String baseName, String word) {
       _ => word,
     };
   }
+  if (baseName == 'effect_space') {
+    return switch (word) {
+      'auto' => 'Auto',
+      'object' => 'Object',
+      'screen' => 'Screen',
+      _ => word,
+    };
+  }
   // AviUtl2 --select@ encodes internal spaces as U+00A0 inside space-delimited words.
   return word.replaceAll('\u00A0', ' ');
 }

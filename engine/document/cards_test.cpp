@@ -194,7 +194,15 @@ TEST(Cards, ATimeRemapIsShownOnceSet) {
   Layer image("image");
   image.Say("file", "a.js");
   image.Put("time_remap", 2.0);
-  EXPECT_TRUE(Has(image.Cards(), "Time Remap"));
+  const std::string cards = image.Cards();
+  EXPECT_TRUE(Has(cards, "Time Remap"));
+  EXPECT_NE(cards.find("frame_rate"), std::string::npos) << cards;
+
+  Layer stepped("shape");
+  stepped.Put("frame_rate", 12.0);
+  const std::string steppedCards = stepped.Cards();
+  EXPECT_TRUE(Has(steppedCards, "Time Remap")) << steppedCards;
+  EXPECT_NE(steppedCards.find("frame_rate"), std::string::npos) << steppedCards;
 }
 
 TEST(Cards, AGradientShowsOnFillCardWhenSet) {
@@ -782,6 +790,7 @@ TEST(Cards, PixelEffectsExposeCompositeFoldAndDefaultOpacityIsOne) {
            "a1b2c3:effect_background_opacity",
            "a1b2c3:effect_blend",
            "a1b2c3:effect_opacity",
+           "effect_space",
        })
     EXPECT_NE(line.find(prop), std::string::npos) << line;
   // Mask layer picker stays hidden until Mask is switched to "layer".

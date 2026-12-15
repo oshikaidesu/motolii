@@ -411,6 +411,43 @@ size_t count_layer_scissors(const Stage& s, const DocShownLayer& shown,
   return count;
 }
 
+bool populate_dawn_clip_sources(const Evaluation& evaluation, int layer,
+                                const std::vector<DocClipSpec>& clips,
+                                DawnLayerItem& entry) {
+  const DocClipSpec& clip = clips.front();
+  if (clips.size() > 1 || clip.feather > 0.001) return false;
+  Doc& d = evaluation.d;
+  const double now = evaluation.now;
+  auto pushSrc = [&](int id) -> bool {
+    if (d.effects.layerFx.count(id)) return false;
+    const auto it = d.on_stage.shown.find(id);
+    if (it == d.on_stage.shown.end() || !it->second.in) return true;
+    const DocShownLayer& ms = it->second;
+    if (doc_members(d, id) != 1 || !ms.drawn) return false;
+    if (!ms.drawn->target || !ms.drawn->sheet ||
+        ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
+        ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr)
+      return false;
+    entry.matteSources.push_back(
+        {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
+    return true;
+  };
+  if (!doc_is_null_group(d, clip.by)) {
+    if (!pushSrc(clip.by)) return false;
+  } else {
+    for (int id : evaluation.lie)
+      if (id != clip.by && !doc_is_null_group(d, id) &&
+          doc_is_descendant_of(d, id, clip.by) && !pushSrc(id))
+        return false;
+  }
+  if (entry.matteSources.empty()) return false;
+  const bool luma = clip.matteMode == "luma", inv = clip.invert >= 0.5;
+  entry.matteBy = clip.by;
+  entry.matteMode = luma ? (inv ? DawnMatteMode::LumaInv : DawnMatteMode::Luma)
+                         : (inv ? DawnMatteMode::AlphaInv : DawnMatteMode::Alpha);
+  return true;
+}
+
 DawnItemStatus build_dawn_layer_item(
     const Evaluation& evaluation, const EvaluatedLayer& item,
     filament::Scene* overlayScene, const filament::Camera* evalCam,
@@ -488,43 +525,17 @@ DawnItemStatus build_dawn_layer_item(
                              entry.blend))
     return DawnItemStatus::FallbackFilament;
 
-  const DocClipSpec clip = doc_resolve_clip(d, layer, tops, beforeOf, now);
+  const std::vector<DocClipSpec> clips =
+      doc_resolve_clips(d, layer, tops, beforeOf, now);
+  const DocClipSpec clip = clips.empty() ? DocClipSpec{} : clips.front();
   if (clip.isMaskSelf) {
     coveredScissors += count_layer_scissors(s, t, fxLook, nullptr);
     return DawnItemStatus::Skip;
   }
 
   entry.world = mat4f(doc_place(d, layer, now));
-  if (clip.active) {
-    if (clip.feather > 0.001) return DawnItemStatus::FallbackFilament;
-    auto pushSrc = [&](int id) -> bool {
-      if (d.effects.layerFx.count(id)) return false;
-      const auto it = d.on_stage.shown.find(id);
-      if (it == d.on_stage.shown.end() || !it->second.in) return true;
-      const DocShownLayer& ms = it->second;
-      if (doc_members(d, id) != 1 || !ms.drawn) return false;
-      if (!ms.drawn->target || !ms.drawn->sheet ||
-          ms.drawn->sheet->pos.size() < 4 || ms.drawn->cut ||
-          ms.drawn->boxed.z > 0.f || ms.drawn->edgeLook != nullptr)
-        return false;
-      entry.matteSources.push_back(
-          {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
-      return true;
-    };
-    if (!doc_is_null_group(d, clip.by)) {
-      if (!pushSrc(clip.by)) return DawnItemStatus::FallbackFilament;
-    } else {
-      for (int id : evaluation.lie)
-        if (id != clip.by && !doc_is_null_group(d, id) &&
-            doc_is_descendant_of(d, id, clip.by) && !pushSrc(id))
-          return DawnItemStatus::FallbackFilament;
-    }
-    if (entry.matteSources.empty()) return DawnItemStatus::FallbackFilament;
-    const bool luma = clip.matteMode == "luma", inv = clip.invert >= 0.5;
-    entry.matteBy = clip.by;
-    entry.matteMode = luma ? (inv ? DawnMatteMode::LumaInv : DawnMatteMode::Luma)
-                           : (inv ? DawnMatteMode::AlphaInv : DawnMatteMode::Alpha);
-  }
+  if (clip.active && !populate_dawn_clip_sources(evaluation, layer, clips, entry))
+    return DawnItemStatus::FallbackFilament;
 
   const double groupFactor =
       doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);

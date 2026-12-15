@@ -230,6 +230,13 @@ typewriter:
 
     - `Chars / Sec` / `Start Delay (s)`: Sets typing speed and when typing begins.
     - `Cursor` / `Blink Hz` / `Typo Retype`: Chooses the cursor glyph, blink rate, or a quick mid-line typo and backspace beat.
+ui_badge:
+  author: motolii
+  guide: |
+    Auto-fits the first child layer as a backdrop plate behind a horizontal Flexbox row of icons, labels, or badges that live-reflows when any child resizes.
+
+    - `--gap`: Sets the spacing between foreground items in the row.
+    - `--pad-x` / `--pad-y`: Sets horizontal and vertical padding around the row inside the backdrop plate.
 wave:
   author: motolii
   guide: |

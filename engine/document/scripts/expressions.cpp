@@ -179,6 +179,58 @@ void doc_css_var_overrides(Doc& d, int layer, const DocScript& sc, double clock,
   *outKey = std::move(varKeyPart);
 }
 
+std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
+                                          int n, double said, double clock,
+                                          double px);
+
+// Measures a child's live CSS pixel extent (including Signal/Keyframe scale and nested groups).
+void css_child_size_px(Doc& d, int k, double said, double clock, double px,
+                       float* outW, float* outH, int depth = 0) {
+  const double sz = std::fabs(doc_number(d, k, "size", said, 1));
+  const double sx = std::fabs(doc_number(d, k, "scale_x", said, 1));
+  const double sy = std::fabs(doc_number(d, k, "scale_y", said, 1));
+  if (depth < 4 && doc_word(d, k, "shape") == "null") {
+    std::vector<int> subKids;
+    for (const int t : doc_laid(d))
+      if (t != k && (int)host_literal(d, t, "parent", 0, 0) == k)
+        subKids.push_back(t);
+    if (!subKids.empty()) {
+      std::vector<ScriptCopy> subLaid;
+      for (DocScript* subSc : doc_scripts_on(d, k)) {
+        if (!subSc || subSc->css.empty()) continue;
+        subLaid = doc_css_group_lay(d, k, *subSc, (int)subKids.size(), said, clock, px);
+        break;
+      }
+      double minX = 1e18, maxX = -1e18, minY = 1e18, maxY = -1e18;
+      for (size_t i = 0; i < subKids.size(); ++i) {
+        float cw = 0.f, ch = 0.f;
+        css_child_size_px(d, subKids[i], said, clock, px, &cw, &ch, depth + 1);
+        double cx = doc_number(d, subKids[i], "x", said, 0) / px;
+        double cy = doc_number(d, subKids[i], "y", said, 0) / px;
+        if (i < subLaid.size()) {
+          cx += subLaid[i].x / px;
+          cy += subLaid[i].y / px;
+          cw *= (float)std::fabs(subLaid[i].scale_x);
+          ch *= (float)std::fabs(subLaid[i].scale_y);
+        }
+        minX = std::min(minX, cx - 0.5 * cw);
+        maxX = std::max(maxX, cx + 0.5 * cw);
+        minY = std::min(minY, cy - 0.5 * ch);
+        maxY = std::max(maxY, cy + 0.5 * ch);
+      }
+      if (maxX > minX && maxY > minY) {
+        *outW = (float)((maxX - minX) * sz * sx);
+        *outH = (float)((maxY - minY) * sz * sy);
+        return;
+      }
+    }
+  }
+  filament::math::float2 half{0.5f};
+  doc_eval_half(d, k, &half);
+  *outW = (float)(2.0 * half.x * sz * sx / px);
+  *outH = (float)(2.0 * half.y * sz * sy / px);
+}
+
 // The copies a .css expression lays on a group (`shape == "null"`): its direct
 // child layers arranged by Blitz + Stylo + Taffy (Flexbox, Grid, transforms,
 // opacity) in real time.
@@ -220,13 +272,10 @@ std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
   namePtrs.reserve(m);
   for (size_t i = 0; i < m; ++i) {
     const int k = kids[i];
-    filament::math::float2 half{0.5f};
-    doc_eval_half(d, k, &half);
-    const double sz = std::fabs(host_literal(d, k, "size", said, 1));
-    const double sx = std::fabs(host_literal(d, k, "scale_x", said, 1));
-    const double sy = std::fabs(host_literal(d, k, "scale_y", said, 1));
-    sizes.push_back((float)(2.0 * half.x * sz * sx / px));
-    sizes.push_back((float)(2.0 * half.y * sz * sy / px));
+    float cw = 0.f, ch = 0.f;
+    css_child_size_px(d, k, said, clock, px, &cw, &ch);
+    sizes.push_back(cw);
+    sizes.push_back(ch);
     nameStore.push_back(doc_word(d, k, "name"));
   }
   for (const std::string& nm : nameStore) namePtrs.push_back(nm.c_str());

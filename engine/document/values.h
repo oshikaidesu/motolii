@@ -258,6 +258,7 @@ inline const DocShown doc_shown[] = {
     {"effect_background_opacity", "share", "%", "Bg opacity", 0, 1, "Composite"},
     {"effect_blend", "", "", "Blend", 0, 0, "Composite"},
     {"effect_opacity", "share", "%", "Opacity", 0, 1, "Composite"},
+    {"effect_space", "", "", "Space", 0, 0, "Composite"},
     {"use_scene_lights", "onoff", "", "Scene lights", 0, 1, nullptr},
     {"depth_composite", "", "", "Depth", 0, 0, nullptr},
     {"post_process", "onoff", "", "Post Process", 0, 1, nullptr},
