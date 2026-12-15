@@ -830,156 +830,214 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
   }
 }
 
-void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e, const FrameAimCache& aimCache) {
-  double work[4], box[4], seen[4];
-  thing_fx_work(s, work), std::copy(work, work + 4, box);
-  {
-    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    const bool found = !doc_holds_fx(d, layer) && doc_seen_box(d, layer, d.stage->now, seen);
-    if (found) {
-      const double m = 128.0 / thing_fx_ppp(s);
-      for (int i = 0; i < 2; ++i)
-        box[i] = std::max(work[i], seen[i] - m), box[i + 2] = std::min(work[i + 2], seen[i + 2] + m);
-    }
-    if (box[2] - box[0] < 1 || box[3] - box[1] < 1) std::copy(work, work + 4, box);
-    e.st.frame[0] = 0, e.st.frame[1] = 0, e.st.frame[2] = 1, e.st.frame[3] = 1;
-    const bool clipToBox = !e.shell && !e.st.wide;
-    if (clipToBox) norm_rect(box, work, e.st.frame), std::copy(work, work + 4, box);
-    if (found && clipToBox) norm_rect(seen, work, e.st.own);
-    else std::copy(e.st.frame, e.st.frame + 4, e.st.own);
-    if (e.st.wide) {
-      const double* src = found ? seen : box;
-      std::copy(src, src + 4, e.st.thingSeen), std::copy(work, work + 4, box);
+void compute_layer_fx_bounds(Stage& s, Doc& d, int layer, ThingFx& e,
+                             const double work[4], double box[4]) {
+  double seen[4];
+  std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+  const bool found =
+      !doc_holds_fx(d, layer) && doc_seen_box(d, layer, d.stage->now, seen);
+  if (found) {
+    const double m = 128.0 / thing_fx_ppp(s);
+    for (int i = 0; i < 2; ++i) {
+      box[i] = std::max(work[i], seen[i] - m);
+      box[i + 2] = std::min(work[i + 2], seen[i + 2] + m);
     }
   }
+  if (box[2] - box[0] < 1 || box[3] - box[1] < 1) std::copy(work, work + 4, box);
+  e.st.frame[0] = 0, e.st.frame[1] = 0, e.st.frame[2] = 1, e.st.frame[3] = 1;
+  const bool clipToBox = !e.shell && !e.st.wide;
+  if (clipToBox) {
+    norm_rect(box, work, e.st.frame);
+    std::copy(work, work + 4, box);
+  }
+  if (found && clipToBox)
+    norm_rect(seen, work, e.st.own);
+  else
+    std::copy(e.st.frame, e.st.frame + 4, e.st.own);
+  if (e.st.wide) {
+    const double* src = found ? seen : box;
+    std::copy(src, src + 4, e.st.thingSeen);
+    std::copy(work, work + 4, box);
+  }
+}
+
+void sync_single_fx_step(Stage& s, Doc& d, int layer, ThingFx& e, size_t si,
+                         double now, const std::string& fxWord, bool& bounded,
+                         bool& anyFrame, double& totalPadPx) {
+  const int stepOwner = si < e.stepOwners.size() ? e.stepOwners[si] : layer;
+  const EvalCtx stepCtx = doc_each_eval_ctx(d, stepOwner, layer, now);
+  const std::string& sid =
+      si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
+  const auto sw = [&](const char* prop) {
+    return doc_word(d, stepOwner, step_prop_key(sid, prop).c_str());
+  };
+  const auto sn = [&](const char* prop, double def) {
+    return doc_number(d, stepOwner, step_prop_key(sid, prop).c_str(), stepCtx,
+                      def);
+  };
+  using SC = StepComposite;
+  SC& c = e.st.stepComposites[si];
+  const std::string mw = step_word_fallback(d, stepOwner, sid, "effect_mask");
+  c.maskAuto = mw.empty() || mw == "auto";
+  c.maskMode = c.maskAuto ? SC::MaskNone
+                          : match_word(mw,
+                                       {{"self", SC::MaskSelf},
+                                        {"below", SC::MaskExternal},
+                                        {"layer", SC::MaskExternal}},
+                                       SC::MaskNone);
+  c.maskEdgeMode =
+      step_word_fallback(d, stepOwner, sid, "effect_mask_mode") == "solid" ? 1
+                                                                           : 0;
+  c.maskInvert = sn("effect_mask_invert", 0) > 0.5;
+  c.outputMode = match_word(sw("effect_output"),
+                            {{"luma_mask", SC::OutputLumaMask},
+                             {"alpha_mask", SC::OutputAlphaMask},
+                             {"key_black", SC::OutputKeyBlack}},
+                            SC::OutputEffect);
+  c.outputInvert = sn("effect_output_invert", 0) > 0.5;
+  parse_hex_rgb(sw("effect_background"), c.bgColor);
+  c.bgOpacity = (float)std::clamp(sn("effect_background_opacity", 0), 0.0, 1.0);
+  c.blendMode = match_word(sw("effect_blend"),
+                           {{"add", SC::BlendAdd},
+                            {"screen", SC::BlendScreen},
+                            {"multiply", SC::BlendMultiply},
+                            {"overlay", SC::BlendOverlay}},
+                           SC::BlendNormal);
+  c.opacity = (float)std::clamp(sn("effect_opacity", 1.0), 0.0, 1.0);
+  ScreenFx* fx = e.st.rack[si] ? e.st.rack[si]->gpuFx() : nullptr;
+  if (!fx) return;
+  screen_fresh(s, *fx);
+  anyFrame |= fx->hasFrameRect;
+  const bool synthMotionBlur =
+      fx->file.ends_with("am_directionalblur.wgsl") &&
+      fxWord.find("am_directionalblur.wgsl") == std::string::npos;
+  for (ScreenFx::Field& f : fx->fields) {
+    if (f.kind != ScreenFx::FieldKind::Param) continue;
+    if (f.hasDynamicKey ||
+        (synthMotionBlur && (f.name == "blurLength" || f.name == "angle"))) {
+      f.useCachedVal = false;
+      continue;
+    }
+    for (uint32_t i = 0; i < f.floats && i < 4; ++i)
+      f.paramVal[i] = (float)doc_number(d, stepOwner, f.docParamKeys[i].c_str(),
+                                        stepCtx, f.usual[i]);
+    f.useCachedVal = true;
+  }
+  fx->paramValsFrame = s.frameCount;
+  if (!bounded) return;
+  const StepComposite::MaskMode effMask = c.resolvedMask(
+      !e.st.isAdjustmentLayer && (c.bgOpacity > 1e-4f || fx->fillsAlpha));
+  if (c.bgOpacity > 1e-4f && effMask == StepComposite::MaskNone) {
+    bounded = false;
+    return;
+  }
+  if ((effMask == StepComposite::MaskSelf && !c.maskInvert) ||
+      fx_has_other(fx, "endImage") ||
+      fx->spillKind == ScreenFx::SpillKind::Zero)
+    return;
+  double pad =
+      fx->spillKind == ScreenFx::SpillKind::FixedPx ? fx->spillBase : -1.0;
+  if (fx->spillKind == ScreenFx::SpillKind::ParamPx && fx->spillField >= 0 &&
+      (size_t)fx->spillField < fx->fields.size() &&
+      fx->fields[(size_t)fx->spillField].useCachedVal)
+    pad = std::fabs((double)fx->fields[(size_t)fx->spillField].paramVal[0]) *
+              fx->spillScale +
+          fx->spillBase;
+  if (pad < 0.0)
+    bounded = false;
+  else
+    totalPadPx += fx->spillCap > 0.f ? std::min(pad, (double)fx->spillCap) : pad;
+}
+
+void sync_layer_fx_steps_and_cull(Stage& s, Doc& d, int layer, ThingFx& e,
+                                  const FrameAimCache& aimCache,
+                                  const double work[4]) {
+  std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+  e.st.ground = -1;
+  if (d.look.backdropIs.rfind("col:", 0) == 0) {
+    const size_t sep = d.look.backdropIs.find('|', 4);
+    const std::string hex = d.look.backdropIs.substr(
+        4, sep == std::string::npos ? std::string::npos : sep - 4);
+    if (hex.size() == 6)
+      e.st.ground = (int)std::strtol(hex.c_str(), nullptr, 16);
+  }
+  const std::string fxWord = doc_word(d, layer, "fx");
+  const double now = d.stage->now;
+  const bool baseBounded = !e.st.rack.empty() && !e.st.hasExternalSteps() &&
+                           !e.st.readsBackdropDirect && !e.st.wide;
+  bool bounded = baseBounded, anyFrame = false;
+  double totalPadPx = 0.0;
+  e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
+  e.st.stepComposites.assign(e.st.rack.size(), StepComposite{});
+  for (size_t si = 0; si < e.st.rack.size(); ++si)
+    sync_single_fx_step(s, d, layer, e, si, now, fxWord, bounded, anyFrame,
+                        totalPadPx);
+  // Pure pointwise chains end in toLinear which zeroes a<=0 pixels.
+  if (baseBounded && !e.st.fx.empty() && bounded &&
+      std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
+        return fx && fx->pointwise &&
+               (fx->preservesZeroAlpha || fx->preservesAlpha);
+      }))
+    totalPadPx = 0.0;
+  e.st.boundPadPx = bounded ? totalPadPx : -1.0;
+  e.st.anyHasFrameRect = anyFrame;
+  bool cull = false;
+  if (!aimCache.maskSources.count(layer) && !e.shell && e.solidFile.empty() &&
+      !d.held.touches(layer)) {
+    if (doc_number(d, layer, "opacity", now, 1.0) <= 0.0) {
+      cull = true;
+    } else if (bounded && !doc_holds_fx(d, layer)) {
+      if (double seenNow[4]; doc_seen_box(d, layer, now, seenNow)) {
+        const double padPts = (totalPadPx + 16.0) / thing_fx_ppp(s);
+        cull = seenNow[2] + padPts < work[0] || seenNow[0] - padPts > work[2] ||
+               seenNow[3] + padPts < work[1] || seenNow[1] - padPts > work[3];
+      }
+    }
+  }
+  e.culled = cull;
+  if (!cull && std::any_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
+        return fx_has_other(fx, "sdf");
+      }))
+    edge_prepare(s);
+}
+
+void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
+                  const FrameAimCache& aimCache) {
+  double work[4], box[4];
+  thing_fx_work(s, work);
+  std::copy(work, work + 4, box);
+  compute_layer_fx_bounds(s, d, layer, e, work, box);
   if (!e.solidFile.empty()) return doc_layer_solid_aim(d, layer, e);
   if (e.st.readsBehind) {
     s.backdropRead = true;
     for (const Stage::Renderable& made : s.renderables)
-      if (made.of == e.sheet) stage_entity_set_layer_mask(s, made.thing, 0xFF, 0x02);
+      if (made.of == e.sheet)
+        stage_entity_set_layer_mask(s, made.thing, 0xFF, 0x02);
   }
-  {
-    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    e.st.ground = -1;
-    if (d.look.backdropIs.rfind("col:", 0) == 0) {
-      const size_t sep = d.look.backdropIs.find('|', 4);
-      const std::string hex =
-          d.look.backdropIs.substr(4, sep == std::string::npos ? std::string::npos : sep - 4);
-      if (hex.size() == 6) e.st.ground = (int)std::strtol(hex.c_str(), nullptr, 16);
-    }
-    const std::string fxWord = doc_word(d, layer, "fx");
-    const double now = d.stage->now;
-    const bool baseBounded = !e.st.rack.empty() && !e.st.hasExternalSteps() &&
-                             !e.st.readsBackdropDirect && !e.st.wide;
-    bool bounded = baseBounded, anyFrame = false;
-    double totalPadPx = 0.0;
-    e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
-    e.st.stepComposites.assign(e.st.rack.size(), StepComposite{});
-    for (size_t si = 0; si < e.st.rack.size(); ++si) {
-      const int stepOwner = si < e.stepOwners.size() ? e.stepOwners[si] : layer;
-      const EvalCtx stepCtx = doc_each_eval_ctx(d, stepOwner, layer, now);
-      const std::string& sid = si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
-      const auto sw = [&](const char* prop) { return doc_word(d, stepOwner, step_prop_key(sid, prop).c_str()); };
-      const auto sn = [&](const char* prop, double def) {
-        return doc_number(d, stepOwner, step_prop_key(sid, prop).c_str(), stepCtx, def);
-      };
-      using SC = StepComposite;
-      SC& c = e.st.stepComposites[si];
-      const std::string mw = step_word_fallback(d, stepOwner, sid, "effect_mask");
-      c.maskAuto = mw.empty() || mw == "auto";
-      c.maskMode = c.maskAuto ? SC::MaskNone
-                              : match_word(mw, {{"self", SC::MaskSelf}, {"below", SC::MaskExternal},
-                                                {"layer", SC::MaskExternal}}, SC::MaskNone);
-      c.maskEdgeMode = step_word_fallback(d, stepOwner, sid, "effect_mask_mode") == "solid" ? 1 : 0;
-      c.maskInvert = sn("effect_mask_invert", 0) > 0.5;
-      c.outputMode = match_word(sw("effect_output"),
-                                {{"luma_mask", SC::OutputLumaMask}, {"alpha_mask", SC::OutputAlphaMask},
-                                 {"key_black", SC::OutputKeyBlack}}, SC::OutputEffect);
-      c.outputInvert = sn("effect_output_invert", 0) > 0.5;
-      parse_hex_rgb(sw("effect_background"), c.bgColor);
-      c.bgOpacity = (float)std::clamp(sn("effect_background_opacity", 0), 0.0, 1.0);
-      c.blendMode = match_word(sw("effect_blend"),
-                               {{"add", SC::BlendAdd}, {"screen", SC::BlendScreen},
-                                {"multiply", SC::BlendMultiply}, {"overlay", SC::BlendOverlay}},
-                               SC::BlendNormal);
-      c.opacity = (float)std::clamp(sn("effect_opacity", 1.0), 0.0, 1.0);
-      ScreenFx* fx = e.st.rack[si] ? e.st.rack[si]->gpuFx() : nullptr;
-      if (!fx) continue;
-      screen_fresh(s, *fx);
-      anyFrame |= fx->hasFrameRect;
-      const bool synthMotionBlur = fx->file.ends_with("am_directionalblur.wgsl") &&
-                                   fxWord.find("am_directionalblur.wgsl") == std::string::npos;
-      for (ScreenFx::Field& f : fx->fields) {
-        if (f.kind != ScreenFx::FieldKind::Param) continue;
-        if (f.hasDynamicKey || (synthMotionBlur && (f.name == "blurLength" || f.name == "angle"))) {
-          f.useCachedVal = false;
-          continue;
-        }
-        for (uint32_t i = 0; i < f.floats && i < 4; ++i)
-          f.paramVal[i] = (float)doc_number(d, stepOwner, f.docParamKeys[i].c_str(), stepCtx, f.usual[i]);
-        f.useCachedVal = true;
-      }
-      fx->paramValsFrame = s.frameCount;
-      if (!bounded) continue;
-      const StepComposite::MaskMode effMask =
-          c.resolvedMask(!e.st.isAdjustmentLayer && (c.bgOpacity > 1e-4f || fx->fillsAlpha));
-      if (c.bgOpacity > 1e-4f && effMask == StepComposite::MaskNone) { bounded = false; continue; }
-      if ((effMask == StepComposite::MaskSelf && !c.maskInvert) ||
-          fx_has_other(fx, "endImage") || fx->spillKind == ScreenFx::SpillKind::Zero)
-        continue;
-      double pad = fx->spillKind == ScreenFx::SpillKind::FixedPx ? fx->spillBase : -1.0;
-      if (fx->spillKind == ScreenFx::SpillKind::ParamPx && fx->spillField >= 0 &&
-          (size_t)fx->spillField < fx->fields.size() &&
-          fx->fields[(size_t)fx->spillField].useCachedVal)
-        pad = std::fabs((double)fx->fields[(size_t)fx->spillField].paramVal[0]) * fx->spillScale +
-              fx->spillBase;
-      if (pad < 0.0) bounded = false;
-      else totalPadPx += fx->spillCap > 0.f ? std::min(pad, (double)fx->spillCap) : pad;
-    }
-    // Pure pointwise chains end in toLinear which zeroes a<=0 pixels.
-    if (baseBounded && !e.st.fx.empty() && bounded &&
-        std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
-          return fx && fx->pointwise && (fx->preservesZeroAlpha || fx->preservesAlpha);
-        }))
-      totalPadPx = 0.0;
-    e.st.boundPadPx = bounded ? totalPadPx : -1.0;
-    e.st.anyHasFrameRect = anyFrame;
-    bool cull = false;
-    if (!aimCache.maskSources.count(layer) && !e.shell && e.solidFile.empty() &&
-        !d.held.touches(layer)) {
-      if (doc_number(d, layer, "opacity", now, 1.0) <= 0.0) cull = true;
-      else if (bounded && !doc_holds_fx(d, layer)) {
-        if (double seenNow[4]; doc_seen_box(d, layer, now, seenNow)) {
-          const double padPts = (totalPadPx + 16.0) / thing_fx_ppp(s);
-          cull = seenNow[2] + padPts < work[0] || seenNow[0] - padPts > work[2] ||
-                 seenNow[3] + padPts < work[1] || seenNow[1] - padPts > work[3];
-        }
-      }
-    }
-    e.culled = cull;
-    if (!cull && std::any_of(e.st.fx.begin(), e.st.fx.end(),
-                             [](const ScreenFx* fx) { return fx_has_other(fx, "sdf"); }))
-      edge_prepare(s);
-  }
+  sync_layer_fx_steps_and_cull(s, d, layer, e, aimCache, work);
   if (e.culled) {
     if (e.world && e.sheet)
-      move(s, e.sheet, [](int, const mat4f&) { return mat4f::scaling(float3{0.f}); });
+      move(s, e.sheet,
+           [](int, const mat4f&) { return mat4f::scaling(float3{0.f}); });
     else if (!e.world && e.look)
       stage_param_mat4(e.look, "place", mat4f::scaling(float3{0.f}));
     return;
   }
-  e.world ? doc_layer_stand(d, layer, e) : thing_fx_aim(s, e, box, doc_comp_high(d));
+  e.world ? doc_layer_stand(d, layer, e)
+          : thing_fx_aim(s, e, box, doc_comp_high(d));
   e.st.hasBackdropHomography = false;
   if (e.world && e.st.readsBehind) {
-    const Camera* cam = s.view_behind ? stage_view_get_camera(s.view_behind) : s.camera;
+    const Camera* cam =
+        s.view_behind ? stage_view_get_camera(s.view_behind) : s.camera;
     if (math::mat4 dstModel; cam && thing_fx_ortho_model(e, dstModel)) {
       const math::mat4 m = stage_cam_proj(cam) * stage_cam_view(cam) * dstModel;
-      pack_homography(e.st.backdropHomography, m[0][0], m[1][0], m[3][0], m[0][1], m[1][1],
-                      m[3][1], m[0][3], m[1][3], m[3][3]);
+      pack_homography(e.st.backdropHomography, m[0][0], m[1][0], m[3][0],
+                      m[0][1], m[1][1], m[3][1], m[0][3], m[1][3], m[3][3]);
       e.st.hasBackdropHomography = true;
     }
   }
-  const bool hasExternalEffectMask = aim_layer_fx_composites(s, d, layer, e, aimCache);
+  const bool hasExternalEffectMask =
+      aim_layer_fx_composites(s, d, layer, e, aimCache);
   thing_fx_textures(s, e.st, e.view, !e.flatBypass);
   aim_layer_fx_cache_and_sheet(d, s, layer, e, hasExternalEffectMask);
 }
