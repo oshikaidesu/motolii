@@ -1140,11 +1140,24 @@ int _levenshtein(String a, String b) {
 }
 
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
-const motoliiMcpInstructions = '''
-Motolii live motion-graphics MCP server.
-- TOOLS: `get_scene` returns live JSON with stage rects (`rect`) and comp pixels (`pxRect`). `apply_ops` validates and applies ops atomically in one undo step. `render_frame` renders PNGs at `at` or `times`. `list_shelves` searches effects/fonts/recipes, `reload_file` hot-reloads code files, and `analyze_reference` extracts exact HEX palettes from reference images.
-- UNITS: `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; `path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full / 1=hidden; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).
-''';
+const motoliiMcpInstructions =
+    'Motolii live motion-graphics MCP server.\n'
+    '- TOOLS: `get_scene` returns live JSON with stage rects (`rect`) and comp pixels (`pxRect`). '
+    '`apply_ops` validates and applies ops atomically in one undo step. '
+    '`render_frame` renders PNGs at `at` or `times`. `list_shelves` searches effects/fonts/recipes, '
+    '`reload_file` hot-reloads code files, and `analyze_reference` extracts exact HEX palettes '
+    'from images OR (for videos/YouTube URLs) caches `videoPath`, builds contact + amplified '
+    'frame-diff sheets, and measures cadence, impact spikes, audio onsets, Bloom/Glow, RGB split, '
+    'grain, and flashes.\n'
+    '- VIDEO REFS: Never guess motion or FX from web search alone. Call '
+    '`analyze_reference(url/path, from, duration, fps)` first (overview, then `12..24fps` + `crop` '
+    'on hero beats), inspect both `contactSheetPath` & `diffSheetPath` (or `videoPath` directly if '
+    'your model accepts video), and recreate BOTH timing/cadence AND optical FX '
+    '(`Bloom`/`RGB split`/`grain`/transient slit flashes) measured in `opticalMetrics`.\n'
+    '- UNITS: `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, '
+    '`+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; '
+    '`path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full / '
+    '1=hidden; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).\n';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.
 String motoliiPropsReferenceByKind() {

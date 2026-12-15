@@ -211,6 +211,105 @@ extension _McpSceneTools on MotoliiMcpBridge {
     );
   }
 
+  NormalizedCrop? _parseNormalizedCrop(Object? raw) {
+    if (raw is! List || raw.length < 4) return null;
+    final vals = <double>[];
+    for (var i = 0; i < 4; i++) {
+      final v = raw[i];
+      if (v is! num || !v.isFinite) return null;
+      vals.add(v.toDouble());
+    }
+    return (x: vals[0], y: vals[1], w: vals[2], h: vals[3]);
+  }
+
+  Future<Map<String, Object?>> _analyzeVideoReference(
+    String refPath,
+    String refUrl,
+    Map<String, Object?> args,
+  ) async {
+    final fromSec = args['from'] is num
+        ? (args['from'] as num).toDouble()
+        : 0.0;
+    final durSec = args['duration'] is num
+        ? (args['duration'] as num).toDouble()
+        : 4.0;
+    final fps = args['fps'] is num ? (args['fps'] as num).toDouble() : null;
+    final crop = _parseNormalizedCrop(args['crop']);
+
+    final extracted = await extractReferenceVideoAssets(
+      localPath: refPath.isNotEmpty ? refPath : null,
+      url: refPath.isEmpty && refUrl.isNotEmpty ? refUrl : null,
+      cacheDir: '${ownFolder()}/references',
+      fromSec: fromSec,
+      durationSec: durSec,
+      requestedFps: fps,
+      crop: crop,
+    );
+    if (extracted.data == null) {
+      return MotoliiMcpBridge._text(
+        extracted.error ?? 'Failed to analyze video reference.',
+        isError: true,
+      );
+    }
+    final analysis = await analyzeExtractedVideoReference(extracted.data!);
+    final swatches = [
+      for (final s in (analysis.still?.palette ?? const []).take(6)) s.argb,
+    ];
+    _emitVisual(
+      tool: 'analyze_reference',
+      title:
+          'Video ${analysis.video.fromSec.toStringAsFixed(1)}s · '
+          '${analysis.video.sampledFps}fps · ${analysis.detectedCadence}',
+      badge: 'VID',
+      path: analysis.video.contactSheetPath,
+      swatches: swatches,
+    );
+    if (analysis.video.diffSheetPath.isNotEmpty) {
+      _emitVisual(
+        tool: 'analyze_reference',
+        title: 'Temporal Diff & FX Spikes',
+        badge: 'DIFF',
+        path: analysis.video.diffSheetPath,
+        swatches: swatches,
+      );
+    }
+    final wantImg = includeImages || supportsVision;
+    final contactImg = wantImg
+        ? (await downscalePngForVision(
+                analysis.video.contactSheetPath,
+                maxWidth: 1024,
+              ) ??
+              readBase64Image(analysis.video.contactSheetPath))
+        : null;
+    final diffImg = wantImg && analysis.video.diffSheetPath.isNotEmpty
+        ? (await downscalePngForVision(
+                analysis.video.diffSheetPath,
+                maxWidth: 1024,
+              ) ??
+              readBase64Image(analysis.video.diffSheetPath))
+        : null;
+    return {
+      'content': [
+        {
+          'type': 'text',
+          'text': const JsonEncoder.withIndent('  ').convert({
+            'ok': true,
+            ...analysis.toJson(),
+            'summary': analysis.toPromptSummary(),
+          }),
+        },
+        if (contactImg != null)
+          {
+            'type': 'image',
+            'data': contactImg.data,
+            'mimeType': contactImg.mimeType,
+          },
+        if (diffImg != null)
+          {'type': 'image', 'data': diffImg.data, 'mimeType': diffImg.mimeType},
+      ],
+    };
+  }
+
   Future<Map<String, Object?>> _toolAnalyzeReference(
     WorkspaceController ws,
     Motolii m,
@@ -230,6 +329,10 @@ extension _McpSceneTools on MotoliiMcpBridge {
         );
       }
       refPath = safePath;
+    }
+    if ((refPath.isNotEmpty && isReferenceVideoPath(refPath)) ||
+        (refPath.isEmpty && refUrl.isNotEmpty && isReferenceVideoUrl(refUrl))) {
+      return _analyzeVideoReference(refPath, refUrl, args);
     }
     String? resolvedUrl;
     if (refPath.isEmpty && refUrl.isNotEmpty) {

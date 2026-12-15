@@ -20,6 +20,12 @@ import 'package:motolii/storage/agent/agent_files.dart'
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
     show fetchReferenceFromUrl;
+import 'package:motolii/storage/agent/reference_video_intake.dart'
+    show
+        NormalizedCrop,
+        extractReferenceVideoAssets,
+        isReferenceVideoPath,
+        isReferenceVideoUrl;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, pruneCacheEntries;
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
@@ -28,6 +34,8 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
+import 'package:motolii/workspace/state/extensions/mcp/video_reference_analysis.dart'
+    show analyzeExtractedVideoReference;
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeOfCard;
@@ -503,20 +511,36 @@ class MotoliiMcpBridge {
         },
       },
     },
-    {
-      'name': 'analyze_reference',
-      'title': 'Analyze Reference Image',
-      'annotations': _readOnlyAnnotations,
-      'description': 'Analyze a local reference image or direct image/og:image URL for exact HEX palette, contrast, margins, and focus zone.',
-      'inputSchema': {
-        'type': 'object',
-        'properties': {
-          'path': {'type': 'string'},
-          'url': {'type': 'string'},
+    _analyzeReferenceSchema(),
+  ];
+
+  static Map<String, Object?> _analyzeReferenceSchema() => {
+    'name': 'analyze_reference',
+    'title': 'Analyze Reference Image or Video',
+    'annotations': _readOnlyAnnotations,
+    'description': 'Analyze image/video path or URL: HEX palette, layout, plus for video/YouTube: cached MP4, contact & diff sheets, cadence, spikes, onsets, Bloom/RGB-split/grain/flash metrics.',
+    'inputSchema': {
+      'type': 'object',
+      'properties': {
+        'path': {'type': 'string'},
+        'url': {'type': 'string'},
+        'from': {'type': 'number', 'description': 'Start sec (default 0).'},
+        'duration': {
+          'type': 'number',
+          'description': 'Span sec (default 4, max 30).',
+        },
+        'fps': {
+          'type': 'number',
+          'description': 'Sample FPS (auto, or 12..24 on short cuts).',
+        },
+        'crop': {
+          'type': 'array',
+          'description': 'Normalized [x,y,w,h] 0..1.',
+          'items': {'type': 'number'},
         },
       },
     },
-  ];
+  };
 
   static Map<String, Object?> _text(String s, {bool isError = false}) => {
     if (isError) 'isError': true,
