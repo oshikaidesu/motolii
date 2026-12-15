@@ -43,6 +43,7 @@ bool all_media_ops_present(const MotoliiMediaOps& o) {
       o.heard_told != nullptr,
       o.heard != nullptr,
       o.audio_render_wav != nullptr,
+      o.audio_encode_mp3 != nullptr,
       o.cv_track_frames != nullptr,
       o.cv_trace_contours != nullptr,
       o.cv_motion_flow != nullptr,
@@ -227,6 +228,11 @@ bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
   return o ? o->audio_render_wav(sounds, duration_seconds, out_wav_path,
                                  sample_rate)
            : false;
+}
+bool audio_encode_mp3(const std::string& wav_path,
+                      const std::string& mp3_path) {
+  const auto* o = media_ops();
+  return o ? o->audio_encode_mp3(wav_path, mp3_path) : false;
 }
 
 // Video CV / Flash / Datamosh / Probe

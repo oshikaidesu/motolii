@@ -89,7 +89,11 @@ MouseCursor stageSelectHoverCursor(
     return stageDragCursor(drag.held?.by, drag.heldGrip, handles);
   }
   if (drag.findHandle(v, local) case (final by, final grip)) {
-    if (by == 'turn' || by == 'pivot' || by == 'point') {
+    if (by == 'turn' ||
+        by == 'pivot' ||
+        by == 'point' ||
+        by == 'trail_handle' ||
+        by == 'trail_bend') {
       return SystemMouseCursors.grab;
     }
     final key = grip ?? by;
@@ -217,6 +221,8 @@ class StageCanvasStack extends StatelessWidget {
     required this.fromCentre,
     required this.onExitPathEdit,
     required this.onExitCrop,
+    this.editingGlyphs = false,
+    this.onExitGlyphEdit,
   });
 
   final WorkspaceController ws;
@@ -242,6 +248,8 @@ class StageCanvasStack extends StatelessWidget {
   final bool fromCentre;
   final VoidCallback onExitPathEdit;
   final VoidCallback onExitCrop;
+  final bool editingGlyphs;
+  final VoidCallback? onExitGlyphEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +368,12 @@ class StageCanvasStack extends StatelessWidget {
             rulerHeight: rulerHeight,
             label: 'Cropping',
             onDone: onExitCrop,
+          )
+        else if (!quiet && editingGlyphs && onExitGlyphEdit != null)
+          StageModePill(
+            rulerHeight: rulerHeight,
+            label: 'Transform Letters',
+            onDone: onExitGlyphEdit!,
           ),
         if (draw.brush case final way?)
           IgnorePointer(child: CustomPaint(painter: BrushWay(way))),
@@ -394,3 +408,148 @@ List<Widget> stageChromeOverlays({
       child: StageNavigator(view: view, texture: texture, onPanTo: onPanTo),
     ),
 ];
+
+/// Context-sensitive ActionHint bar items for the active Stage tool / sub-mode.
+List<ActionHint> stageActionHints({
+  required WorkspaceController ws,
+  required String? toolMake,
+  required int cameraDrag,
+  required bool snap,
+  required bool editingPath,
+  required bool cropping,
+  required bool editingGlyphs,
+  required bool pickingTarget,
+}) {
+  if (pickingTarget) {
+    return const [ActionHint.lmb('select'), ActionHint.esc('cancel')];
+  }
+  if (editingGlyphs) {
+    return const [
+      ActionHint.drag('move'),
+      ActionHint.shift('constrain'),
+      ActionHint.alt('skew'),
+      ActionHint.enter('done'),
+      ActionHint.esc('done'),
+    ];
+  }
+  if (cropping) {
+    return const [
+      ActionHint.drag('trim'),
+      ActionHint.enter('done'),
+      ActionHint.esc('done'),
+    ];
+  }
+  if (toolMake == 'pen') {
+    return const [
+      ActionHint.lmb('add'),
+      ActionHint.drag('draw'),
+      ActionHint.shift('snap'),
+      ActionHint.enter('done'),
+      ActionHint.esc('selecttool'),
+    ];
+  }
+  if (editingPath) {
+    return const [
+      ActionHint.drag('movepoint'),
+      ActionHint.shift('snap'),
+      ActionHint.enter('done'),
+      ActionHint.esc('done'),
+    ];
+  }
+  if (toolMake == 'camera') {
+    if (ws.freeEye) {
+      return const [
+        ActionHint.drag('orbit'),
+        ActionHint.shift('pan'),
+        ActionHint.scroll('dolly'),
+        ActionHint.esc('selecttool'),
+      ];
+    }
+    if (!ws.hasCamera) {
+      return const [ActionHint.lmb('create'), ActionHint.esc('selecttool')];
+    }
+    final orbitFirst = cameraDrag == 1;
+    return [
+      ActionHint.drag(orbitFirst ? 'orbit' : 'pan'),
+      ActionHint.shift(orbitFirst ? 'pan' : 'orbit'),
+      const ActionHint.lmb('focus'),
+      const ActionHint.scroll('dolly'),
+      const ActionHint.esc('selecttool'),
+    ];
+  }
+  return switch (toolMake) {
+    'rect' || 'circle' => const [
+      ActionHint.drag('draw'),
+      ActionHint.shift('constrain'),
+      ActionHint.esc('selecttool'),
+    ],
+    'brush' => const [
+      ActionHint.drag('paint'),
+      ActionHint.shift('constrain'),
+      ActionHint.esc('selecttool'),
+    ],
+    'text' => const [ActionHint.lmb('place'), ActionHint.esc('selecttool')],
+    _ => [
+      const ActionHint.lmb('select'),
+      const ActionHint.drag('move'),
+      ActionHint.cmd(snap ? 'nosnap' : 'snap'),
+      const ActionHint.dblClick('edit'),
+      const ActionHint.space('pan'),
+      const ActionHint.scroll('zoom'),
+      const ActionHint.rmb('menu'),
+    ],
+  };
+}
+
+/// Formats the key=value overlay spec sent to the GPU StageDesk compositor.
+String buildStageDeskOverlaySpec({
+  required WorkspaceController ws,
+  required StageViewport v,
+  required bool grid,
+  required bool safe,
+  required bool pivots,
+  required bool quiet,
+  required bool editingPath,
+  required bool camActive,
+  required bool inCamView,
+  required bool pickingTarget,
+  required String? toolMake,
+  required int? parent,
+  required int? lockedTarget,
+  required int? hover,
+  required List<double> crop,
+  required List<Offset>? lasso,
+  required String? heldGrip,
+  required (double?, double?) snapMet,
+}) {
+  final parts = <String>[];
+  if (grid) parts.add('grid=1');
+  if (safe) parts.add('safe=1');
+  if (pivots) parts.add('pivots=1');
+  if (camActive) parts.add('cammode=1');
+  if (!quiet && editingPath) parts.add('edit=1');
+  if (!quiet) {
+    if (parent != null) parts.add('parent=$parent');
+    if (lockedTarget != null) parts.add('lock=$lockedTarget');
+    final showCamHover =
+        camActive && ((toolMake == 'camera' && inCamView) || pickingTarget);
+    if (showCamHover && hover != null && hover != lockedTarget) {
+      parts.add('camhover=$hover');
+    }
+    if (ws.many.length > 1) parts.add('many=${ws.many.join(',')}');
+    if (crop.length == 4) {
+      parts.add('crop=${crop.map((x) => x.toStringAsFixed(4)).join(',')}');
+    }
+    if (lasso != null && lasso.length > 1) {
+      final a = v.toComposition(lasso.first), b = v.toComposition(lasso.last);
+      parts.add(
+        'lasso=${a.dx.toStringAsFixed(2)},${a.dy.toStringAsFixed(2)},'
+        '${b.dx.toStringAsFixed(2)},${b.dy.toStringAsFixed(2)}',
+      );
+    }
+    if (heldGrip != null) parts.add('grip=${heldGrip.replaceAll(' ', '_')}');
+  }
+  if (snapMet.$1 case final sx?) parts.add('snapx=${sx.toStringAsFixed(2)}');
+  if (snapMet.$2 case final sy?) parts.add('snapy=${sy.toStringAsFixed(2)}');
+  return parts.join(' ');
+}

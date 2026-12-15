@@ -29,6 +29,7 @@ struct FilmRead {
   // Which frame `last` holds, in sixtieths of a second of the file; -1 before
   // the first.
   long frame = -1;
+  double duration = -1.0;
   FilmRead() = default;
   FilmRead(const FilmRead&) = delete;
   FilmRead& operator=(const FilmRead&) = delete;

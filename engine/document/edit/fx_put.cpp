@@ -27,23 +27,7 @@ namespace motolii {
 
 namespace {
 
-// One entry of the table below. A built-in effect is turned on by setting a
-// property.
-//   name   the name shown on the Effects shelf
-//   value  the property that turns the effect on
-//   on     what the property is set to when the effect is put on: a number, a
-//   word, or keyframes
-//          written "keys t0 v0 t1 v1", which key value v0 at time t0 and v1 at
-//          time t1, counted from the time the effect is put on. "keys 0 1 1 0"
-//          is 1 now and 0 a second later, which draws Trim Paths on, the way it
-//          is mostly used in After Effects.
-//   word   whether `on` is a word instead of a number
-//   label  what the effect is for, as the --label: line of an effect file says
-//   with   other properties set with the effect, written "name=number
-//   name:word". They are the
-//          values the stage draws when the properties are unset, so the
-//          effect's card shows what the stage does.
-//   about  what the effect does, in words that the shelf search reads
+// Built-in effect shelf entry (`on` accepts a number, word, or `"keys t0 v0 ..."`).
 struct DocEffect {
   const char* name;
   const char* value;

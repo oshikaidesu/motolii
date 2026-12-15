@@ -50,6 +50,43 @@ List<Offset> stagePathPoints(WorkspaceController ws, int layer) =>
 List<(Offset, Offset)> stagePathHandles(WorkspaceController ws, int layer) =>
     ws.inside?.handles(layer) ?? const [];
 
+/// Projected 4-corner glyph quads (`[TL, TR, BR, BL]` in composition px) for picked text [layer].
+List<List<Offset>> stageTextGlyphQuads(WorkspaceController ws, int layer) {
+  final layers = ws.inside?.momentSnapshot['layer'];
+  if (layers is! Map) return const [];
+  final entry = layers['$layer'];
+  if (entry is! Map) return const [];
+  final raw = entry['glyphs'];
+  if (raw is! List || raw.length < 8) return const [];
+  final out = <List<Offset>>[];
+  for (var i = 0; i + 7 < raw.length; i += 8) {
+    out.add([
+      Offset((raw[i] as num).toDouble(), (raw[i + 1] as num).toDouble()),
+      Offset((raw[i + 2] as num).toDouble(), (raw[i + 3] as num).toDouble()),
+      Offset((raw[i + 4] as num).toDouble(), (raw[i + 5] as num).toDouble()),
+      Offset((raw[i + 6] as num).toDouble(), (raw[i + 7] as num).toDouble()),
+    ]);
+  }
+  return out;
+}
+
+/// 1-em Jacobian basis `(ex, ey)` in composition px for picked text [layer].
+({Offset ex, Offset ey})? stageTextGlyphBasis(
+  WorkspaceController ws,
+  int layer,
+) {
+  final layers = ws.inside?.momentSnapshot['layer'];
+  if (layers is! Map) return null;
+  final entry = layers['$layer'];
+  if (entry is! Map) return null;
+  final raw = entry['glyphBasis'];
+  if (raw is! List || raw.length < 4) return null;
+  return (
+    ex: Offset((raw[0] as num).toDouble(), (raw[1] as num).toDouble()),
+    ey: Offset((raw[2] as num).toDouble(), (raw[3] as num).toDouble()),
+  );
+}
+
 /// Whether [id] is a screen-locked 2D layer (`space == '2d'`).
 bool is2dLayer(WorkspaceController ws, int? id) =>
     id != null && ws.inside?.word(id, 'space') == '2d';

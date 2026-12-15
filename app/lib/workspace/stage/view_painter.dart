@@ -1,6 +1,5 @@
 // The stage's painters: the view (guides, grid, boxes, handles and captions), the rulers, and a path's points.
 import 'dart:math' as math;
-import 'dart:ui' show PathOperation, PointMode;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -12,8 +11,12 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraFrameRollKnob;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart' show SnapGap;
+import 'package:motolii/workspace/stage/stage_glyph_edit.dart'
+    show paintStageGlyphOverlay;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_trail.dart' show StageTrailData;
+import 'package:motolii/workspace/stage/stage_trail_edit.dart'
+    show TrailDeviation, paintStageTrail;
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -57,6 +60,14 @@ class ViewPainter extends CustomPainter {
     this.cameraOrbiting = false,
     this.cameraHover,
     this.falloffRing,
+    this.liveTrailOverride,
+    this.hoverTrailSeg,
+    this.glyphQuads = const [],
+    this.glyphBasis,
+    this.glyphRangeStart,
+    this.glyphRangeEnd,
+    this.hoverGlyph,
+    this.showGlyphOutlines = false,
   });
 
   /// The layer ID the active camera is currently Z-targeting, drawn with lock-on brackets.
@@ -76,6 +87,18 @@ class ViewPainter extends CustomPainter {
 
   /// Active proportional editing falloff circle during a path-point drag.
   final ({Offset center, double radius})? falloffRing;
+
+  /// Live spatial Bezier overrides while dragging a motion-path segment or handle.
+  final Map<int, TrailDeviation>? liveTrailOverride;
+  final int? hoverTrailSeg;
+
+  /// Per-character text transform overlay data (Touch Type sub-selection).
+  final List<List<Offset>> glyphQuads;
+  final ({Offset ex, Offset ey})? glyphBasis;
+  final int? glyphRangeStart;
+  final int? glyphRangeEnd;
+  final int? hoverGlyph;
+  final bool showGlyphOutlines;
 
   /// The handle being dragged. Only it is drawn, highlighted, until the drag ends.
   final String? grip;
@@ -156,56 +179,17 @@ class ViewPainter extends CustomPainter {
     }
     if (!hideGizmos && trail != null && trail!.points.length > 1) {
       final t = trail!;
-      // Hairline path + time-sampled velocity dots (dense = slow, spaced = fast).
-      // Keyframe diamonds are painted ONLY at real position-keyframe coordinates so
-      // procedural paths (signals / each-group) never show fake diamonds at 0 keys.
-      final pts = [for (final q in t.points) v.toScreen(q)];
-      final accent = WindowTokens.accent;
-      c.drawPoints(
-        PointMode.polygon,
-        pts,
-        linePaint(accent.withValues(alpha: .28), 1.0),
+      paintStageTrail(
+        c,
+        v,
+        points: t.points,
+        keyPoints: t.keyPoints,
+        segments: t.segments,
+        pt: t.pt,
+        liveOverride: liveTrailOverride,
+        hoverSeg: hoverTrailSeg,
+        activeGrip: grip,
       );
-      final dot = Paint()..color = accent.withValues(alpha: .72);
-      Offset? prev;
-      for (var i = 1; i + 1 < pts.length; i += 2) {
-        final p = pts[i];
-        if (prev != null && (p - prev).distance < 5.0) continue;
-        c.drawCircle(p, 1.5, dot);
-        prev = p;
-      }
-      if (t.keyPoints.isNotEmpty) {
-        void drawDiamond(Offset o, double r, {required bool filled}) {
-          final d = Path()
-            ..moveTo(o.dx, o.dy - r)
-            ..lineTo(o.dx + r, o.dy)
-            ..lineTo(o.dx, o.dy + r)
-            ..lineTo(o.dx - r, o.dy)
-            ..close();
-          c.drawPath(d, Paint()..color = filled ? accent : DarkGrey.g100);
-          c.drawPath(d, linePaint(accent, 1.25));
-        }
-
-        for (var i = 0; i < t.keyPoints.length; i++) {
-          drawDiamond(
-            v.toScreen(t.keyPoints[i]),
-            4.0,
-            filled: i == t.keyPoints.length - 1,
-          );
-        }
-      } else {
-        // Procedural path endpoint hint (subtle circle, never a keyframe diamond).
-        c.drawCircle(
-          pts.first,
-          2.2,
-          linePaint(accent.withValues(alpha: .65), 1.1),
-        );
-        c.drawCircle(
-          pts.last,
-          2.4,
-          Paint()..color = accent.withValues(alpha: .8),
-        );
-      }
     }
     if (!hasDesk) {
       if (met.$1 case final x?) {
@@ -236,6 +220,22 @@ class ViewPainter extends CustomPainter {
     // (grid, safe, guides, snap lines, pivots, parent, Boxcam, Z-target lock,
     // multi-select, lasso, path points, crop, hover, selection) in one GPU pass.
     // Flutter only paints falloff ring (and full fallback when `hasDesk == false`).
+    if (glyphQuads.isNotEmpty &&
+        (showGlyphOutlines ||
+            (glyphRangeStart != null &&
+                glyphRangeEnd != null &&
+                glyphRangeEnd! > glyphRangeStart!))) {
+      paintStageGlyphOverlay(
+        c,
+        v,
+        quads: glyphQuads,
+        basis: glyphBasis,
+        cleanStart: glyphRangeStart,
+        cleanEnd: glyphRangeEnd,
+        hoverGlyph: hoverGlyph,
+        showAllOutlines: showGlyphOutlines,
+      );
+    }
     if (hasDesk) {
       if (falloffRing case final ring? when ring.radius > 2) {
         c.drawCircle(
@@ -647,6 +647,13 @@ class ViewPainter extends CustomPainter {
         o.cameraOrbiting != cameraOrbiting ||
         o.cameraHover != cameraHover ||
         o.falloffRing != falloffRing ||
+        !identical(o.liveTrailOverride, liveTrailOverride) ||
+        o.hoverTrailSeg != hoverTrailSeg ||
+        !identical(o.glyphQuads, glyphQuads) ||
+        o.glyphRangeStart != glyphRangeStart ||
+        o.glyphRangeEnd != glyphRangeEnd ||
+        o.hoverGlyph != hoverGlyph ||
+        o.showGlyphOutlines != showGlyphOutlines ||
         !listEquals(o.crop, crop);
   }
 }

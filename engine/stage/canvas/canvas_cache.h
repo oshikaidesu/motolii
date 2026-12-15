@@ -175,6 +175,7 @@ struct Canvas2D {
   bool lettersDown = false;
   float linePitch = 0.f;
   std::vector<filament::math::float2> boxes;
+  std::vector<std::array<float, 4>> glyphBoxes;
   float tallBy = 1.f;
   // em: fraction of height; line: ascent..descent.
   float em = 0.f;

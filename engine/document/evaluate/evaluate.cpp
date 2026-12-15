@@ -914,7 +914,8 @@ void doc_register_eval_host() {
     DocEvalHost host;
     host.place = &doc_place; host.stage_pixel = &doc_stage_pixel;
     host.literal = &doc_literal; host.literal_word = &doc_literal_word;
-    host.letter_middle = &doc_letter_middle; host.line_middle = &doc_line_middle;
+    host.letter_middle = &doc_letter_middle;
+    host.line_middle = +[](Doc &d, int l, int c) { return doc_line_middle(d, l, c); };
     host.relate_names = doc_relate_names;
     host.relate_name_count = std::size(doc_relate_names);
     host.half = &doc_half; host.layers = &doc_layers;

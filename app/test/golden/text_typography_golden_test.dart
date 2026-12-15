@@ -172,7 +172,7 @@ void main() {
     );
     final layer = {for (final p in cardDecl.params) p.id: p};
 
-    tester.view.physicalSize = const Size(1400, 620);
+    tester.view.physicalSize = const Size(1400, 670);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -220,7 +220,7 @@ void main() {
           initialEntries: [
             OverlayEntry(
               builder: (_) => MediaQuery(
-                data: const MediaQueryData(size: Size(1400, 620)),
+                data: const MediaQueryData(size: Size(1400, 670)),
                 child: RepaintBoundary(
                   key: const ValueKey('typo-golden-root'),
                   child: Container(

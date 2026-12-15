@@ -210,8 +210,21 @@ void look_text(LayerBuild& build) {
        (ownScript->run &&
         (ownScript->run->has_each() ||
          (!ownScript->run->says_text() && !ownScript->run->says_styles()))));
+  const std::string textPath = build.word("text_path"),
+                    textClip = build.word("text_clip");
+  // Placement-only params: register in `used` without adding frame-rebuild deps.
+  for (const char* k :
+       {"text_path_bend", "text_pivot", "copy_on", "copy_on_offset"})
+    build.made.used.insert(k);
+  const bool defaultSplit = split.empty() || split == "none";
+  if (defaultSplit && textClip == "line" &&
+      (fx.wrapWidth > 0.f ||
+       doc_word(d, layer, "text").find('\n') != std::string::npos))
+    fx.splitLines = true;
+  const bool wantsSplit = (!textPath.empty() && textPath != "none") ||
+                          textClip == "line" || textClip == "letter";
   fx.split = split == "letters" || fx.splitWords || fx.splitLines ||
-             (split.empty() && (scriptSplits || exprSplits));
+             (defaultSplit && (scriptSplits || exprSplits || wantsSplit));
   const std::string w = build.word("wrap");
   fx.wrap = w == "character" || w == "vertical" ? 1
             : w == "word"                       ? 2

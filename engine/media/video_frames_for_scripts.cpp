@@ -68,6 +68,7 @@ bool FilmRead::open(const std::string& file, int wide) {
   film_read_close_impl(this);
   w = h = 0;
   frame = -1;
+  duration = -1.0;
   last.clear();
   // Scale in native YUV before converting to RGBA when downscaling.
   const std::string scaleConvert =
@@ -96,7 +97,12 @@ bool FilmRead::open(const std::string& file, int wide) {
   }
   out = GST_APP_SINK(sink);
   gst_element_set_state(reader, GST_STATE_PLAYING);
-  return next();
+  const bool ok = next();
+  gint64 dur = 0;
+  if (ok && gst_element_query_duration(reader, GST_FORMAT_TIME, &dur) &&
+      dur > 0)
+    duration = (double)dur / (double)GST_SECOND;
+  return ok;
 }
 
 bool FilmRead::next() {
@@ -114,7 +120,9 @@ bool FilmRead::at(double seconds) {
   if (!reader) return false;
   if (!std::isfinite(seconds) || seconds < 0.0) seconds = 0.0;
   seconds = std::min(seconds, 1e7);
-  const long want = std::max(0L, std::lround(seconds * 60.0));
+  if (duration > 0.0)
+    seconds = std::min(seconds, std::max(0.0, duration - 1.0 / 60.0));
+  const long want = std::max(0L, (long)std::floor(seconds * 60.0 + 1e-6));
   if (want == frame) return !last.empty();
   if (want < frame || want > frame + 60) {
     if (!gst_element_seek_simple(
@@ -124,7 +132,17 @@ bool FilmRead::at(double seconds) {
       return false;
     frame = want - 1;
     // The frame held is from another time: it must not answer for this one.
-    if (!next() || frame != want) return frame = -1, false;
+    if (!next() || frame != want) {
+      if (out && gst_app_sink_is_eos(out) && want > 0 &&
+          gst_element_seek_simple(
+              reader, GST_FORMAT_TIME,
+              (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT),
+              (gint64)std::max(0L, want - 2) * GST_SECOND / 60)) {
+        frame = std::max(0L, want - 2) - 1;
+        if (next()) return frame = want, true;
+      }
+      return frame = -1, false;
+    }
     return true;
   }
   // Skip intermediate samples without mapping/copying; only map the target

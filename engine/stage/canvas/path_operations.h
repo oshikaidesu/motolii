@@ -73,6 +73,11 @@ int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
              const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
              std::vector<float>& out);
+// Like sk_along, with optional per-item arc-length distances (`dists` in path units).
+int sk_along_at(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                const tvg::Point* pts, uint32_t ptsCnt, const float* dists,
+                int n, float from, std::vector<float>& out,
+                float* outTotal = nullptr, bool* outClosed = nullptr);
 
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                const tvg::Point* pts, uint32_t ptsCnt, float x, float y,

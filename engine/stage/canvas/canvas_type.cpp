@@ -116,20 +116,22 @@ void for_each_svg_glyph(const MotoliiText* text, Fn&& fn) {
 
 bool measure_text_bounds(const std::vector<std::array<float, 5>>& lined,
                          const float* points, int32_t pointCount,
-                         const MotoliiText* text, TextBounds& out) {
+                         const MotoliiText* text, bool symmetric,
+                         TextBounds& out) {
   if (lined.empty()) return false;
-  float x0 = lined[0][3], x1 = x0;
-  float y0 = lined[0][0] - lined[0][1], y1 = lined[0][0] + lined[0][2];
+  float lx0 = lined[0][3], lx1 = lx0;
+  float ly0 = lined[0][0] - lined[0][1], ly1 = lined[0][0] + lined[0][2];
+  for (const auto& l : lined) {
+    lx0 = std::min(lx0, l[3]), lx1 = std::max(lx1, l[3] + l[4]);
+    ly0 = std::min(ly0, l[0] - l[1]), ly1 = std::max(ly1, l[0] + l[2]);
+  }
+  float x0 = lx0, x1 = lx1, y0 = ly0, y1 = ly1;
   const auto growPts = [&](const float* pts, int32_t cnt) {
     for (int32_t i = 0; i < cnt; ++i) {
       x0 = std::min(x0, pts[2 * i]), x1 = std::max(x1, pts[2 * i]);
       y0 = std::min(y0, pts[2 * i + 1]), y1 = std::max(y1, pts[2 * i + 1]);
     }
   };
-  for (const auto& l : lined) {
-    x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
-    y0 = std::min(y0, l[0] - l[1]), y1 = std::max(y1, l[0] + l[2]);
-  }
   growPts(points, pointCount);
   if (text) {
     for_each_color_layer(text, [&](const ColorLayerView& cl) {
@@ -142,6 +144,12 @@ bool measure_text_bounds(const std::vector<std::array<float, 5>>& lined,
         y0 = std::min(y0, gy - gsz), y1 = std::max(y1, gy + 0.25f * gsz);
       }
     });
+  }
+  if (symmetric) {
+    const float lcx = 0.5f * (lx0 + lx1), lcy = 0.5f * (ly0 + ly1);
+    const float hw = std::max(lcx - x0, x1 - lcx);
+    const float hh = std::max(lcy - y0, y1 - lcy);
+    x0 = lcx - hw, x1 = lcx + hw, y0 = lcy - hh, y1 = lcy + hh;
   }
   out = {x0, y0, x1 - x0, y1 - y0};
   return out.wide > 0.f && out.tall > 0.f;
@@ -357,7 +365,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   const float emPx = fine * kPixelsPerPoint;
 
   TextBounds tb;
-  if (!measure_text_bounds(lined, points, pointCount, layout.t, tb))
+  if (!measure_text_bounds(lined, points, pointCount, layout.t,
+                           !fx.column || !ranges.empty(), tb))
     return nullptr;
 
   VectorTextSpec spec;
@@ -474,6 +483,23 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       const float shiftX =
           rpc > 0 ? (halfOutline + alignRatio * (innerWide - iw) - minX) : 0.f;
       copy_text_path(rv, rvc, rp, rpc, shiftX, d->textAt, d->plain, d->plainAt);
+      const auto rLetters = again.get<5>(motolii_text_letters);
+      const auto rYs = again.get<4>(motolii_text_letter_ys);
+      const size_t rn = std::min(rLetters.size(), rYs.size());
+      d->glyphBoxes.clear();
+      d->glyphBoxes.reserve(rn);
+      for (size_t gi = 0; gi < rn; ++gi) {
+        const auto &lx = rLetters[gi];
+        const auto &ly = rYs[gi];
+        const float gx0 = lx[3] > lx[2] ? lx[2] : lx[0];
+        const float gx1 = lx[3] > lx[2] ? lx[3] : lx[0] + lx[1];
+        const float gy0 = ly[3] > ly[2] ? ly[2] : ly[0];
+        const float gy1 = ly[3] > ly[2] ? ly[3] : ly[0] + ly[1];
+        d->glyphBoxes.push_back({(gx0 + shiftX) / d->textWide,
+                                 (gy0 + d->textAt) / d->plainHigh,
+                                 (gx1 + shiftX) / d->textWide,
+                                 (gy1 + d->textAt) / d->plainHigh});
+      }
       // Force bend_at to re-apply active path deformations on the new glyphs.
       d->bent[0] = -1.f;
       d->shape->reset();
@@ -534,11 +560,27 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           (many > 1 ? lined[1][0] - lined[0][0] : emPx * fx.lines) / spec.h;
     }
   }
+  const auto rawLetters = layout.get<5>(motolii_text_letters);
+  const auto rawYs = layout.get<4>(motolii_text_letter_ys);
+  const size_t glyphN = std::min(rawLetters.size(), rawYs.size());
+  spec.glyphBoxes.reserve(glyphN);
+  for (size_t gi = 0; gi < glyphN; ++gi) {
+    const auto& lx = rawLetters[gi];
+    const auto& ly = rawYs[gi];
+    const float gx0 = lx[3] > lx[2] ? lx[2] : lx[0];
+    const float gx1 = lx[3] > lx[2] ? lx[3] : lx[0] + lx[1];
+    const float gy0 = ly[3] > ly[2] ? ly[2] : ly[0];
+    const float gy1 = ly[3] > ly[2] ? ly[3] : ly[0] + ly[1];
+    spec.glyphBoxes.push_back({(gx0 + spec.dx) / spec.w,
+                               (gy0 + spec.dy) / spec.h,
+                               (gx1 + spec.dx) / spec.w,
+                               (gy1 + spec.dy) / spec.h});
+  }
   if (fx.split && !fx.splitLines && lineStr.find('\n') == std::string::npos &&
       fx.wrapWidth <= 0.f) {
     if (fx.column) {
-      slice_split_items(lineStr, layout.get<4>(motolii_text_letter_ys),
-                        fx.splitWords, spec.dy, spec.h, outline, spec,
+      slice_split_items(lineStr, rawYs, fx.splitWords, spec.dy, spec.h,
+                        outline, spec,
                         [](const auto&, const auto&) { return float2{0.f, 1.f}; });
       spec.lettersDown = true;
       spec.linePitch =
@@ -547,8 +589,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
               : 1.f / (float)std::max<size_t>(1, spec.letters.size());
     } else {
       slice_split_items(
-          lineStr, layout.get<5>(motolii_text_letters), fx.splitWords, spec.dx,
-          spec.w, outline, spec, [&](const auto& first, const auto& last) {
+          lineStr, rawLetters, fx.splitWords, spec.dx, spec.w, outline, spec,
+          [&](const auto& first, const auto& last) {
             return float2{(first[0] + spec.dx) / spec.w,
                           (last[0] + last[1] - first[0]) / spec.w};
           });

@@ -436,24 +436,35 @@ double doc_letter_middle(Doc& d, int layer, int copy) {
   return ((double)(l.x + l.y) * 0.5 - 0.5) * 2.0 * half.x;
 }
 
-double doc_line_middle(Doc& d, int layer, int copy) {
+double doc_line_middle(Doc& d, int layer, int copy, double now) {
   const auto sh = d.on_stage.shown.find(layer);
   if (copy < 0 || sh == d.on_stage.shown.end() || !sh->second.drawn ||
-      !sh->second.drawn->lettersDown ||
       copy >= (int)sh->second.drawn->letters.size())
     return 0.0;
+  const Canvas2D& drawn = *sh->second.drawn;
+  const double at = now >= 0.0 ? now : doc_stage_now(d);
+  const double piv =
+      std::clamp(doc_literal(d, layer, "text_pivot", at, 0.0), -1.0, 1.0);
+  if (!drawn.lettersDown) {
+    if (std::fabs(piv) <= 1e-6) return 0.0;
+    float2 half{0.5f};
+    doc_half(d, layer, &half);
+    const double v = piv > 0.0 ? 0.5 + piv * ((double)drawn.line.x - 0.5)
+                               : 0.5 + (-piv) * ((double)drawn.line.y - 0.5);
+    return (0.5 - v) * 2.0 * half.y;
+  }
   float2 half{0.5f};
   doc_half(d, layer, &half);
-  // A cut lies halfway between two lines, so a line's own middle is half a
-  // line's pitch from the cut above it (below it, for the first line, whose
-  // part of the image begins at the image's top). The cuts run down the image
-  // from its top; the stage's y runs up.
-  const Canvas2D& drawn = *sh->second.drawn;
-  const double pitch = drawn.linePitch,
-               down = drawn.letters.size() < 2 ? 0.5
-                      : copy == 0
-                          ? (double)drawn.letters[0].y - 0.5 * pitch
-                          : (double)drawn.letters[(size_t)copy].x + 0.5 * pitch;
+  const double pitch = drawn.linePitch;
+  double down = drawn.letters.size() < 2 ? 0.5
+                : copy == 0
+                    ? (double)drawn.letters[0].y - 0.5 * pitch
+                    : (double)drawn.letters[(size_t)copy].x + 0.5 * pitch;
+  if (std::fabs(piv) > 1e-6) {
+    const float2 slice = drawn.letters[(size_t)copy];
+    down = piv > 0.0 ? down + piv * ((double)slice.x - down)
+                     : down + (-piv) * ((double)slice.y - down);
+  }
   return (0.5 - down) * 2.0 * half.y;
 }
 

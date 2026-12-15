@@ -1,17 +1,12 @@
-//! CSS animations, as posted on CodePen, moving the letters of a text layer.
-//!
-//! The page is the pen's own CSS and HTML. The [data-splitting] element the layer stands for holds the layer's words, cut
-//! into the markup Splitting.js 1.x makes (read from its sources: core/splitting.js, utils/split-text.js, plugins/words.js,
-//! plugins/chars.js; github.com/shshaw/Splitting), so the CSS meets the letters it was written for. Blitz (Stylo) runs the
-//! animations; Motolii lays out and draws the letters, so it gives each letter's box, and gets back how the CSS moves it.
-//! Where the CSS lays the letters out itself (a flex or grid container above them), Blitz (Taffy) arranges boxes of the
-//! letters' sizes, and the letters go where it puts them. Checked against Chrome: docs/design/next_expressions.md, Q7.
+//! CSS animations for text layers via Blitz (Stylo/Taffy) with Splitting.js markup.
+//! 詳細: docs/design/next_expressions.md
 
 pub mod svg;
 pub mod sys_load;
 pub mod text;
 pub mod text_flow;
 pub mod text_glyphs;
+pub mod text_transform;
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char};

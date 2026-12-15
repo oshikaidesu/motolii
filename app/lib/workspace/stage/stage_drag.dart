@@ -10,12 +10,13 @@ import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/draw_tools.dart' show snapAngle45;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
+import 'package:motolii/workspace/stage/stage_trail_edit.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow, documentPoint;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBounds, layerValue, layerValueOrShown;
+    show layerBounds, layerValue, layerValueOrShown, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
@@ -48,6 +49,39 @@ class StageDrag extends ChangeNotifier {
   // Immutable start snapshots so async handle/crop refreshes never compound mid-drag.
   ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
   Offset? _edgeAxis;
+
+  /// Live spatial Bezier overrides and hovered segment index for the motion trail.
+  Map<int, TrailDeviation>? liveTrailOverride;
+  int? hoverTrailSeg;
+  ({
+    List<TrailSegment> segments,
+    double pt,
+    Map<int, TrailDeviation> baseMap,
+    bool wasSmooth,
+  })?
+  _trailSnap;
+
+  /// Updates the hovered motion-path segment index; returns true if changed.
+  bool updateTrailHover(StageViewport v, Offset? local) {
+    final tr = _stage.trail;
+    int? next;
+    if (local != null && tr != null && tr.segments.isNotEmpty) {
+      final hit = hitStageTrail(
+        v,
+        tr.segments,
+        tr.pt,
+        local,
+        liveOverride: liveTrailOverride,
+        hoveredSeg: hoverTrailSeg,
+      );
+      if (hit != null && (hit.$1 == 'trail_bend' || hit.$1 == 'trail_handle')) {
+        next = int.tryParse(hit.$2.split(':').first);
+      }
+    }
+    if (next == hoverTrailSeg) return false;
+    hoverTrailSeg = next;
+    return true;
+  }
 
   // Edges/centre and equal-spacing targets collected on drag start so holding ⌘
   // mid-drag activates snapping immediately.
@@ -395,12 +429,30 @@ class StageDrag extends ChangeNotifier {
       _pointGrip = pointComp;
     } else {
       _pointGrip = null;
-      return hitSelectionHandle(
+      final hit = hitSelectionHandle(
         _stage.handles,
         local,
         allowAnchor: true,
         altPressed: HardwareKeyboard.instance.isAltPressed,
       );
+      if (hit != null) return hit;
+    }
+    if (by == null) {
+      final tr = _stage.trail;
+      if (tr != null && tr.segments.isNotEmpty) {
+        final hit = hitStageTrail(
+          v,
+          tr.segments,
+          tr.pt,
+          local,
+          liveOverride: liveTrailOverride,
+          hoveredSeg: hoverTrailSeg,
+        );
+        if (hit != null &&
+            (hit.$1 == 'trail_handle' || hit.$1 == 'trail_bend')) {
+          return hit;
+        }
+      }
     }
     return by == null ? null : (by, grip);
   }
@@ -427,6 +479,30 @@ class StageDrag extends ChangeNotifier {
       final by = found?.$1;
       final grip = found?.$2;
       if (by != null) {
+        if ((by == 'trail_handle' || by == 'trail_bend') && grip != null) {
+          final tr = _stage.trail;
+          if (tr == null || tr.segments.isEmpty) return false;
+          final baseMap = parseMotionPathSpec(
+            layerWord(ws, picked, 'motion_path'),
+          );
+          final parts = grip.split(':');
+          final segIdx = int.tryParse(parts.first) ?? 0;
+          final isOut = parts.length > 1 && parts[1] == 'out';
+          _trailSnap = (
+            segments: tr.segments,
+            pt: tr.pt,
+            baseMap: baseMap,
+            wasSmooth:
+                by == 'trail_handle' &&
+                isTrailKeySmooth(tr.segments, baseMap, segIdx, isOut, tr.pt),
+          );
+          liveTrailOverride = Map<int, TrailDeviation>.of(baseMap);
+          ws.live.hold(picked, onCancel: _clearDragUi);
+          held = (from: local, moved: false, by: by);
+          _heldGrip = grip;
+          notifyListeners();
+          return true;
+        }
         final peers =
             (by == 'scale' || by == 'edge' || by == 'turn') &&
                 ws.many.length > 1 &&
@@ -590,6 +666,51 @@ class StageDrag extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (h.by == 'trail_bend' || h.by == 'trail_handle') {
+      final snap = _trailSnap, grip = _heldGrip;
+      if (snap != null && grip != null) {
+        final parts = grip.split(':');
+        final segIdx = int.tryParse(parts.first) ?? -1;
+        final listIdx = snap.segments.indexWhere((s) => s.index == segIdx);
+        if (listIdx >= 0) {
+          final seg = snap.segments[listIdx];
+          Map<int, TrailDeviation> next;
+          if (h.by == 'trail_bend') {
+            final u = parts.length > 1
+                ? (double.tryParse(parts[1]) ?? 0.5)
+                : 0.5;
+            final deltaComp = v.toComposition(local) - v.toComposition(h.from);
+            final baseDev =
+                snap.baseMap[segIdx] ??
+                (d0: Offset.zero, d1: Offset.zero, d0z: 0, d1z: 0);
+            next = Map<int, TrailDeviation>.of(snap.baseMap)
+              ..[segIdx] = applyTrailBend(seg, baseDev, u, deltaComp, snap.pt);
+          } else {
+            final isOut = parts.length > 1 && parts[1] == 'out';
+            var target = v.toComposition(local);
+            final anchor = isOut ? seg.p0 : seg.p1;
+            if (HardwareKeyboard.instance.isShiftPressed) {
+              target = anchor + snapAngle45(Offset.zero, target - anchor);
+            }
+            next = applyTrailHandleMove(
+              segments: snap.segments,
+              baseMap: snap.baseMap,
+              segIdx: segIdx,
+              isOut: isOut,
+              targetComp: target,
+              pt: snap.pt,
+              breakC1: HardwareKeyboard.instance.isAltPressed,
+              wasSmooth: snap.wasSmooth,
+            );
+          }
+          liveTrailOverride = next;
+          ws.live.updateWord('motion_path', formatMotionPathSpec(next));
+          held = (from: h.from, moved: true, by: h.by);
+          notifyListeners();
+        }
+      }
+      return;
+    }
     if (h.by == 'cam_pan') {
       // Camera View pan moves the camera opposite to pointer travel via C++
       // `cam_pan` (camera-local XY, foreshortening & parent safe).
@@ -644,6 +765,11 @@ class StageDrag extends ChangeNotifier {
     _snapTo = null;
     _cropStart = null;
     _edgeAxis = null;
+    _trailSnap = null;
+    if (liveTrailOverride != null) {
+      liveTrailOverride = null;
+      notifyListeners();
+    }
     var changed = false;
     if (_pointCenter != null) {
       _pointCenter = null;

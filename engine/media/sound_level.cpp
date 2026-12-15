@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <future>
 #include <map>
 #include <mutex>
@@ -76,15 +77,24 @@ SoundRead sound_read(const std::string& file) {
     if (GstBuffer* b = gst_sample_get_buffer(got);
         b && gst_buffer_map(b, &map, GST_MAP_READ)) {
       const float* f = (const float*)map.data;
-      const size_t frames = map.size / (2 * sizeof(float));
-      r.wave.reserve(r.wave.size() + frames);
-      r.left.reserve(r.left.size() + frames);
-      r.right.reserve(r.right.size() + frames);
-      for (size_t i = 0; i < frames; ++i) {
-        const float l = f[2 * i], rt = f[2 * i + 1];
-        r.left.push_back(l);
-        r.right.push_back(rt);
-        r.wave.push_back(0.5f * (l + rt));
+      constexpr size_t kMaxFrames = 30u * 60u * 48000u;
+      const size_t avail = map.size / (2 * sizeof(float));
+      const size_t frames =
+          r.wave.size() < kMaxFrames ? std::min(avail, kMaxFrames - r.wave.size()) : 0;
+      try {
+        r.wave.reserve(r.wave.size() + frames);
+        r.left.reserve(r.left.size() + frames);
+        r.right.reserve(r.right.size() + frames);
+        for (size_t i = 0; i < frames; ++i) {
+          const float l = f[2 * i], rt = f[2 * i + 1];
+          r.left.push_back(l);
+          r.right.push_back(rt);
+          r.wave.push_back(0.5f * (l + rt));
+        }
+      } catch (const std::bad_alloc&) {
+        gst_buffer_unmap(b, &map);
+        gst_sample_unref(got);
+        break;
       }
       gst_buffer_unmap(b, &map);
     }
@@ -178,24 +188,55 @@ std::vector<double> sound_strikes(const std::vector<float>& db, double rate,
 }
 
 const SoundRead* sound_of(const std::string& file, bool wait) {
-  static std::map<std::string, std::shared_future<SoundRead>> read;
+  struct Stamp {
+    int64_t mtime = 0;
+    uintmax_t size = 0;
+    bool valid = false;
+  };
+  struct Entry {
+    Stamp stamp;
+    std::shared_future<SoundRead> fut;
+  };
+  static std::map<std::string, Entry> read;
+  // Retain superseded futures so concurrent raw-pointer callers never UAF.
+  static std::vector<std::shared_future<SoundRead>> retired;
   static std::mutex one;
+  std::error_code ec;
+  Stamp cur{};
+  const auto sz = std::filesystem::file_size(file, ec);
+  const auto mt = !ec ? std::filesystem::last_write_time(file, ec)
+                      : std::filesystem::file_time_type{};
+  if (!ec) cur = {(int64_t)mt.time_since_epoch().count(), sz, true};
+  if (!cur.valid) return nullptr;
   std::shared_future<SoundRead> it;
   {
     std::lock_guard<std::mutex> hold(one);
     auto found = read.find(file);
-    if (found == read.end())
-      found =
-          read.emplace(file,
-                       std::async(std::launch::async, sound_read, file).share())
-              .first;
-    it = found->second;
+    const bool stale =
+        found == read.end() || found->second.stamp.mtime != cur.mtime ||
+        found->second.stamp.size != cur.size;
+    if (stale) {
+      if (found != read.end()) retired.push_back(found->second.fut);
+      found = read.insert_or_assign(
+                      file, Entry{cur, std::async(std::launch::async, sound_read, file)
+                                           .share()})
+                  .first;
+    }
+    it = found->second.fut;
   }
-  // The map keeps the future, so what it holds outlives this call.
-  return wait || it.wait_for(std::chrono::seconds(0)) ==
-                     std::future_status::ready
-             ? &it.get()
-             : nullptr;
+  if (!wait && it.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return nullptr;
+  const SoundRead& res = it.get();
+  if (res.wave.empty()) {
+    std::lock_guard<std::mutex> hold(one);
+    if (auto found = read.find(file);
+        found != read.end() && found->second.stamp.mtime == cur.mtime &&
+        found->second.stamp.size == cur.size) {
+      read.erase(found);
+    }
+    return nullptr;
+  }
+  return &res;
 }
 
 void analyser_asked(const float* latest, int size, double tau, double* smooth) {

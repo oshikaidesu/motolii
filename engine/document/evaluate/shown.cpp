@@ -612,6 +612,49 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
   return n;
 }
 
+bool doc_text_glyphs(Doc& d, int layer, double now, std::vector<double>& quads,
+                     double basis[4]) {
+  quads.clear();
+  const auto shIt = d.on_stage.shown.find(layer);
+  if (shIt == d.on_stage.shown.end() || !shIt->second.in ||
+      !shIt->second.drawn || shIt->second.drawn->glyphBoxes.empty())
+    return false;
+  float2 half{0.f};
+  if (!doc_half(d, layer, &half)) return false;
+  const Canvas2D* drawn = shIt->second.drawn;
+  const bool is2d = shIt->second.space == 2;
+  const math::mat4 place = doc_shown_at(d, layer, now);
+  const bool perGlyphPlace =
+      !drawn->letters.empty() &&
+      drawn->letters.size() == drawn->glyphBoxes.size();
+  const auto proj = [&](const math::mat4& m, double u, double v) {
+    return doc_seen_for(
+        d,
+        (m * math::double4{(2.0 * u - 1.0) * half.x, (1.0 - 2.0 * v) * half.y,
+                           0.0, 1.0})
+            .xyz,
+        is2d);
+  };
+  quads.reserve(drawn->glyphBoxes.size() * 8);
+  for (size_t gi = 0; gi < drawn->glyphBoxes.size(); ++gi) {
+    const auto& b = drawn->glyphBoxes[gi];
+    const math::mat4 m =
+        perGlyphPlace ? doc_place(d, layer, now, 0, (int)gi, true) : place;
+    const math::double2 p0 = proj(m, b[0], b[1]), p1 = proj(m, b[2], b[1]),
+                        p2 = proj(m, b[2], b[3]), p3 = proj(m, b[0], b[3]);
+    quads.insert(quads.end(), {p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y});
+  }
+  const double emLocal = (double)drawn->em * 2.0 * (double)half.y;
+  const math::double2 o =
+      doc_seen_for(d, (place * math::double4{0, 0, 0, 1}).xyz, is2d);
+  const math::double2 ex =
+      doc_seen_for(d, (place * math::double4{emLocal, 0, 0, 1}).xyz, is2d) - o;
+  const math::double2 ey =
+      doc_seen_for(d, (place * math::double4{0, -emLocal, 0, 1}).xyz, is2d) - o;
+  basis[0] = ex.x, basis[1] = ex.y, basis[2] = ey.x, basis[3] = ey.y;
+  return true;
+}
+
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {
   return doc_value(d, layer, name, at, is) ? 1 : 0;
 }

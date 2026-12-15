@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
+#include <sqlite3.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -16,10 +17,12 @@
 #include <vector>
 
 #include "document/document.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/presets.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/place.h"
@@ -612,6 +615,253 @@ TEST(PathsContinuity, CopyOnSplitTextPlacesEveryLetterExactlyOnGuidePath) {
     EXPECT_NEAR(actualPx.x, expectedPx.x, 0.1) << "letter " << i;
     EXPECT_NEAR(actualPx.y, expectedPx.y, 0.1) << "letter " << i;
   }
+}
+
+TEST(PathsContinuity, Pillar1_PerGlyphBoxesAndSymmetricNonDrift) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "ABC"));
+  ASSERT_TRUE(doc_set(d, txt, "size", 0.18));
+  env.Sync(0.0);
+
+  std::vector<double> quadsBefore;
+  double basisBefore[4] = {};
+  ASSERT_TRUE(doc_text_glyphs(d, txt, 0.0, quadsBefore, basisBefore));
+  ASSERT_EQ(quadsBefore.size(), 24u);
+  EXPECT_GT(std::hypot(basisBefore[0], basisBefore[1]), 10.0);
+  EXPECT_GT(std::hypot(basisBefore[2], basisBefore[3]), 10.0);
+
+  // Move only glyph 0 in text_styles; glyphs 1 and 2 must NOT drift.
+  ASSERT_TRUE(doc_say(
+      d, txt, "text_styles",
+      "0 1 translate: 0.6em -0.4em; rotate: 20deg; scale: 1.2 1.2"));
+  env.Sync(0.0);
+
+  std::vector<double> quadsAfter;
+  double basisAfter[4] = {};
+  ASSERT_TRUE(doc_text_glyphs(d, txt, 0.0, quadsAfter, basisAfter));
+  ASSERT_EQ(quadsAfter.size(), 24u);
+  const double cx0Before = 0.25 * (quadsBefore[0] + quadsBefore[2] +
+                                   quadsBefore[4] + quadsBefore[6]);
+  const double cx0After =
+      0.25 * (quadsAfter[0] + quadsAfter[2] + quadsAfter[4] + quadsAfter[6]);
+  EXPECT_GT(cx0After - cx0Before, 10.0);
+  // Dragging glyph 0 further must keep glyphs 1 and 2 completely stationary.
+  ASSERT_TRUE(doc_say(
+      d, txt, "text_styles",
+      "0 1 translate: 1.2em -0.8em; rotate: 35deg; scale: 1.3 1.3"));
+  env.Sync(0.0);
+  std::vector<double> quadsDrag;
+  double basisDrag[4] = {};
+  ASSERT_TRUE(doc_text_glyphs(d, txt, 0.0, quadsDrag, basisDrag));
+  for (int g = 1; g < 3; ++g) {
+    const int o = g * 8;
+    const double ax =
+        0.25 * (quadsAfter[o] + quadsAfter[o + 2] + quadsAfter[o + 4] +
+                quadsAfter[o + 6]);
+    const double ay =
+        0.25 * (quadsAfter[o + 1] + quadsAfter[o + 3] + quadsAfter[o + 5] +
+                quadsAfter[o + 7]);
+    const double dx =
+        0.25 * (quadsDrag[o] + quadsDrag[o + 2] + quadsDrag[o + 4] +
+                quadsDrag[o + 6]);
+    const double dy =
+        0.25 * (quadsDrag[o + 1] + quadsDrag[o + 3] + quadsDrag[o + 5] +
+                quadsDrag[o + 7]);
+    EXPECT_NEAR(dx, ax, 0.2) << "glyph " << g << " drifted X during drag";
+    EXPECT_NEAR(dy, ay, 0.2) << "glyph " << g << " drifted Y during drag";
+  }
+}
+
+TEST(PathsContinuity, Pillar2_TextOnPathArcWaveCirclePivotAndClip) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "HELLO"));
+  ASSERT_TRUE(doc_set(d, txt, "size", 0.14));
+  env.Sync(0.0);
+
+  // 1. Continuity across bend: 0 -> 1e-4 on arc and wave (Invariant #1).
+  for (const char* mode : {"arc", "wave"}) {
+    SCOPED_TRACE(mode);
+    ASSERT_TRUE(doc_say(d, txt, "text_path", mode));
+    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.0));
+    env.Sync(0.0);
+    ASSERT_EQ(doc_members(d, txt), 5);
+    const math::mat4 m0 = doc_place(d, txt, 0.0, 0, 2, true);
+    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 1e-4));
+    env.Sync(0.0);
+    const math::mat4 mEps = doc_place(d, txt, 0.0, 0, 2, true);
+    EXPECT_NEAR(mEps[3].x, m0[3].x, 1e-3);
+    EXPECT_NEAR(mEps[3].y, m0[3].y, 1e-3);
+
+    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 50.0));
+    env.Sync(0.0);
+    const math::mat4 mBent = doc_place(d, txt, 0.0, 0, 2, true);
+    EXPECT_GT(std::hypot(mBent[3].x - m0[3].x, mBent[3].y - m0[3].y), 0.004);
+  }
+
+  // 2. Circle path curves letters radially without collapsing.
+  ASSERT_TRUE(doc_say(d, txt, "text_path", "circle"));
+  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 50.0));
+  env.Sync(0.0);
+  const math::mat4 c0 = doc_place(d, txt, 0.0, 0, 0, true);
+  const math::mat4 c4 = doc_place(d, txt, 0.0, 0, 4, true);
+  EXPECT_GT(std::hypot(c4[3].x - c0[3].x, c4[3].y - c0[3].y), 0.05);
+
+  // 3. Per-letter pivot (`text_pivot`: -100 Bot / 0 Mid / +100 Top).
+  ASSERT_TRUE(doc_say(d, txt, "text_path", ""));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
+  env.Sync(0.0);
+  ASSERT_TRUE(doc_set(d, txt, "text_pivot", -100.0));
+  const double pivBot = doc_line_middle(d, txt, 0);
+  ASSERT_TRUE(doc_set(d, txt, "text_pivot", 0.0));
+  const double pivMid = doc_line_middle(d, txt, 0);
+  ASSERT_TRUE(doc_set(d, txt, "text_pivot", 100.0));
+  const double pivTop = doc_line_middle(d, txt, 0);
+  EXPECT_LT(pivBot, pivMid);
+  EXPECT_LT(pivMid, pivTop);
+
+  // 4. Per-letter clip mask (`text_clip` = "line" / "letter") auto-enables split.
+  ASSERT_TRUE(doc_say(d, txt, "split", "none"));
+  ASSERT_TRUE(doc_say(d, txt, "text_clip", "letter"));
+  env.Sync(0.0);
+  EXPECT_EQ(doc_members(d, txt), 5);
+}
+
+TEST(PathsContinuity, Pillar3_SpatialMotionPathContinuityVerticalHoldLiveDrag) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+
+  const int sh = doc_add(d, "shape", "rect");
+  ASSERT_GT(sh, 0);
+  ASSERT_TRUE(doc_key(d, sh, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, sh, "y", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, sh, "x", 1.0, 0.0));
+  ASSERT_TRUE(doc_key(d, sh, "y", 1.0, 1.0));
+  env.Sync(0.5);
+
+  // 1. Zero deviation = straight vertical path.
+  const math::double3 pStraight = doc_position(d, sh, 0.5);
+  EXPECT_NEAR(pStraight.x, 0.0, 1e-6);
+  EXPECT_NEAR(pStraight.y, 0.5, 1e-6);
+
+  // 2. Continuity 0 -> 1e-4 (Invariant #1).
+  ASSERT_TRUE(doc_say(d, sh, "motion_path", "0:0.0001,0,0,0.0001,0,0"));
+  const math::double3 pEps = doc_position(d, sh, 0.5);
+  EXPECT_NEAR(pEps.x, 0.000075, 1e-6);
+  EXPECT_NEAR(pEps.y, 0.5, 1e-6);
+
+  // 3. Pure vertical move bends horizontally at s=0.5 by 3/8 * (D0.x + D1.x).
+  ASSERT_TRUE(doc_say(d, sh, "motion_path", "0:0.4,0,0,0.4,0,0"));
+  const math::double3 pArc = doc_position(d, sh, 0.5);
+  EXPECT_NEAR(pArc.x, 0.3, 1e-5);
+  EXPECT_NEAR(pArc.y, 0.5, 1e-5);
+
+  // 4. Live drag matches committed value identically (Invariant #2).
+  ASSERT_TRUE(doc_hold(d, sh));
+  ASSERT_TRUE(doc_carry_word(d, "motion_path", "0:-0.24,0.08,0,-0.24,0.08,0"));
+  const math::double3 pLive = doc_position(d, sh, 0.5);
+  ASSERT_TRUE(doc_let_go(d, true));
+  const math::double3 pCommitted = doc_position(d, sh, 0.5);
+  EXPECT_NEAR(pLive.x, pCommitted.x, 1e-6);
+  EXPECT_NEAR(pLive.y, pCommitted.y, 1e-6);
+  EXPECT_NEAR(pCommitted.x, -0.18, 1e-5);
+
+  // 5. Hold easing produces zero mid-air spatial deviation.
+  ASSERT_TRUE(doc_easing(d, sh, "y", 0.0, "Hold"));
+  ASSERT_TRUE(doc_easing(d, sh, "x", 0.0, "Hold"));
+  const math::double3 pHold = doc_position(d, sh, 0.5);
+  EXPECT_NEAR(pHold.x, 0.0, 1e-6);
+  EXPECT_NEAR(pHold.y, 0.0, 1e-6);
+}
+
+TEST(PathsContinuity, Domain4_MissingMediaRecoveryAndDocPackRelativeReload) {
+  EngineCwdGuard cwd;
+  Stage stage = open_stage(640, 360);
+  const fs::path tmpRoot =
+      fs::temp_directory_path() / "motolii_domain4_recovery_test";
+  std::error_code ec;
+  fs::remove_all(tmpRoot, ec);
+  fs::create_directories(tmpRoot, ec);
+
+  const fs::path projPath = tmpRoot / "proj.motolii";
+  const fs::path packedPath = tmpRoot / "packed" / "proj_packed.motolii";
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  int shapeId = 0, missA = 0, missB = 0;
+  {
+    Doc* d = doc_open(stage, projPath.c_str());
+    ASSERT_NE(d, nullptr);
+    shapeId = doc_add(*d, "shape", "rect");
+    const int txt = doc_add(*d, "text", font.c_str());
+    missA = doc_add(*d, "text", font.c_str());
+    missB = doc_add(*d, "text", font.c_str());
+    ASSERT_GT(shapeId, 0);
+    ASSERT_GT(txt, 0);
+    ASSERT_GT(missA, 0);
+    ASSERT_GT(missB, 0);
+    ASSERT_TRUE(doc_say(*d, txt, "text", "Pack"));
+    // Directly write two missing file paths into SQLite to simulate moved assets.
+    sqlite3_exec(
+        d->file,
+        ("UPDATE keyframe SET value='/nonexistent/missing_a.ttf' WHERE layer=" +
+         std::to_string(missA) + " AND name='file';" +
+         "UPDATE keyframe SET value='/nonexistent/missing_b.ttf' WHERE layer=" +
+         std::to_string(missB) + " AND name='file';")
+            .c_str(),
+        nullptr, nullptr, nullptr);
+    doc_teardown(*d);
+    doc_close_file(*d);
+  }
+
+  // Reopen with 2 missing files: unrelated edits and deleting a missing layer must NOT roll back.
+  {
+    Doc* d = doc_open(stage, projPath.c_str());
+    ASSERT_NE(d, nullptr);
+    doc_match(*d);
+    EXPECT_TRUE(doc_set(*d, shapeId, "x", 0.35)) << d->error;
+    EXPECT_NEAR(doc_number(*d, shapeId, "x", 0.0, 0.0), 0.35, 1e-6);
+    EXPECT_TRUE(doc_remove(*d, missB)) << d->error;
+    EXPECT_TRUE(doc_remove(*d, missA)) << d->error;
+    EXPECT_GE(doc_pack(*d, (tmpRoot / "packed").generic_string(), "proj_packed"),
+              1)
+        << d->error;
+    doc_teardown(*d);
+    doc_close_file(*d);
+  }
+
+  // Reopen the packed project from a completely different folder after deleting original!
+  const fs::path movedDir = tmpRoot / "moved_copy";
+  fs::rename(tmpRoot / "packed", movedDir, ec);
+  ASSERT_FALSE(ec);
+  {
+    Doc* d = doc_open(stage, (movedDir / "proj_packed.motolii").c_str());
+    ASSERT_NE(d, nullptr);
+    EXPECT_TRUE(doc_match(*d)) << d->error;
+    EXPECT_NEAR(doc_number(*d, shapeId, "x", 0.0, 0.0), 0.35, 1e-6);
+    doc_teardown(*d);
+    doc_close_file(*d);
+  }
+
+  close_stage(stage);
+  fs::remove_all(tmpRoot, ec);
 }
 
 }  // namespace

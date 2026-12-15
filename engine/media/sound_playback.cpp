@@ -31,6 +31,7 @@ namespace {
 
 thread_local bool g_heard_live = false;
 thread_local double g_heard_live_now = 0.0;
+std::atomic<bool> g_no_audio_device{false};
 
 // Computes the position in its file, in seconds, of a layer's sound at the time
 // `now`, and stores it in `at`. The position follows the same rules as an
@@ -39,6 +40,14 @@ thread_local double g_heard_live_now = 0.0;
 bool heard_where(const Stage::Sound& a, double now, double* at) {
   const double t = now - a.on;
   if (t < 0.0 || t >= a.lasts) return false;
+  if (!a.time_remap.empty()) {
+    const double s = t * 30.0;
+    const size_t i = std::min((size_t)std::max(0.0, s), a.time_remap.size() - 1);
+    const size_t j = std::min(i + 1, a.time_remap.size() - 1);
+    const double f = std::clamp(s - (double)i, 0.0, 1.0);
+    *at = std::max(0.0, a.time_remap[i] + (a.time_remap[j] - a.time_remap[i]) * f);
+    return true;
+  }
   if (std::fabs(a.speed) < 1e-4) return false;
   // Support reverse playback (negative speed) cleanly within the clip range.
   const double fast = std::fabs(a.speed),
@@ -49,7 +58,7 @@ bool heard_where(const Stage::Sound& a, double now, double* at) {
       const double rem = std::fmod(into, cut);
       *at = std::max(a.from, a.to - rem);
     } else {
-      *at = std::max(0.0, a.from + a.into - t * fast);
+      *at = std::max(0.0, a.from - into);
     }
   } else {
     *at = a.from + (cut > 0.0 ? std::fmod(into, cut) : into);
@@ -411,7 +420,8 @@ void heard_off(Heard& h) {
 
 namespace {
 
-void drain_heard_bus(Heard& h, bool* sawError, bool* sawEos) {
+void drain_heard_bus(Heard& h, bool* sawError, bool* sawEos,
+                     bool* sawSinkError = nullptr) {
   if (!h.bin) return;
   GstBus* bus = gst_element_get_bus(h.bin);
   if (!bus) return;
@@ -421,6 +431,17 @@ void drain_heard_bus(Heard& h, bool* sawError, bool* sawEos) {
       GError* err = nullptr;
       gchar* dbg = nullptr;
       gst_message_parse_error(msg, &err, &dbg);
+      const char* srcName = GST_MESSAGE_SRC_NAME(msg);
+      const std::string src = srcName ? srcName : "";
+      const bool isSink =
+          (err && err->domain == GST_RESOURCE_ERROR &&
+           err->code == GST_RESOURCE_ERROR_OPEN_WRITE) ||
+          src.find("audiosink") != std::string::npos ||
+          src.find("osxaudio") != std::string::npos ||
+          src.find("wasapi") != std::string::npos ||
+          src.find("pulse") != std::string::npos ||
+          src.find("alsa") != std::string::npos;
+      if (isSink && sawSinkError) *sawSinkError = true;
       report_runtime_error("gstreamer", err && err->message
                                             ? err->message
                                             : "audio playback error");
@@ -532,7 +553,7 @@ std::map<const void*, Stage::Sound> heard_told(Stage& s, double now) {
 void heard(const std::map<const void*, Stage::Sound>& told,
            std::map<const void*, Heard>& all, double now, bool playing,
            double playback_rate) {
-  static const bool mute = std::getenv("MOTOLII_MUTE") != nullptr;
+  const bool mute = std::getenv("MOTOLII_MUTE") != nullptr;
   const double rateScale =
       std::isfinite(playback_rate) ? std::clamp(playback_rate, 0.1, 4.0) : 1.0;
   const auto clockNow = std::chrono::steady_clock::now();
@@ -563,9 +584,17 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     if (h.bin) {
       bool sawError = false;
       bool sawEos = false;
-      drain_heard_bus(h, &sawError, &sawEos);
+      bool sawSinkError = false;
+      drain_heard_bus(h, &sawError, &sawEos, &sawSinkError);
       if (sawError) {
-        schedule_heard_retry(h, clockNow);
+        if (sawSinkError && !h.fake_sink && !h.started) {
+          g_no_audio_device.store(true, std::memory_order_relaxed);
+          h.fake_sink = true;
+          heard_off(h);
+          h.retry_after = {};
+        } else {
+          schedule_heard_retry(h, clockNow);
+        }
       } else if (sawEos) {
         h.eos = true;
         if (h.eos_at < 0.0) h.eos_at = h.wanted >= 0.0 ? h.wanted : 0.0;
@@ -631,8 +660,9 @@ void heard(const std::map<const void*, Stage::Sound>& told,
                                "failed to build audio_fx filter: " + a.audio_fx);
         }
       }
-      // When muted, send the sound to a fakesink that is synced to the clock.
-      if (mute) {
+      // When muted or headless (no audio output device), send to clock-synced fakesink.
+      if (g_no_audio_device.load(std::memory_order_relaxed)) h.fake_sink = true;
+      if (mute || h.fake_sink) {
         if (GstElement* none = gst_element_factory_make("fakesink", nullptr)) {
           g_object_set(none, "sync", TRUE, nullptr);
           g_object_set(h.bin, "audio-sink", none, nullptr);
@@ -642,7 +672,15 @@ void heard(const std::map<const void*, Stage::Sound>& told,
           gst_element_set_state(h.bin, GST_STATE_PAUSED);
       if (initSt == GST_STATE_CHANGE_FAILURE) {
         bool err = false;
-        drain_heard_bus(h, &err, nullptr);
+        bool sinkErr = false;
+        drain_heard_bus(h, &err, nullptr, &sinkErr);
+        if (sinkErr && !h.fake_sink && !h.started) {
+          g_no_audio_device.store(true, std::memory_order_relaxed);
+          h.fake_sink = true;
+          heard_off(h);
+          h.retry_after = {};
+          continue;
+        }
         if (!err) {
           report_runtime_error("gstreamer",
                                "audio playback failed to open " + a.file);
@@ -663,7 +701,15 @@ void heard(const std::map<const void*, Stage::Sound>& told,
         gst_element_get_state(h.bin, &curState, &pendingState, 0);
     if (st == GST_STATE_CHANGE_FAILURE) {
       bool err = false;
-      drain_heard_bus(h, &err, nullptr);
+      bool sinkErr = false;
+      drain_heard_bus(h, &err, nullptr, &sinkErr);
+      if (sinkErr && !h.fake_sink && !h.started) {
+        g_no_audio_device.store(true, std::memory_order_relaxed);
+        h.fake_sink = true;
+        heard_off(h);
+        h.retry_after = {};
+        continue;
+      }
       if (!err) {
         report_runtime_error("gstreamer",
                              "audio playback pipeline entered failure state");
@@ -692,21 +738,31 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     h.last_now = now;
     const double deltaNow = prevNow >= 0.0 ? (now - prevNow) : 0.0;
     const bool timeJumped =
-        prevNow >= 0.0 && (deltaNow < -1e-4 || deltaNow > 0.30);
-    const double effSpeed = a.speed * rateScale;
+        prevNow >= 0.0 &&
+        (deltaNow < -1e-4 || deltaNow > 0.30 * std::max(1.0, rateScale));
+    double remappedSpeed = a.speed;
+    if (!a.time_remap.empty()) {
+      double atProbe = at;
+      if (heard_where(a, now + 1.0 / 30.0, &atProbe))
+        remappedSpeed = std::clamp((atProbe - at) * 30.0, -4.0, 4.0);
+      else if (heard_where(a, now - 1.0 / 30.0, &atProbe))
+        remappedSpeed = std::clamp((at - atProbe) * 30.0, -4.0, 4.0);
+    }
+    const double effSpeed = remappedSpeed * rateScale;
     const bool speedChanged =
         h.on && std::fabs(effSpeed - h.last_speed) > 1e-4;
     // Detect discontinuous seeks or loop wraps using timeline delta rather than
     // wall-clock frame time so GPU/video hitches never cause false audio flushes.
-    const double expectedAt = prevWanted + deltaNow * a.speed;
+    const double expectedAt = prevWanted + deltaNow * remappedSpeed;
     const bool jumped =
         prevWanted >= 0.0 &&
         (timeJumped || std::fabs(at - expectedAt) > 0.08);
     // Once a clip's audio stream reaches EOS earlier than its visual duration,
     // stay quiet until the playhead wraps/seeks back inside the audio stream.
     if (h.eos && h.on && !jumped && !speedChanged) {
-      const bool stillPastEos =
-          a.speed >= 0.0 ? (at >= h.eos_at - 0.05) : (at <= h.eos_at + 0.05);
+      const bool stillPastEos = remappedSpeed >= 0.0
+                                    ? (at >= h.eos_at - 0.05)
+                                    : (at <= h.eos_at + 0.05);
       if (stillPastEos) continue;
     }
     // Skip a redundant flushing seek when a freshly prerolled playbin is already
@@ -748,6 +804,8 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       } else if (h.eos) {
         // Pipeline is stuck at EOS and refused to seek back; rebuild cleanly.
         schedule_heard_retry(h, clockNow);
+        continue;
+      } else if (!h.on) {
         continue;
       }
     }
@@ -811,7 +869,8 @@ bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
   std::unordered_map<std::string, std::vector<float>> decodedCache;
   int mixedLayers = 0;
   for (const Stage::Sound& a : sounds) {
-    if (std::fabs(a.speed) < 1e-4 || a.file.empty()) continue;
+    if ((a.time_remap.empty() && std::fabs(a.speed) < 1e-4) || a.file.empty())
+      continue;
     auto it = decodedCache.find(a.file);
     if (it == decodedCache.end()) {
       std::vector<float> pcm;
@@ -860,6 +919,46 @@ bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
 
   if (mixedLayers == 0) return false;
   return write_wav_pcm16(out_wav_path, mix, sample_rate);
+}
+
+bool audio_encode_mp3(const std::string& wav_path,
+                      const std::string& mp3_path) {
+  ensure_gst_init();
+  GstElement* pipe = gst_parse_launch(
+      "filesrc name=src ! wavparse ! audioconvert ! lamemp3enc ! filesink "
+      "name=dst",
+      nullptr);
+  if (!pipe) return false;
+  GstElement* src = gst_bin_get_by_name(GST_BIN(pipe), "src");
+  GstElement* dst = gst_bin_get_by_name(GST_BIN(pipe), "dst");
+  if (!src || !dst) {
+    if (src) gst_object_unref(src);
+    if (dst) gst_object_unref(dst);
+    gst_object_unref(pipe);
+    return false;
+  }
+  g_object_set(src, "location", wav_path.c_str(), nullptr);
+  g_object_set(dst, "location", mp3_path.c_str(), nullptr);
+  gst_object_unref(src);
+  gst_object_unref(dst);
+  bool ok = false;
+  if (gst_element_set_state(pipe, GST_STATE_PLAYING) !=
+      GST_STATE_CHANGE_FAILURE) {
+    GstBus* bus = gst_element_get_bus(pipe);
+    if (bus) {
+      GstMessage* msg = gst_bus_timed_pop_filtered(
+          bus, 120 * GST_SECOND,
+          (GstMessageType)(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+      if (msg) {
+        ok = GST_MESSAGE_TYPE(msg) == GST_MESSAGE_EOS;
+        gst_message_unref(msg);
+      }
+      gst_object_unref(bus);
+    }
+  }
+  gst_element_set_state(pipe, GST_STATE_NULL);
+  gst_object_unref(pipe);
+  return ok;
 }
 
 }  // namespace motolii

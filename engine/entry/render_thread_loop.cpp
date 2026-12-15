@@ -80,24 +80,38 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
 #endif
   motolii_css_set_error_reporter(motolii_report_runtime_error);
   uint64_t seen_runtime_errors = runtime_error_count();
-  // A document that stores its own size is opened at that size.
-  const bool says = doc_size(document.c_str(), &wide, &high);
-  m->s = new Stage(open_stage(wide, high));
-  stage_init_default_view(*m->s, wide, high);
-  // Load IBL, then open the document.
-  const bool ok =
-      room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&
-      (m->d = doc_open(*m->s, document.c_str()));
-  // A new document takes the size it was first opened at.
-  if (ok && !says) doc_size_is(m->d->file, wide, high), doc_forget(*m->d);
-  if (ok) {
-    surface_runtime_errors(m, seen_runtime_errors, false);
-    std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-    snapshot_update(m), snapshot_time(m);
-    m->snapshots.easings = doc_own_easings_made();
+  bool ok = false;
+  try {
+    // A document that stores its own size is opened at that size.
+    const bool says = doc_size(document.c_str(), &wide, &high);
+    m->s = new Stage(open_stage(wide, high));
+    stage_init_default_view(*m->s, wide, high);
+    // Load IBL, then open the document.
+    ok = room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&
+         (m->d = doc_open(*m->s, document.c_str()));
+    // A new document takes the size it was first opened at.
+    if (ok && !says) doc_size_is(m->d->file, wide, high), doc_forget(*m->d);
+    if (ok) {
+      surface_runtime_errors(m, seen_runtime_errors, false);
+      std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+      snapshot_update(m), snapshot_time(m);
+      m->snapshots.easings = doc_own_easings_made();
+    }
+  } catch (const std::exception& e) {
+    report_runtime_error("open", e.what());
+    ok = false;
+  } catch (...) {
+    report_runtime_error("open", "unexpected error while opening project");
+    ok = false;
   }
   opened->set_value(ok);
   if (!ok) {
+    if (m->d) {
+      doc_teardown(*m->d);
+      doc_close_file(*m->d);
+      delete m->d;
+      m->d = nullptr;
+    }
     if (m->s && m->s->engine) close_stage(*m->s);
     delete m->s;
     m->s = nullptr;

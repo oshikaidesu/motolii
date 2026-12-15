@@ -16,14 +16,20 @@ import 'package:motolii/widgets/gestures/ime_guard.dart'
     show isEditableTextFocused;
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
-import 'package:motolii/widgets/gestures/text_gestures.dart' show textToType;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
+    show textToType, wordsPicked;
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/code/code_field.dart' show CodeField;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
+import 'package:motolii/workspace/stage/stage_glyph_edit.dart';
 import 'package:motolii/workspace/stage/stage_pointer.dart';
+import 'package:motolii/workspace/stage/stage_trail.dart' show StageTrailData;
+import 'package:motolii/workspace/stage/stage_trail_edit.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart' show sayLayer;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
@@ -53,14 +59,17 @@ bool handleStageKeyEvent(
   required bool spaceDragged,
   required int? editingPath,
   required int? cropping,
+  int? editingGlyphs,
+  StageGlyphController? glyphs,
   required VoidCallback onRebuild,
   required void Function({bool? held, bool? panning, bool? dragged}) onSpace,
   required VoidCallback onClearEditingPath,
   required VoidCallback onClearCropping,
+  VoidCallback? onClearEditingGlyphs,
 }) {
   final key = e.logicalKey;
   // Re-evaluate active drag immediately when Shift/Alt/Cmd changes without waiting for pointer motion.
-  if (drag.held != null &&
+  if ((drag.held != null || (glyphs?.isDragging ?? false)) &&
       pointer.last != null &&
       shown != null &&
       (e is KeyDownEvent || e is KeyUpEvent) &&
@@ -108,7 +117,8 @@ bool handleStageKeyEvent(
         draw.brush != null ||
         draw.lasso != null ||
         drag.isPullingGuide ||
-        drag.held != null) {
+        drag.held != null ||
+        (glyphs?.isDragging ?? false)) {
       pointer.cancel();
       return true;
     }
@@ -135,6 +145,11 @@ bool handleStageKeyEvent(
       onClearCropping();
       return true;
     }
+    if (editingGlyphs != null || wordsPicked.value != null) {
+      wordsPicked.value = null;
+      onClearEditingGlyphs?.call();
+      return true;
+    }
     return false;
   }
   // Edit View quick focus (`F`): re-centers working camera on selection or active camera.
@@ -158,6 +173,11 @@ bool handleStageKeyEvent(
     onClearEditingPath();
     return true;
   }
+  if (key == LogicalKeyboardKey.enter && editingGlyphs != null) {
+    wordsPicked.value = null;
+    onClearEditingGlyphs?.call();
+    return true;
+  }
   if (cropping == null || key != LogicalKeyboardKey.enter) {
     return false;
   }
@@ -176,11 +196,15 @@ void showStageContextMenu({
   required bool Function(int id) hasEditablePath,
   required int? editingPath,
   required void Function(int? nextEditingPath) onTogglePathEdit,
+  int? editingGlyphs,
+  void Function(int? nextEditingGlyphs)? onToggleGlyphEdit,
 }) {
   final id = hits.firstOrNull;
   final l = ws.layers.where((l) => l.id == id).firstOrNull;
   final canEditPath = l != null && hasEditablePath(l.id);
   final isEditingThis = l != null && editingPath == l.id;
+  final canEditGlyphs = l != null && l.kind == LayerKind.text;
+  final isEditingThisGlyph = l != null && editingGlyphs == l.id;
   final overlapItems = <ContextMenuItem>[
     if (hits.length > 1) ...[
       for (final hid in hits)
@@ -208,6 +232,19 @@ void showStageContextMenu({
               ),
               const ContextMenuItem.rule(),
             ],
+            if (canEditGlyphs && onToggleGlyphEdit != null) ...[
+              ContextMenuItem(
+                isEditingThisGlyph
+                    ? 'Done Transforming Letters'
+                    : 'Transform Letters',
+                () {
+                  ws.select(l.id);
+                  if (isEditingThisGlyph) wordsPicked.value = null;
+                  onToggleGlyphEdit(isEditingThisGlyph ? null : l.id);
+                },
+              ),
+              const ContextMenuItem.rule(),
+            ],
             ...layerContextMenu(context, ws, l),
           ]
         : emptyContextMenu(context, ws),
@@ -219,6 +256,7 @@ void showStageContextMenu({
 /// multi-select, and double-click text/path/crop sub-modes).
 class StageTapDispatcher {
   int? _tapped;
+  String? _tappedTrail;
   Offset? _tappedAt;
   Timer? _tapWait;
 
@@ -243,8 +281,12 @@ class StageTapDispatcher {
     required bool Function(int? id) croppable,
     required int? cropping,
     required int? editingPath,
+    int? editingGlyphs,
+    StageGlyphController? glyphs,
+    StageTrailData? trail,
     required VoidCallback? onPoke,
     required void Function(int? crop, int? editingPath) onSubModeChanged,
+    void Function(int? editingGlyphs)? onEditingGlyphsChanged,
   }) {
     onPoke?.call();
     if (pickingTarget) {
@@ -297,8 +339,82 @@ class StageTapDispatcher {
         localPosition,
       ); // A click creates one layer there.
     }
+    // Spatial motion-path taps: keyframe seek, double-click key Auto-Smooth, double-click straighten.
+    if (trail != null && trail.segments.isNotEmpty && ws.selected != null) {
+      final hit = hitStageTrail(view, trail.segments, trail.pt, localPosition);
+      if (hit != null) {
+        final token = hit.$1 == 'trail_bend'
+            ? 'trail_bend:${hit.$2.split(':').first}'
+            : '${hit.$1}:${hit.$2}';
+        final twice =
+            _tappedTrail == token &&
+            _tappedAt != null &&
+            (localPosition - _tappedAt!).distance <= 8.0;
+        _tapWait?.cancel();
+        _tappedTrail = twice ? null : token;
+        _tapped = null;
+        _tappedAt = twice ? null : localPosition;
+        if (!twice) {
+          _tapWait = Timer(kDoubleTapTimeout, () {
+            _tappedTrail = null;
+            _tappedAt = null;
+          });
+        }
+        final sel = ws.selected!;
+        final map = parseMotionPathSpec(layerWord(ws, sel, 'motion_path'));
+        if (hit.$1 == 'trail_key') {
+          final kIdx = int.tryParse(hit.$2) ?? -1;
+          if (kIdx >= 0 && kIdx < trail.keyTimes.length) {
+            if (twice && kIdx > 0 && kIdx < trail.segments.length) {
+              final next = toggleTrailKeyAutoSmooth(
+                trail.segments,
+                map,
+                kIdx,
+                trail.pt,
+              );
+              sayLayer(ws, sel, 'motion_path', formatMotionPathSpec(next));
+            } else {
+              ws.frame = (trail.keyTimes[kIdx] * ws.composition.frameRate)
+                  .round();
+            }
+          }
+          return;
+        }
+        if (hit.$1 == 'trail_handle' || hit.$1 == 'trail_bend') {
+          if (twice) {
+            final segIdx = int.tryParse(hit.$2.split(':').first) ?? -1;
+            if (segIdx >= 0) {
+              map.remove(segIdx);
+              sayLayer(ws, sel, 'motion_path', formatMotionPathSpec(map));
+            }
+          }
+          // Consume 1st tap too so clicking the motion path never deselects the layer.
+          return;
+        }
+      }
+    }
     final hits = hitsLocal(view, localPosition);
     final alt = HardwareKeyboard.instance.isAltPressed;
+    // Touch-Type glyph pick: when already in glyph mode or Alt+clicking a single selected text layer.
+    final selId = ws.selected;
+    final selIsText =
+        selId != null && scene.layer(selId)?.kind == LayerKind.text;
+    final altGlyphPick =
+        alt && hits.length == 1 && hits.first == selId && selIsText;
+    if (glyphs != null &&
+        selIsText &&
+        (editingGlyphs == selId || altGlyphPick)) {
+      if (glyphs.tapGlyph(view, selId, localPosition)) {
+        if (altGlyphPick && editingGlyphs != selId) {
+          onEditingGlyphsChanged?.call(selId);
+        }
+        return;
+      }
+      if (editingGlyphs == selId) {
+        wordsPicked.value = null;
+        onEditingGlyphsChanged?.call(null);
+      }
+    }
     final hit = switch (hits) {
       _ when hits.isEmpty => null,
       // Alt+click cycles through overlapping layers under the pointer.

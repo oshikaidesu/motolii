@@ -203,6 +203,7 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
   d->line = spec.line;
   d->letters = std::move(spec.letters);
   d->boxes = std::move(spec.boxes);
+  d->glyphBoxes = std::move(spec.glyphBoxes);
   d->lettersDown = spec.lettersDown;
   d->linePitch = spec.linePitch;
   d->bands = spec.bands;

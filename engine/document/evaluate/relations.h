@@ -67,7 +67,7 @@ double doc_delay(Doc& d, int layer, int nth);
 // Returns identity for 2D layers parented to a camera (doc_place already attaches them).
 filament::math::mat4 doc_above(Doc& d, int layer, double now, int deeper = 0);
 double doc_letter_middle(Doc& d, int layer, int copy);
-double doc_line_middle(Doc& d, int layer, int copy);
+double doc_line_middle(Doc& d, int layer, int copy, double now = -1.0);
 bool doc_staggered(Doc& d, int layer, double now);
 }  // namespace motolii
 

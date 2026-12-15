@@ -61,11 +61,16 @@ void video_shown(Doc& d, int layer, DocShownLayer& t, double now, double since) 
   Stage& s = *d.stage;
   double own = doc_own_time(d, layer, now, since);
   // `time_remap` stores file-absolute seconds; `video_at` expects clip-relative seconds scaled by |speed|.
-  if (doc_keys(d, layer, "time_remap") > 0) {
-    const double spd = (double)t.video->speed;
-    const double denom = std::max(1e-6, std::fabs(spd));
-    own = spd < 0.0 ? std::max(0.0, ((double)t.video->to - own) / denom)
-                    : std::max(0.0, (own - (double)t.video->from) / denom);
+  const bool hasTimeRemap =
+      !doc_keys_of(d, layer, "time_remap").at.empty() ||
+      (doc_has_signals(d, layer) &&
+       doc_number(d, layer, "time_remap", now, -1.0) >= 0.0);
+  if (hasTimeRemap) {
+    // Allow live-added time_remap to address full file without reopen or 0-speed div0.
+    t.video->from = 0.f;
+    t.video->to = -1.f;
+    t.video->speed = 1.f;
+    own = std::max(0.0, own);
   }
   if (s.later)
     s.later->push_back([&s, video = t.video, own = (float)own] { video_at(s, video, own); });

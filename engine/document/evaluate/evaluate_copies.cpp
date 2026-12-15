@@ -176,7 +176,8 @@ double copy_opacity(const CopyLooks& looks, const Stage::Renderable& made) {
 }
 
 void copy_edge_looked(const CopyLooks& looks, const Stage::Renderable& made,
-                      MaterialInstance* own, double opacity, double clear) {
+                      MaterialInstance* own, double opacity, double clear,
+                      const mat4f* clipEye) {
   Stage& s = *looks.d.stage;
   if (!looks.t.drawn || !looks.t.drawn->edgeLook || made.many ||
       stage_entity_prim_count(s, made.thing) <= 1)
@@ -186,6 +187,8 @@ void copy_edge_looked(const CopyLooks& looks, const Stage::Renderable& made,
   if (looks.t.drawn->hollow && looks.ramp.size() >= 2)
     stage_param_float4(edge, "wash", stage_param_get_float4(own, "wash"));
   stage_param_float(edge, "opacity", (float)(opacity * std::clamp(clear, 0.0, 1.0)));
+  if (clipEye) stage_param_mat4(edge, "matteEye3", *clipEye);
+  stage_param_float4(edge, "matteUse", stage_param_get_float4(own, "matteUse"));
 }
 
 }  // namespace
@@ -286,11 +289,17 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
       !layer_opacity.sheetClear && doc_number(d, layer, "stagger", now, 0) > 0.0 &&
       (doc_key_times(d, layer, "opacity").size() > 1 || doc_has_signals(d, layer));
   const bool hasSignals = doc_has_signals(d, layer) && doc_members(d, layer) > 1;
+  const std::string clipMode =
+      t.drawn ? doc_word(d, layer, "text_clip") : std::string{};
+  const bool hasTextClip =
+      !letters.empty() && (clipMode == "line" || clipMode == "letter");
   if (ramp.size() < 2 && letters.empty() && !clears && !scriptedColour &&
-      fadeTo == 1 && !clearLate && !hasSignals) {
+      fadeTo == 1 && !clearLate && !hasSignals && !hasTextClip) {
     doc_copy_looks_off(d, m, main);
     return;
   }
+  float2 clipHalf{0.5f};
+  if (hasTextClip) doc_half(d, layer, &clipHalf);
   const int n = doc_members(d, layer);
   const bool fillCycle =
       ramp.size() >= 2 && doc_word_at(d, layer, "copy_fill_way", now) == "cycle";
@@ -331,11 +340,53 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
       stage_param_float4(
           own, "wash",
           hex_to_linear_wash(scripted->second.copies[(size_t)made.nth].colour));
-    if ((size_t)made.nth < letters.size())
+    mat4f clipEye{};
+    bool setClipEye = false;
+    if ((size_t)made.nth < letters.size()) {
       stage_param_float4(
           own, "window",
           float4{letters[(size_t)made.nth].x, letters[(size_t)made.nth].y,
                  t.drawn->lettersDown ? 2.f : 1.f, 0.f});
+      const float4 mainUse = stage_param_get_float4(main, "matteUse");
+      float4 mUse = stage_param_get_float4(own, "matteUse");
+      if (hasTextClip && mainUse.w < 0.5f) {
+        const float2 l = letters[(size_t)made.nth];
+        double x0 = -clipHalf.x, x1 = clipHalf.x;
+        double y0 = -clipHalf.y, y1 = clipHalf.y;
+        if (clipMode == "letter") {
+          if (t.drawn->lettersDown) {
+            y0 = (0.5 - (double)l.y) * 2.0 * clipHalf.y;
+            y1 = (0.5 - (double)l.x) * 2.0 * clipHalf.y;
+          } else {
+            x0 = ((double)l.x - 0.5) * 2.0 * clipHalf.x;
+            x1 = ((double)l.y - 0.5) * 2.0 * clipHalf.x;
+          }
+        } else if (t.drawn->lettersDown) {
+          y0 = (0.5 - (double)l.y) * 2.0 * clipHalf.y;
+          y1 = (0.5 - (double)l.x) * 2.0 * clipHalf.y;
+        }
+        const double cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+        const double hx = std::max(1e-5, 0.5 * (x1 - x0)),
+                     hy = std::max(1e-5, 0.5 * (y1 - y0));
+        const math::mat4 boxFromLocal =
+            math::mat4::scaling(math::double3{1.0 / hx, 1.0 / hy, 1.0}) *
+            math::mat4::translation(math::double3{-cx, -cy, 0.0});
+        const math::mat4 rest = doc_place_rest(d, layer, now, made.nth);
+        const double det =
+            dot(rest[0].xyz, cross(rest[1].xyz, rest[2].xyz));
+        if (std::isfinite(det) && std::fabs(det) > 1e-12) {
+          clipEye = mat4f(boxFromLocal * inverse(rest));
+          setClipEye = true;
+          stage_param_mat4(own, "matteEye3", clipEye);
+          mUse.w = 1.f;
+        } else {
+          mUse.w = mainUse.w;
+        }
+      } else {
+        mUse.w = mainUse.w;
+      }
+      stage_param_float4(own, "matteUse", mUse);
+    }
     const double clear =
         (hasScripted && (size_t)made.nth < scripted->second.copies.size()
              ? scripted->second.copies[(size_t)made.nth].opacity
@@ -346,7 +397,8 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
         n > 1 ? 1 + (fadeTo - 1) * (double)made.nth / (double)(n - 1) : 1.0;
     stage_param_float(own, "opacity",
                       (float)(opacity * std::clamp(clear, 0.0, 1.0) * fade));
-    copy_edge_looked(looks, made, own, opacity, clear);
+    copy_edge_looked(looks, made, own, opacity, clear,
+                     setClipEye ? &clipEye : nullptr);
     stage_param_float(own, "glowing",
                       hasSignals ? (float)doc_number(d, layer, "emissive", now, 0)
                                  : glowing);

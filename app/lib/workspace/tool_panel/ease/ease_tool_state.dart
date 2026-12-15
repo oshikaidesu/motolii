@@ -29,6 +29,7 @@ import 'package:motolii/workspace/tool_panel/ease/ease_ends.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_graph.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart';
+import 'package:motolii/workspace/tool_panel/ease/ease_speed.dart';
 import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -46,6 +47,12 @@ bool easeJump = true;
 
 /// Whether the graph shows values past 0 and 1. Like Enable Overshoot in Alight Motion. Kept until the app closes.
 bool easeOvershoot = false;
+
+/// Whether the Ease graph is in Speed mode (`|f'(u)|`) instead of Value mode. Kept until the app closes.
+bool easeSpeedMode = false;
+
+/// Whether Speed mode overlays sibling animated property velocity peaks from the same layer.
+bool easeShowSiblings = true;
 
 class EaseToolState extends State<EaseTool> with EaseEnds {
   // What is written to the document, and how far the write has got (ease_writer.dart).
@@ -327,6 +334,14 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       }
     }
 
+    final siblings = easeSpeedMode && easeShowSiblings
+        ? siblingVelocityOverlays(ws, span)
+        : const <SiblingVelocity>[];
+    final hasSiblings =
+        span != null &&
+        span.layer.lanes.where((l) => l.at.length >= 2).length >= 2;
+    final speedScale = easeSpeedMode ? speedScaleForSpan(ws, span) : null;
+
     Widget graph(int frame, [double? trial]) => EaseGraph(
       beats: beats,
       ease: whole ? easeLaid(cards) : card,
@@ -348,6 +363,9 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       endSays: (start, by) => endSays(ws, span, start, by),
       trial: trial,
       cancelSeq: _cancelSeq,
+      speedMode: easeSpeedMode,
+      siblings: siblings,
+      speedScale: speedScale,
     );
     return LayoutBuilder(
       builder: (_, box) {
@@ -369,6 +387,12 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         final leftColumn = SizedBox(
           width: left,
           child: EaseLeft(
+            speedMode: easeSpeedMode,
+            onToggleSpeed: () => setState(() => easeSpeedMode = !easeSpeedMode),
+            showSiblings: easeShowSiblings,
+            hasSiblings: hasSiblings,
+            onToggleSiblings: () =>
+                setState(() => easeShowSiblings = !easeShowSiblings),
             onReverse:
                 !whole && card != easingPreset('Linear') && turned != card
                 ? () => put(turned)

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
+import 'package:motolii/workspace/tool_panel/ease/ease_speed.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// For a drag or a hover: below this is a handle's index in easeHandles, this is the start end and this + 1 the end end.
@@ -74,6 +75,10 @@ class EaseGraphPainter extends CustomPainter {
     required this.reach,
     this.endAt,
     this.jump = true,
+    this.speedMode = false,
+    this.siblings = const [],
+    this.speedScale,
+    this.speedMaxY,
   }) : super(repaint: moment);
   final (double, double) reach;
   final List<double> beats;
@@ -82,17 +87,25 @@ class EaseGraphPainter extends CustomPainter {
   final int? from, to, active;
   final int frame;
   final ValueListenable<int>? moment;
-  final bool dragging, jump, overshoot;
+  final bool dragging, jump, overshoot, speedMode;
   final Ease? onion;
   final (double, double) ends;
+  final List<SiblingVelocity> siblings;
+  final SpeedScale? speedScale;
+  final double? speedMaxY;
 
   /// Where the key at an end is while it is dragged.
   final double? endAt;
 
   @override
   void paint(Canvas c, Size s) {
+    final g = easeBox(s);
+    if (speedMode) {
+      _paintSpeedGraph(c, s, g);
+      return;
+    }
     // Follows AbsentMotion's EasingPanel.kt drawGraph: the grid, dashed 0 and 1 lines, the stems, the curve and the handles.
-    final g = easeBox(s), handles = easeHandles(ease), end = easeEnd;
+    final handles = easeHandles(ease), end = easeEnd;
     Offset px(Offset v) => easePx(g, reach, v);
     // While an end is dragged, the curve runs from where the start is to where the end is, as the keys it creates will.
     final pulled = endAt != null && dragging && (active ?? 0) >= end
@@ -137,6 +150,26 @@ class EaseGraphPainter extends CustomPainter {
       4,
       3,
     );
+    // Subtle 9% speed silhouette behind Value curve so velocity peaks are readable at zero noise.
+    if (ease.kind != EaseKind.hold && (bottom - top) > 8) {
+      final spd = evaluateEaseSpeed(ease, steps: 96);
+      if (spd.peakSpeed > 1e-3) {
+        final sil = Path()..moveTo(g.left, bottom);
+        for (final pt in spd.samples) {
+          final sx = g.left + pt.u * g.width;
+          final sy =
+              bottom - (pt.speed / spd.maxY).clamp(0.0, 1.0) * (bottom - top);
+          sil.lineTo(sx, sy);
+        }
+        sil
+          ..lineTo(g.right, bottom)
+          ..close();
+        c.drawPath(
+          sil,
+          Paint()..color = WindowTokens.accentInk.withValues(alpha: 0.09),
+        );
+      }
+    }
     if (onion case final whole?) {
       final skin = Path()..moveTo(a.dx, a.dy);
       for (var i = 1; i <= _fine; i++) {
@@ -312,6 +345,243 @@ class EaseGraphPainter extends CustomPainter {
     }
   }
 
+  void _paintSpeedGraph(Canvas c, Size s, Rect g) {
+    final curve = evaluateEaseSpeed(ease, steps: 256);
+    var maxY = speedMaxY ?? curve.maxY;
+    for (final sib in siblings) {
+      maxY = math.max(maxY, sib.peakSpeed * 1.18);
+    }
+    maxY = math.max(2.0, maxY);
+    Offset spx(double u, double v) => Offset(
+      g.left + u.clamp(0.0, 1.0) * g.width,
+      g.bottom - (v / maxY).clamp(0.0, 1.05) * g.height,
+    );
+    final grid = Paint()
+      ..strokeWidth = 1
+      ..color = Grey.g20;
+    for (var i = 0; i <= 8; i++) {
+      final x = (g.left + i * g.width / 8).floorToDouble() + .5;
+      c.drawLine(Offset(x, g.top), Offset(x, g.bottom), grid);
+    }
+    for (final b in beats) {
+      final x = g.left + g.width * b;
+      c.drawLine(
+        Offset(x, g.top),
+        Offset(x, g.bottom),
+        Paint()
+          ..strokeWidth = 1
+          ..color = Grey.g38,
+      );
+    }
+    for (var i = 1; i < 4; i++) {
+      final y = (g.top + i * g.height / 4).floorToDouble() + .5;
+      c.drawLine(Offset(g.left, y), Offset(g.right, y), grid);
+    }
+    dashed(
+      c,
+      Offset(g.left, g.bottom),
+      Offset(g.right, g.bottom),
+      Grey.g56,
+      1,
+      4,
+      3,
+    );
+    final refY = spx(0, 1.0).dy;
+    dashed(c, Offset(g.left, refY), Offset(g.right, refY), Grey.g38, 1, 3, 3);
+    if (g.width > Shape.z(80)) {
+      toolText(
+        c,
+        '1×',
+        Offset(g.right + 4, refY),
+        TextStyles.micro(Grey.g56),
+        ay: 0.5,
+      );
+    }
+
+    // Sibling velocity ghost curves + peak dots & micro labels + peak alignment guide.
+    for (final sib in siblings) {
+      if (sib.points.length < 2) continue;
+      final sp = Path();
+      for (var i = 0; i < sib.points.length; i++) {
+        final o = spx(sib.points[i].dx, sib.points[i].dy);
+        if (i == 0) {
+          sp.moveTo(o.dx, o.dy);
+        } else {
+          sp.lineTo(o.dx, o.dy);
+        }
+      }
+      c.drawPath(
+        sp,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.25
+          ..strokeJoin = StrokeJoin.round
+          ..color = sib.color.withValues(alpha: 0.48),
+      );
+      final pk = spx(sib.peakU, sib.peakSpeed);
+      final aligned = (spx(curve.peakU, 0).dx - pk.dx).abs() <= 6.0;
+      if (aligned) {
+        dashed(
+          c,
+          Offset(pk.dx, g.top),
+          Offset(pk.dx, g.bottom),
+          sib.color.withValues(alpha: 0.75),
+          1.2,
+          3,
+          3,
+        );
+      }
+      c.drawCircle(pk, aligned ? 3.2 : 2.5, Paint()..color = sib.color);
+      toolText(
+        c,
+        sib.shortLabel,
+        pk + const Offset(0, -5),
+        TextStyles.micro(sib.color).copyWith(fontSize: TextStyles.px(9)),
+        ax: 0.5,
+        ay: 1.0,
+      );
+    }
+
+    // Main speed curve fill + stroke (warning tint on negative/reverse velocity).
+    if (curve.samples.length >= 2) {
+      final fill = Path()..moveTo(g.left, g.bottom);
+      for (final pt in curve.samples) {
+        final o = spx(pt.u, pt.speed);
+        fill.lineTo(o.dx, o.dy);
+      }
+      fill
+        ..lineTo(g.right, g.bottom)
+        ..close();
+      c.drawPath(
+        fill,
+        Paint()..color = WindowTokens.accentInk.withValues(alpha: 0.11),
+      );
+
+      final posStroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = WindowTokens.accentInk;
+      final negStroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = Role.warning;
+      for (var i = 1; i < curve.samples.length; i++) {
+        final a = curve.samples[i - 1], b = curve.samples[i];
+        c.drawLine(
+          spx(a.u, a.speed),
+          spx(b.u, b.speed),
+          (a.negative || b.negative) ? negStroke : posStroke,
+        );
+      }
+      final pk = spx(curve.peakU, curve.peakSpeed);
+      c.drawCircle(pk, 3.2, Paint()..color = WindowTokens.accentInk);
+    }
+
+    // Top-right peak badge (`640 px/s @ 42%` or `2.4× @ 42%`).
+    toolText(
+      c,
+      formatSpeedPeakBadge(curve.peakU, curve.peakSpeed, scale: speedScale),
+      Offset(g.right, g.top - 6),
+      TextStyles.micro(Grey.g76).bold,
+      ax: 1.0,
+      ay: 1.0,
+    );
+
+    // Playhead & frame numbers.
+    final numbers = TextStyles.micro(Grey.g56);
+    final now = moment?.value ?? frame;
+    double speedAtU(double u) {
+      for (var i = 1; i < curve.samples.length; i++) {
+        if (curve.samples[i].u >= u) return curve.samples[i].speed;
+      }
+      return curve.samples.isEmpty ? 0.0 : curve.samples.last.speed;
+    }
+
+    if (from != null && to != null && to! > from!) {
+      if (g.width > Shape.z(80)) {
+        toolText(c, '$from', Offset(g.left, g.bottom + 6), numbers);
+        toolText(c, '$to', Offset(g.right, g.bottom + 6), numbers, ax: 1);
+      }
+      if (now >= from! && now <= to!) {
+        final u = (now - from!) / (to! - from!);
+        final pt = spx(u, speedAtU(u));
+        c.drawLine(
+          Offset(pt.dx, g.top - 6),
+          Offset(pt.dx, g.bottom + 4),
+          Paint()
+            ..color = WindowTokens.playhead
+            ..strokeWidth = 1.5,
+        );
+        c.drawCircle(pt, 4.5, Paint()..color = WindowTokens.playhead);
+        if (now != from && now != to) {
+          toolText(
+            c,
+            '$now',
+            Offset(pt.dx, g.bottom + 6),
+            TextStyles.micro(WindowTokens.playhead).bold,
+            ax: .5,
+          );
+        }
+      }
+    }
+    if (trial case final u?) {
+      final pt = spx(u, speedAtU(u));
+      c.drawLine(
+        Offset(pt.dx, g.top - 6),
+        Offset(pt.dx, g.bottom + 4),
+        Paint()
+          ..color = WindowTokens.playhead
+          ..strokeWidth = 1.5,
+      );
+      c.drawCircle(pt, 4.5, Paint()..color = WindowTokens.playhead);
+    }
+
+    // AE-style Speed/Influence handles (horizontal stems + white/accent knobs).
+    if (speedHandlesFor(ease) case final sh?) {
+      final hList = [
+        (0, Offset(0.0, sh.outHandle.dy), sh.outHandle),
+        (1, Offset(1.0, sh.inHandle.dy), sh.inHandle),
+      ];
+      for (final (idx, root, h) in hList) {
+        final o0 = spx(root.dx, root.dy), o1 = spx(h.dx, h.dy);
+        final on = active == idx;
+        c.drawLine(
+          o0,
+          o1,
+          Paint()
+            ..color = on ? WindowTokens.accentInk : Grey.g95
+            ..strokeWidth = 2.0
+            ..strokeCap = StrokeCap.round,
+        );
+        c.drawCircle(
+          o1,
+          on ? 7 : 6,
+          Paint()..color = on ? WindowTokens.accentInk : Grey.g95,
+        );
+        if (dragging && on) {
+          final inf = idx == 0
+              ? (h.dx * 100).round()
+              : ((1.0 - h.dx) * 100).round();
+          final spdTxt = speedScale != null
+              ? speedScale!.format(h.dy)
+              : '${h.dy.toStringAsFixed(2)}×';
+          toolText(
+            c,
+            '$inf% · $spdTxt',
+            o1 + Offset(idx == 0 ? 9 : -9, -9),
+            TextStyles.value(Grey.g95).copyWith(fontSize: TextStyles.px(10)),
+            ax: idx == 0 ? 0 : 1,
+            ay: 1,
+          );
+        }
+      }
+    }
+  }
+
   @override
   bool shouldRepaint(EaseGraphPainter o) =>
       o.trial != trial ||
@@ -323,6 +593,11 @@ class EaseGraphPainter extends CustomPainter {
       o.overshoot != overshoot ||
       o.endAt != endAt ||
       o.jump != jump ||
+      o.speedMode != speedMode ||
+      o.speedScale?.factor != speedScale?.factor ||
+      o.speedScale?.unit != speedScale?.unit ||
+      o.speedMaxY != speedMaxY ||
+      !listEquals(o.siblings, siblings) ||
       o.from != from ||
       o.to != to ||
       o.moment != moment ||

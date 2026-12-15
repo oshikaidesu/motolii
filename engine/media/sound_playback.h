@@ -37,6 +37,7 @@ struct Heard {
   bool has_seeked = false;
   // True once GStreamer reported EOS for the current playback pass.
   bool eos = false;
+  bool fake_sink = false;
   double eos_at = -1.0;
   // Backoff state for automatic recovery after a transient GStreamer/CoreAudio error.
   int retries = 0;
@@ -89,6 +90,8 @@ bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
                       double duration_seconds,
                       const std::string& out_wav_path,
                       int sample_rate = 48000);
+// Encodes a WAV file to MP3 using GStreamer lamemp3enc via C API (no shell).
+bool audio_encode_mp3(const std::string& wav_path, const std::string& mp3_path);
 
 }  // namespace motolii
 

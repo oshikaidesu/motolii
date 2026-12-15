@@ -405,9 +405,10 @@ bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return !outCmds.empty();
 }
 
-int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-             const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
-             std::vector<float>& out) {
+int sk_along_at(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                const tvg::Point* pts, uint32_t ptsCnt, const float* dists,
+                int n, float from, std::vector<float>& out, float* outTotal,
+                bool* outClosed) {
   out.clear();
   if (!std::isfinite(from) || n < 1) return 0;
   std::vector<sk_sp<SkContourMeasure>> all;
@@ -421,29 +422,45 @@ int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
     cum.push_back(total);
     all.push_back(std::move(c));
   }
-  if (all.empty() || total <= 0.f || n < 1) return 0;
+  if (outTotal) *outTotal = total;
+  if (outClosed) *outClosed = closed;
+  if (all.empty() || total <= 0.f) return 0;
   out.reserve((size_t)n * 3);
   const float invDenom = 1.f / (float)(closed || n < 2 ? n : n - 1);
   size_t ci = 0;
   float prevD = -1.f;
   for (int i = 0; i < n; ++i) {
-    float at = (float)i * invDenom + from;
-    at = closed ? at - std::floor(at) : std::clamp(at, 0.f, 1.f);
-    const float d = at * total;
-    if (d < prevD) ci = 0;
-    prevD = d;
-    while (ci + 1 < all.size() && d > cum[ci]) ++ci;
-    const float localD =
-        std::clamp(d - (ci > 0 ? cum[ci - 1] : 0.f), 0.f, all[ci]->length());
+    float d = 0.f;
+    if (dists) {
+      d = std::isfinite(dists[i]) ? dists[i] : 0.f;
+      if (closed) d = d - std::floor(d / total) * total;
+    } else {
+      float at = (float)i * invDenom + from;
+      at = closed ? at - std::floor(at) : std::clamp(at, 0.f, 1.f);
+      d = at * total;
+    }
+    const float clamped = std::clamp(d, 0.f, total);
+    const float extra = (!closed && dists) ? (d - clamped) : 0.f;
+    if (clamped < prevD) ci = 0;
+    prevD = clamped;
+    while (ci + 1 < all.size() && clamped > cum[ci]) ++ci;
+    const float localD = std::clamp(clamped - (ci > 0 ? cum[ci - 1] : 0.f),
+                                    0.f, all[ci]->length());
     SkPoint p;
     SkVector t;
     if (all[ci]->getPosTan(localD, &p, &t)) {
-      out.push_back(p.fX);
-      out.push_back(p.fY);
+      out.push_back(p.fX + t.fX * extra);
+      out.push_back(p.fY + t.fY * extra);
       out.push_back(std::atan2(t.fY, t.fX));
     }
   }
   return (int)out.size() / 3;
+}
+
+int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+             const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
+             std::vector<float>& out) {
+  return sk_along_at(cmds, cmdsCnt, pts, ptsCnt, nullptr, n, from, out);
 }
 
 bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,

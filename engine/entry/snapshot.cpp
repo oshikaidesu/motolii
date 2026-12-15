@@ -570,6 +570,18 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
       w.Key("of"), w.StartArray();
       for (int k = 0; k < 2 * h; ++k) w.Double(of[(size_t)k]);
       w.EndArray();
+      if (doc_literal_word(d, t, "kind") == "text") {
+        std::vector<double> quads;
+        double basis[4] = {};
+        if (doc_text_glyphs(d, t, at, quads, basis)) {
+          w.Key("glyphs"), w.StartArray();
+          for (double q : quads) w.Double(q);
+          w.EndArray();
+          w.Key("glyphBasis"), w.StartArray();
+          for (double b : basis) w.Double(b);
+          w.EndArray();
+        }
+      }
     }
     w.EndObject();
   }

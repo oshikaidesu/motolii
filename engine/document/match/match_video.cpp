@@ -79,6 +79,31 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
                  remaining,
                  doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};
   a.audio_fx = doc_word(d, layer, "audio_fx");
+  const double probeAt = liveOnly ? liveNow : d.video_export.written_from + a.on;
+  const bool hasTimeRemap =
+      !doc_keys_of(d, layer, "time_remap").at.empty() ||
+      (doc_has_signals(d, layer) &&
+       doc_number(d, layer, "time_remap", probeAt, -1.0) >= 0.0);
+  if (hasTimeRemap) {
+    if (liveOnly) {
+      // O(1) 2-point sample for live playback (avoids 60Hz full-duration allocation).
+      const double at0 = liveNow;
+      const double at1 = liveNow + 1.0 / 30.0;
+      a.on = liveNow;
+      a.lasts = std::max(0.1, effStart + effLasts - liveNow);
+      a.time_remap = {
+          (float)doc_own_time(d, layer, at0, std::max(0.0, at0 - ownStart)),
+          (float)doc_own_time(d, layer, at1, std::max(0.0, at1 - ownStart)),
+      };
+    } else {
+      for (double t = 0.0, end = a.lasts;
+           t <= end + 1e-9 && a.time_remap.size() < 30 * 3600; t += 1.0 / 30.0) {
+        const double atT = d.video_export.written_from + a.on + t;
+        a.time_remap.push_back(
+            (float)doc_own_time(d, layer, atT, std::max(0.0, atT - ownStart)));
+      }
+    }
+  }
   if (!liveOnly) {
     // With keyframes, signals, exposed controls, or Each-group modulation on
     // volume, sample every 1/30 s as the document evaluates it.
@@ -100,9 +125,9 @@ std::string doc_mosh(Doc& d, int layer) {
   if (!doc_on(d, layer, "mosh") || doc_word(d, layer, "kind") != "video")
     return "";
   const int with = (int)doc_number(d, layer, "mosh_with", 0, 0);
-  const std::string file = doc_word(d, layer, "file"),
+  const std::string file = doc_resolve_file(d, doc_word(d, layer, "file")),
                     other = with > 0 && with != layer
-                                ? doc_word(d, with, "file")
+                                ? doc_resolve_file(d, doc_word(d, with, "file"))
                                 : "";
   if (other.empty() || doc_word(d, with, "kind") != "video") return "";
   return mosh_file(file, doc_number(d, layer, "mosh_at", 0, 1), other);
@@ -123,10 +148,18 @@ void match_video(LayerBuild& build) {
   const double from = moshed.empty() ? build.number("begin", 0) : 0.0,
                length = doc_lasts(d, layer),
                speed = build.number("speed", 1);
-  made.video = video(
-      s, (moshed.empty() ? file : moshed).c_str(), mat4f{}, 1.f, (float)from,
-      (float)(from + length * std::fabs(speed)),
-      (float)speed, lay, fx.lit, fx.wear);
+  const bool hasTimeRemap =
+      !doc_keys_of(d, layer, "time_remap").at.empty() ||
+      (doc_has_signals(d, layer) &&
+       doc_number(d, layer, "time_remap", s.now, -1.0) >= 0.0);
+  const float openFrom = hasTimeRemap ? 0.f : (float)from;
+  const float openTo =
+      (hasTimeRemap || std::fabs(speed) < 1e-6)
+          ? -1.f
+          : (float)(from + length * std::fabs(speed));
+  const float openSpeed = hasTimeRemap ? 1.f : (float)speed;
+  made.video = video(s, (moshed.empty() ? file : moshed).c_str(), mat4f{}, 1.f,
+                     openFrom, openTo, openSpeed, lay, fx.lit, fx.wear);
   if (!made.video) {
     const char* err = video_trouble.load(std::memory_order_relaxed);
     why = err ? err : "";

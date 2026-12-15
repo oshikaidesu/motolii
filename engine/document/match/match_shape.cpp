@@ -129,7 +129,7 @@ void drawn_shape(LayerBuild& build) {
   // (height 0.3).
   const bool line = shape == "line", wave = shape == "wave";
   fx.hollow = fill == "none";
-  fx.media = build.word("fill_media");
+  fx.media = doc_resolve_file(build.d, build.word("fill_media"));
   fx.evenOdd = build.word("fill_rule") == "evenodd";
   const float high = line ? 0.04f : wave ? 0.3f : 1.f;
   std::string form = shape;

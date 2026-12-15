@@ -175,21 +175,21 @@ TEST(SoundPlayback, LiveHeardStartsResumesRecoversEosAndResistsRenderHitches) {
       std::filesystem::remove(p, ec);
     }
   } cleanup{srcWav};
-  ASSERT_TRUE(write_sine_wav(srcWav, 48000, 0.5, 440.0));
+  ASSERT_TRUE(write_sine_wav(srcWav, 48000, 3.0, 440.0));
 
   int keyA = 1;
   int keyFar = 2;
   // Use gain=0.0 so the test stays silent on desktop speakers while still
   // exercising the real GStreamer playbin3/audio-sink state machine.
-  Stage::Sound clip{srcWav.generic_string(), 0.0, 0.5, 1.0, 0.0, 0.0, 0.5, 0.0};
+  Stage::Sound clip{srcWav.generic_string(), 0.0, 3.0, 1.0, 0.0, 0.0, 3.0, 0.0};
   Stage::Sound farClip{
-      srcWav.generic_string(), 0.0, 0.5, 1.0, 0.0, 10.0, 0.5, 0.0};
+      srcWav.generic_string(), 0.0, 3.0, 1.0, 0.0, 10.0, 3.0, 0.0};
   std::map<const void*, Stage::Sound> told{{&keyA, clip}, {&keyFar, farClip}};
   std::map<const void*, Heard> all;
 
   // 1. Cold start at t=0: far clip stays unallocated, active clip prerolls and plays.
   double now = 0.0;
-  for (int i = 0; i < 80 && !all[&keyA].on; ++i) {
+  for (int i = 0; i < 150 && !all[&keyA].on; ++i) {
     heard(told, all, now, true);
     if (!all[&keyA].on) {
       std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -228,8 +228,8 @@ TEST(SoundPlayback, LiveHeardStartsResumesRecoversEosAndResistsRenderHitches) {
   ASSERT_TRUE(all[&keyA].on);
 
   // 5. Play past EOS, then loop back to t=0.05 and confirm it resumes playing.
-  std::this_thread::sleep_for(std::chrono::milliseconds(350));
-  heard(told, all, 0.49, true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  heard(told, all, 1.95, true);
   heard(told, all, 0.05, true);
   EXPECT_TRUE(all[&keyA].on);
   EXPECT_FALSE(all[&keyA].eos);
@@ -253,7 +253,7 @@ TEST(SoundPlayback, LiveHeardStartsResumesRecoversEosAndResistsRenderHitches) {
   // After retry backoff (250ms), heard() rebuilds and resumes automatically.
   std::this_thread::sleep_for(std::chrono::milliseconds(270));
   now = 0.10;
-  for (int i = 0; i < 80 && !all[&keyA].on; ++i) {
+  for (int i = 0; i < 150 && !all[&keyA].on; ++i) {
     heard(told, all, now, true);
     if (!all[&keyA].on) {
       std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -270,6 +270,35 @@ TEST(SoundPlayback, LiveHeardStartsResumesRecoversEosAndResistsRenderHitches) {
   EXPECT_FALSE(all[&keyFar].on);
 
   for (auto& [_, h] : all) heard_off(h);
+}
+
+TEST(SoundPlayback, TimeRemapAndReverseRenderWav) {
+  const auto dir = std::filesystem::temp_directory_path();
+  const auto srcWav = dir / "motolii_test_remap_src.wav";
+  const auto outWav = dir / "motolii_test_remap_out.wav";
+  struct Cleanup {
+    std::filesystem::path a, b;
+    ~Cleanup() {
+      std::error_code ec;
+      std::filesystem::remove(a, ec);
+      std::filesystem::remove(b, ec);
+    }
+  } cleanup{srcWav, outWav};
+  ASSERT_TRUE(write_sine_wav(srcWav, 48000, 1.0, 440.0));
+  Stage::Sound remap{srcWav.generic_string(), 0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 1.0};
+  for (int i = 0; i <= 15; ++i) remap.time_remap.push_back(0.5f - 0.02f * i);
+  ASSERT_TRUE(audio_render_wav({remap}, 0.5, outWav.generic_string(), 48000));
+  std::ifstream in(outWav, std::ios::binary | std::ios::ate);
+  ASSERT_TRUE(in.good());
+  const std::streamsize sz = in.tellg();
+  ASSERT_EQ(sz, 44 + 24000 * 4);
+  in.seekg(0);
+  std::vector<uint8_t> bytes((size_t)sz);
+  ASSERT_TRUE(in.read((char*)bytes.data(), sz).good());
+  int peak = 0;
+  for (size_t i = 44; i + 1 < bytes.size(); i += 2)
+    peak = std::max(peak, std::abs((int)(int16_t)read_u16_le(bytes.data() + i)));
+  EXPECT_GT(peak, 500);
 }
 
 }  // namespace

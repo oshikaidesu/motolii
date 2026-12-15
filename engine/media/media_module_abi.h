@@ -23,7 +23,7 @@
 
 namespace motolii {
 
-inline constexpr uint32_t kMotoliiMediaAbiVersion = 1;
+inline constexpr uint32_t kMotoliiMediaAbiVersion = 2;
 
 struct MotoliiMediaOps {
   uint32_t abi_version;
@@ -73,6 +73,8 @@ struct MotoliiMediaOps {
   bool (*audio_render_wav)(const std::vector<Stage::Sound>& sounds,
                            double duration_seconds,
                            const std::string& out_wav_path, int sample_rate);
+  bool (*audio_encode_mp3)(const std::string& wav_path,
+                           const std::string& mp3_path);
 
   // Video CV / Flash / Datamosh / Probe
   CvTrackResult (*cv_track_frames)(const uint8_t* rgbaRef,

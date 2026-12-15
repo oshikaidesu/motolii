@@ -71,6 +71,7 @@ struct VectorTextSpec {
   std::array<float, 4> bgColor{0.f, 0.f, 0.f, 0.f};
   std::vector<filament::math::float2> letters;
   std::vector<filament::math::float2> boxes;
+  std::vector<std::array<float, 4>> glyphBoxes;
   bool lettersDown = false;
   float linePitch = 0.f;
   filament::math::float4 bands{0.f};

@@ -204,9 +204,7 @@ TargetSegmentEval eval_target_segment(Doc& d, int camera, double now) {
 math::double3 camera_own_world_pos(Doc& d, int camera, double now) {
   math::double3 p =
       (doc_above(d, camera, now) *
-       math::double4{doc_number(d, camera, "x", now, 0.0),
-                     doc_number(d, camera, "y", now, 0.0),
-                     doc_number(d, camera, "z", now, 0.0), 1.0})
+       math::double4{doc_position(d, camera, now), 1.0})
           .xyz;
   for (int g : doc_each_groups_for(d, camera)) {
     if (!doc_layer_active_at(d, g, now)) continue;

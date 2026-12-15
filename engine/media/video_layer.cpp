@@ -197,7 +197,9 @@ gint64 video_discovered(const char* file) { return video_probe(file).duration; }
 }  // namespace
 
 double video_probe_duration(const char* file) {
-  if (!file || !*file || !std::filesystem::is_regular_file(file)) return 0.0;
+  std::error_code ec;
+  if (!file || !*file || !std::filesystem::is_regular_file(file, ec))
+    return 0.0;
   const gint64 ns = video_discovered(file);
   if (ns <= 0) return 0.0;
   const double sec = (double)ns / (double)GST_SECOND;
@@ -576,12 +578,13 @@ void video_at(Stage& s, Video* v, float seconds) {
       wrapped = std::fmod(to, v->seconds);
       if (wrapped < 0.f) wrapped += v->seconds;
     }
-    clear_recent();
     const bool ok = video_from(v, wrapped, true);
+    if (!ok) return;
+    clear_recent();
     v->origin = to;
     v->heldAt = 0.0;
     v->ended = false;
-    v->seeking = ok;
+    v->seeking = true;
     if (v->next) {
       gst_sample_unref(v->next);
       v->next = nullptr;
@@ -643,14 +646,13 @@ void video_at(Stage& s, Video* v, float seconds) {
     }
   }
   if (!sure) {
-    // Real-time playback and in-flight seeks never block; export waits up to 500ms.
-    const gint64 until =
-        g_get_monotonic_time() + (s.by_clock || v->seeking ? 0 : 500000);
+    // Real-time playback never blocks; offline export waits for seeks too.
+    gint64 until = g_get_monotonic_time() + (s.by_clock ? 0 : 500000);
     while (true) {
       loop_again();
       if (!v->next &&
           (v->next = gst_app_sink_try_pull_sample(
-               v->out, s.by_clock || v->seeking ? 0 : 2 * GST_MSECOND)))
+               v->out, s.by_clock ? 0 : 2 * GST_MSECOND)))
         v->nextAt = video_due(v->next);
       if (v->next && v->seeking) {
         if (v->held && v->held != v->on) gst_sample_unref(v->held);
@@ -664,6 +666,10 @@ void video_at(Stage& s, Video* v, float seconds) {
           v->want = -1.f;
           if (to < (float)v->origin || to - (float)v->origin > 1.5f) {
             back(to);
+            if (!s.by_clock) {
+              until = g_get_monotonic_time() + 500000;
+              continue;
+            }
             break;
           }
           continue;

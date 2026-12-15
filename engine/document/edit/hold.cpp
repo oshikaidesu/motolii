@@ -348,10 +348,19 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     const auto place_one = [&](int lid, std::map<std::string, double>& from,
                                std::map<std::string, double>& tried,
                                const DragAxes& ax, bool apply, bool shortCircuit) {
-      if (!from.count(" point")) from[" point"] = doc_point(d, lid, now);
-      const double x = held_was_base(d, lid, from, now, "x"),
-                   y = held_was_base(d, lid, from, now, "y"),
-                   z = ax.moveZ ? held_was_base(d, lid, from, now, "z") : 0.0,
+      if (!from.count(" point")) {
+        from[" point"] = doc_point(d, lid, now);
+        const math::double3 mp = doc_motion_path_offset(d, lid, now);
+        const auto keyedAxis = [&](const char* name) {
+          return d.keying.on || doc_keys_of(d, lid, name).at.size() > 1;
+        };
+        from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
+        from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
+        from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
+      }
+      const double x = held_was_base(d, lid, from, now, "x") + from[" mp_x"],
+                   y = held_was_base(d, lid, from, now, "y") + from[" mp_y"],
+                   z = ax.moveZ ? held_was_base(d, lid, from, now, "z") + from[" mp_z"] : 0.0,
                    pt = std::max(1e-3, from[" point"]);
       const math::double3 delta =
           inverse(doc_above(d, lid, now).upperLeft()) *
@@ -649,7 +658,16 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (!inPlaceOk) ok = doc_match(d), matched = true;
   } else if (!strcmp(by, "cam_pan")) {
     if (!d.stage || !d.stage->camera) return d.error = "no stage camera", false;
-    if (!h.from.count(" point")) h.from[" point"] = doc_point(d, h.layer, now);
+    if (!h.from.count(" point")) {
+      h.from[" point"] = doc_point(d, h.layer, now);
+      const math::double3 mp = doc_motion_path_offset(d, h.layer, now);
+      const auto keyedAxis = [&](const char* name) {
+        return d.keying.on || doc_keys_of(d, h.layer, name).at.size() > 1;
+      };
+      h.from[" mp_x"] = keyedAxis("x") ? mp.x : 0.0;
+      h.from[" mp_y"] = keyedAxis("y") ? mp.y : 0.0;
+      h.from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
+    }
     const double pt = std::max(1e-3, h.from[" point"]);
     const DocCameraFrame frame = doc_camera_frame_world(
         d, h.layer, now, (int)d.stage->w, (int)d.stage->h);
@@ -659,9 +677,9 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     const double det = dot(above[0], cross(above[1], above[2]));
     const math::double3 delta =
         std::fabs(det) > 1e-9 ? (inverse(above) * worldDelta) : worldDelta;
-    ok = tries("x", was_base("x") + delta.x) &&
-         tries("y", was_base("y") + delta.y) &&
-         tries("z", was_base("z") + delta.z);
+    ok = tries("x", was_base("x") + h.from[" mp_x"] + delta.x) &&
+         tries("y", was_base("y") + h.from[" mp_y"] + delta.y) &&
+         tries("z", was_base("z") + h.from[" mp_z"] + delta.z);
   } else if (!strcmp(by, "cam_frame") || !strcmp(by, "cam_roll")) {
     if (!d.stage || !d.stage->camera || d.stage->w == 0 || d.stage->h == 0)
       return d.error = "no stage camera", false;

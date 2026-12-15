@@ -10,11 +10,13 @@ import 'package:motolii/inspector/controls/link_line.dart'
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 
 import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/text/text_craft.dart';
 import 'package:motolii/inspector/cards/text/text_glyph_picker.dart';
 import 'package:motolii/inspector/cards/text/text_marks.dart';
 import 'package:motolii/inspector/cards/text/text_meta.dart';
+import 'package:motolii/inspector/cards/text/text_path_controls.dart';
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -27,8 +29,6 @@ import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
-import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
-    show pressingDevices;
 
 /// Available tabs inside the floating `Type Details` popover.
 enum TextDetailsTab { type, flow, openType, glyphs }
@@ -268,6 +268,7 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
       final bottomY = box.localToGlobal(Offset(0, box.size.height)).dy;
       openAbove = (mq.size.height - bottomY) < 320.0 && bottomY > 320.0;
     }
+    var popoverTick = 0;
     _entry = OverlayEntry(
       builder: (_) => Stack(
         children: [
@@ -289,31 +290,35 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
             offset: Offset(0, openAbove ? -Shape.s(4) : Shape.s(4)),
             child: ListenableBuilder(
               listenable: widget.doc,
-              builder: (_, _) => TextDetailsPopover(
+              builder: (_, _) => InspectorScope(
                 doc: widget.doc,
-                layer: widget.layer,
-                scoped: widget.scoped,
-                supportedFeatures: widget.supportedFeatures,
-                featureNames: widget.featureNames,
-                fontFamily: widget.fontFamily,
-                fontFile: widget.fontFile,
-                slantCell: widget.slantCell,
-                avoidPadCell: widget.avoidPadCell,
-                palettes: widget.palettes,
-                colorKind: widget.colorKind,
-                rawFeatures: widget.rawFeatures,
-                scopeLabel: widget.scopeLabel,
-                onWriteFeatures: widget.onWriteFeatures,
-                onApplyBalance: widget.onApplyBalance,
-                onRollJitter: widget.onRollJitter,
-                loadGlyphs: widget.loadGlyphs,
-                onInsertGlyph: widget.onInsertGlyph == null
-                    ? null
-                    : (gid) {
-                        widget.onInsertGlyph!(gid);
-                        _close();
-                      },
-                onClose: _close,
+                tick: ++popoverTick,
+                child: TextDetailsPopover(
+                  doc: widget.doc,
+                  layer: widget.layer,
+                  scoped: widget.scoped,
+                  supportedFeatures: widget.supportedFeatures,
+                  featureNames: widget.featureNames,
+                  fontFamily: widget.fontFamily,
+                  fontFile: widget.fontFile,
+                  slantCell: widget.slantCell,
+                  avoidPadCell: widget.avoidPadCell,
+                  palettes: widget.palettes,
+                  colorKind: widget.colorKind,
+                  rawFeatures: widget.rawFeatures,
+                  scopeLabel: widget.scopeLabel,
+                  onWriteFeatures: widget.onWriteFeatures,
+                  onApplyBalance: widget.onApplyBalance,
+                  onRollJitter: widget.onRollJitter,
+                  loadGlyphs: widget.loadGlyphs,
+                  onInsertGlyph: widget.onInsertGlyph == null
+                      ? null
+                      : (gid) {
+                          widget.onInsertGlyph!(gid);
+                          _close();
+                        },
+                  onClose: _close,
+                ),
               ),
             ),
           ),
@@ -380,6 +385,7 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
     if (avoidRaw.isNotEmpty && avoidRaw != 'none') out.add('Avoid');
     if (tabs.isNotEmpty) out.add('${tabs.length}T');
     if (feats.isNotEmpty) out.add(feats.first);
+    out.addAll(textPathSummary(doc, layer));
     return out;
   }
 
@@ -916,6 +922,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
             ],
           ),
         ],
+        TextMotionControls(doc: doc, layer: layer),
         if (hasLocale) ...[
           SizedBox(height: Shape.s(6)),
           Row(
@@ -1051,6 +1058,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        TextPathControls(doc: doc, layer: layer),
         if (layer.containsKey('box_shape')) ...[
           Row(
             children: [
@@ -1148,7 +1156,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
         if (layer.containsKey('tab_stops')) ...[
           for (var i = 0; i < stops.length; i++) ...[
             if (i > 0) SizedBox(height: Shape.s(3)),
-            _TabStopRow(
+            TextTabStopRow(
               index: i,
               stop: stops[i],
               leaderLabel: _leaderDisplay(stops[i].leader),
@@ -1585,195 +1593,6 @@ class _QuietAddRow extends StatelessWidget {
       child: Text(label, style: TextStyles.micro(hot ? Grey.g95 : Grey.g63)),
     ),
   );
-}
-
-/// Scrubbable + directly editable tab stop position (`8em`):
-/// drag horizontally for 0.5em precision or click to type an exact value.
-class _TabPosField extends StatefulWidget {
-  const _TabPosField({required this.posEm, required this.onChanged, super.key});
-
-  final double posEm;
-  final ValueChanged<double> onChanged;
-
-  @override
-  State<_TabPosField> createState() => _TabPosFieldState();
-}
-
-class _TabPosFieldState extends State<_TabPosField> {
-  bool _editing = false;
-  double _dragStart = 0;
-  double _dragAccum = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final numStr = widget.posEm == widget.posEm.roundToDouble()
-        ? '${widget.posEm.round()}'
-        : widget.posEm.toStringAsFixed(1);
-    if (_editing) {
-      return Container(
-        width: Shape.z(36),
-        height: Shape.z(20),
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: InspectorSkin.well,
-          borderRadius: Shape.round(4),
-          border: Border.all(color: Accent.ink),
-        ),
-        child: TypedField(
-          text: numStr,
-          take: true,
-          standing: true,
-          align: TextAlign.center,
-          style: TextStyles.micro(Grey.g95),
-          cursor: Grey.g95,
-          selection: Role.selected.withValues(alpha: 0.4),
-          onDone: (said) {
-            if (said != null) {
-              final cleaned = said.trim().replaceAll(RegExp(r'[^0-9.]'), '');
-              final parsed = double.tryParse(cleaned);
-              if (parsed != null && parsed.isFinite) {
-                widget.onChanged(parsed.clamp(0.5, 60.0));
-              }
-            }
-            if (mounted) setState(() => _editing = false);
-          },
-        ),
-      );
-    }
-    return Tip(
-      'Tab position in em — drag horizontally to scrub or click to type',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.resizeLeftRight,
-        child: GestureDetector(
-          supportedDevices: pressingDevices,
-          onHorizontalDragStart: (_) {
-            _dragStart = widget.posEm;
-            _dragAccum = 0;
-          },
-          onHorizontalDragUpdate: (d) {
-            _dragAccum += d.delta.dx;
-            final stepped = ((_dragStart + _dragAccum * 0.08) * 2).round() / 2;
-            widget.onChanged(stepped.clamp(0.5, 60.0));
-          },
-          onHorizontalDragCancel: () => _dragAccum = 0,
-          onTap: () => setState(() => _editing = true),
-          child: Container(
-            width: Shape.z(36),
-            height: Shape.z(20),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: InspectorSkin.well,
-              borderRadius: Shape.round(4),
-            ),
-            child: Text(
-              '${numStr}em',
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: TextStyles.micro(Grey.g91),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TabStopRow extends StatelessWidget {
-  const _TabStopRow({
-    required this.index,
-    required this.stop,
-    required this.leaderLabel,
-    required this.onPosChanged,
-    required this.onAlignChanged,
-    required this.onCycleLeader,
-    required this.onRemove,
-  });
-
-  final int index;
-  final TabStopSpec stop;
-  final String leaderLabel;
-  final ValueChanged<double> onPosChanged;
-  final ValueChanged<String> onAlignChanged;
-  final VoidCallback onCycleLeader;
-  final VoidCallback onRemove;
-
-  static const _alignCodes = ['L', 'C', 'R', 'D'];
-  static const _alignLabels = ['L', 'C', 'R', '.'];
-
-  @override
-  Widget build(BuildContext context) {
-    final alignIdx = _alignCodes.indexOf(stop.align).clamp(0, 3);
-    final hasLeader = stop.leader != null;
-    return Row(
-      children: [
-        _TabPosField(
-          key: ValueKey('text:tab:$index:pos'),
-          posEm: stop.posEm,
-          onChanged: onPosChanged,
-        ),
-        SizedBox(width: Shape.s(4)),
-        Expanded(
-          child: Segmented(
-            key: ValueKey('text:tab:$index:align'),
-            items: _alignLabels,
-            index: alignIdx,
-            subtle: true,
-            compact: true,
-            onChanged: (i) => onAlignChanged(_alignCodes[i]),
-          ),
-        ),
-        SizedBox(width: Shape.s(4)),
-        Tip(
-          'Tab leader — click to cycle (None / ... / --- / ___ / ・・・)',
-          child: Pressable(
-            key: ValueKey('text:tab:$index:leader'),
-            onTap: onCycleLeader,
-            tactile: true,
-            builder: (_, hot) {
-              final darkOn = hasLeader && !Grey.light;
-              final lightOn = hasLeader && Grey.light;
-              return Container(
-                width: Shape.z(36),
-                height: Shape.z(20),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: lightOn
-                      ? (hot ? Grey.g100 : Grey.g91)
-                      : darkOn
-                      ? (hot ? Grey.g38 : Grey.g26)
-                      : (hot ? Grey.g20 : InspectorSkin.well),
-                  borderRadius: Shape.round(4),
-                  border: darkOn
-                      ? Border.all(color: WindowTokens.segmentEdge, width: 0.75)
-                      : null,
-                ),
-                child: Text(
-                  leaderLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.clip,
-                  style: TextStyles.micro(
-                    lightOn
-                        ? Grey.g07
-                        : darkOn
-                        ? Grey.g95
-                        : (hot ? Grey.g95 : Grey.g63),
-                  ).copyWith(fontWeight: hasLeader ? FontWeight.w600 : null),
-                ),
-              );
-            },
-          ),
-        ),
-        SizedBox(width: Shape.s(2)),
-        IconPress(
-          (ink) => Text('×', style: TextStyles.micro(ink)),
-          key: ValueKey('text:tab:$index:remove'),
-          onTap: onRemove,
-          tip: 'Remove tab stop',
-        ),
-      ],
-    );
-  }
 }
 
 class _FeatureCompareRow extends StatelessWidget {

@@ -1,8 +1,7 @@
 #ifndef MOTOLII_DOCUMENT_EVALUATE_SHOWN_H_
 #define MOTOLII_DOCUMENT_EVALUATE_SHOWN_H_
 
-// Shown state for the app: the layers there are, how long each is on, the times
-// of keyframes, and where a layer appears in the preview.
+// Evaluated stage queries for the app: layer order, bounds, screen projection, and hit testing.
 
 #include <math/mat4.h>
 #include <math/vec2.h>
@@ -16,68 +15,28 @@ namespace motolii {
 struct Doc;
 struct Stage;
 
-// Returns the layers in the order they lie, the one furthest back first.
 std::vector<int> doc_layers(Doc& d);
-// Returns the layer's finite positive duration in seconds.
 double doc_lasts(Doc& d, int layer);
-// Whether the layer's `visible` toggle is on at time `at` (default 0). A
-// hidden layer is drawn by nothing and stops interacting on the stage.
 bool doc_visible(Doc& d, int layer, double at = 0.0);
-// Whether the layer is both within its active time range (and every ancestor
-// Group's active time range and visibility) and visible at `at`.
 bool doc_layer_active_at(Doc& d, int layer, double at);
-// Effective active span [start, start + lasts) of `layer` after intersecting
-// with every ancestor Group's time range. Returns false if `layer` or any
-// ancestor Group is hidden or the resulting span is empty.
 bool doc_group_active_span(Doc& d, int layer, double& start, double& lasts);
-// Returns the times of the keyframes of a property. A property with one
-// keyframe has none.
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name);
-// Returns half of the width and height of a layer at size 1, before it is
-// placed, in `half`. A sheet gives the size of the sheet, and a solid the size
-// of its bounding box. The app draws the bounds of a layer from this. `deep`,
-// which may be null, receives half of how far the layer reaches towards the
-// camera and away, and is 0 for a flat layer. Returns false when the layer is
-// not shown. The result is cached.
 bool doc_half(Doc& d, int layer, filament::math::float2* half,
               float* deep = nullptr);
-// Unbent/untrimmed logical half-size for anchor/pivot placement so path
-// operators (bloat, trim, zigzag, offset) never shift a non-center anchor.
+// Unbent logical half-size so path operators never shift non-center pivots.
 bool doc_anchor_half(Doc& d, int layer, filament::math::float2* half,
                      float* deep = nullptr);
-// Returns where point `p` of the stage appears in the preview, as the stage's
-// camera sees it. The result is in points from the top left.
 filament::math::double2 doc_seen(Doc& d, filament::math::double3 p);
-// Returns the points that draw a camera layer as the working camera sees it, as
-// numbers separated by spaces. They are x and y in the preview for the four
-// corners of its frame, the point it looks at, and where it is. The frame is
-// the rectangle of the preview at the point it looks at, as large as the lens
-// takes in there. This follows the CameraFrame of AbsentMotion and the point of
-// interest and camera of After Effects. A point behind the working camera is
-// written "x x". Returns an empty text when there is no working camera or the
-// layer is not a camera.
 std::string doc_gizmo(Doc& d, int layer, double now);
-// Returns how many points of the preview one unit of the stage is, at the depth
-// where the layer stands.
 double doc_point(Doc& d, int layer, double now);
-// Returns where a layer is at time `now`, as the stage places it. A layer on
-// its own that an expression moves, or that is delayed, is placed as the member
-// of its copies that it is drawn as.
 filament::math::mat4 doc_shown_at(Doc& d, int layer, double now);
-// Computes the bounds of a layer in the preview at time `now`, as the stage's
-// camera sees it. `frame` receives eight numbers, in points from the top left:
-// the middle x and y, the width, the height, the rotation in degrees clockwise
-// as seen, the pivot x and y, and the depth. Returns false when the layer is
-// not shown.
+// Writes 8 numbers in comp px: cx, cy, w, h, rotDeg, pivotX, pivotY, depth.
 bool doc_frame(Doc& d, int layer, double now, double* frame);
-// The value `name` of a layer as the stage shows it at `at`, into *is. Returns
-// 0 if the layer has no such value, 1 if the value is its own, 2 if a relation
-// or behaviour gives it. The time snapshot asks it seven times a layer on every
-// frame.
+// Projects each glyph quad and the 1-em Jacobian basis of a text layer to comp px.
+bool doc_text_glyphs(Doc& d, int layer, double now, std::vector<double>& quads,
+                     double basis[4]);
+// Returns 0 = absent, 1 = own value, 2 = driven by relation/signal.
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is);
-// Camera-projected exact hit test at composition coordinates (x, y) in pixels
-// with edge tolerance `slop`. Writes up to `room` hit layer ids front-to-back
-// into `out`, returning the count.
 int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
                 int room);
 

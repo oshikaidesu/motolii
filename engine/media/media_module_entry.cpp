@@ -72,6 +72,7 @@ motolii_mod_media_ops() {
       .heard_told = &motolii::heard_told,
       .heard = &motolii::heard,
       .audio_render_wav = &motolii::audio_render_wav,
+      .audio_encode_mp3 = &motolii::audio_encode_mp3,
       .cv_track_frames = &motolii::cv_track_frames,
       .cv_trace_contours = &motolii::cv_trace_contours,
       .cv_motion_flow = &motolii::cv_motion_flow,

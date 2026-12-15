@@ -26,6 +26,7 @@ import 'package:motolii/inspector/cards/text/text_marks.dart';
 import 'package:motolii/inspector/cards/text/text_meta.dart';
 import 'package:motolii/inspector/cards/text/text_notebook.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart';
+import 'package:motolii/inspector/cards/text/text_transform_strip.dart';
 import 'package:motolii/inspector/cards/text/text_typeset_bar.dart';
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -243,14 +244,14 @@ class _TextBodyState extends State<TextBody> {
             : <Widget>[
                 numCell(
                   range,
-                  _size,
+                  textSizeParam,
                   mark: (c, s, col, v) => drawTextSize(c, s, col, v / 1000),
                 ),
                 _CompactColorCell(doc: range, tick: x.tick),
                 if (layer['letter_spacing'] case final t?)
                   numCell(
                     range,
-                    _like(t, def: doc.get(letterSpacingKey) ?? 0),
+                    textLikeParam(t, def: doc.get(letterSpacingKey) ?? 0),
                     label: 'Track',
                     tip: trackTip,
                     mark: drawTextTracking,
@@ -265,7 +266,7 @@ class _TextBodyState extends State<TextBody> {
             : <Widget>[
                 numCell(
                   range,
-                  _baseline,
+                  textBaselineParam,
                   label: 'Base',
                   mark: drawTextBaseline,
                 ),
@@ -502,6 +503,30 @@ class _TextBodyState extends State<TextBody> {
             if (flowRow.isNotEmpty) ...[
               SizedBox(height: InspectorSkin.tileGap),
               _CompactRow(flowRow),
+            ],
+            if (scoped) ...[
+              SizedBox(height: InspectorSkin.tileGap),
+              TextTransformStrip(
+                value: parseGlyphTransform(
+                  styles,
+                  letters.start,
+                  letters.count,
+                  activeClass: activeClass,
+                ),
+                onGrab: doc.beginGesture,
+                onDrop: doc.endGesture,
+                onCancel: doc.cancelGesture,
+                onChanged: (tf) => doc.str(
+                  stylesKey,
+                  applyGlyphTransformToStyles(
+                    doc.strings[stylesKey] ?? styles,
+                    letters.start,
+                    letters.count,
+                    tf,
+                    activeClass: activeClass,
+                  ),
+                ),
+              ),
             ],
             if (picked != null) ...[
               SizedBox(height: Shape.s(4)),
@@ -1257,43 +1282,7 @@ Map<String, double> _variations(String css) => {
     m[1]!: double.parse(m[2]!),
 };
 
-String _css(double v) => v == v.roundToDouble()
-    ? '${v.round()}'
-    : v.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
-
-const _size = Parameter(
-  id: 'size',
-  label: 'Size',
-  look: ParameterLook.scrub,
-  unit: '%',
-  def: 100,
-  min: 25,
-  max: 400,
-  open: true,
-);
-
-const _baseline = Parameter(
-  id: 'baseline',
-  label: 'Baseline',
-  look: ParameterLook.bipolar,
-  unit: 'em',
-  dec: 2,
-  min: -1,
-  max: 1,
-  open: true,
-);
-
-Parameter _like(Parameter p, {required double def}) => Parameter(
-  id: p.id,
-  label: p.label,
-  look: p.look,
-  unit: p.unit,
-  dec: p.dec,
-  min: p.min,
-  max: p.max,
-  def: def,
-  open: true,
-);
+String _css(double v) => formatCssNumber(v);
 
 Parameter _axis(FontAxis a) => Parameter(
   id: 'axis_${a.tag}',

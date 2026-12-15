@@ -115,6 +115,7 @@ struct Stage {
     double gain = 1.0;
     std::vector<float> loud = {};
     std::string audio_fx = "";
+    std::vector<float> time_remap = {};
   };
   std::map<const void*, std::function<Sound()>> sounding;
   std::map<const void*, std::function<void(double)>> playing;

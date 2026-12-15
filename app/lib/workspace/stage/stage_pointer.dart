@@ -9,6 +9,7 @@ import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
+import 'package:motolii/workspace/stage/stage_glyph_edit.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 
@@ -29,11 +30,15 @@ class StagePointer {
     required this.ws,
     required this.hit,
     required this.cursor,
+    this.glyphs,
+    this.glyphLayer,
   });
 
   final StageDrag drag;
   final CameraGestures camera;
   final DrawTools draw;
+  final StageGlyphController? glyphs;
+  final int? Function()? glyphLayer;
 
   /// The active tool and the workspace, read when a drag starts.
   final StageTool Function() tool;
@@ -84,6 +89,18 @@ class StagePointer {
     }
     final keys = clickKeys();
     if (keys.add || keys.span || HardwareKeyboard.instance.isAltPressed) return;
+    if (glyphLayer?.call() case final gl? when glyphs != null) {
+      if (glyphs!.findHit(v, gl, local) case (final by, _)) {
+        // Allow plain clicks on glyphs (`pick_move:`) to fall through to onTap.
+        _downOnHandle = !by.startsWith('pick_move:');
+        return;
+      }
+    }
+    if (drag.findHandle(v, local) case (final by, _)) {
+      // Trail handles/segments need taps/double-clicks for straighten & seek.
+      _downOnHandle = by != 'trail_handle' && by != 'trail_bend';
+      return;
+    }
     if (drag.hasHandleOrGuideAt(v, local)) {
       _downOnHandle = true;
       return;
@@ -159,6 +176,13 @@ class StagePointer {
       return;
     }
     final w = ws(), connected = projectOpen(w);
+    if (connected &&
+        !_justSelected &&
+        glyphLayer?.call() != null &&
+        glyphs != null &&
+        glyphs!.startDrag(v, glyphLayer!()!, local)) {
+      return;
+    }
     if (!_justSelected && drag.handleDragStart(v, local)) return;
     // Guides come after the handles, which lie over everything else.
     if (drag.guideDragStart(v, local)) return;
@@ -179,6 +203,7 @@ class StagePointer {
     if (draw.lasso != null) return draw.lassoDragUpdate(local);
     last = local; // Record the pointer position for every other owner, not only the pen.
     if (draw.drawFrom != null) return draw.drawDragUpdate(local);
+    if (glyphs?.isDragging ?? false) return glyphs!.updateDrag(v, local);
     if (drag.isPullingGuide) {
       cursor.value = v.toComposition(local);
       return;
@@ -199,6 +224,7 @@ class StagePointer {
           : draw.drawDragEnd(v, last ?? from);
     }
     if (drag.isPullingGuide) return drag.guideDragEnd(v, last!);
+    if (glyphs?.isDragging ?? false) return glyphs!.endDrag(keep: true);
     camera.dragEnd();
     drag.dragEnd();
   }
@@ -210,6 +236,7 @@ class StagePointer {
     if (draw.lasso != null) return draw.lassoDragCancel();
     if (draw.drawFrom != null) return draw.drawDragCancel();
     if (drag.isPullingGuide) return drag.guideDragCancel();
+    if (glyphs?.isDragging ?? false) return glyphs!.endDrag(keep: false);
     camera.dragCancel();
     drag.dragEnd(keep: false);
   }

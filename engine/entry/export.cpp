@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 
+#include "base/posix.h"
 #include "document/document.h"
 #include "document/edit/presets.h"
 #include "document/evaluate/value_at.h"
@@ -103,18 +104,21 @@ int motolii_export(Motolii* m, const char* mp4) {
                 ".wav"))
                   .generic_string();
           if (audio_render_wav(way.sounds, durationSec, tmpWav)) {
-            auto shellQuote = [](const std::string& p) {
-              std::string q = "'";
-              for (char c : p) q += c == '\'' ? "'\\''" : std::string(1, c);
-              return q + "'";
-            };
-            const std::string codec =
-                ends(mp4, ".mp3") ? " -c:a libmp3lame -q:a 2 "
-                                  : " -c:a aac -b:a 256k ";
-            const std::string cmd = "ffmpeg -loglevel error -y -i " +
-                                    shellQuote(tmpWav) + codec +
-                                    shellQuote(mp4);
-            wrote = std::system(cmd.c_str()) == 0;
+            if (ends(mp4, ".mp3")) {
+              const std::string cmd =
+                  "ffmpeg -loglevel error -y -i " + shell_quoted(tmpWav) +
+                  " -c:a libmp3lame -q:a 2 " + shell_quoted(mp4);
+              wrote = shell(cmd.c_str()) == 0 || audio_encode_mp3(tmpWav, mp4);
+              if (!wrote && m->d->error.empty())
+                m->d->error =
+                    "MP3 encoder is unavailable in this build; export as WAV "
+                    "or M4A";
+            } else {
+              const std::string cmd =
+                  "ffmpeg -loglevel error -y -i " + shell_quoted(tmpWav) +
+                  " -c:a aac -b:a 256k " + shell_quoted(mp4);
+              wrote = shell(cmd.c_str()) == 0;
+            }
           }
           std::error_code ec;
           std::filesystem::remove(tmpWav, ec);
@@ -249,7 +253,9 @@ int motolii_export(Motolii* m, const char* mp4) {
         }
       }
     }
-    const int ok = checked(m, wrote, "the file could not be written");
+    const std::string specific = (!wrote && m->d) ? m->d->error : "";
+    const int ok = checked(
+        m, wrote, specific.empty() ? "the file could not be written" : specific.c_str());
     // Restore the time the preview was at before the export.
     time_is(*m->s, m->playback.now);
     // Set the message the app reads when the export returns 0, so that it can

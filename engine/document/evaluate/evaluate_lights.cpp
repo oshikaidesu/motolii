@@ -64,7 +64,7 @@ long long cached_hdr_mtime(const std::string& path) {
 // Resolves a per-object environment map for an offscreen layer/group scene.
 // Returns nullptr when the layer chooses to inherit the stage's environment.
 IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
-  std::string rawHdr = doc_word(d, layer, "hdr_file");
+  std::string rawHdr = doc_resolve_file(d, doc_word(d, layer, "hdr_file"));
   std::string rawRoom = doc_word(d, layer, "room");
   if (rawHdr.empty() && rawRoom.empty()) return nullptr;
 

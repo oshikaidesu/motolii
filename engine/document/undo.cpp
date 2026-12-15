@@ -285,9 +285,11 @@ void doc_settle(Doc& d) {
   if (!d.file) return;
   const int changes = sqlite3_total_changes(d.file);
   if (!d.act.write_ahead || d.act.depth || changes == d.act.settled) return;
-  d.act.settled = changes;
-  sqlite3_wal_checkpoint_v2(d.file, "main", SQLITE_CHECKPOINT_TRUNCATE, nullptr,
-                            nullptr);
+  int pnLog = 0, pnCkpt = 0;
+  if (sqlite3_wal_checkpoint_v2(d.file, "main", SQLITE_CHECKPOINT_TRUNCATE,
+                                &pnLog, &pnCkpt) == SQLITE_OK &&
+      pnLog == pnCkpt)
+    d.act.settled = changes;
 }
 
 void doc_close_file(Doc& d) {
@@ -419,7 +421,14 @@ Doc* doc_open(Stage& s, const char* path) {
     stage_render_causal_rollup(st, min_start, target_frame, fps,
                                need_stage_viz);
   };
+  if (path && *path && strcmp(path, ":memory:") != 0) {
+    std::error_code ec;
+    const auto abs = std::filesystem::absolute(path, ec);
+    if (!ec) d->dir = abs.parent_path();
+  }
+  d->opening = true;
   if (!doc_match(*d)) std::printf("%s\n", d->error.c_str());
+  d->opening = false;
   return d;
 }
 

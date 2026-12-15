@@ -9,6 +9,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
     show Pressable, IconPress;
 
 import 'package:motolii/widgets/overlays/more_menu.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
@@ -112,22 +113,85 @@ class EaseShapes extends StatelessWidget {
   );
 }
 
-/// The left column: a reverse button, and a ⋯ menu to copy and paste the curve.
-/// The menu h Copy Curve, Paste Curve and Paste Curve to All Keyframes, and this app's own Jump
-/// (easeJump in ease_tool_state.dart). Enable Overshoot is among the numbers instead.
+/// The left column: Value/Speed mode toggle, optional Sibling Peaks overlay toggle,
+/// reverse button, and a ⋯ menu to copy and paste the curve.
 class EaseLeft extends StatelessWidget {
-  const EaseLeft({super.key, this.onReverse, required this.menu});
+  const EaseLeft({
+    super.key,
+    this.onReverse,
+    required this.menu,
+    this.speedMode = false,
+    this.onToggleSpeed,
+    this.showSiblings = true,
+    this.hasSiblings = false,
+    this.onToggleSiblings,
+  });
 
   /// Called to reverse the easing. Null when the easing cannot be reversed.
   final VoidCallback? onReverse;
   final List<(String, String, VoidCallback)> menu;
+  final bool speedMode;
+  final VoidCallback? onToggleSpeed;
+  final bool showSiblings;
+  final bool hasSiblings;
+  final VoidCallback? onToggleSiblings;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: WindowTokens.card,
     child: Column(
       children: [
-        const Spacer(flex: 2),
+        if (onToggleSpeed != null)
+          Expanded(
+            child: Center(
+              child: Tip(
+                speedMode ? 'Switch to Value Graph' : 'Switch to Speed Graph',
+                child: Pressable(
+                  key: const ValueKey('ease-speed-toggle'),
+                  onTap: onToggleSpeed,
+                  builder: (_, h) => glyph(
+                    Shape.z(18),
+                    (cv, s) => _drawSpeedModeIcon(
+                      cv,
+                      s,
+                      speedMode
+                          ? WindowTokens.accentInk
+                          : (h ? Grey.g95 : Grey.g76),
+                      speedMode,
+                    ),
+                    (speedMode, h),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (speedMode && hasSiblings && onToggleSiblings != null)
+          Expanded(
+            child: Center(
+              child: Tip(
+                showSiblings
+                    ? 'Hide sibling velocity peaks'
+                    : 'Show sibling velocity peaks',
+                child: Pressable(
+                  key: const ValueKey('ease-siblings-toggle'),
+                  onTap: onToggleSiblings,
+                  builder: (_, h) => glyph(
+                    Shape.z(18),
+                    (cv, s) => _drawSiblingPeaksIcon(
+                      cv,
+                      s,
+                      showSiblings
+                          ? WindowTokens.accentInk
+                          : (h ? Grey.g95 : Grey.g56),
+                    ),
+                    (showSiblings, h),
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          const Spacer(),
         Expanded(
           child: Center(
             child: Pressable(
@@ -158,6 +222,62 @@ class EaseLeft extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+void _drawSpeedModeIcon(Canvas c, Size s, Color ink, bool speedMode) {
+  c.scale(s.width / 24);
+  final p = Paint()
+    ..color = ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.9
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  if (speedMode) {
+    c.drawPath(
+      Path()
+        ..moveTo(3, 19)
+        ..cubicTo(7.5, 19, 8.5, 5, 12, 5)
+        ..cubicTo(15.5, 5, 16.5, 19, 21, 19),
+      p,
+    );
+    c.drawCircle(const Offset(12, 5), 2.1, Paint()..color = ink);
+  } else {
+    c.drawPath(
+      Path()
+        ..moveTo(4, 19)
+        ..cubicTo(12, 19, 12, 5, 20, 5),
+      p,
+    );
+    c.drawLine(const Offset(4, 19), const Offset(10, 19), p..strokeWidth = 1.2);
+  }
+}
+
+void _drawSiblingPeaksIcon(Canvas c, Size s, Color ink) {
+  c.scale(s.width / 24);
+  final p = Paint()
+    ..color = ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  c.drawPath(
+    Path()
+      ..moveTo(3, 18)
+      ..cubicTo(6, 18, 7, 7, 10, 7)
+      ..cubicTo(13, 7, 14, 18, 17, 18),
+    p,
+  );
+  c.drawPath(
+    Path()
+      ..moveTo(7, 18)
+      ..cubicTo(10, 18, 11, 10, 14.5, 10)
+      ..cubicTo(18, 10, 18.5, 18, 21, 18),
+    Paint()
+      ..color = ink.withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round,
   );
 }
 

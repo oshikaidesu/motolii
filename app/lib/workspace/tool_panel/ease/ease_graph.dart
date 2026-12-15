@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
+import 'package:motolii/workspace/tool_panel/ease/ease_speed.dart';
 
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/widgets/overlays/action_hints.dart'
@@ -40,6 +41,9 @@ class EaseGraph extends StatefulWidget {
     this.onion,
     this.ends = (0, 1),
     this.cancelSeq = 0,
+    this.speedMode = false,
+    this.siblings = const [],
+    this.speedScale,
   });
 
   final Ease ease;
@@ -77,6 +81,11 @@ class EaseGraph extends StatefulWidget {
 
   /// Incremented by the host when Escape cancels an active drag so the graph clears its drag state immediately.
   final int cancelSeq;
+
+  /// When true, renders and edits the analytic Speed Graph (`|f'(u)|`) instead of the Value Graph.
+  final bool speedMode;
+  final List<SiblingVelocity> siblings;
+  final SpeedScale? speedScale;
   @override
   State<EaseGraph> createState() => _EaseGraphState();
 }
@@ -87,23 +96,41 @@ class _EaseGraphState extends State<EaseGraph> {
   double _endFrom = 0;
   // The vertical range, frozen while something is dragged so the graph does not move under the pointer.
   (double, double)? _reachHeld;
+  double? _speedMaxHeld;
   // Where the drag began, and where the handle was then. The handle moves by the pointer's movement
   Offset _from = Offset.zero, _handle = Offset.zero;
   Offset _curveP1 = Offset.zero, _curveP2 = Offset.zero;
+  Ease? _curveStartEase;
   double _curveU = 0.5;
   static const _curveBody = 200;
 
   @override
   void didUpdateWidget(EaseGraph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.cancelSeq != widget.cancelSeq && _drag != null) {
-      _drag = _endAt = _reachHeld = null;
+    if ((oldWidget.cancelSeq != widget.cancelSeq ||
+            oldWidget.speedMode != widget.speedMode) &&
+        _drag != null) {
+      _drag = _endAt = _reachHeld = _speedMaxHeld = _curveStartEase = null;
     }
   }
 
   (double, double) get _reach =>
       _reachHeld ??
       easeFit(widget.ease, widget.overshoot, widget.ends, widget.onion);
+
+  double get _speedMaxY {
+    if (_speedMaxHeld != null) return _speedMaxHeld!;
+    var m = evaluateEaseSpeed(widget.ease, steps: 64).maxY;
+    for (final s in widget.siblings) {
+      m = math.max(m, s.peakSpeed * 1.18);
+    }
+    return math.max(2.0, m);
+  }
+
+  Offset _spx(Rect g, double u, double v) => Offset(
+    g.left + u.clamp(0.0, 1.0) * g.width,
+    g.bottom - (v / _speedMaxY).clamp(0.0, 1.05) * g.height,
+  );
   Offset _px(Rect g, Offset v) => easePx(
     g,
     _reach,
@@ -111,6 +138,20 @@ class _EaseGraphState extends State<EaseGraph> {
   );
 
   int? _near(Rect g, Offset p) {
+    if (widget.speedMode) {
+      if (speedHandlesFor(widget.ease) case final sh?) {
+        final d0 = (_spx(g, sh.outHandle.dx, sh.outHandle.dy) - p).distance;
+        final d1 = (_spx(g, sh.inHandle.dx, sh.inHandle.dy) - p).distance;
+        if (d0 <= 14 || d1 <= 14) return d0 <= d1 ? 0 : 1;
+        final curve = evaluateEaseSpeed(widget.ease, steps: 48);
+        for (final pt in curve.samples) {
+          if ((_spx(g, pt.u, pt.speed) - p).distance <= 10.0) {
+            return _curveBody;
+          }
+        }
+      }
+      return null;
+    }
     if (widget.onEnd != null && widget.span != null) {
       final reach = Shape.z(9);
       if ((p.dx - (g.left - easeBarOut)).abs() < reach) return easeEnd;
@@ -135,6 +176,20 @@ class _EaseGraphState extends State<EaseGraph> {
   void _take(Rect g, int? which, Offset at) {
     _drag = which;
     _from = at;
+    if (widget.speedMode) {
+      if (which != null) _speedMaxHeld = _speedMaxY;
+      if (which == _curveBody) {
+        _curveStartEase = widget.ease;
+        return;
+      }
+      if (which != null && (which == 0 || which == 1)) {
+        final sh = speedHandlesFor(widget.ease);
+        if (sh != null) {
+          _handle = which == 0 ? sh.outHandle : sh.inHandle;
+        }
+      }
+      return;
+    }
     if (which != null) _reachHeld = _reach;
     if (which == _curveBody) {
       _curveP1 = widget.ease.p1;
@@ -152,6 +207,61 @@ class _EaseGraphState extends State<EaseGraph> {
   }
 
   void _move(Rect g, Offset p) {
+    if (widget.speedMode) {
+      final maxY = _speedMaxY;
+      final noSnap =
+          HardwareKeyboard.instance.isMetaPressed ||
+          HardwareKeyboard.instance.isControlPressed;
+      if (_drag == _curveBody && _curveStartEase != null) {
+        final du = (p.dx - _from.dx) / math.max(1.0, g.width);
+        final dv = -(p.dy - _from.dy) / math.max(1.0, g.height);
+        var next = easeFromSpeedBodyDrag(
+          _curveStartEase!,
+          du,
+          dv,
+          allowOvershoot: widget.overshoot,
+        );
+        if (!noSnap && widget.siblings.isNotEmpty) {
+          final pk = evaluateEaseSpeed(next, steps: 48).peakU;
+          for (final sib in widget.siblings) {
+            if ((sib.peakU - pk).abs() * g.width <= 6.0) {
+              next = easeFromSpeedBodyDrag(
+                _curveStartEase!,
+                du + (sib.peakU - pk),
+                dv,
+                allowOvershoot: widget.overshoot,
+              );
+              break;
+            }
+          }
+        }
+        widget.onChanged(next);
+        return;
+      }
+      if (_drag == 0 || _drag == 1) {
+        var u = ((p.dx - g.left) / math.max(1.0, g.width)).clamp(0.0, 1.0);
+        if (!noSnap) {
+          for (final b in widget.beats) {
+            if ((b - u).abs() * g.width <= Shape.z(6)) u = b;
+          }
+        }
+        final v = ((g.bottom - p.dy) / math.max(1.0, g.height) * maxY).clamp(
+          0.0,
+          speedMaxClamp,
+        );
+        widget.onChanged(
+          easeFromSpeedHandle(
+            widget.ease,
+            outgoing: _drag == 0,
+            u: u,
+            v: v,
+            mirror: HardwareKeyboard.instance.isAltPressed,
+            allowOvershoot: widget.overshoot,
+          ),
+        );
+      }
+      return;
+    }
     final (lo, hi) = _reach;
     final (y0, y1) = widget.ends;
     if (_drag == _curveBody) {
@@ -231,7 +341,7 @@ class _EaseGraphState extends State<EaseGraph> {
   void _let(_) {
     final end = _drag, at = _endAt;
     setState(() {
-      _drag = _endAt = _reachHeld = null;
+      _drag = _endAt = _reachHeld = _speedMaxHeld = _curveStartEase = null;
     });
     if (end != null && end >= easeEnd && at != null) {
       widget.onEnd?.call(end == easeEnd, at - _endFrom);
@@ -274,7 +384,8 @@ class _EaseGraphState extends State<EaseGraph> {
             final wasEnd =
                 _drag != null && _drag! >= easeEnd && _drag != _curveBody;
             setState(() {
-              _drag = _endAt = _reachHeld = null;
+              _drag = _endAt = _reachHeld = _speedMaxHeld = _curveStartEase =
+                  null;
             });
             if (wasEnd) widget.onEndCancel?.call();
           },
@@ -298,6 +409,10 @@ class _EaseGraphState extends State<EaseGraph> {
                   onion: widget.onion,
                   ends: widget.ends,
                   reach: _reach,
+                  speedMode: widget.speedMode,
+                  siblings: widget.siblings,
+                  speedScale: widget.speedScale,
+                  speedMaxY: _speedMaxHeld,
                 ),
               ),
               if (_drag != null && _drag! >= easeEnd && _endAt != null

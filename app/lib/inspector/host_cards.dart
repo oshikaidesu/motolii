@@ -10,6 +10,8 @@ import 'package:motolii/inspector/cards/group_body.dart';
 import 'package:motolii/inspector/cards/paths/paths_body.dart';
 import 'package:motolii/inspector/cards/room_body.dart';
 import 'package:motolii/inspector/cards/text/text_body.dart';
+import 'package:motolii/inspector/cards/text/text_path_controls.dart'
+    show textPathDrawn;
 import 'package:motolii/inspector/cards/transform/anchor_box.dart';
 import 'package:motolii/inspector/cards/transform/transform_body.dart';
 
@@ -35,7 +37,7 @@ final hostCards =
         fold: (card) => AnchorFold(card),
       ),
       'Text': (
-        drawn: TextBody.drawn,
+        drawn: {...TextBody.drawn, ...textPathDrawn},
         absorbs: const {},
         body: (card) => TextBody(card),
         fold: null,

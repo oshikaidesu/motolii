@@ -39,14 +39,15 @@ use crate::text_flow::{
     insert_hyphen_opportunities, is_active_shape, parse_tab_stops, resolve_line_tabs,
 };
 use crate::text_glyphs::{ColorLayer, SvgGlyph, extract_color_glyph, font_alternates, font_color_meta, font_glyphs};
+use crate::text_transform::{GlyphTransform, apply_glyph_transform, is_non_blitz_decl, resolve_transforms};
 
 pub struct Text {
     verbs: Vec<u8>,
     points: Vec<f32>,
     lines: Vec<[f32; 5]>,
-    letters: Vec<[f32; 5]>,
-    letter_ys: Vec<[f32; 4]>,
-    colors: Vec<[f32; 8]>,
+    pub(crate) letters: Vec<[f32; 5]>,
+    pub(crate) letter_ys: Vec<[f32; 4]>,
+    pub(crate) colors: Vec<[f32; 8]>,
     color_layers: Vec<ColorLayer>,
     svg_glyphs: Vec<SvgGlyph>,
     /// The layer's font's ascent above the baseline and descent below it, at the size.
@@ -809,10 +810,10 @@ pub fn detect_text_classes(words: &str) -> String {
 
 /// Parsed per-range declarations from `styles`, with `@class` composite rules expanded first
 /// so explicit positional ranges (`start count ...`) always win when they overlap.
-struct RangeStyle {
-    start: usize,
-    end: usize,
-    decls: Vec<(String, String)>,
+pub(crate) struct RangeStyle {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) decls: Vec<(String, String)>,
 }
 
 fn parse_decls(raw: &str) -> Vec<(String, String)> {
@@ -1091,16 +1092,11 @@ fn stamp_ruby_and_emphasis(
                 let ry_base = top_y - ruby_size * 0.18;
                 for &(fi, gid, adv) in slice {
                     if let Some(o) = faces[fi].outline_glyphs().get(gid) {
-                        let mut pen = Pen {
-                            verbs: &mut out.verbs,
-                            points: &mut out.points,
-                            at: (rx, ry_base),
-                            italic: slant_tan,
-                            rotate_cw: false,
-                            ink: (f32::INFINITY, f32::NEG_INFINITY),
-                            ink_y: (f32::INFINITY, f32::NEG_INFINITY),
-                        };
-                        let _ = o.draw(DrawSettings::unhinted(Size::new(ruby_size), LocationRef::default()), &mut pen);
+                        let ds = DrawSettings::unhinted(
+                            Size::new(ruby_size),
+                            LocationRef::default(),
+                        );
+                        draw_outline_plain(out, &o, ds, (rx, ry_base), slant_tan);
                     }
                     rx += adv + extra_gap;
                 }
@@ -1124,16 +1120,17 @@ fn stamp_ruby_and_emphasis(
                 for &(fi, gid, adv) in slice {
                     let fm = faces[fi].metrics(Size::new(ruby_size), LocationRef::default());
                     if let Some(o) = faces[fi].outline_glyphs().get(gid) {
-                        let mut pen = Pen {
-                            verbs: &mut out.verbs,
-                            points: &mut out.points,
-                            at: (rx_center - 0.5 * adv, ry + fm.ascent),
-                            italic: slant_tan,
-                            rotate_cw: false,
-                            ink: (f32::INFINITY, f32::NEG_INFINITY),
-                            ink_y: (f32::INFINITY, f32::NEG_INFINITY),
-                        };
-                        let _ = o.draw(DrawSettings::unhinted(Size::new(ruby_size), LocationRef::default()), &mut pen);
+                        let ds = DrawSettings::unhinted(
+                            Size::new(ruby_size),
+                            LocationRef::default(),
+                        );
+                        draw_outline_plain(
+                            out,
+                            &o,
+                            ds,
+                            (rx_center - 0.5 * adv, ry + fm.ascent),
+                            slant_tan,
+                        );
                     }
                     ry += ruby_size;
                 }
@@ -1172,16 +1169,11 @@ fn stamp_ruby_and_emphasis(
             (right_x + em_size * 0.15, cy + 0.35 * fm.ascent)
         };
         if let Some(o) = faces[fi].outline_glyphs().get(gid) {
-            let mut pen = Pen {
-                verbs: &mut out.verbs,
-                points: &mut out.points,
-                at: (mx, my),
-                italic: slant_tan,
-                rotate_cw: false,
-                ink: (f32::INFINITY, f32::NEG_INFINITY),
-                ink_y: (f32::INFINITY, f32::NEG_INFINITY),
-            };
-            let _ = o.draw(DrawSettings::unhinted(Size::new(em_size), LocationRef::default()), &mut pen);
+            let ds = DrawSettings::unhinted(
+                Size::new(em_size),
+                LocationRef::default(),
+            );
+            draw_outline_plain(out, &o, ds, (mx, my), slant_tan);
         }
     }
 }
@@ -1199,7 +1191,7 @@ fn spans(words: &str, styles: &str, fallback: &str) -> String {
             let css: Vec<String> = r
                 .decls
                 .into_iter()
-                .filter(|(k, _)| !matches!(k.as_str(), "glyph-id" | "ruby" | "emphasis" | "tatechuyoko"))
+                .filter(|(k, _)| !is_non_blitz_decl(k.as_str()))
                 .map(|(k, v)| {
                     if k == "font-family" {
                         format!("{k}: {v}, {fallback}")
@@ -1257,6 +1249,31 @@ impl Pen<'_> {
         self.ink_y = (self.ink_y.0.min(py), self.ink_y.1.max(py));
         self.points.extend([px, py]);
     }
+}
+
+fn draw_outline(
+    out: &mut Text, o: &skrifa::outline::OutlineGlyph<'_>, settings: DrawSettings<'_>,
+    at: (f32, f32), italic: f32, rotate_cw: bool, ink: &mut (f32, f32), ink_y: &mut (f32, f32),
+) {
+    let mut pen = Pen {
+        verbs: &mut out.verbs,
+        points: &mut out.points,
+        at,
+        italic,
+        rotate_cw,
+        ink: *ink,
+        ink_y: *ink_y,
+    };
+    let _ = o.draw(settings, &mut pen);
+    *ink = pen.ink;
+    *ink_y = pen.ink_y;
+}
+
+fn draw_outline_plain(
+    out: &mut Text, o: &skrifa::outline::OutlineGlyph<'_>, settings: DrawSettings<'_>, at: (f32, f32), italic: f32,
+) {
+    let (mut ink, mut ink_y) = ((f32::INFINITY, f32::NEG_INFINITY), (f32::INFINITY, f32::NEG_INFINITY));
+    draw_outline(out, o, settings, at, italic, false, &mut ink, &mut ink_y);
 }
 
 impl OutlinePen for Pen<'_> {
@@ -1398,6 +1415,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     let chars: Vec<char> = words.chars().collect();
     let n = chars.len();
     let ranges = parse_range_styles(words, styles, &chars);
+    let transforms = resolve_transforms(&ranges, n, true);
 
     // Load range fonts alongside the layer/fallback fonts.
     let mut font_bytes: Vec<Arc<Vec<u8>>> = fonts.to_vec();
@@ -1871,26 +1889,40 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                     let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
                     let mut ink_y = (f32::INFINITY, f32::NEG_INFINITY);
                     let gy = y + fm.ascent + 0.5 * (cell_size - (fm.ascent + (-fm.descent).max(0.0))).max(0.0);
+                    let pt_start = out.points.len();
+                    let cl_start = out.color_layers.len();
+                    let svg_start = out.svg_glyphs.len();
                     if let Some(o) = face.outline_glyphs().get(gid) {
-                        let mut pen = Pen {
-                            verbs: &mut out.verbs,
-                            points: &mut out.points,
-                            at: (gx, gy),
-                            italic: slant_tan,
-                            rotate_cw: false,
-                            ink,
-                            ink_y,
+                        let ds = DrawSettings::unhinted(Size::new(sc_size * compress), LocationRef::new(&coords));
+                        draw_outline(&mut out, &o, ds, (gx, gy), slant_tan, false, &mut ink, &mut ink_y);
+                    }
+                    let moved = transforms.get(ci).is_some_and(|tf| !tf.is_identity());
+                    if moved {
+                        let piv = if ink.0 <= ink.1 && ink_y.0 <= ink_y.1 {
+                            (0.5 * (ink.0 + ink.1), 0.5 * (ink_y.0 + ink_y.1))
+                        } else {
+                            (gx + 0.5 * aw * compress, cluster_y0 + 0.5 * cell_size)
                         };
-                        let _ = o.draw(DrawSettings::unhinted(Size::new(sc_size * compress), LocationRef::new(&coords)), &mut pen);
-                        ink = pen.ink;
-                        ink_y = pen.ink_y;
+                        let res = apply_glyph_transform(
+                            &transforms[ci], sc_size, piv, &mut out.points[pt_start..],
+                            &mut out.color_layers[cl_start..], &mut out.svg_glyphs[svg_start..],
+                        );
+                        ink = res.0;
+                        ink_y = res.1;
                     }
                     let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
                     let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
                     out.letters[ci] = [gx, aw * compress, a, b, col_idx as f32];
                     out.letter_ys[ci] = [cluster_y0, cell_size, ya, yb];
                     if let Some(c) = color {
-                        out.colors.push([gx, cluster_y0, aw * compress, cell_size, c[0], c[1], c[2], c[3]]);
+                        if moved && ink.0 <= ink.1 && ink_y.0 <= ink_y.1 {
+                            out.colors.push([
+                                a - 2.0, ya - 2.0, (b - a) + 4.0, (yb - ya) + 4.0,
+                                c[0], c[1], c[2], c[3],
+                            ]);
+                        } else {
+                            out.colors.push([gx, cluster_y0, aw * compress, cell_size, c[0], c[1], c[2], c[3]]);
+                        }
                     }
                     gx += aw * compress;
                 }
@@ -1907,6 +1939,9 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             let mut cluster_adv = 0.0f32;
             let first_size = glyphs[0].size;
             let first_color = glyphs[0].color;
+            let pt_start = out.points.len();
+            let cl_start = out.color_layers.len();
+            let svg_start = out.svg_glyphs.len();
             for sc in glyphs {
                 let Some(face) = faces[sc.font_idx].as_ref() else { continue };
                 let outlines = face.outline_glyphs();
@@ -1939,40 +1974,46 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 if !is_color
                     && let Some(o) = outlines.get(gid)
                 {
-                    let mut pen = Pen {
-                        verbs: &mut out.verbs,
-                        points: &mut out.points,
-                        at: (gx, gy),
-                        italic: if sc.rotate_cw { 0.0 } else { slant_tan },
-                        rotate_cw: sc.rotate_cw,
-                        ink,
-                        ink_y,
-                    };
-                    let _ = o.draw(DrawSettings::unhinted(Size::new(sc.size), LocationRef::new(&sc.coords)), &mut pen);
-                    ink = pen.ink;
-                    ink_y = pen.ink_y;
+                    let ds = DrawSettings::unhinted(Size::new(sc.size), LocationRef::new(&sc.coords));
+                    let it = if sc.rotate_cw { 0.0 } else { slant_tan };
+                    draw_outline(&mut out, &o, ds, (gx, gy), it, sc.rotate_cw, &mut ink, &mut ink_y);
                 }
                 y += sc.advance_y;
                 cluster_adv += sc.advance_y;
+            }
+            let moved = transforms.get(idx).is_some_and(|tf| !tf.is_identity());
+            if moved {
+                let piv = if ink.0 <= ink.1 && ink_y.0 <= ink_y.1 {
+                    (0.5 * (ink.0 + ink.1), 0.5 * (ink_y.0 + ink_y.1))
+                } else {
+                    (cx, cluster_y0 + 0.5 * cluster_adv)
+                };
+                let res = apply_glyph_transform(
+                    &transforms[idx], first_size, piv, &mut out.points[pt_start..],
+                    &mut out.color_layers[cl_start..], &mut out.svg_glyphs[svg_start..],
+                );
+                ink = res.0;
+                ink_y = res.1;
             }
             let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
             let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
             out.letters[idx] = [cx - 0.5 * first_size, first_size, a, b, col_idx as f32];
             out.letter_ys[idx] = [cluster_y0, cluster_adv, ya, yb];
             if let Some(c) = first_color {
-                let (rx, ry, rw, rh) = (cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv);
-                if let Some(prev) = out.colors.last_mut()
-                    && (prev[0] - rx).abs() < 1e-3
-                    && (prev[2] - rw).abs() < 1e-3
-                    && ((prev[1] + prev[3]) - ry).abs() < 1e-3
-                    && prev[4] == c[0]
-                    && prev[5] == c[1]
-                    && prev[6] == c[2]
-                    && prev[7] == c[3]
-                {
-                    prev[3] += rh;
+                if moved && ink.0 <= ink.1 && ink_y.0 <= ink_y.1 {
+                    out.colors.push([a - 2.0, ya - 2.0, (b - a) + 4.0, (yb - ya) + 4.0, c[0], c[1], c[2], c[3]]);
                 } else {
-                    out.colors.push([rx, ry, rw, rh, c[0], c[1], c[2], c[3]]);
+                    let (rx, ry, rw, rh) = (cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv);
+                    if let Some(prev) = out.colors.last_mut()
+                        && (prev[0] - rx).abs() < 1e-3
+                        && (prev[2] - rw).abs() < 1e-3
+                        && ((prev[1] + prev[3]) - ry).abs() < 1e-3
+                        && prev[4..8] == c
+                    {
+                        prev[3] += rh;
+                    } else {
+                        out.colors.push([rx, ry, rw, rh, c[0], c[1], c[2], c[3]]);
+                    }
                 }
             }
         }
@@ -2118,6 +2159,7 @@ fn extract_layout_text<B: parley::Brush, F>(
     hanging: bool,
     extras: TextExtras<'_>,
     glyph_id_overrides: &HashMap<usize, u32>,
+    glyph_transforms: &[GlyphTransform],
     slots: &[LineSlot],
     mut brush_color: F,
 ) -> Text
@@ -2268,80 +2310,66 @@ where
                 let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
                 let mut ink_y = (f32::INFINITY, f32::NEG_INFINITY);
                 let mut gx = cx_base;
+                let pt_start = out.points.len();
+                let cl_start = out.color_layers.len();
+                let svg_start = out.svg_glyphs.len();
 
                 if let Some(ogid) = gid_override {
                     let gid = GlyphId::new(ogid);
                     let is_color = extract_color_glyph(
-                        &face,
-                        gid,
-                        run.font_size(),
-                        &coords,
-                        (across(gx), run_baseline),
-                        italic,
-                        false,
-                        extras.palette,
-                        fg_rgba,
-                        &mut out.color_layers,
-                        &mut out.svg_glyphs,
-                        &mut ink,
-                        &mut ink_y,
+                        &face, gid, run.font_size(), &coords, (across(gx), run_baseline), italic, false,
+                        extras.palette, fg_rgba, &mut out.color_layers, &mut out.svg_glyphs, &mut ink, &mut ink_y,
                     );
                     if !is_color
                         && let Some(o) = outlines.get(gid)
                     {
-                        let mut pen = Pen {
-                            verbs: &mut out.verbs,
-                            points: &mut out.points,
-                            at: (across(gx), run_baseline),
-                            italic,
-                            rotate_cw: false,
-                            ink,
-                            ink_y,
-                        };
-                    let _ = o.draw(settings(), &mut pen);
-                    ink = pen.ink;
-                    ink_y = pen.ink_y;
-                }
-            } else if !is_tab_or_shy {
+                        draw_outline(
+                            &mut out, &o, settings(), (across(gx), run_baseline),
+                            italic, false, &mut ink, &mut ink_y,
+                        );
+                    }
+                } else if !is_tab_or_shy {
                     for glyph in cluster.glyphs() {
                         let gid = GlyphId::new(glyph.id);
                         let at = (across(gx + glyph.x), run_baseline + glyph.y);
                         let is_color = extract_color_glyph(
-                            &face,
-                            gid,
-                            run.font_size(),
-                            &coords,
-                            at,
-                            italic,
-                            false,
-                            extras.palette,
-                            fg_rgba,
-                            &mut out.color_layers,
-                            &mut out.svg_glyphs,
-                            &mut ink,
-                            &mut ink_y,
+                            &face, gid, run.font_size(), &coords, at, italic, false,
+                            extras.palette, fg_rgba, &mut out.color_layers, &mut out.svg_glyphs, &mut ink, &mut ink_y,
                         );
                         if !is_color
                             && let Some(o) = outlines.get(gid)
                         {
-                            let mut pen = Pen {
-                                verbs: &mut out.verbs,
-                                points: &mut out.points,
-                                at,
-                                italic,
-                                rotate_cw: false,
-                                ink,
-                                ink_y,
-                            };
-                            let _ = o.draw(settings(), &mut pen);
-                            ink = pen.ink;
-                            ink_y = pen.ink_y;
+                            draw_outline(&mut out, &o, settings(), at, italic, false, &mut ink, &mut ink_y);
                         }
                         gx += glyph.advance;
                     }
                 }
 
                 if orig_idx != usize::MAX && orig_idx < orig_char_count {
+                    if let Some(tf) = glyph_transforms.get(orig_idx)
+                        && !tf.is_identity()
+                    {
+                        let piv = if ink.0 <= ink.1 && ink_y.0 <= ink_y.1 {
+                            (0.5 * (ink.0 + ink.1), 0.5 * (ink_y.0 + ink_y.1))
+                        } else {
+                            (across(cx_base) + 0.5 * cluster.advance(), line_baseline - 0.5 * fm.ascent)
+                        };
+                        let res = apply_glyph_transform(
+                            tf, run.font_size(), piv, &mut out.points[pt_start..],
+                            &mut out.color_layers[cl_start..], &mut out.svg_glyphs[svg_start..],
+                        );
+                        ink = res.0;
+                        ink_y = res.1;
+                        if let Some(c) = run_color
+                            && ink.0 <= ink.1
+                            && ink_y.0 <= ink_y.1
+                        {
+                            out.colors.push([
+                                ink.0 - 2.0, ink_y.0 - 2.0, (ink.1 - ink.0) + 4.0, (ink_y.1 - ink_y.0) + 4.0,
+                                c[0], c[1], c[2], c[3],
+                            ]);
+                        }
+                    }
                     let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
                     let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
                     out.letters[orig_idx] = [across(cx_base), cluster.advance(), a, b, k as f32];
@@ -2390,16 +2418,8 @@ where
                 let mut steps = 0usize;
                 while lx <= limit_x && steps < 512 {
                     steps += 1;
-                    let mut pen = Pen {
-                        verbs: &mut out.verbs,
-                        points: &mut out.points,
-                        at: (across(lx), rbase),
-                        italic,
-                        rotate_cw: false,
-                        ink: (f32::INFINITY, f32::NEG_INFINITY),
-                        ink_y: (f32::INFINITY, f32::NEG_INFINITY),
-                    };
-                    let _ = o.draw(DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords)), &mut pen);
+                    let ds = DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords));
+                    draw_outline_plain(&mut out, &o, ds, (across(lx), rbase), italic);
                     lx += step;
                 }
             }
@@ -2415,16 +2435,8 @@ where
         {
             let gm = face.glyph_metrics(Size::new(fsize), LocationRef::new(coords));
             let hadv = gm.advance_width(gid).unwrap_or(fsize * 0.35);
-            let mut pen = Pen {
-                verbs: &mut out.verbs,
-                points: &mut out.points,
-                at: (across(line_end_x), rbase),
-                italic,
-                rotate_cw: false,
-                ink: (f32::INFINITY, f32::NEG_INFINITY),
-                ink_y: (f32::INFINITY, f32::NEG_INFINITY),
-            };
-            let _ = o.draw(DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords)), &mut pen);
+            let ds = DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords));
+            draw_outline_plain(&mut out, &o, ds, (across(line_end_x), rbase), italic);
             final_vis_adv += hadv;
         }
 
@@ -2454,6 +2466,7 @@ fn set_horizontal_direct(
     parsed_feats: &[([u8; 4], u32)],
     extras: TextExtras<'_>,
     glyph_id_overrides: &HashMap<usize, u32>,
+    glyph_transforms: &[GlyphTransform],
 ) -> Text {
     let has_shapes = is_active_shape(extras.box_shape) || is_active_shape(extras.avoid_shape);
     let effective_wrap = if wrap > 0.0 { wrap } else if has_shapes { box_ref_size * 12.0 } else { 0.0 };
@@ -2534,6 +2547,7 @@ fn set_horizontal_direct(
             hanging,
             extras,
             glyph_id_overrides,
+            glyph_transforms,
             &slots,
             |_| None,
         )
@@ -2561,6 +2575,7 @@ fn set_horizontal_blitz(
     parsed_feats: &[([u8; 4], u32)],
     extras: TextExtras<'_>,
     glyph_id_overrides: &HashMap<usize, u32>,
+    glyph_transforms: &[GlyphTransform],
 ) -> Option<Text> {
     let has_shapes = is_active_shape(extras.box_shape) || is_active_shape(extras.avoid_shape);
     let effective_wrap = if wrap > 0.0 { wrap } else if has_shapes { box_ref_size * 12.0 } else { 0.0 };
@@ -2622,6 +2637,7 @@ fn set_horizontal_blitz(
         hanging,
         extras,
         glyph_id_overrides,
+        glyph_transforms,
         &slots,
         |brush| {
             let color = doc.get_node(brush.id).and_then(|n| n.primary_styles().map(|s| s.clone_color()))?;
@@ -2716,47 +2732,20 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Opti
         let (ctx, families) = acquire_font_context(font_keys, fonts, &range_files);
         let parsed_feats = parse_features(features);
         let glyph_id_overrides = parse_glyph_id_overrides(words_ref, styles_ref);
+        let chars: Vec<char> = words_ref.chars().collect();
+        let style_ranges = parse_range_styles(words_ref, styles_ref, &chars);
+        let glyph_transforms = resolve_transforms(&style_ranges, chars.len(), false);
+        let needs_blitz = style_ranges.iter().any(|r| r.decls.iter().any(|(k, _)| !is_non_blitz_decl(k)));
 
-        if styles_ref.trim().is_empty() && !words_ref.contains('\r') {
+        if !needs_blitz && !words_ref.contains('\r') {
             return Some(set_horizontal_direct(
-                words_ref,
-                ctx,
-                &families,
-                font_metrics,
-                sz,
-                size,
-                line,
-                tracking,
-                slant,
-                wrap,
-                break_mode,
-                align,
-                kinsoku,
-                hanging,
-                &parsed_feats,
-                extras,
-                &glyph_id_overrides,
+                words_ref, ctx, &families, font_metrics, sz, size, line, tracking, slant, wrap,
+                break_mode, align, kinsoku, hanging, &parsed_feats, extras, &glyph_id_overrides, &glyph_transforms,
             ));
         }
         set_horizontal_blitz(
-            words_ref,
-            styles_ref,
-            ctx,
-            &families,
-            font_metrics,
-            sz,
-            size,
-            line,
-            tracking,
-            slant,
-            wrap,
-            break_mode,
-            align,
-            kinsoku,
-            hanging,
-            &parsed_feats,
-            extras,
-            &glyph_id_overrides,
+            words_ref, styles_ref, ctx, &families, font_metrics, sz, size, line, tracking, slant, wrap,
+            break_mode, align, kinsoku, hanging, &parsed_feats, extras, &glyph_id_overrides, &glyph_transforms,
         )
     };
 
@@ -3613,12 +3602,12 @@ mod tests {
             let empty_gids = std::collections::HashMap::new();
             let direct = super::set_horizontal_direct(
                 words, ctx1, &fam1, fm, size, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging,
-                &parsed_feats, super::TextExtras::default(), &empty_gids,
+                &parsed_feats, super::TextExtras::default(), &empty_gids, &[],
             );
             let (ctx2, fam2) = super::acquire_font_context(None, fonts, &[]);
             let blitz = super::set_horizontal_blitz(
                 words, "", ctx2, &fam2, fm, size, size, line, tracking, slant, wrap, break_mode, align, kinsoku,
-                hanging, &parsed_feats, super::TextExtras::default(), &empty_gids,
+                hanging, &parsed_feats, super::TextExtras::default(), &empty_gids, &[],
             )
             .unwrap();
             assert_eq!(direct.verbs, blitz.verbs, "verbs mismatch for {words:?}");

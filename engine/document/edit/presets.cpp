@@ -627,8 +627,9 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name) {
   if (!copied) return d.error = sqlite3_errmsg(d.file), -1;
   std::vector<std::string> files;
   doc_rows(d,
-           sqlite3_mprintf("select distinct value from keyframe where name = "
-                           "'file' and typeof(value) = 'text'"),
+           sqlite3_mprintf(
+               "select distinct value from keyframe where name in "
+               "('file','fill_media','hdr_file') and typeof(value) = 'text'"),
            [&](sqlite3_stmt* q) {
              if (const char* txt = (const char*)sqlite3_column_text(q, 0))
                files.push_back(txt);
@@ -641,7 +642,9 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name) {
   std::set<std::string> taken;
   sqlite3_exec(pack, "begin;", nullptr, nullptr, nullptr);
   for (const std::string& word : files) {
-    const std::filesystem::path was = std::filesystem::absolute(word, wrong);
+    const std::string resolved = doc_resolve_file(d, word);
+    const std::filesystem::path was =
+        std::filesystem::absolute(resolved, wrong);
     const std::string whole = was.generic_string();
     // Skip values that are not files, such as the name of a built-in kind, and
     // files in the library's folders: there is nothing to copy.
@@ -659,16 +662,21 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name) {
             std::filesystem::copy_options::overwrite_existing, wrong))
       continue;
     char* told = sqlite3_mprintf(
-        "update keyframe set value = %Q where name = 'file' and value = %Q",
+        "update keyframe set value = %Q where name in "
+        "('file','fill_media','hdr_file') and value = %Q",
         named.c_str(), word.c_str());
     sqlite3_exec(pack, told, nullptr, nullptr, nullptr);
     sqlite3_free(told);
     ++n;
   }
-  if (sqlite3_exec(pack, "commit;", nullptr, nullptr, nullptr) != SQLITE_OK)
+  const bool committed =
+      sqlite3_exec(pack, "commit;", nullptr, nullptr, nullptr) == SQLITE_OK;
+  if (!committed) {
+    d.error = sqlite3_errmsg(pack);
     sqlite3_exec(pack, "rollback;", nullptr, nullptr, nullptr);
+  }
   sqlite3_close(pack);
-  return n;
+  return committed ? n : -1;
 }
 
 std::string doc_preset_names() {

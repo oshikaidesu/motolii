@@ -81,7 +81,8 @@ void level_drawing(LayerBuild& build, std::string& shown) {
     shown = doc_cel_file(file, made.cel);
     // OpenToonz marks a missing drawing of a level in red and does not fill
     // it in.
-    if (!shown.empty() && !std::filesystem::is_regular_file(shown))
+    std::error_code ec;
+    if (!shown.empty() && !std::filesystem::is_regular_file(shown, ec))
       why = "no drawing " + std::to_string((long long)made.cel) + " beside " +
             std::filesystem::path(file).filename().generic_string(),
       shown.clear();

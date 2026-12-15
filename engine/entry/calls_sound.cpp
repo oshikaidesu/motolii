@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <string>
@@ -36,19 +37,37 @@ namespace {
 // call from any thread.
 const std::vector<float>* loudness_of(const std::string& file,
                                       bool read_it = true) {
-  static std::map<std::string, std::vector<float>> read;
+  struct Entry {
+    int64_t mtime = 0;
+    uintmax_t size = 0;
+    std::vector<float> db;
+  };
+  static std::map<std::string, Entry> read;
+  // Keep superseded buffers alive so concurrent raw-pointer readers never UAF.
+  static std::vector<std::vector<float>> retired;
   static std::mutex one;
+  std::error_code ec;
+  const auto sz = std::filesystem::file_size(file, ec);
+  const auto mt = !ec ? std::filesystem::last_write_time(file, ec)
+                      : std::filesystem::file_time_type{};
+  if (ec) return nullptr;
+  const int64_t mtime = (int64_t)mt.time_since_epoch().count();
   {
     std::lock_guard<std::mutex> hold(one);
     auto found = read.find(file);
-    if (found != read.end()) return &found->second;
+    if (found != read.end() && found->second.mtime == mtime &&
+        found->second.size == sz)
+      return &found->second.db;
     if (!read_it) return nullptr;
   }
   // Decode outside `one` so render thread / non-blocking callers never stall.
   std::vector<float> decoded = sound_loudness(file.c_str(), 100.0);
+  if (decoded.empty()) return nullptr;
   std::lock_guard<std::mutex> hold(one);
-  auto [it, _] = read.emplace(file, std::move(decoded));
-  return &it->second;
+  if (auto old = read.find(file); old != read.end())
+    retired.push_back(std::move(old->second.db));
+  auto [it, _] = read.insert_or_assign(file, Entry{mtime, sz, std::move(decoded)});
+  return &it->second.db;
 }
 
 }  // namespace
@@ -60,7 +79,7 @@ static std::string video_file(Motolii* m, int layer) {
   return by_look(m, [=] {
     if (!doc_knows(doc(m), layer)) return std::string();
     return core::is_audio_kind(doc_word(*m->d, layer, "kind"))
-               ? doc_word(*m->d, layer, "file")
+               ? doc_resolve_file(*m->d, doc_word(*m->d, layer, "file"))
                : std::string();
   });
 }
@@ -84,9 +103,10 @@ static VideoClock video_clock(Doc& d, int layer) {
 int motolii_loudness(Motolii* m, int layer, float* db, int room) {
   const std::string file = video_file(m, layer);
   if (file.empty()) return 0;
-  const std::vector<float>& all = *loudness_of(file);
-  for (int i = 0; i < room && i < (int)all.size(); ++i) db[i] = all[(size_t)i];
-  return (int)all.size();
+  const std::vector<float>* all = loudness_of(file);
+  if (!all) return 0;
+  for (int i = 0; i < room && i < (int)all->size(); ++i) db[i] = (*all)[(size_t)i];
+  return (int)all->size();
 }
 // Fills db with the loudness in dB of a video layer's sound at n evenly spaced
 // project times from `from` up to but not including `to`. A sample is -100
@@ -110,7 +130,7 @@ int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
     }
     if (target > 0 && doc_knows(d, target) &&
         core::is_audio_kind(doc_word(d, target, "kind"))) {
-      file = doc_word(d, target, "file");
+      file = doc_resolve_file(d, doc_word(d, target, "file"));
     }
     return 0;
   });
@@ -161,7 +181,7 @@ int motolii_sound_spectrum(Motolii* m, int layer, double at, float* out,
       if (target <= 0) target = fallback;
     }
     if (target <= 0 || !doc_knows(d, target)) return false;
-    file = doc_word(d, target, "file");
+    file = doc_resolve_file(d, doc_word(d, target, "file"));
     if (file.empty()) return false;
     if (own < 0.0) {
       double vol = 0.0;
@@ -208,7 +228,7 @@ bool duck(Motolii* m, int layer) {
   for (const int t : doc_layers(d)) {
     if (t == layer) continue;
     if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
-    const std::string file = doc_word(d, t, "file");
+    const std::string file = doc_resolve_file(d, doc_word(d, t, "file"));
     if (file.empty()) continue;
     const std::vector<float>* all = loudness_of(file, false);
     if (!all) return d.error = "the other sounds are not read yet", false;
@@ -266,8 +286,9 @@ int motolii_strikes(Motolii* m, int layer, double rise, int own, double* at,
                     int room) {
   const std::string file = video_file(m, layer);
   if (file.empty()) return 0;
-  const std::vector<double> struck =
-      sound_strikes(*loudness_of(file), 100.0, rise);
+  const std::vector<float>* all = loudness_of(file);
+  if (!all) return 0;
+  const std::vector<double> struck = sound_strikes(*all, 100.0, rise);
   // The video's own seconds, as its loudness is counted.
   if (own) {
     for (int i = 0; i < room && i < (int)struck.size(); ++i)

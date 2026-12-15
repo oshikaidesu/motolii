@@ -94,6 +94,9 @@ class _FakeStageContext implements StageContext {
 
   @override
   bool get editingPath => false;
+
+  @override
+  StageTrailData? get trail => null;
 }
 
 void main() {

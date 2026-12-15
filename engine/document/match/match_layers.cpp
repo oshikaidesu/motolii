@@ -182,7 +182,7 @@ void layer_words(LayerBuild& build) {
   Doc& d = build.d;
   const int layer = build.layer;
   build.kind = build.word("kind");
-  build.file = build.word("file");
+  build.file = doc_resolve_file(d, build.word("file"));
   // Morphing `shape` builds the base mesh from `a_word` and morphs toward `b_word` per frame.
   if (shape_morph_base(d, layer, doc_stage_now(d), build.shape)) {
     if (d.build_track.deps && d.build_track.pause == 0)
@@ -234,8 +234,9 @@ void build_by_kind(LayerBuild& build) {
     build.why = std::string("its kind is one of: ") + doc_kinds;
     return;
   }
+  std::error_code fileEc;
   if (build.traits.requiresFileIfNoShape && build.shape.empty() &&
-      !std::filesystem::is_regular_file(build.file)) {
+      !std::filesystem::is_regular_file(build.file, fileEc)) {
     build.why = "there is no such file";
     return;
   }
@@ -255,10 +256,19 @@ bool layer_made(Rebuild& rebuild, LayerBuild& build) {
     }
   } else if (!made.video && !made.drawn && !made.solid && !made.shape &&
              !made.camera && !made.environment && made.light.isNull()) {
+    if (build.why == "there is no such file") {
+      if (build.d.opening) {
+        build.d.missing_files[build.layer] = build.file;
+      } else if (auto it = build.d.missing_files.find(build.layer);
+                 it != build.d.missing_files.end() && it->second == build.file) {
+        return false;
+      }
+    }
     build.d.error = build_refusal_error(build);
     rebuild.all = false;
     return false;
   }
+  build.d.missing_files.erase(build.layer);
   return true;
 }
 
@@ -360,10 +370,14 @@ void match_build_layers(Rebuild& rebuild) {
       continue;
     const std::string moshed = doc_mosh(d, layer);
     const std::string file =
-        moshed.empty() ? doc_word(d, layer, "file") : moshed;
+        moshed.empty() ? doc_resolve_file(d, doc_word(d, layer, "file"))
+                       : moshed;
     if (!file.empty()) video_files.push_back(file);
   }
   if (video_files.size() >= 2) video_prewarm_probes(video_files);
+  for (auto it = d.missing_files.begin(); it != d.missing_files.end();)
+    it = rebuild.told.count(it->first) ? std::next(it)
+                                       : d.missing_files.erase(it);
   for (const auto& [layer, of] : rebuild.told)
     if (!d.on_stage.shown.count(layer)) build_layer(rebuild, layer, of);
 }

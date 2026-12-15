@@ -27,16 +27,48 @@ List<ProjectFile> sampleProjectsIn(String folder) {
   return found;
 }
 
-/// Copies the file at [from] to [to].
-void copyProjectFile(String from, String to) => File(from).copySync(to);
+void _deleteQuiet(File f) {
+  try {
+    if (f.existsSync()) f.deleteSync();
+  } catch (_) {}
+}
 
-/// Moves the file at [from] to [to]. False if it could not be moved.
+/// Copies the SQLite project at [from] to [to], syncing any active `-wal` and clearing stale `-shm`.
+void copyProjectFile(String from, String to) {
+  if (from == to) return;
+  File(from).copySync(to);
+  final srcWal = File('$from-wal');
+  final dstWal = File('$to-wal');
+  try {
+    srcWal.copySync(dstWal.path);
+  } on PathNotFoundException {
+    _deleteQuiet(dstWal);
+  }
+  // Never copy `-shm` (SQLite rebuilds its shared-memory index from DB + `-wal`).
+  _deleteQuiet(File('$to-shm'));
+}
+
+/// Moves [from] to [to], relocating any active `-wal` and clearing `-shm` sidecars.
 bool moveProjectFile(String from, String to) {
+  if (from == to) return true;
   try {
     File(from).renameSync(to);
   } catch (_) {
     return false;
   }
+  final srcWal = File('$from-wal');
+  final dstWal = File('$to-wal');
+  if (srcWal.existsSync()) {
+    try {
+      srcWal.renameSync(dstWal.path);
+    } catch (_) {
+      _deleteQuiet(dstWal);
+    }
+  } else {
+    _deleteQuiet(dstWal);
+  }
+  _deleteQuiet(File('$from-shm'));
+  _deleteQuiet(File('$to-shm'));
   return true;
 }
 

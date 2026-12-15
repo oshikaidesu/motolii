@@ -289,6 +289,8 @@ class _FakeStageContext implements StageContext {
   @override
   bool get editingPath => false;
   @override
+  StageTrailData? get trail => null;
+  @override
   Map<String, Offset> get handles => const {
     'corner 0': Offset(100, 100),
     'corner 1': Offset(200, 100),

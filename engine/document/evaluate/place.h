@@ -64,12 +64,14 @@ struct DocPlaceCache {
   std::map<std::tuple<int, double, long long>, filament::math::double3> tracks;
 };
 
+filament::math::double3 doc_motion_path_offset(Doc& d, int layer, double at);
 filament::math::double3 doc_position(Doc& d, int layer, double at);
 double doc_stage_pixel(Doc& d, int layer, double at);
 filament::math::double3 doc_anchor(Doc& d, int layer, double at,
                                    filament::math::float2 half, float deep);
 filament::math::mat4 doc_place(Doc& d, int layer, double now, int deeper = 0,
                                int copy = 0, bool member = false);
+filament::math::mat4 doc_place_rest(Doc& d, int layer, double now, int copy);
 std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said);
 bool doc_group_array_copy(Doc& d, int child, double said, ScriptCopy* out);
 std::vector<filament::math::mat4> doc_joins(Doc& d, int layer, double now);
