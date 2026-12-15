@@ -300,155 +300,191 @@ SampleCall classify_sample_call(const sem::Call* semCall) {
   return SampleCall::None;
 }
 
-void analyze_program(const tint::Program& prog, const std::string& wgsl,
-                     bool isSource, bool hasSpill, bool hasAlpha, int passesCount,
-                     const std::vector<std::string>& others, WgslAnalysis& out) {
-  out = WgslAnalysis{};
-  const LineIndex idx(wgsl);
-
-  // Locate fragment entry point and its `@location(0)` UV semantic variable(s).
+struct EntryUvScope {
   const ast::Function* fragFn = nullptr;
   std::set<const sem::Variable*> uvVars;
+  std::set<const ast::Function*> syntheticHelpers;
+  std::set<const ast::Function*> directEntryHelpers;
+
+  bool is_entry_scope(const ast::Function* f) const {
+    return f == fragFn || directEntryHelpers.count(f) > 0;
+  }
+};
+
+EntryUvScope collect_entry_uv_scope(const tint::Program& prog) {
+  EntryUvScope s;
   for (const auto* fn : prog.AST().Functions()) {
-    if (fn->PipelineStage() != ast::PipelineStage::kFragment) continue;
-    fragFn = fn;
+    const std::string n = fn->name->symbol.Name();
+    if (n == "frame_level" || n == "frame_sample") s.syntheticHelpers.insert(fn);
+    if (s.fragFn || fn->PipelineStage() != ast::PipelineStage::kFragment) continue;
+    s.fragFn = fn;
     for (const auto* p : fn->params) {
       for (const auto* a : p->attributes) {
         if (!is_location_zero(a)) continue;
         std::string uvName = p->name->symbol.Name();
-        if (const auto* sv = prog.Sem().Get(p)) uvVars.insert(sv);
+        if (const auto* sv = prog.Sem().Get(p)) s.uvVars.insert(sv);
         if (uvName.size() > 3 && uvName.ends_with("_on")) {
           uvName.resize(uvName.size() - 3);
-          // Recognize the synthetic `let <uv> = (<uv>_on - frameRect.xy) / frameRect.zw` from wgsl_frame_wrap.
+          // Recognize synthetic `let <uv> = (<uv>_on - frameRect.xy) / frameRect.zw`.
           if (fn->body && !fn->body->statements.IsEmpty()) {
-            if (const auto* vd = fn->body->statements[0]->As<ast::VariableDeclStatement>();
+            if (const auto* vd =
+                    fn->body->statements[0]->As<ast::VariableDeclStatement>();
                 vd && vd->variable->name->symbol.Name() == uvName) {
-              if (const auto* sv = prog.Sem().Get(vd->variable)) uvVars.insert(sv);
+              if (const auto* sv = prog.Sem().Get(vd->variable))
+                s.uvVars.insert(sv);
             }
           }
         }
       }
     }
-    break;
   }
-
-  std::set<const ast::Function*> syntheticHelpers;
-  for (const auto* fn : prog.AST().Functions()) {
-    const std::string n = fn->name->symbol.Name();
-    if (n == "frame_level" || n == "frame_sample") syntheticHelpers.insert(fn);
+  if (!s.fragFn) return s;
+  std::map<const ast::Function*, int> callCounts;
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    const auto* call = node->As<ast::CallExpression>();
+    const auto* sc = call ? prog.Sem().Get<sem::Call>(call) : nullptr;
+    if (const auto* uf = sc ? sc->Target()->As<sem::Function>() : nullptr)
+      ++callCounts[uf->Declaration()];
   }
-
-  // Track functions invoked once directly from `fragFn` with verbatim `@location(0)` UV (e.g. `main_inner`).
-  std::set<const ast::Function*> directEntryHelpers;
-  if (fragFn) {
-    std::map<const ast::Function*, int> callCounts;
-    for (const auto* node : prog.ASTNodes().Objects()) {
-      const auto* call = node->As<ast::CallExpression>();
-      const auto* sc = call ? prog.Sem().Get<sem::Call>(call) : nullptr;
-      if (const auto* uf = sc ? sc->Target()->As<sem::Function>() : nullptr)
-        ++callCounts[uf->Declaration()];
-    }
-    for (const auto* node : prog.ASTNodes().Objects()) {
-      const auto* call = node->As<ast::CallExpression>();
-      const auto* sc = call ? prog.Sem().Get<sem::Call>(call) : nullptr;
-      const auto* uf = (sc && sc->Stmt()) ? sc->Target()->As<sem::Function>() : nullptr;
-      if (!uf) continue;
-      const auto* callee = uf->Declaration();
-      if (callee == fragFn || callCounts[callee] != 1 ||
-          enclosing_fn(sc->Stmt()) != fragFn || stmt_in_loop(sc->Stmt()))
-        continue;
-      for (size_t ai = 0; ai < call->args.Length() && ai < callee->params.Length(); ++ai) {
-        const auto* vu = sem_var_user(prog, call->args[ai]);
-        if (vu && uvVars.count(vu->Variable()) > 0) {
-          directEntryHelpers.insert(callee);
-          if (const auto* psv = prog.Sem().Get(callee->params[ai])) uvVars.insert(psv);
-        }
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    const auto* call = node->As<ast::CallExpression>();
+    const auto* sc = call ? prog.Sem().Get<sem::Call>(call) : nullptr;
+    const auto* uf =
+        (sc && sc->Stmt()) ? sc->Target()->As<sem::Function>() : nullptr;
+    if (!uf) continue;
+    const auto* callee = uf->Declaration();
+    if (callee == s.fragFn || callCounts[callee] != 1 ||
+        enclosing_fn(sc->Stmt()) != s.fragFn || stmt_in_loop(sc->Stmt()))
+      continue;
+    for (size_t ai = 0;
+         ai < call->args.Length() && ai < callee->params.Length(); ++ai) {
+      const auto* vu = sem_var_user(prog, call->args[ai]);
+      if (vu && s.uvVars.count(vu->Variable()) > 0) {
+        s.directEntryHelpers.insert(callee);
+        if (const auto* psv = prog.Sem().Get(callee->params[ai]))
+          s.uvVars.insert(psv);
       }
     }
   }
-  auto is_entry_scope = [&](const ast::Function* f) {
-    return f == fragFn || directEntryHelpers.count(f) > 0;
-  };
+  return s;
+}
 
+struct AstScanResult {
   const ast::CallExpression* singleSampleCall = nullptr;
   const sem::Statement* singleSampleStmt = nullptr;
-  bool isfAlphaOne = false, isfVecOne = false, isfAlphaWrite = false, fragMainRetOne = false;
-  bool hasMixCall = false, hasAnyVecOne = false, hasIsfFragColor = false;
-  bool earlyZeroGeneral = false, earlyZeroFilter = false, premulReturn = false, premulOut = false;
+  bool isfAlphaOne = false;
+  bool isfVecOne = false;
+  bool isfAlphaWrite = false;
+  bool fragMainRetOne = false;
+  bool hasMixCall = false;
+  bool hasAnyVecOne = false;
+  bool hasIsfFragColor = false;
+  bool earlyZeroGeneral = false;
+  bool earlyZeroFilter = false;
+  bool premulReturn = false;
+  bool premulOut = false;
+};
 
+void scan_call_node(const tint::Program& prog, const EntryUvScope& scope,
+                    const ast::CallExpression* call, WgslAnalysis& out,
+                    AstScanResult& r) {
+  const auto* semCall = prog.Sem().Get<sem::Call>(call);
+  if (!semCall) return;
+  const auto* st = semCall->Stmt();
+  const auto* fn = enclosing_fn(st);
+  const bool inHelper = fn && scope.syntheticHelpers.count(fn) > 0;
+  if (const auto* bi = semCall->Target()->As<sem::BuiltinFn>()) {
+    const auto bfn = bi->Fn();
+    if (bfn == BuiltinFn::kTextureLoad || bfn == BuiltinFn::kTextureGather ||
+        bfn == BuiltinFn::kTextureDimensions)
+      out.hasForbiddenTextureOp = true;
+    else if (bfn == BuiltinFn::kMix)
+      r.hasMixCall = true;
+  }
+  if (!inHelper && classify_sample_call(semCall) != SampleCall::None) {
+    ++out.sampleCalls;
+    r.singleSampleCall = call;
+    r.singleSampleStmt = st;
+  }
+  if (is_vec4_alpha_one(prog, call)) r.hasAnyVecOne = true;
+}
+
+void scan_early_zero_if(const tint::Program& prog, const EntryUvScope& scope,
+                        const ast::IfStatement* ifs, AstScanResult& r) {
+  const auto* enc = enclosing_fn(prog.Sem().Get(ifs));
+  const bool inSkslEffect =
+      enc && (enc->name->symbol.Name() == "_skslMain" ||
+              enc->name->symbol.Name().rfind("effect_", 0) == 0);
+  if (!(scope.is_entry_scope(enc) || inSkslEffect) ||
+      !is_zero_threshold_cond(ifs->condition))
+    return;
+  const auto* s0 = first_inner_stmt(ifs->body);
+  if (const auto* ret = s0 ? s0->As<ast::ReturnStatement>() : nullptr) {
+    if (is_vec4_zero_ctor(prog, ret->value))
+      r.earlyZeroFilter = r.earlyZeroGeneral = true;
+    else if (ret->value && ret->value->Is<ast::IdentifierExpression>())
+      r.earlyZeroGeneral = true;
+  } else if (const auto* asgn =
+                 s0 ? s0->As<ast::AssignmentStatement>() : nullptr;
+             asgn && is_vec4_zero_ctor(prog, asgn->rhs)) {
+    r.earlyZeroGeneral = true;
+  }
+}
+
+AstScanResult scan_program_nodes(const tint::Program& prog,
+                                 const EntryUvScope& scope, WgslAnalysis& out) {
+  AstScanResult r;
   for (const auto* node : prog.ASTNodes().Objects()) {
     if (const auto* ma = node->As<ast::MemberAccessorExpression>()) {
       const auto* val = prog.Sem().Get(ma);
-      if (const auto* sma = val ? val->UnwrapLoad()->As<sem::StructMemberAccess>() : nullptr) {
+      if (const auto* sma =
+              val ? val->UnwrapLoad()->As<sem::StructMemberAccess>()
+                  : nullptr) {
         const std::string m = sma->Member()->Name().Name();
-        if (m == "time" || m == "clip_time" || m == "frame") out.usesTime = true;
+        if (m == "time" || m == "clip_time" || m == "frame")
+          out.usesTime = true;
         if (m == "frameRect" || m == "passRect") out.usesFrameRect = true;
       }
     }
     if (const auto* id = node->As<ast::IdentifierExpression>();
         id && id->identifier->symbol.Name() == "isf_FragColor")
-      hasIsfFragColor = true;
-    if (const auto* call = node->As<ast::CallExpression>()) {
-      if (const auto* semCall = prog.Sem().Get<sem::Call>(call)) {
-        const auto* st = semCall->Stmt();
-        const auto* fn = enclosing_fn(st);
-        const bool inHelper = fn && syntheticHelpers.count(fn) > 0;
-        if (const auto* bi = semCall->Target()->As<sem::BuiltinFn>()) {
-          const auto bfn = bi->Fn();
-          if (bfn == BuiltinFn::kTextureLoad || bfn == BuiltinFn::kTextureGather ||
-              bfn == BuiltinFn::kTextureDimensions)
-            out.hasForbiddenTextureOp = true;
-          else if (bfn == BuiltinFn::kMix)
-            hasMixCall = true;
-        }
-        if (!inHelper && classify_sample_call(semCall) != SampleCall::None) {
-          ++out.sampleCalls;
-          singleSampleCall = call;
-          singleSampleStmt = st;
-        }
-        if (is_vec4_alpha_one(prog, call)) hasAnyVecOne = true;
-      }
-    }
+      r.hasIsfFragColor = true;
+    if (const auto* call = node->As<ast::CallExpression>())
+      scan_call_node(prog, scope, call, out, r);
     if (const auto* asgn = node->As<ast::AssignmentStatement>()) {
       if (ident_name(asgn->lhs) == "isf_FragColor") {
-        hasIsfFragColor = true;
-        if (is_vec4_alpha_one(prog, asgn->rhs)) isfVecOne = true;
-        if (is_premul_vec4_expr(prog, asgn->rhs)) premulOut = true;
-      } else if (const auto* lhsMa = asgn->lhs->As<ast::MemberAccessorExpression>()) {
+        r.hasIsfFragColor = true;
+        if (is_vec4_alpha_one(prog, asgn->rhs)) r.isfVecOne = true;
+        if (is_premul_vec4_expr(prog, asgn->rhs)) r.premulOut = true;
+      } else if (const auto* lhsMa =
+                     asgn->lhs->As<ast::MemberAccessorExpression>()) {
         const std::string mem = lhsMa->member->symbol.Name();
-        if (ident_name(lhsMa->object) == "isf_FragColor" && (mem == "w" || mem == "a")) {
-          isfAlphaWrite = true;
-          if (is_literal_one(asgn->rhs)) isfAlphaOne = true;
+        if (ident_name(lhsMa->object) == "isf_FragColor" &&
+            (mem == "w" || mem == "a")) {
+          r.isfAlphaWrite = true;
+          if (is_literal_one(asgn->rhs)) r.isfAlphaOne = true;
         }
-        if (mem == "sk_FragColor" && is_premul_vec4_expr(prog, asgn->rhs)) premulOut = true;
+        if (mem == "sk_FragColor" && is_premul_vec4_expr(prog, asgn->rhs))
+          r.premulOut = true;
       }
     }
     if (const auto* ret = node->As<ast::ReturnStatement>(); ret && ret->value) {
-      if (enclosing_fn(prog.Sem().Get(ret)) == fragFn && is_vec4_alpha_one(prog, ret->value))
-        fragMainRetOne = true;
-      if (is_premul_vec4_expr(prog, ret->value)) premulReturn = premulOut = true;
+      if (enclosing_fn(prog.Sem().Get(ret)) == scope.fragFn &&
+          is_vec4_alpha_one(prog, ret->value))
+        r.fragMainRetOne = true;
+      if (is_premul_vec4_expr(prog, ret->value))
+        r.premulReturn = r.premulOut = true;
     }
-    if (const auto* ifs = node->As<ast::IfStatement>()) {
-      const auto* enc = enclosing_fn(prog.Sem().Get(ifs));
-      const bool inSkslEffect =
-          enc && (enc->name->symbol.Name() == "_skslMain" ||
-                  enc->name->symbol.Name().rfind("effect_", 0) == 0);
-      if ((is_entry_scope(enc) || inSkslEffect) && is_zero_threshold_cond(ifs->condition)) {
-        const auto* s0 = first_inner_stmt(ifs->body);
-        if (const auto* r = s0 ? s0->As<ast::ReturnStatement>() : nullptr) {
-          if (is_vec4_zero_ctor(prog, r->value)) earlyZeroFilter = earlyZeroGeneral = true;
-          else if (r->value && r->value->Is<ast::IdentifierExpression>()) earlyZeroGeneral = true;
-        } else if (const auto* a = s0 ? s0->As<ast::AssignmentStatement>() : nullptr;
-                   a && is_vec4_zero_ctor(prog, a->rhs)) {
-          earlyZeroGeneral = true;
-        }
-      }
-    }
+    if (const auto* ifs = node->As<ast::IfStatement>())
+      scan_early_zero_if(prog, scope, ifs, r);
   }
+  return r;
+}
 
-  out.earlyZeroFilter = earlyZeroFilter;
-  out.premulReturn = premulReturn;
-
+void classify_pointwise_sample(const tint::Program& prog,
+                               const std::string& wgsl, const LineIndex& idx,
+                               const EntryUvScope& scope,
+                               const AstScanResult& scan, WgslAnalysis& out) {
   static const char* const kSksl1 =
       "textureSample(image_Texture, image_Sampler, (coord + "
       "(select(vec2<f32>(0.0), _uniform0.layerRect.xy, "
@@ -460,130 +496,180 @@ void analyze_program(const tint::Program& prog, const std::string& wgsl,
       "_uniform0.layerRect.xy, vec2<bool>(_uniform0.layerRect.z > 0.0)))) / "
       "_uniform0.resolution)";
 
-  if (!out.hasForbiddenTextureOp && out.sampleCalls == 1 && singleSampleCall &&
-      !stmt_in_loop(singleSampleStmt)) {
-    auto [cb, ce] = call_span(wgsl, idx, singleSampleCall);
-    const std::string expr = wgsl.substr(cb, ce - cb);
-    if (expr == kSksl1 || expr == kSksl2) {
-      out.pointwise = out.pointwiseSksl = true;
-      out.sampleExpr = expr;
-    } else if (is_entry_scope(enclosing_fn(singleSampleStmt)) &&
-               singleSampleCall->args.Length() >= 3) {
-      const bool texIsIdent = singleSampleCall->args[0]->Is<ast::IdentifierExpression>();
-      const bool sampIsIdent = singleSampleCall->args[1]->Is<ast::IdentifierExpression>();
-      const auto* uvUser = sem_var_user(prog, singleSampleCall->args[2]);
-      const bool uvBound = uvUser && uvVars.count(uvUser->Variable()) > 0;
-      double lod = 1.0;
-      const bool lodOk =
-          singleSampleCall->args.Length() == 3 ||
-          (singleSampleCall->args.Length() == 4 &&
-           is_const_literal_value(singleSampleCall->args[3], lod) && lod == 0.0);
-      if (texIsIdent && sampIsIdent && uvBound && lodOk) {
-        out.pointwise = true;
-        out.pointwiseSksl = false;
-        out.sampleExpr = expr;
+  if (out.hasForbiddenTextureOp || out.sampleCalls != 1 ||
+      !scan.singleSampleCall || stmt_in_loop(scan.singleSampleStmt))
+    return;
+  auto [cb, ce] = call_span(wgsl, idx, scan.singleSampleCall);
+  const std::string expr = wgsl.substr(cb, ce - cb);
+  if (expr == kSksl1 || expr == kSksl2) {
+    out.pointwise = out.pointwiseSksl = true;
+    out.sampleExpr = expr;
+    return;
+  }
+  if (!scope.is_entry_scope(enclosing_fn(scan.singleSampleStmt)) ||
+      scan.singleSampleCall->args.Length() < 3)
+    return;
+  const bool texIsIdent =
+      scan.singleSampleCall->args[0]->Is<ast::IdentifierExpression>();
+  const bool sampIsIdent =
+      scan.singleSampleCall->args[1]->Is<ast::IdentifierExpression>();
+  const auto* uvUser = sem_var_user(prog, scan.singleSampleCall->args[2]);
+  const bool uvBound = uvUser && scope.uvVars.count(uvUser->Variable()) > 0;
+  double lod = 1.0;
+  const bool lodOk =
+      scan.singleSampleCall->args.Length() == 3 ||
+      (scan.singleSampleCall->args.Length() == 4 &&
+       is_const_literal_value(scan.singleSampleCall->args[3], lod) &&
+       lod == 0.0);
+  if (texIsIdent && sampIsIdent && uvBound && lodOk) {
+    out.pointwise = true;
+    out.pointwiseSksl = false;
+    out.sampleExpr = expr;
+  }
+}
+
+bool collect_alpha_var_usage(const tint::Program& prog,
+                             const std::string& inVar,
+                             std::set<std::string>& copiedAlphaVars,
+                             std::set<std::string>& rgbAliases) {
+  bool writesAlpha = false;
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    if (const auto* vd = node->As<ast::VariableDeclStatement>()) {
+      const auto* init = vd->variable->initializer;
+      if (const auto* ma =
+              init ? init->As<ast::MemberAccessorExpression>() : nullptr) {
+        const std::string m = ma->member->symbol.Name();
+        if ((m == "xyz" || m == "rgb") && ident_name(ma->object) == inVar)
+          rgbAliases.insert(vd->variable->name->symbol.Name());
       }
     }
-  }
-
-  // Zero-alpha & alpha preservation for pointwise filters.
-  if (out.pointwise && !hasSpill && !hasAlpha && !isSource) {
-    if (earlyZeroGeneral || premulOut) {
-      out.preservesZeroAlpha = out.preservesAlpha = true;
-    } else if (singleSampleStmt) {
-      std::string inVar;
-      if (const auto* vd = singleSampleStmt->Declaration()->As<ast::VariableDeclStatement>();
-          vd && vd->variable->initializer == singleSampleCall)
-        inVar = vd->variable->name->symbol.Name();
-      else if (const auto* asgn = singleSampleStmt->Declaration()->As<ast::AssignmentStatement>();
-               asgn && asgn->rhs == singleSampleCall)
-        inVar = ident_name(asgn->lhs);
-
-      if (!inVar.empty()) {
-        bool writesAlpha = false, directOut = false, vecOut = false;
-        bool pureMulOrPow = false, hasAddOrMix = false;
-        std::set<std::string> copiedAlphaVars, rgbAliases = {inVar};
-
-        for (const auto* node : prog.ASTNodes().Objects()) {
-          if (const auto* vd = node->As<ast::VariableDeclStatement>()) {
-            const auto* init = vd->variable->initializer;
-            if (const auto* ma = init ? init->As<ast::MemberAccessorExpression>() : nullptr) {
-              const std::string m = ma->member->symbol.Name();
-              if ((m == "xyz" || m == "rgb") && ident_name(ma->object) == inVar)
-                rgbAliases.insert(vd->variable->name->symbol.Name());
-            }
-          }
-          if (const auto* asgn = node->As<ast::AssignmentStatement>()) {
-            std::string lhsObj, rhsObj;
-            if (match_alpha_member(asgn->lhs, lhsObj)) {
-              if (lhsObj == inVar) writesAlpha = true;
-              if (match_alpha_member(asgn->rhs, rhsObj) && rhsObj == inVar)
-                copiedAlphaVars.insert(lhsObj);
-            }
-          }
-          if (const auto* casgn = node->As<ast::CompoundAssignmentStatement>()) {
-            std::string lhsObj;
-            if (match_alpha_member(casgn->lhs, lhsObj) && lhsObj == inVar) writesAlpha = true;
-          }
-        }
-        if (!writesAlpha) {
-          for (const auto* node : prog.ASTNodes().Objects()) {
-            const ast::Expression* outExpr = nullptr;
-            if (const auto* ret = node->As<ast::ReturnStatement>()) {
-              if (is_entry_scope(enclosing_fn(prog.Sem().Get(ret)))) outExpr = ret->value;
-            } else if (const auto* asgn = node->As<ast::AssignmentStatement>();
-                       asgn && ident_name(asgn->lhs) == "isf_FragColor") {
-              outExpr = asgn->rhs;
-            }
-            if (outExpr) {
-              if (const std::string n = ident_name(outExpr);
-                  !n.empty() && (n == inVar || copiedAlphaVars.count(n) > 0)) {
-                directOut = true;
-              } else if (const auto* c = outExpr->As<ast::CallExpression>();
-                         c && is_vec4_ctor(prog, c) && c->args.Length() >= 2) {
-                std::string ao;
-                if (match_alpha_member(c->args.Back(), ao) && ao == inVar) vecOut = true;
-              }
-            }
-            if (const auto* bin = node->As<ast::BinaryExpression>()) {
-              const bool usesRgb = expr_uses_ident(bin->lhs, rgbAliases) ||
-                                   expr_uses_ident(bin->rhs, rgbAliases);
-              if (usesRgb && bin->IsMultiply()) pureMulOrPow = true;
-              if (usesRgb && (bin->IsAdd() || bin->IsSubtract())) hasAddOrMix = true;
-            }
-            if (const auto* call = node->As<ast::CallExpression>()) {
-              if (const auto* sc = prog.Sem().Get<sem::Call>(call)) {
-                if (const auto* bi = sc->Target()->As<sem::BuiltinFn>()) {
-                  if (bi->Fn() == BuiltinFn::kPow && !call->args.IsEmpty() &&
-                      expr_uses_ident(call->args[0], rgbAliases))
-                    pureMulOrPow = true;
-                  if (bi->Fn() == BuiltinFn::kMix) hasAddOrMix = true;
-                } else if (const auto* uf = sc->Target()->As<sem::Function>()) {
-                  const std::string fn = uf->Declaration()->name->symbol.Name();
-                  if (fn == "encode_srgb" || fn == "decode_srgb" || fn == "to_linear" ||
-                      fn == "apply_curve")
-                    hasAddOrMix = true;
-                }
-              }
-            }
-          }
-          if (directOut || vecOut) {
-            out.preservesAlpha = true;
-            if (pureMulOrPow && !hasAddOrMix) out.preservesZeroAlpha = true;
-          }
-        }
+    if (const auto* asgn = node->As<ast::AssignmentStatement>()) {
+      std::string lhsObj, rhsObj;
+      if (match_alpha_member(asgn->lhs, lhsObj)) {
+        if (lhsObj == inVar) writesAlpha = true;
+        if (match_alpha_member(asgn->rhs, rhsObj) && rhsObj == inVar)
+          copiedAlphaVars.insert(lhsObj);
       }
     }
+    if (const auto* casgn = node->As<ast::CompoundAssignmentStatement>()) {
+      std::string lhsObj;
+      if (match_alpha_member(casgn->lhs, lhsObj) && lhsObj == inVar)
+        writesAlpha = true;
+    }
   }
+  return writesAlpha;
+}
+
+void scan_alpha_output_node(const tint::Program& prog,
+                            const EntryUvScope& scope,
+                            const std::string& inVar,
+                            const std::set<std::string>& copiedAlphaVars,
+                            const std::set<std::string>& rgbAliases,
+                            const ast::Node* node, bool& directOut,
+                            bool& vecOut, bool& pureMulOrPow,
+                            bool& hasAddOrMix) {
+  const ast::Expression* outExpr = nullptr;
+  if (const auto* ret = node->As<ast::ReturnStatement>()) {
+    if (scope.is_entry_scope(enclosing_fn(prog.Sem().Get(ret))))
+      outExpr = ret->value;
+  } else if (const auto* asgn = node->As<ast::AssignmentStatement>();
+             asgn && ident_name(asgn->lhs) == "isf_FragColor") {
+    outExpr = asgn->rhs;
+  }
+  if (outExpr) {
+    if (const std::string n = ident_name(outExpr);
+        !n.empty() && (n == inVar || copiedAlphaVars.count(n) > 0)) {
+      directOut = true;
+    } else if (const auto* c = outExpr->As<ast::CallExpression>();
+               c && is_vec4_ctor(prog, c) && c->args.Length() >= 2) {
+      std::string ao;
+      if (match_alpha_member(c->args.Back(), ao) && ao == inVar) vecOut = true;
+    }
+  }
+  if (const auto* bin = node->As<ast::BinaryExpression>()) {
+    const bool usesRgb = expr_uses_ident(bin->lhs, rgbAliases) ||
+                         expr_uses_ident(bin->rhs, rgbAliases);
+    if (usesRgb && bin->IsMultiply()) pureMulOrPow = true;
+    if (usesRgb && (bin->IsAdd() || bin->IsSubtract())) hasAddOrMix = true;
+  }
+  if (const auto* call = node->As<ast::CallExpression>()) {
+    const auto* sc = prog.Sem().Get<sem::Call>(call);
+    if (!sc) return;
+    if (const auto* bi = sc->Target()->As<sem::BuiltinFn>()) {
+      if (bi->Fn() == BuiltinFn::kPow && !call->args.IsEmpty() &&
+          expr_uses_ident(call->args[0], rgbAliases))
+        pureMulOrPow = true;
+      if (bi->Fn() == BuiltinFn::kMix) hasAddOrMix = true;
+    } else if (const auto* uf = sc->Target()->As<sem::Function>()) {
+      const std::string fn = uf->Declaration()->name->symbol.Name();
+      if (fn == "encode_srgb" || fn == "decode_srgb" || fn == "to_linear" ||
+          fn == "apply_curve")
+        hasAddOrMix = true;
+    }
+  }
+}
+
+void analyze_alpha_preservation(const tint::Program& prog,
+                                const EntryUvScope& scope,
+                                const AstScanResult& scan, WgslAnalysis& out) {
+  if (scan.earlyZeroGeneral || scan.premulOut) {
+    out.preservesZeroAlpha = out.preservesAlpha = true;
+    return;
+  }
+  if (!scan.singleSampleStmt) return;
+  std::string inVar;
+  if (const auto* vd =
+          scan.singleSampleStmt->Declaration()->As<ast::VariableDeclStatement>();
+      vd && vd->variable->initializer == scan.singleSampleCall)
+    inVar = vd->variable->name->symbol.Name();
+  else if (const auto* asgn =
+               scan.singleSampleStmt->Declaration()
+                   ->As<ast::AssignmentStatement>();
+           asgn && asgn->rhs == scan.singleSampleCall)
+    inVar = ident_name(asgn->lhs);
+  if (inVar.empty()) return;
+
+  std::set<std::string> copiedAlphaVars, rgbAliases = {inVar};
+  if (collect_alpha_var_usage(prog, inVar, copiedAlphaVars, rgbAliases)) return;
+
+  bool directOut = false, vecOut = false;
+  bool pureMulOrPow = false, hasAddOrMix = false;
+  for (const auto* node : prog.ASTNodes().Objects())
+    scan_alpha_output_node(prog, scope, inVar, copiedAlphaVars, rgbAliases,
+                           node, directOut, vecOut, pureMulOrPow, hasAddOrMix);
+  if (directOut || vecOut) {
+    out.preservesAlpha = true;
+    if (pureMulOrPow && !hasAddOrMix) out.preservesZeroAlpha = true;
+  }
+}
+
+void analyze_program(const tint::Program& prog, const std::string& wgsl,
+                     bool isSource, bool hasSpill, bool hasAlpha,
+                     int passesCount, const std::vector<std::string>& others,
+                     WgslAnalysis& out) {
+  out = WgslAnalysis{};
+  const LineIndex idx(wgsl);
+  const EntryUvScope scope = collect_entry_uv_scope(prog);
+  const AstScanResult scan = scan_program_nodes(prog, scope, out);
+  out.earlyZeroFilter = scan.earlyZeroFilter;
+  out.premulReturn = scan.premulReturn;
+
+  classify_pointwise_sample(prog, wgsl, idx, scope, scan, out);
+  if (out.pointwise && !hasSpill && !hasAlpha && !isSource)
+    analyze_alpha_preservation(prog, scope, scan, out);
 
   // Opaque-alpha fill detection (`fillsAlpha`).
-  bool skipFills = hasSpill || hasAlpha || out.preservesZeroAlpha || out.preservesAlpha;
+  bool skipFills =
+      hasSpill || hasAlpha || out.preservesZeroAlpha || out.preservesAlpha;
   for (const std::string& o : others)
     if (o == "endImage" || o == "backdrop") skipFills = true;
   if (isSource) {
     out.fillsAlpha = true;
-  } else if (!skipFills && (isfAlphaOne || (isfVecOne && !isfAlphaWrite) || fragMainRetOne ||
-                            (passesCount <= 1 && hasMixCall && hasAnyVecOne && hasIsfFragColor))) {
+  } else if (!skipFills &&
+             (scan.isfAlphaOne || (scan.isfVecOne && !scan.isfAlphaWrite) ||
+              scan.fragMainRetOne ||
+              (passesCount <= 1 && scan.hasMixCall && scan.hasAnyVecOne &&
+               scan.hasIsfFragColor))) {
     out.fillsAlpha = true;
   }
 }

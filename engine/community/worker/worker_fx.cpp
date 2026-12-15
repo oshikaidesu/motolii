@@ -1505,248 +1505,184 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba, uint32_t w,
   return true;
 }
 
-void worker_fx_draw_step(Stage& s, WorkerFxRun& r, WGPUTexture from,
-                         WGPUTexture to, const ScreenNumbers& numbers,
-                         uint32_t w, uint32_t h, WGPUTexture depth_in,
-                         const WorkerMeshInput* mesh_in, const WorkerAudioInput* audio_in,
-                         SharedImage* input_shared, SharedImage* output_shared) {
-  WGPUTexture fromW = input_shared ? input_shared->begin_dawn(true) : from;
-  WGPUTexture toW = output_shared ? output_shared->begin_dawn(false) : to;
-  auto mark_output = [&]() {
-    if (output_shared) {
-      output_shared->set_origin(SharedImageOrigin::TopLeft);
-      output_shared->set_cleared(true);
-    }
-  };
-  auto passthrough = [&]() {
-    if (fromW && toW && s.dawn) {
-      if (DawnPass* copy = screen_shared_copy(s)) {
-        copy->draw(*s.dawn, &fromW, 1, toW);
-        mark_output();
-      }
-    }
-  };
-  if (!w || !h) return passthrough();
+namespace {
 
-  const bool exporting = s.desk.w == 0;
-  const uint32_t rw = (!exporting && r.use_half_preview && w >= 64) ? w / 2 : w;
-  const uint32_t rh = (!exporting && r.use_half_preview && h >= 64) ? h / 2 : h;
-  const int timeout_ms = worker_render_timeout_ms(exporting, r.spec.id);
+void mark_shared_output_ready(SharedImage* output_shared) {
+  if (!output_shared) return;
+  output_shared->set_origin(SharedImageOrigin::TopLeft);
+  output_shared->set_cleared(true);
+}
 
-  std::string err;
-  if (!ensure_worker_ready(r, err)) {
-    if (!r.reported) {
-      std::fprintf(stderr, "worker fx %s skipped: %s\n", r.file.c_str(), err.c_str());
-      r.reported = true;
-    }
-    return passthrough();
+void passthrough_worker_frame(Stage& s, WGPUTexture fromW, WGPUTexture toW,
+                              SharedImage* output_shared) {
+  if (!fromW || !toW || !s.dawn) return;
+  if (DawnPass* copy = screen_shared_copy(s)) {
+    copy->draw(*s.dawn, &fromW, 1, toW);
+    mark_shared_output_ready(output_shared);
   }
+}
 
-  const WorkerCamera cam = camera_of(s);
-  std::map<std::string, double> params;
-  const std::string cur_sig =
-      build_render_signature(s, r, rw, rh, cam, numbers, audio_in, params);
-  if (r.stuck && *r.stuck == cur_sig) return passthrough();
-
-  const double fps = screen_rate(s);
-  const int cur_frame = (int)std::llround(s.now * fps);
-  const uint64_t cur_feedback_rev = feedback_rev_for(s, r);
-  const std::string feedback_sig =
-      r.desc.needs_feedback ? (cur_sig + "|rev:" + std::to_string(cur_feedback_rev))
-                            : std::string();
-
-  const size_t px_bytes = (size_t)rw * rh * 4;
-  const bool want_depth = r.desc.outputs_depth;
-  const bool want_gpu = r.desc.supports_gpu_surface &&
-                        SharedImage::supports_external_sharing() && s.dawn_device() != nullptr;
-  const bool has_input = r.desc.needs_input && fromW != nullptr;
-
-  auto composite_output = [&](WGPUTexture colorW, bool needs_premul, bool bottom_up,
-                              bool has_depth) {
-    if (!s.dawn || !colorW || !toW) return;
-    const bool zmerge_on = has_depth && r.out_depth_wgpu != nullptr &&
-                           s.behindDepthWgpu != nullptr &&
-                           (!params.count("z_merge") || params["z_merge"] != 0.0);
-    if (zmerge_on) {
-      DawnPassOptions opts{};
-      opts.depth_mask = (1u << 2);
-      if (DawnPass* zp =
-              ensure_worker_pass(s, "__worker_zmerge", "worker_zmerge", kZMergeWgsl, 3, opts)) {
-        const float zparams[4] = {(float)cam.near_plane, needs_premul ? 1.f : 0.f,
-                                  bottom_up ? 1.f : 0.f, 0.f};
-        WGPUTexture texs[3] = {colorW, r.out_depth_wgpu, s.behindDepthWgpu};
-        zp->draw(*s.dawn, texs, 3, toW, zparams, sizeof(zparams));
-        return mark_output();
-      }
+void composite_worker_output(Stage& s, WorkerFxRun& r,
+                             const WorkerCamera& cam,
+                             const std::map<std::string, double>& params,
+                             WGPUTexture colorW, WGPUTexture toW,
+                             SharedImage* output_shared, bool needs_premul,
+                             bool bottom_up, bool has_depth) {
+  if (!s.dawn || !colorW || !toW) return;
+  const auto zIt = params.find("z_merge");
+  const bool zmerge_on = has_depth && r.out_depth_wgpu != nullptr &&
+                         s.behindDepthWgpu != nullptr &&
+                         (zIt == params.end() || zIt->second != 0.0);
+  if (zmerge_on) {
+    DawnPassOptions opts{};
+    opts.depth_mask = (1u << 2);
+    if (DawnPass* zp = ensure_worker_pass(
+            s, "__worker_zmerge", "worker_zmerge", kZMergeWgsl, 3, opts)) {
+      const float zparams[4] = {(float)cam.near_plane,
+                                needs_premul ? 1.f : 0.f,
+                                bottom_up ? 1.f : 0.f, 0.f};
+      WGPUTexture texs[3] = {colorW, r.out_depth_wgpu, s.behindDepthWgpu};
+      zp->draw(*s.dawn, texs, 3, toW, zparams, sizeof(zparams));
+      return mark_shared_output_ready(output_shared);
     }
-    if (needs_premul || bottom_up) {
-      if (DawnPass* pp =
-              ensure_worker_pass(s, "__worker_premul", "worker_premul", kPremulWgsl, 1)) {
-        const float pparams[4] = {needs_premul ? 1.f : 0.f, bottom_up ? 1.f : 0.f, 0.f, 0.f};
-        pp->draw(*s.dawn, &colorW, 1, toW, pparams, sizeof(pparams));
-        return mark_output();
-      }
+  }
+  if (needs_premul || bottom_up) {
+    if (DawnPass* pp = ensure_worker_pass(s, "__worker_premul", "worker_premul",
+                                          kPremulWgsl, 1)) {
+      const float pparams[4] = {needs_premul ? 1.f : 0.f,
+                                bottom_up ? 1.f : 0.f, 0.f, 0.f};
+      pp->draw(*s.dawn, &colorW, 1, toW, pparams, sizeof(pparams));
+      return mark_shared_output_ready(output_shared);
     }
-    if (DawnPass* copy = screen_shared_copy(s)) {
-      copy->draw(*s.dawn, &colorW, 1, toW);
-      mark_output();
-    }
-  };
+  }
+  if (DawnPass* copy = screen_shared_copy(s)) {
+    copy->draw(*s.dawn, &colorW, 1, toW);
+    mark_shared_output_ready(output_shared);
+  }
+}
 
-  // Differential cache hit for stateless generators.
-  const bool cacheable_generator =
-      !has_input && !r.desc.needs_depth && !r.desc.needs_mesh && !r.desc.needs_feedback;
+bool try_hit_worker_caches(Stage& s, WorkerFxRun& r, const WorkerCamera& cam,
+                           const std::map<std::string, double>& params,
+                           WGPUTexture toW, SharedImage* output_shared,
+                           uint32_t rw, uint32_t rh, int cur_frame,
+                           bool cacheable_generator, bool use_feedback_cache,
+                           const std::string& cur_sig,
+                           const std::string& feedback_sig,
+                           uint64_t cur_feedback_rev) {
   if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig &&
       r.cached_color_wgpu) {
-    composite_output(r.cached_color_wgpu, r.cached_premul, r.cached_bottom_up,
-                     r.cached_has_depth);
+    composite_worker_output(s, r, cam, params, r.cached_color_wgpu, toW,
+                            output_shared, r.cached_premul, r.cached_bottom_up,
+                            r.cached_has_depth);
     ++r.cache_hits;
-    return;
+    return true;
   }
   r.cached_sig.clear();
   r.cached_color_wgpu = nullptr;
-
-  // Zero-copy GPU temporal cache for NEEDS_FEEDBACK; require docFeedbackRev != 0 for filters.
-  const bool use_feedback_cache =
-      r.desc.needs_feedback && !want_depth && (!has_input || s.docFeedbackRev != 0ull);
-  if (use_feedback_cache) {
-    if (auto it = r.feedback_cache.find(cur_frame);
-        it != r.feedback_cache.end() && it->second.wgpu && it->second.w == rw &&
-        it->second.h == rh && it->second.doc_rev == cur_feedback_rev &&
-        it->second.causal_sig == feedback_sig) {
-      it->second.lru_tick = ++r.feedback_lru_clock;
-      ++r.cache_hits;
-      ++r.feedback_cache_hits;
-      composite_output(it->second.wgpu, it->second.premul, it->second.bottom_up, false);
-      return;
-    }
-    ++r.feedback_cache_misses;
+  if (!use_feedback_cache) return false;
+  if (auto it = r.feedback_cache.find(cur_frame);
+      it != r.feedback_cache.end() && it->second.wgpu && it->second.w == rw &&
+      it->second.h == rh && it->second.doc_rev == cur_feedback_rev &&
+      it->second.causal_sig == feedback_sig) {
+    it->second.lru_tick = ++r.feedback_lru_clock;
+    ++r.cache_hits;
+    ++r.feedback_cache_hits;
+    composite_worker_output(s, r, cam, params, it->second.wgpu, toW,
+                            output_shared, it->second.premul,
+                            it->second.bottom_up, false);
+    return true;
   }
+  ++r.feedback_cache_misses;
+  return false;
+}
 
-  SharedImage *gpu_in_ptr = nullptr, *gpu_depth_in_ptr = nullptr, *gpu_prev_ptr = nullptr;
+struct WorkerGpuStepSlots {
+  SharedImage* gpu_in = nullptr;
+  SharedImage* gpu_depth_in = nullptr;
+  SharedImage* gpu_prev = nullptr;
   WorkerFxRun::SharedSlot* gpu_out_slot = nullptr;
   bool feedback_reset = false;
+};
+
+WorkerGpuStepSlots prepare_worker_gpu_slots(
+    Stage& s, WorkerFxRun& r, const WorkerCamera& cam, WGPUTexture fromW,
+    WGPUTexture depth_in, uint32_t rw, uint32_t rh, int cur_frame,
+    uint64_t cur_feedback_rev, bool want_gpu, bool has_input) {
+  WorkerGpuStepSlots out;
   if (r.desc.needs_feedback) {
-    if (r.last_feedback_w != 0 && (r.last_feedback_w != rw || r.last_feedback_h != rh))
+    if (r.last_feedback_w != 0 &&
+        (r.last_feedback_w != rw || r.last_feedback_h != rh))
       worker_fx_clear_feedback_cache(r);
     const bool step_ok =
-        s.frames > 0.0 ? (r.last_feedback_frame == cur_frame - 1)
-                       : (r.last_feedback_frame >= 0 && s.now > r.last_feedback_time + 1e-6);
+        s.frames > 0.0
+            ? (r.last_feedback_frame == cur_frame - 1)
+            : (r.last_feedback_frame >= 0 && s.now > r.last_feedback_time + 1e-6);
     if (!(step_ok && r.last_feedback_w == rw && r.last_feedback_h == rh &&
           r.last_feedback_rev == cur_feedback_rev))
-      feedback_reset = true;
+      out.feedback_reset = true;
   }
-  if (want_gpu) {
-    WorkerFxRun::SharedSlot& slot = r.gpu_out[r.gpu_out_idx];
-    const bool resized =
-        !slot.valid() || slot.image->width() != rw || slot.image->height() != rh;
-    if (allocate_shared_slot(s, slot, rw, rh)) {
-      if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
-      gpu_out_slot = &slot;
-      if (r.desc.needs_feedback) {
-        const int prev_idx = 1 - r.gpu_out_idx;
-        if (!feedback_reset && r.gpu_out_ready[prev_idx] && r.gpu_out[prev_idx].valid() &&
-            r.gpu_out[prev_idx].image->width() == rw &&
-            r.gpu_out[prev_idx].image->height() == rh)
-          gpu_prev_ptr = r.gpu_out[prev_idx].image.get();
-        else
-          feedback_reset = true;
-      }
-      bool need_flush = false;
-      if (has_input) {
-        WGPUTexture dstW =
-            allocate_shared_slot(s, r.gpu_in, rw, rh) ? r.gpu_in.image->begin_dawn(true) : nullptr;
-        if (DawnPass* copy = screen_shared_copy(s); copy && dstW) {
-          copy->draw(*s.dawn, &fromW, 1, dstW);
-          gpu_in_ptr = r.gpu_in.image.get();
-          need_flush = true;
-        } else {
-          gpu_out_slot = nullptr;
-        }
-      }
-      if (gpu_out_slot && r.desc.needs_depth && depth_in && s.dawn &&
-          allocate_shared_slot(s, r.gpu_depth_in, rw, rh)) {
-        DawnPassOptions opts{};
-        opts.depth_mask = (1u << 0);
-        DawnPass* pack = ensure_worker_pass(s, "__worker_depth_pack", "worker_depth_pack",
-                                            kDepthPackWgsl, 1, opts);
-        WGPUTexture dstW = r.gpu_depth_in.image->begin_dawn(true);
-        if (pack && dstW) {
-          const float dparams[4] = {(float)cam.near_plane, 10.f, 0.f, 0.f};
-          pack->draw(*s.dawn, &depth_in, 1, dstW, dparams, sizeof(dparams));
-          gpu_depth_in_ptr = r.gpu_depth_in.image.get();
-          need_flush = true;
-        }
-      }
-      if (need_flush && s.dawn) s.dawn->wait_idle();
+  if (!want_gpu) return out;
+  WorkerFxRun::SharedSlot& slot = r.gpu_out[r.gpu_out_idx];
+  const bool resized =
+      !slot.valid() || slot.image->width() != rw || slot.image->height() != rh;
+  if (!allocate_shared_slot(s, slot, rw, rh)) return out;
+  if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
+  out.gpu_out_slot = &slot;
+  if (r.desc.needs_feedback) {
+    const int prev_idx = 1 - r.gpu_out_idx;
+    if (!out.feedback_reset && r.gpu_out_ready[prev_idx] &&
+        r.gpu_out[prev_idx].valid() &&
+        r.gpu_out[prev_idx].image->width() == rw &&
+        r.gpu_out[prev_idx].image->height() == rh)
+      out.gpu_prev = r.gpu_out[prev_idx].image.get();
+    else
+      out.feedback_reset = true;
+  }
+  bool need_flush = false;
+  if (has_input) {
+    WGPUTexture dstW = allocate_shared_slot(s, r.gpu_in, rw, rh)
+                           ? r.gpu_in.image->begin_dawn(true)
+                           : nullptr;
+    if (DawnPass* copy = screen_shared_copy(s); copy && dstW) {
+      copy->draw(*s.dawn, &fromW, 1, dstW);
+      out.gpu_in = r.gpu_in.image.get();
+      need_flush = true;
+    } else {
+      out.gpu_out_slot = nullptr;
     }
   }
-
-  WorkerMeshWire mesh_wire;
-  const WorkerMeshWire* mesh_wire_ptr = pack_mesh_to_shm(r, mesh_in, mesh_wire);
-
-  const bool need_shm = !gpu_out_slot || want_depth;
-  if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2))) return passthrough();
-  if (has_input && !gpu_in_ptr &&
-      !read_texture_to_shm(s, r, fromW, rw, rh, r.shm.data(), px_bytes))
-    return passthrough();
-
-  RenderReqArgs args;
-  args.w = rw, args.h = rh;
-  args.time_sec = s.now, args.duration_sec = s.duration;
-  args.frame = cur_frame, args.fps = fps;
-  args.shm_path = need_shm ? r.shm.path() : "", args.shm_size = need_shm ? r.shm.size() : 0;
-  args.out_offset = px_bytes;
-  args.depth_out_offset = want_depth ? (int64_t)(px_bytes * 2) : -1;
-  args.has_input = has_input;
-  args.cam = &cam;
-  args.params = &params;
-  args.gpu_in = gpu_in_ptr;
-  args.gpu_out = gpu_out_slot ? gpu_out_slot->image.get() : nullptr;
-  args.gpu_depth_in = gpu_depth_in_ptr;
-  args.mesh = mesh_wire_ptr;
-  if (r.spec.multiplex) args.instance_id = r.multiplex_inst_id, args.script_path = r.file;
-  args.gpu_prev = gpu_prev_ptr;
-  args.feedback_reset = feedback_reset;
-  args.audio = (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr;
-  args.scene_bodies = r.desc.needs_scene ? &s.sceneBodies : nullptr;
-
-  ExternalGpuHandoff gpu_handoff;
-  gpu_handoff.release_for_ipc(gpu_in_ptr);
-  gpu_handoff.release_for_ipc(gpu_depth_in_ptr);
-  gpu_handoff.release_for_ipc(gpu_prev_ptr);
-  if (gpu_out_slot) gpu_handoff.release_for_ipc(gpu_out_slot->image.get());
-  if (r.gpu_ext.valid()) gpu_handoff.release_for_ipc(r.gpu_ext.image.get());
-
-  auto fail_step = [&](const std::string& detail) {
-    r.stuck = cur_sig;
-    if (!r.reported) {
-      report_runtime_error("worker", "worker fx " + r.file + detail);
-      r.reported = true;
+  if (out.gpu_out_slot && r.desc.needs_depth && depth_in && s.dawn &&
+      allocate_shared_slot(s, r.gpu_depth_in, rw, rh)) {
+    DawnPassOptions opts{};
+    opts.depth_mask = (1u << 0);
+    DawnPass* pack = ensure_worker_pass(
+        s, "__worker_depth_pack", "worker_depth_pack", kDepthPackWgsl, 1, opts);
+    WGPUTexture dstW = r.gpu_depth_in.image->begin_dawn(true);
+    if (pack && dstW) {
+      const float dparams[4] = {(float)cam.near_plane, 10.f, 0.f, 0.f};
+      pack->draw(*s.dawn, &depth_in, 1, dstW, dparams, sizeof(dparams));
+      out.gpu_depth_in = r.gpu_depth_in.image.get();
+      need_flush = true;
     }
-    passthrough();
-  };
+  }
+  if (need_flush && s.dawn) s.dawn->wait_idle();
+  return out;
+}
 
-  std::string resp;
-  const bool rpc_ok = worker_rpc(r, build_render_request(args), resp, timeout_ms);
-  gpu_handoff.reacquire_all();
-  if (!rpc_ok) return fail_step(" timed out");
-  rapidjson::Document d;
-  if (!parse_json_obj(resp, d)) return discard_worker(r), fail_step(" protocol error: " + resp);
-  if (!json_bool(d, "ok")) return fail_step(": " + json_error(d, resp));
-  r.stuck.reset();
-  r.reported = false;
-
+WGPUTexture resolve_worker_color_output(Stage& s, WorkerFxRun& r,
+                                        const rapidjson::Document& d,
+                                        WorkerFxRun::SharedSlot* gpu_out_slot,
+                                        bool need_shm, size_t px_bytes,
+                                        uint32_t rw, uint32_t rh,
+                                        bool& needs_premul) {
   WGPUTexture color_wgpu = nullptr;
-  bool needs_premul = false;
-  const bool bottom_up = json_bool(d, "bottomUp");
+  needs_premul = false;
   r.last_used_gpu = false;
-
   // 1. Worker-owned external GPU surface (Syphon / Metal / Spout2 / vork).
   if (d.HasMember("gpuOut") && d["gpuOut"].IsObject()) {
     const auto& go = d["gpuOut"];
-    if (import_shared_slot(s, r.gpu_ext, json_str(go, "kind"), json_u64(go, "id"),
-                           json_str(go, "name"))) {
+    if (import_shared_slot(s, r.gpu_ext, json_str(go, "kind"),
+                           json_u64(go, "id"), json_str(go, "name"))) {
       color_wgpu = r.gpu_ext.image->dawn_texture();
       needs_premul = !json_bool(go, "premultiplied", true);
       r.last_used_gpu = true;
@@ -1765,52 +1701,200 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, WGPUTexture from,
   }
   // 3. SHM fallback when the worker does not use GPU surfaces.
   if (!color_wgpu) {
-    if (!need_shm || !s.dawn || r.shm.size() < px_bytes * 2) return passthrough();
+    if (!need_shm || !s.dawn || r.shm.size() < px_bytes * 2) return nullptr;
     std::vector<uint8_t> upload(px_bytes);
     std::memcpy(upload.data(), r.shm.data() + px_bytes, px_bytes);
     premultiply_rgba8(upload.data(), upload.size());
     ensure_wgpu_texture(*s.dawn, r.out_wgpu, r.out_w, r.out_h, rw, rh,
                         WGPUTextureFormat_RGBA8Unorm,
-                        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+                        WGPUTextureUsage_TextureBinding |
+                            WGPUTextureUsage_CopyDst,
                         "worker_out");
-    upload_wgpu_texture(s, r.out_wgpu, upload.data(), upload.size(), rw * 4u, rw, rh);
+    upload_wgpu_texture(s, r.out_wgpu, upload.data(), upload.size(), rw * 4u,
+                        rw, rh);
     color_wgpu = r.out_wgpu;
   }
+  return color_wgpu;
+}
+
+void upload_worker_depth_if_needed(Stage& s, WorkerFxRun& r,
+                                   const std::map<std::string, double>& params,
+                                   bool has_depth, size_t px_bytes,
+                                   uint32_t rw, uint32_t rh) {
+  const auto zIt = params.find("z_merge");
+  const bool zmerge_on = has_depth && s.behindDepthWgpu != nullptr && s.dawn &&
+                         (zIt == params.end() || zIt->second != 0.0);
+  if (!zmerge_on) return;
+  const size_t count = (size_t)rw * rh;
+  std::vector<filament::math::half> half_depth(count);
+  const auto* src_f =
+      reinterpret_cast<const float*>(r.shm.data() + px_bytes * 2);
+  for (size_t i = 0; i < count; ++i)
+    half_depth[i] = filament::math::half(
+        std::isfinite(src_f[i]) ? std::max(0.f, src_f[i]) : 0.f);
+  ensure_wgpu_texture(
+      *s.dawn, r.out_depth_wgpu, r.out_depth_w, r.out_depth_h, rw, rh,
+      WGPUTextureFormat_R16Float,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+      "worker_out_depth");
+  upload_wgpu_texture(s, r.out_depth_wgpu, half_depth.data(),
+                      half_depth.size() * sizeof(filament::math::half),
+                      rw * (uint32_t)sizeof(filament::math::half), rw, rh);
+}
+
+}  // namespace
+
+void worker_fx_draw_step(Stage& s, WorkerFxRun& r, WGPUTexture from,
+                         WGPUTexture to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h, WGPUTexture depth_in,
+                         const WorkerMeshInput* mesh_in,
+                         const WorkerAudioInput* audio_in,
+                         SharedImage* input_shared,
+                         SharedImage* output_shared) {
+  WGPUTexture fromW = input_shared ? input_shared->begin_dawn(true) : from;
+  WGPUTexture toW = output_shared ? output_shared->begin_dawn(false) : to;
+  auto passthrough = [&]() {
+    passthrough_worker_frame(s, fromW, toW, output_shared);
+  };
+  if (!w || !h) return passthrough();
+
+  const bool exporting = s.desk.w == 0;
+  const uint32_t rw = (!exporting && r.use_half_preview && w >= 64) ? w / 2 : w;
+  const uint32_t rh = (!exporting && r.use_half_preview && h >= 64) ? h / 2 : h;
+  const int timeout_ms = worker_render_timeout_ms(exporting, r.spec.id);
+
+  std::string err;
+  if (!ensure_worker_ready(r, err)) {
+    if (!r.reported) {
+      std::fprintf(stderr, "worker fx %s skipped: %s\n", r.file.c_str(),
+                   err.c_str());
+      r.reported = true;
+    }
+    return passthrough();
+  }
+
+  const WorkerCamera cam = camera_of(s);
+  std::map<std::string, double> params;
+  const std::string cur_sig =
+      build_render_signature(s, r, rw, rh, cam, numbers, audio_in, params);
+  if (r.stuck && *r.stuck == cur_sig) return passthrough();
+
+  const double fps = screen_rate(s);
+  const int cur_frame = (int)std::llround(s.now * fps);
+  const uint64_t cur_feedback_rev = feedback_rev_for(s, r);
+  const std::string feedback_sig =
+      r.desc.needs_feedback
+          ? (cur_sig + "|rev:" + std::to_string(cur_feedback_rev))
+          : std::string();
+  const size_t px_bytes = (size_t)rw * rh * 4;
+  const bool want_depth = r.desc.outputs_depth;
+  const bool want_gpu = r.desc.supports_gpu_surface &&
+                        SharedImage::supports_external_sharing() &&
+                        s.dawn_device() != nullptr;
+  const bool has_input = r.desc.needs_input && fromW != nullptr;
+  const bool cacheable_generator =
+      !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
+      !r.desc.needs_feedback;
+  const bool use_feedback_cache =
+      r.desc.needs_feedback && !want_depth &&
+      (!has_input || s.docFeedbackRev != 0ull);
+
+  if (try_hit_worker_caches(s, r, cam, params, toW, output_shared, rw, rh,
+                            cur_frame, cacheable_generator, use_feedback_cache,
+                            cur_sig, feedback_sig, cur_feedback_rev))
+    return;
+
+  const WorkerGpuStepSlots gpu = prepare_worker_gpu_slots(
+      s, r, cam, fromW, depth_in, rw, rh, cur_frame, cur_feedback_rev, want_gpu,
+      has_input);
+  WorkerMeshWire mesh_wire;
+  const WorkerMeshWire* mesh_wire_ptr = pack_mesh_to_shm(r, mesh_in, mesh_wire);
+
+  const bool need_shm = !gpu.gpu_out_slot || want_depth;
+  if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2)))
+    return passthrough();
+  if (has_input && !gpu.gpu_in &&
+      !read_texture_to_shm(s, r, fromW, rw, rh, r.shm.data(), px_bytes))
+    return passthrough();
+
+  RenderReqArgs args;
+  args.w = rw, args.h = rh;
+  args.time_sec = s.now, args.duration_sec = s.duration;
+  args.frame = cur_frame, args.fps = fps;
+  args.shm_path = need_shm ? r.shm.path() : "";
+  args.shm_size = need_shm ? r.shm.size() : 0;
+  args.out_offset = px_bytes;
+  args.depth_out_offset = want_depth ? (int64_t)(px_bytes * 2) : -1;
+  args.has_input = has_input;
+  args.cam = &cam;
+  args.params = &params;
+  args.gpu_in = gpu.gpu_in;
+  args.gpu_out = gpu.gpu_out_slot ? gpu.gpu_out_slot->image.get() : nullptr;
+  args.gpu_depth_in = gpu.gpu_depth_in;
+  args.mesh = mesh_wire_ptr;
+  if (r.spec.multiplex)
+    args.instance_id = r.multiplex_inst_id, args.script_path = r.file;
+  args.gpu_prev = gpu.gpu_prev;
+  args.feedback_reset = gpu.feedback_reset;
+  args.audio =
+      (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr;
+  args.scene_bodies = r.desc.needs_scene ? &s.sceneBodies : nullptr;
+
+  ExternalGpuHandoff gpu_handoff;
+  gpu_handoff.release_for_ipc(gpu.gpu_in);
+  gpu_handoff.release_for_ipc(gpu.gpu_depth_in);
+  gpu_handoff.release_for_ipc(gpu.gpu_prev);
+  if (gpu.gpu_out_slot)
+    gpu_handoff.release_for_ipc(gpu.gpu_out_slot->image.get());
+  if (r.gpu_ext.valid()) gpu_handoff.release_for_ipc(r.gpu_ext.image.get());
+
+  auto fail_step = [&](const std::string& detail) {
+    r.stuck = cur_sig;
+    if (!r.reported) {
+      report_runtime_error("worker", "worker fx " + r.file + detail);
+      r.reported = true;
+    }
+    passthrough();
+  };
+
+  std::string resp;
+  const bool rpc_ok =
+      worker_rpc(r, build_render_request(args), resp, timeout_ms);
+  gpu_handoff.reacquire_all();
+  if (!rpc_ok) return fail_step(" timed out");
+  rapidjson::Document d;
+  if (!parse_json_obj(resp, d))
+    return discard_worker(r), fail_step(" protocol error: " + resp);
+  if (!json_bool(d, "ok")) return fail_step(": " + json_error(d, resp));
+  r.stuck.reset();
+  r.reported = false;
+
+  bool needs_premul = false;
+  const bool bottom_up = json_bool(d, "bottomUp");
+  WGPUTexture color_wgpu = resolve_worker_color_output(
+      s, r, d, gpu.gpu_out_slot, need_shm, px_bytes, rw, rh, needs_premul);
+  if (!color_wgpu) return passthrough();
 
   const bool has_depth = want_depth && need_shm && json_bool(d, "hasDepth");
-  const bool zmerge_on = has_depth && s.behindDepthWgpu != nullptr && s.dawn &&
-                         (!params.count("z_merge") || params["z_merge"] != 0.0);
-  if (zmerge_on) {
-    const size_t count = (size_t)rw * rh;
-    std::vector<filament::math::half> half_depth(count);
-    const auto* src_f = reinterpret_cast<const float*>(r.shm.data() + px_bytes * 2);
-    for (size_t i = 0; i < count; ++i)
-      half_depth[i] = filament::math::half(std::isfinite(src_f[i]) ? std::max(0.f, src_f[i]) : 0.f);
-    ensure_wgpu_texture(*s.dawn, r.out_depth_wgpu, r.out_depth_w, r.out_depth_h, rw, rh,
-                        WGPUTextureFormat_R16Float,
-                        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
-                        "worker_out_depth");
-    upload_wgpu_texture(s, r.out_depth_wgpu, half_depth.data(),
-                        half_depth.size() * sizeof(filament::math::half),
-                        rw * (uint32_t)sizeof(filament::math::half), rw, rh);
-  }
-  if (cacheable_generator && color_wgpu) {
+  upload_worker_depth_if_needed(s, r, params, has_depth, px_bytes, rw, rh);
+  if (cacheable_generator) {
     r.cached_sig = cur_sig;
     r.cached_color_wgpu = color_wgpu;
     r.cached_premul = needs_premul;
     r.cached_bottom_up = bottom_up;
     r.cached_has_depth = has_depth;
   }
-  if (r.desc.needs_feedback && color_wgpu) {
+  if (r.desc.needs_feedback) {
     r.last_feedback_frame = cur_frame;
     r.last_feedback_w = rw, r.last_feedback_h = rh;
     r.last_feedback_rev = cur_feedback_rev;
     r.last_feedback_time = s.now;
     if (use_feedback_cache)
-      store_feedback_frame(s, r, cur_frame, rw, rh, color_wgpu, needs_premul, bottom_up,
-                           feedback_sig, cur_feedback_rev);
+      store_feedback_frame(s, r, cur_frame, rw, rh, color_wgpu, needs_premul,
+                           bottom_up, feedback_sig, cur_feedback_rev);
   }
-  composite_output(color_wgpu, needs_premul, bottom_up, has_depth);
+  composite_worker_output(s, r, cam, params, color_wgpu, toW, output_shared,
+                          needs_premul, bottom_up, has_depth);
 }
 
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
