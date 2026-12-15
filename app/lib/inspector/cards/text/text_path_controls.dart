@@ -1,7 +1,5 @@
-// Non-destructive Text-on-Path (`arc`/`wave`/`circle`/`layer`), per-letter Pivot & Clip Mask
-// controls integrated into the Text Details popover, plus extracted Tab Stop row widgets.
-import 'dart:math' as math;
-
+// Non-destructive Path guide (`copy_on`/`copy_on_offset`/`copy_on_fit`), per-letter Pivot,
+// Clip Mask & Delay controls integrated into the Text Details popover, plus Tab Stop widgets.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/cards/text/text_meta.dart';
@@ -19,17 +17,14 @@ import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
     show pressingDevices;
 import 'package:motolii/widgets/overlays/tip.dart';
-import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable, Segmented;
 
 /// Text card parameters drawn inside the Text Details popover (registered via `host_cards.dart`).
 const textPathDrawn = {
-  'text_path',
-  'text_path_bend',
-  'text_path_fit',
   'copy_on',
   'copy_on_offset',
+  'copy_on_fit',
   'text_clip',
   'text_pivot',
   'stagger',
@@ -37,51 +32,7 @@ const textPathDrawn = {
   'stagger_from',
 };
 
-const _pathModes = ['', 'arc', 'wave', 'circle', 'layer'];
-
-int _pathModeIndex(String raw) {
-  final t = raw.trim();
-  if (t.isEmpty || t == 'none') return 0;
-  final idx = _pathModes.indexOf(t);
-  return idx >= 0 ? idx : 4;
-}
-
-void drawTextPathMark(Canvas c, Size s, Color ink, int mode) {
-  final p = Paint()
-    ..color = ink
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.4
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-  final w = s.width, h = s.height;
-  switch (mode) {
-    case 0: // Straight / None
-      c.drawLine(Offset(w * 0.16, h * 0.56), Offset(w * 0.84, h * 0.56), p);
-    case 1: // Arc
-      final path = Path()
-        ..moveTo(w * 0.16, h * 0.68)
-        ..quadraticBezierTo(w * 0.5, h * 0.14, w * 0.84, h * 0.68);
-      c.drawPath(path, p);
-    case 2: // Wave
-      final path = Path()
-        ..moveTo(w * 0.12, h * 0.54)
-        ..cubicTo(w * 0.32, h * 0.16, w * 0.42, h * 0.16, w * 0.50, h * 0.54)
-        ..cubicTo(w * 0.58, h * 0.90, w * 0.68, h * 0.90, w * 0.88, h * 0.54);
-      c.drawPath(path, p);
-    case 3: // Circle
-      c.drawCircle(Offset(w * 0.5, h * 0.5), math.min(w, h) * 0.30, p);
-    default: // Layer path
-      final path = Path()
-        ..moveTo(w * 0.18, h * 0.72)
-        ..cubicTo(w * 0.30, h * 0.22, w * 0.70, h * 0.78, w * 0.82, h * 0.28);
-      c.drawPath(path, p);
-      final dot = Paint()..color = ink;
-      c.drawCircle(Offset(w * 0.18, h * 0.72), 1.7, dot);
-      c.drawCircle(Offset(w * 0.82, h * 0.28), 1.7, dot);
-  }
-}
-
-/// Flow tab Text-on-Path icon bar + auto-expanding Bend / Path Layer / Offset controls.
+/// Flow tab Path guide (`copy_on`), Offset (`copy_on_offset`), and Fit (`copy_on_fit`) controls.
 class TextPathControls extends StatelessWidget {
   const TextPathControls({super.key, required this.doc, required this.layer});
 
@@ -90,17 +41,12 @@ class TextPathControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!layer.containsKey('text_path')) return const SizedBox.shrink();
-    final pathKey = InspectorKey.value('text_path');
-    final raw = (doc.strings[pathKey] ?? '').trim();
-    final modeIdx = _pathModeIndex(raw);
-    final bendParam = layer['text_path_bend'];
-    final fitParam = layer['text_path_fit'];
-    final slideParam = layer['copy_on_offset'];
     final onParam = layer['copy_on'];
-    final isPreset = modeIdx == 1 || modeIdx == 2 || modeIdx == 3;
-    final isLayer = modeIdx == 4;
-    final fitIdx = (doc.get(InspectorKey.value('text_path_fit')) ?? 0)
+    if (onParam == null) return const SizedBox.shrink();
+    final slideParam = layer['copy_on_offset'];
+    final fitParam = layer['copy_on_fit'];
+    final hasGuide = (doc.get(InspectorKey.value('copy_on')) ?? 0) > 0.5;
+    final fitIdx = (doc.get(InspectorKey.value('copy_on_fit')) ?? 0)
         .round()
         .clamp(0, 1);
 
@@ -115,168 +61,57 @@ class TextPathControls extends StatelessWidget {
               child: Text('Path', style: TextStyles.micro(Grey.g63)),
             ),
             Expanded(
-              child: Container(
+              flex: 3,
+              child: SizedBox(
                 key: const ValueKey('text:path'),
-                height: Shape.z(22),
-                padding: EdgeInsets.all(Shape.s(1.5)),
-                decoration: BoxDecoration(
-                  color: InspectorSkin.well,
-                  borderRadius: Shape.round(4),
-                ),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < 5; i++)
-                      Expanded(
-                        child: Tip(
-                          const [
-                            'No text path',
-                            'Arc path',
-                            'Wave path',
-                            'Circle path',
-                            'Follow a path layer',
-                          ][i],
-                          child: Pressable(
-                            key: ValueKey('text:path:$i'),
-                            onTap: () => doc.str(pathKey, _pathModes[i]),
-                            builder: (_, hot) {
-                              final on = i == modeIdx;
-                              return Container(
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: on
-                                      ? (Grey.light ? Grey.g13 : Grey.g26)
-                                      : (hot ? Grey.g20 : null),
-                                  borderRadius: Shape.round(3),
-                                  border: on
-                                      ? Border.all(
-                                          color: Grey.light
-                                              ? WindowTokens.segmentEdge
-                                              : Grey.g38,
-                                          width: 0.5,
-                                        )
-                                      : null,
-                                ),
-                                child: glyph(
-                                  Shape.z(14),
-                                  (cv, sz) => drawTextPathMark(
-                                    cv,
-                                    sz,
-                                    on ? Grey.g95 : (hot ? Grey.g91 : Grey.g63),
-                                    i,
-                                  ),
-                                  (i, on, hot),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                  ],
+                height: InspectorSkin.cell,
+                child: Chooser(
+                  id: InspectorKey.value('copy_on'),
+                  options: onParam.options,
                 ),
               ),
             ),
+            if (hasGuide && slideParam != null) ...[
+              SizedBox(width: InspectorSkin.tileGap),
+              Expanded(
+                flex: 2,
+                child: RowInfo(
+                  keys:
+                      doc.keys[InspectorKey.value('copy_on_offset')] ??
+                      KeyframeState.off,
+                  child: InspectorNumberField(
+                    slideParam,
+                    id: InspectorKey.value('copy_on_offset'),
+                    caption: 'Offset',
+                    compact: true,
+                    showUnitWhenCompact: true,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
-        if (isPreset && (bendParam != null || slideParam != null)) ...[
+        if (hasGuide && fitParam != null) ...[
           SizedBox(height: Shape.s(4)),
           Row(
             children: [
-              SizedBox(width: Shape.z(40)),
-              if (bendParam != null)
-                Expanded(
-                  child: RowInfo(
-                    keys:
-                        doc.keys[InspectorKey.value('text_path_bend')] ??
-                        KeyframeState.off,
-                    child: InspectorNumberField(
-                      bendParam,
-                      id: InspectorKey.value('text_path_bend'),
-                      caption: 'Bend',
-                      compact: true,
-                      showUnitWhenCompact: true,
-                    ),
-                  ),
+              SizedBox(
+                width: Shape.z(40),
+                child: Text('Fit', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                child: Segmented(
+                  key: const ValueKey('text:path_fit'),
+                  items: const ['Fit', 'Flow'],
+                  index: fitIdx,
+                  subtle: true,
+                  compact: true,
+                  onChanged: (i) =>
+                      doc.set(InspectorKey.value('copy_on_fit'), i.toDouble()),
                 ),
-              if (bendParam != null && slideParam != null)
-                SizedBox(width: InspectorSkin.tileGap),
-              if (slideParam != null)
-                Expanded(
-                  child: RowInfo(
-                    keys:
-                        doc.keys[InspectorKey.value('copy_on_offset')] ??
-                        KeyframeState.off,
-                    child: InspectorNumberField(
-                      slideParam,
-                      id: InspectorKey.value('copy_on_offset'),
-                      caption: 'Offset',
-                      compact: true,
-                      showUnitWhenCompact: true,
-                    ),
-                  ),
-                ),
+              ),
             ],
           ),
-        ],
-        if (isLayer) ...[
-          SizedBox(height: Shape.s(4)),
-          Row(
-            children: [
-              SizedBox(width: Shape.z(40)),
-              if (onParam != null)
-                Expanded(
-                  flex: 3,
-                  child: SizedBox(
-                    height: InspectorSkin.cell,
-                    child: Chooser(
-                      id: InspectorKey.value('copy_on'),
-                      options: onParam.options,
-                    ),
-                  ),
-                ),
-              if (onParam != null && slideParam != null)
-                SizedBox(width: InspectorSkin.tileGap),
-              if (slideParam != null)
-                Expanded(
-                  flex: 2,
-                  child: RowInfo(
-                    keys:
-                        doc.keys[InspectorKey.value('copy_on_offset')] ??
-                        KeyframeState.off,
-                    child: InspectorNumberField(
-                      slideParam,
-                      id: InspectorKey.value('copy_on_offset'),
-                      caption: 'Offset',
-                      compact: true,
-                      showUnitWhenCompact: true,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (fitParam != null) ...[
-            SizedBox(height: Shape.s(4)),
-            Row(
-              children: [
-                SizedBox(
-                  width: Shape.z(40),
-                  child: Text('Fit', style: TextStyles.micro(Grey.g63)),
-                ),
-                Expanded(
-                  child: Segmented(
-                    key: const ValueKey('text:path_fit'),
-                    items: const ['Flow', 'Fit'],
-                    index: fitIdx,
-                    subtle: true,
-                    compact: true,
-                    onChanged: (i) => doc.set(
-                      InspectorKey.value('text_path_fit'),
-                      i.toDouble(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
         SizedBox(height: Shape.s(6)),
       ],
@@ -444,12 +279,8 @@ List<String> textPathSummary(
   Map<String, Parameter> layer,
 ) {
   final out = <String>[];
-  if (layer.containsKey('text_path')) {
-    final p = (doc.strings[InspectorKey.value('text_path')] ?? '').trim();
-    if (p == 'arc') out.add('Arc');
-    if (p == 'wave') out.add('Wave');
-    if (p == 'circle') out.add('Circle');
-    if (p == 'layer' || p.startsWith('M')) out.add('Path');
+  if (layer.containsKey('copy_on')) {
+    if ((doc.get(InspectorKey.value('copy_on')) ?? 0) > 0.5) out.add('Path');
   }
   if (layer.containsKey('text_clip')) {
     final c = (doc.get(InspectorKey.value('text_clip')) ?? 0).round();

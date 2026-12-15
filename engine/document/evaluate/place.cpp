@@ -528,129 +528,30 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
   }
   bool copiedOn = false;
   if (member) {
-    const std::string textPath = doc_literal_word(d, layer, "text_path");
-    const bool hasTextPath = !textPath.empty() && textPath != "none";
-    const auto shSelf = d.on_stage.shown.find(layer);
-    const Canvas2D* selfDrawn =
-        shSelf == d.on_stage.shown.end() ? nullptr : shSelf->second.drawn;
-    const bool isSplit = selfDrawn && !selfDrawn->letters.empty();
-    const bool isVert = isSplit && selfDrawn->lettersDown &&
-                        doc_literal_word(d, layer, "split") != "lines";
-    const double u_i =
-        isSplit && (size_t)copy < selfDrawn->letters.size()
-            ? 0.5 * ((double)selfDrawn->letters[(size_t)copy].x +
-                     (double)selfDrawn->letters[(size_t)copy].y)
-            : (n > 1 ? (double)copy / (double)(n - 1) : 0.5);
-    if (hasTextPath &&
-        (textPath == "arc" || textPath == "circle" || textPath == "wave")) {
-      const double span = 2.0 * (isVert ? (double)half.y : (double)half.x);
-      const double s_i = (u_i - 0.5) * span;
-      const double offset = doc_literal(d, layer, "copy_on_offset", said, 0.0);
-      const double bend = doc_literal(d, layer, "text_path_bend", now, 0.0);
-      double px = s_i + offset * span, py = 0.0, theta = 0.0;
-      if (textPath == "arc") {
-        const double phi = bend * M_PI;
-        if (std::fabs(phi) >= 1e-4) {
-          const double r = span / phi;
-          const double a = (s_i + offset * span) / r;
-          px = r * std::sin(a);
-          py = r * (std::cos(a) - 1.0);
-          theta = -a;
-        }
-      } else if (textPath == "circle") {
-        const double r = std::max(1e-4, span / (2.0 * M_PI)) * std::exp(-bend);
-        const double a = 2.0 * M_PI * ((u_i - 0.5) + offset);
-        px = r * std::sin(a);
-        py = r * (std::cos(a) - 1.0);
-        theta = -a;
-      } else if (textPath == "wave" && std::fabs(bend) >= 1e-5) {
-        DocPlaceCache::Along& kept = d.place_cache.along[layer];
-        uint64_t wh = kFnv1aOffset;
-        const auto mixf = [&](float v) {
-          uint32_t bits = 0;
-          std::memcpy(&bits, &v, sizeof(bits));
-          fnv1a64_mix_u64(wh, bits);
-        };
-        fnv1a64_mix_u64(wh, 0x57415645ull);  // "WAVE"
-        fnv1a64_mix_u64(wh, (uint64_t)(uint32_t)n);
-        mixf((float)span), mixf((float)bend), mixf((float)offset);
-        if (isSplit)
-          for (const float2& lt : selfDrawn->letters) mixf(lt.x), mixf(lt.y);
-        const double hLo = (double)(wh & 0xffffffffull);
-        const double hHi = (double)(wh >> 32);
-        if (kept.of != nullptr || kept.at != hLo || kept.key != hHi) {
-          kept.of = nullptr, kept.at = hLo, kept.key = hHi;
-          const double amp = bend * 0.25 * span;
-          constexpr int kSeg = 32;
-          std::vector<tvg::PathCommand> wc;
-          std::vector<tvg::Point> wp;
-          wc.reserve(kSeg + 1), wp.reserve(kSeg + 1);
-          for (int k = 0; k <= kSeg; ++k) {
-            const double f = (double)k / (double)kSeg;
-            wc.push_back(k == 0 ? tvg::PathCommand::MoveTo
-                                : tvg::PathCommand::LineTo);
-            wp.push_back({(float)((f - 0.5) * span),
-                          (float)(-amp * std::sin(2.0 * M_PI * f))});
-          }
-          float totalW = 0.f;
-          std::vector<float> dummy;
-          sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
-                      (uint32_t)wp.size(), nullptr, 1, 0.f, dummy, &totalW);
-          std::vector<float> dists((size_t)n, 0.f);
-          for (int k = 0; k < n; ++k) {
-            const double uk =
-                isSplit && (size_t)k < selfDrawn->letters.size()
-                    ? 0.5 * ((double)selfDrawn->letters[(size_t)k].x +
-                             (double)selfDrawn->letters[(size_t)k].y)
-                    : (n > 1 ? (double)k / (double)(n - 1) : 0.5);
-            dists[(size_t)k] =
-                0.5f * totalW + (float)((uk - 0.5 + offset) * span);
-          }
-          sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
-                      (uint32_t)wp.size(), dists.data(), n, 0.f, kept.each);
-        }
-        if ((size_t)copy * 3 + 2 < kept.each.size()) {
-          const float* e = &kept.each[(size_t)copy * 3];
-          px = e[0], py = -e[1], theta = -e[2];
-        }
-      }
-      const math::double3 eachLocal = shift;
-      shift = math::double3{0.0};
-      own = math::mat4::translation(math::double3{px, py, 0.0}) *
-            math::mat4::rotation(theta + (isVert ? M_PI * 0.5 : 0.0),
-                                 math::double3{0, 0, 1}) *
-            math::mat4::translation(eachLocal) * own *
-            math::mat4::translation(anchor - middle);
-      copiedOn = true;
-    } else if (const int on = (int)doc_literal(d, layer, "copy_on", 0, 0);
-               (on && on != layer && doc_number(d, on, "copy_on", 0, 0) == 0.0) ||
-               (hasTextPath && textPath[0] == 'M')) {
-      std::vector<tvg::PathCommand> svgCmds;
-      std::vector<tvg::Point> svgPts;
-      const Canvas2D* b = nullptr;
+    if (const int on = (int)doc_literal(d, layer, "copy_on", 0, 0);
+        on && on != layer && doc_number(d, on, "copy_on", 0, 0) == 0.0) {
+      const auto shSelf = d.on_stage.shown.find(layer);
+      const Canvas2D* selfDrawn =
+          shSelf == d.on_stage.shown.end() ? nullptr : shSelf->second.drawn;
+      const bool isSplit = selfDrawn && !selfDrawn->letters.empty();
+      const bool isVert = isSplit && selfDrawn->lettersDown &&
+                          doc_literal_word(d, layer, "split") != "lines";
+      const auto found = d.on_stage.shown.find(on);
+      const Canvas2D* b =
+          found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
       const tvg::PathCommand* cmds = nullptr;
       const tvg::Point* pts = nullptr;
       uint32_t cmdsCnt = 0, ptsCnt = 0;
       float bCutW = 0.f;
-      bool havePath = false;
-      if (hasTextPath && textPath[0] == 'M') {
-        if (sk_svg(textPath.c_str(), svgCmds, svgPts) && !svgCmds.empty()) {
-          cmds = svgCmds.data(), cmdsCnt = (uint32_t)svgCmds.size();
-          pts = svgPts.data(), ptsCnt = (uint32_t)svgPts.size();
-          havePath = true;
-        }
-      } else {
-        const auto found = d.on_stage.shown.find(on);
-        b = found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
-        havePath =
-            canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW);
-      }
-      if (havePath) {
+      if (canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW)) {
         const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
-        const bool typoSpacing =
-            hasTextPath && isSplit && (textPath == "layer" || textPath[0] == 'M');
-        const bool fitMode =
-            typoSpacing && doc_literal_word(d, layer, "text_path_fit") == "fit";
+        const bool flowMode =
+            isSplit && doc_literal_word(d, layer, "copy_on_fit") == "flow";
+        const math::mat4 thereOn = doc_place(d, on, now);
+        const double guideScale =
+            flowMode ? std::max(1e-6, 0.5 * (length(thereOn[0].xyz) +
+                                             length(thereOn[1].xyz)))
+                     : 1.0;
         DocPlaceCache::Along& kept = d.place_cache.along[layer];
         uint64_t h = kFnv1aOffset;
         const auto mix = [&](uint64_t v) { fnv1a64_mix_u64(h, v); };
@@ -659,27 +560,26 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
           std::memcpy(&bits, &v, sizeof(bits));
           mix(bits);
         };
-        mix(b ? b->outlineRev : 0ull);
-        if (!b)
-          for (unsigned char ch : textPath) mix((uint64_t)ch);
+        mix(b->outlineRev);
         mix((uint64_t)cmdsCnt);
         mix((uint64_t)ptsCnt);
         mix((uint64_t)(uint32_t)n);
-        mix(fitMode ? 2ull : (typoSpacing ? 1ull : 0ull));
+        mix(flowMode ? 1ull : 0ull);
         mix_f((float)from);
-        const double align = typoSpacing ? doc_literal(d, layer, "align", now, 0.5) : 0.0;
+        const double align =
+            flowMode ? doc_literal(d, layer, "align", now, 0.5) : 0.0;
         const double layerSz = doc_literal(d, layer, "size", now, 1);
         const double layerSx = doc_literal(d, layer, "scale_x", now, 1);
         const double layerSy = doc_literal(d, layer, "scale_y", now, 1);
-        if (typoSpacing) {
+        if (flowMode) {
           mix_f((float)align), mix_f((float)layerSz), mix_f((float)layerSx),
-              mix_f((float)layerSy);
+              mix_f((float)layerSy), mix_f((float)guideScale);
         }
         const double hLo = (double)(h & 0xffffffffull);
         const double hHi = (double)(h >> 32);
         if (kept.of != b || kept.at != hLo || kept.key != hHi) {
           kept.at = hLo, kept.key = hHi, kept.of = b;
-          if (typoSpacing) {
+          if (flowMode) {
             float pathLen = 0.f;
             std::vector<float> tmp;
             sk_along_at(cmds, cmdsCnt, pts, ptsCnt, nullptr, 1, 0.f, tmp,
@@ -688,8 +588,8 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
                 2.0 * (isVert ? (double)half.y * layerSz * std::fabs(layerSy)
                               : (double)half.x * layerSz * std::fabs(layerSx));
             const double scaleToPath =
-                b ? (double)b->plainHigh / std::max(1e-6, (double)b->sheetHigh)
-                  : 1.0;
+                (double)b->plainHigh /
+                std::max(1e-6, (double)b->sheetHigh * guideScale);
             const double spanPath = worldSpan * scaleToPath;
             std::vector<float> dists((size_t)n, 0.f);
             for (int k = 0; k < n; ++k) {
@@ -699,11 +599,8 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
                                (double)selfDrawn->letters[(size_t)k].y)
                       : (n > 1 ? (double)k / (double)(n - 1) : 0.5);
               dists[(size_t)k] =
-                  fitMode
-                      ? (float)((from + uk) * (double)pathLen)
-                      : (float)(from * (double)pathLen +
-                                align * ((double)pathLen - spanPath) +
-                                uk * spanPath);
+                  (float)(from * (double)pathLen +
+                          align * ((double)pathLen - spanPath) + uk * spanPath);
             }
             sk_along_at(cmds, cmdsCnt, pts, ptsCnt, dists.data(), n, 0.f,
                         kept.each);
@@ -713,13 +610,10 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
         }
         if ((size_t)copy * 3 + 2 < kept.each.size()) {
           const float* e = &kept.each[(size_t)copy * 3];
-          const math::mat4 thereOn = b ? doc_place(d, on, now) : there;
-          const math::double4 localOn =
-              b ? math::double4{
-                      (e[0] - 0.5 * bCutW) / b->plainHigh * b->sheetHigh,
-                      (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh,
-                      0.0, 1.0}
-                : math::double4{e[0], -e[1], 0.0, 1.0};
+          const math::double4 localOn{
+              (e[0] - 0.5 * bCutW) / b->plainHigh * b->sheetHigh,
+              (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh,
+              0.0, 1.0};
           const math::double4 world = thereOn * localOn;
           const math::double3 way =
               thereOn.upperLeft() *

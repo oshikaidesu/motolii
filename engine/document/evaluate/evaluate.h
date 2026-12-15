@@ -202,7 +202,7 @@ inline const char* const doc_making =
     "'kinsoku','hanging','hyphens','auto_fit','text_locale','font_features',"
     "'font_palette','tab_stops','box_shape','avoid_shape','avoid_pad',"
     "'text_bg','text_bg_mode','text_bg_pad_x','text_bg_pad_y','text_bg_radius',"
-    "'text_path','text_clip','split','ior','"
+    "'copy_on','text_clip','split','ior','"
     "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at','"
     "group_apply','group_links'";
 

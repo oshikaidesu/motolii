@@ -24,27 +24,6 @@ import 'package:motolii/workspace/tool_panel/ease/ease_side.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_speed.dart';
 
 const _textParams = <String, Parameter>{
-  'text_path': Parameter(
-    id: 'text_path',
-    label: 'Path',
-    look: ParameterLook.scrub,
-    unit: 'words',
-  ),
-  'text_path_bend': Parameter(
-    id: 'text_path_bend',
-    label: 'Bend',
-    look: ParameterLook.bipolar,
-    min: -100,
-    max: 100,
-    def: 0,
-    unit: '%',
-  ),
-  'text_path_fit': Parameter(
-    id: 'text_path_fit',
-    label: 'Path fit',
-    look: ParameterLook.choice,
-    options: ['Flow', 'Fit'],
-  ),
   'copy_on': Parameter(
     id: 'copy_on',
     label: 'Guide',
@@ -59,6 +38,12 @@ const _textParams = <String, Parameter>{
     max: 100,
     def: 0,
     unit: '%',
+  ),
+  'copy_on_fit': Parameter(
+    id: 'copy_on_fit',
+    label: 'Path fit',
+    look: ParameterLook.choice,
+    options: ['Fit', 'Flow'],
   ),
   'text_pivot': Parameter(
     id: 'text_pivot',
@@ -289,14 +274,14 @@ void main() {
                       numbers: {
                         InspectorKey.value('copy_on'): 1,
                         InspectorKey.value('copy_on_offset'): 12,
-                        InspectorKey.value('text_path_fit'): 1,
+                        InspectorKey.value('copy_on_fit'): 1,
                         InspectorKey.value('text_pivot'): -100,
                         InspectorKey.value('text_clip'): 2,
                         InspectorKey.value('stagger'): 0.06,
                         InspectorKey.value('stagger_mode'): 1,
                         InspectorKey.value('stagger_from'): 1,
                       },
-                      words: {InspectorKey.value('text_path'): 'layer'},
+                      words: const {},
                       child: (doc) => Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [

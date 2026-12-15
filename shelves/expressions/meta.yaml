@@ -113,6 +113,13 @@ osc_live_drive:
 
     - `OSC Move Range`: Sets how many stage pixels the layer travels across full motion input.
     - `MIDI Scale Boost`: Controls how strongly incoming velocity enlarges the layer.
+path_bend:
+  author: motolii
+  guide: |
+    Bends split letters, copies, or group children along an Arc, Wave, or Circle curve with automatic tangent rotation.
+
+    - `Mode` / `Bend`: Switches between Arc, Wave, and Circle and sets curvature or wave amplitude.
+    - `Span` / `Offset`: Sets curve span across the stage and slides items along the curve.
 physics_3d_drop:
   author: motolii
   guide: |

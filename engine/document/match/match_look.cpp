@@ -210,20 +210,21 @@ void look_text(LayerBuild& build) {
        (ownScript->run &&
         (ownScript->run->has_each() ||
          (!ownScript->run->says_text() && !ownScript->run->says_styles()))));
-  const std::string textPath = build.word("text_path"),
-                    textClip = build.word("text_clip");
+  const std::string textClip = build.word("text_clip");
+  const bool hasCopyOn = doc_literal(d, layer, "copy_on", 0, 0) > 0.5;
+  build.made.used.insert("copy_on");
   // Placement-only params: register in `used` without adding frame-rebuild deps.
   for (const char* k :
-       {"text_path_bend", "text_path_fit", "text_pivot", "copy_on",
-        "copy_on_offset", "stagger", "stagger_mode", "stagger_from"})
+       {"copy_on_fit", "copy_on_offset", "text_pivot",
+        "stagger", "stagger_mode", "stagger_from"})
     build.made.used.insert(k);
   const bool defaultSplit = split.empty() || split == "none";
   if (defaultSplit && textClip == "line" &&
       (fx.wrapWidth > 0.f ||
        doc_word(d, layer, "text").find('\n') != std::string::npos))
     fx.splitLines = true;
-  const bool wantsSplit = (!textPath.empty() && textPath != "none") ||
-                          textClip == "line" || textClip == "letter";
+  const bool wantsSplit =
+      hasCopyOn || textClip == "line" || textClip == "letter";
   fx.split = split == "letters" || fx.splitWords || fx.splitLines ||
              (defaultSplit && (scriptSplits || exprSplits || wantsSplit));
   const std::string w = build.word("wrap");

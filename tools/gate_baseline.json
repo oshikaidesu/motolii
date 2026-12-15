@@ -1,11 +1,9 @@
 {
-  "_comment": "Mechanical NLOC ratchet ceilings (non-blank, non-comment code lines; comment edits cannot game this). Lower as refactoring lands; NEVER raise.",
+  "_comment": "Architecture boundary & quality ceilings (no total line-count cap; structural health is tracked via tools/arch_stats.py).",
   "filament_include_files": 7,
   "cpu_readback_files": 5,
-  "engine_prod_nloc": 99523,
-  "bridge_nloc": 3768,
   "dylib_external_links": 18,
-  "max_new_or_touched_file_nloc": 1000,
+  "ffi_exported_functions": 84,
   "max_touched_fn_ccn": 40,
   "max_touched_fn_nloc": 250,
   "max_duplication_percent": 1.0

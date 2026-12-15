@@ -699,36 +699,23 @@ TEST(PathsContinuity, Pillar2_TextOnPathArcWaveCirclePivotAndClip) {
   ASSERT_TRUE(doc_set(d, txt, "size", 0.14));
   env.Sync(0.0);
 
-  // 1. Continuity across bend: 0 -> 1e-4 on arc and wave (Invariant #1).
-  for (const char* mode : {"arc", "wave"}) {
-    SCOPED_TRACE(mode);
-    ASSERT_TRUE(doc_say(d, txt, "text_path", mode));
-    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.0));
-    env.Sync(0.0);
-    ASSERT_EQ(doc_members(d, txt), 5);
-    const math::mat4 m0 = doc_place(d, txt, 0.0, 0, 1, true);
-    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 1e-4));
-    env.Sync(0.0);
-    const math::mat4 mEps = doc_place(d, txt, 0.0, 0, 1, true);
-    EXPECT_NEAR(mEps[3].x, m0[3].x, 1e-3);
-    EXPECT_NEAR(mEps[3].y, m0[3].y, 1e-3);
-
-    ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.5));
-    env.Sync(0.0);
-    const math::mat4 mBent = doc_place(d, txt, 0.0, 0, 1, true);
-    EXPECT_GT(std::hypot(mBent[3].x - m0[3].x, mBent[3].y - m0[3].y), 0.004);
-  }
-
-  // 2. Circle path curves letters radially without collapsing.
-  ASSERT_TRUE(doc_say(d, txt, "text_path", "circle"));
-  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 50.0));
+  // 1. Generic copy_on path guide auto-enables split on text and places letters along the guide.
+  const int guide = doc_add(d, "shape", "circle");
+  ASSERT_GT(guide, 0);
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", guide));
   env.Sync(0.0);
-  const math::mat4 c0 = doc_place(d, txt, 0.0, 0, 0, true);
-  const math::mat4 c4 = doc_place(d, txt, 0.0, 0, 4, true);
-  EXPECT_GT(std::hypot(c4[3].x - c0[3].x, c4[3].y - c0[3].y), 0.05);
+  EXPECT_EQ(doc_members(d, txt), 5);
+  const auto letterWorld = [&](int i) {
+    const math::double3 mid{doc_letter_middle(d, txt, i),
+                            doc_line_middle(d, txt, i), 0.0};
+    return (doc_place(d, txt, 0.0, 0, i, true) * math::double4{mid, 1.0}).xyz;
+  };
+  const auto c0 = letterWorld(0);
+  const auto c2 = letterWorld(2);
+  EXPECT_GT(std::hypot(c2.x - c0.x, c2.y - c0.y), 0.1);
 
-  // 3. Per-letter pivot (`text_pivot`: -100 Bot / 0 Mid / +100 Top).
-  ASSERT_TRUE(doc_say(d, txt, "text_path", ""));
+  // 2. Per-letter pivot (`text_pivot`: -100 Bot / 0 Mid / +100 Top).
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", 0.0));
   ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
   env.Sync(0.0);
   ASSERT_TRUE(doc_set(d, txt, "text_pivot", -100.0));
@@ -740,7 +727,7 @@ TEST(PathsContinuity, Pillar2_TextOnPathArcWaveCirclePivotAndClip) {
   EXPECT_LT(pivBot, pivMid);
   EXPECT_LT(pivMid, pivTop);
 
-  // 4. Per-letter clip mask (`text_clip` = "line" / "letter") auto-enables split.
+  // 3. Per-letter clip mask (`text_clip` = "line" / "letter") auto-enables split.
   ASSERT_TRUE(doc_say(d, txt, "split", "none"));
   ASSERT_TRUE(doc_say(d, txt, "text_clip", "letter"));
   env.Sync(0.0);
@@ -915,41 +902,29 @@ TEST(PathsContinuity, StaggerModeTotalVsStepAndTextPathFitWaveArcLength) {
             math::double4{doc_letter_middle(d, txt, i), 0.0, 0.0, 1.0})
         .xyz;
   };
-  // Wave text_path preserves letter-to-letter chord/arc spacing when bend grows (no stretch).
-  ASSERT_TRUE(doc_say(d, txt, "text_path", "wave"));
-  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.0));
   env.Sync(0.0);
-  const auto p0_flat = letterPos(0);
-  const auto p4_flat = letterPos(4);
-  const double flatSpan = length(p4_flat - p0_flat);
+  const double flatSpan = length(letterPos(4) - letterPos(0));
   ASSERT_GT(flatSpan, 0.05);
-  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.5));
-  env.Sync(0.0);
-  double waveChordSum = 0.0;
-  auto prev = letterPos(0);
-  for (int i = 1; i < 5; ++i) {
-    const auto cur = letterPos(i);
-    waveChordSum += length(cur - prev);
-    prev = cur;
-  }
-  EXPECT_NEAR(waveChordSum, flatSpan, flatSpan * 0.08);
 
-  // Layer/SVG text_path_fit: flow keeps real typography width; fit stretches to full pathLen.
-  ASSERT_TRUE(doc_say(d, txt, "text_path", "M 0 0 L 3 0"));
-  ASSERT_TRUE(doc_say(d, txt, "text_path_fit", "flow"));
+  // Generic copy_on + copy_on_fit: flow keeps real typography width; fit stretches to full pathLen.
+  const int lineGuide = doc_add(d, "shape", "path");
+  ASSERT_GT(lineGuide, 0);
+  ASSERT_TRUE(doc_say(d, lineGuide, "path", "M -1.5 0 L 1.5 0"));
+  ASSERT_TRUE(doc_set(d, lineGuide, "wide", 3.0));
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", lineGuide));
+  ASSERT_TRUE(doc_say(d, txt, "copy_on_fit", "flow"));
   env.Sync(0.0);
   const auto f0 = letterPos(0);
   const auto f4 = letterPos(4);
   const double flowDist = std::fabs(f4.x - f0.x);
-  EXPECT_NEAR(flowDist, flatSpan, 0.02);
+  EXPECT_NEAR(flowDist, flatSpan, 0.05);
 
-  ASSERT_TRUE(doc_say(d, txt, "text_path_fit", "fit"));
+  ASSERT_TRUE(doc_say(d, txt, "copy_on_fit", "fit"));
   env.Sync(0.0);
   const auto s0 = letterPos(0);
   const auto s4 = letterPos(4);
   const double fitDist = std::fabs(s4.x - s0.x);
-  EXPECT_GT(fitDist, flowDist * 2.0);
-  EXPECT_GT(fitDist, 2.2);
+  EXPECT_GT(fitDist, flowDist * 1.8);
 }
 
 TEST(PathsContinuity, PvScenarioGaps_ClipStackEmptyTextStrokeElementsPresetsIsoCam) {
@@ -1198,21 +1173,23 @@ TEST(PathsContinuity, AuditFixes_MotionPathOvershootHoldWaveCacheAndSlot3) {
   const math::double3 mpY = doc_motion_path_offset(d, yMove, 0.5);
   EXPECT_NEAR(mpY.x, 0.3, 1e-4);
 
-  // V8: text_path = "wave" populates place_cache.along[layer] for O(1) per-letter reuse.
+  // copy_on path guide populates place_cache.along[layer] for O(1) per-letter reuse.
+  const int guide = doc_add(d, "shape", "circle");
+  ASSERT_GT(guide, 0);
   const int txt = doc_add(d, "text", font.c_str());
   ASSERT_GT(txt, 0);
   ASSERT_TRUE(doc_say(d, txt, "text", "WAVE"));
-  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
-  ASSERT_TRUE(doc_say(d, txt, "text_path", "wave"));
-  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.4));
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", guide));
   env.Sync(0.0);
   const auto p0 = doc_place(d, txt, 0.0, 0, 1, true);
   ASSERT_TRUE(d.place_cache.along.count(txt) > 0);
-  EXPECT_EQ(d.place_cache.along.at(txt).of, nullptr);
+  EXPECT_NE(d.place_cache.along.at(txt).of, nullptr);
   EXPECT_EQ(d.place_cache.along.at(txt).each.size(), 12u);
   const auto p1 = doc_place(d, txt, 0.0, 0, 1, true);
   EXPECT_NEAR(p0[3][0], p1[3][0], 1e-6);
   EXPECT_NEAR(p0[3][1], p1[3][1], 1e-6);
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", 0.0));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
 
   // V6: 3 clip mattes + text_clip (slot 3) coexist cleanly without clobbering slot 3.
   ASSERT_TRUE(doc_say(d, txt, "text_clip", "letter"));

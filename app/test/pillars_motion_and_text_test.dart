@@ -377,23 +377,29 @@ void main() {
     });
 
     testWidgets(
-      'V5: TextPathControls does not auto-set bend; TextMotionControls uses InspectorNumberField for pivot and keeps From on keyed 0',
+      'V5: TextPathControls binds generic copy_on/copy_on_fit; TextMotionControls uses InspectorNumberField for pivot and keeps From on keyed 0',
       (tester) async {
         const params = <String, Parameter>{
-          'text_path': Parameter(
-            id: 'text_path',
-            label: 'Path',
-            look: ParameterLook.scrub,
-            unit: 'words',
+          'copy_on': Parameter(
+            id: 'copy_on',
+            label: 'On',
+            look: ParameterLook.choice,
+            options: ['None', 'Curve Path'],
           ),
-          'text_path_bend': Parameter(
-            id: 'text_path_bend',
-            label: 'Bend',
+          'copy_on_offset': Parameter(
+            id: 'copy_on_offset',
+            label: 'Slide',
             look: ParameterLook.bipolar,
             min: -100,
             max: 100,
             def: 0,
             unit: '%',
+          ),
+          'copy_on_fit': Parameter(
+            id: 'copy_on_fit',
+            label: 'Path fit',
+            look: ParameterLook.choice,
+            options: ['Fit', 'Flow'],
           ),
           'text_pivot': Parameter(
             id: 'text_pivot',
@@ -422,7 +428,9 @@ void main() {
         };
         final doc = InspectorValues(LayerKind.text);
         addTearDown(doc.dispose);
-        doc.numbers[InspectorKey.value('text_path_bend')] = 0.0;
+        doc.numbers[InspectorKey.value('copy_on')] = 1.0;
+        doc.numbers[InspectorKey.value('copy_on_offset')] = 0.0;
+        doc.numbers[InspectorKey.value('copy_on_fit')] = 0.0;
         doc.numbers[InspectorKey.value('text_pivot')] = 25.0;
         doc.numbers[InspectorKey.value('stagger')] = 0.0;
         doc.keys[InspectorKey.value('stagger')] = KeyframeState.at;
@@ -478,25 +486,16 @@ void main() {
 
         // Pivot uses generic InspectorNumberField (continuous, keyframeable).
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('text:pivot')),
-            matching: find.byType(InspectorNumberField),
-          ),
-          findsNothing,
-        );
-        expect(
           tester.widget(find.byKey(const ValueKey('text:pivot'))),
           isA<InspectorNumberField>(),
         );
         // Keyframed stagger == 0 still keeps stagger_from visible.
         expect(find.byKey(const ValueKey('text:stagger_from')), findsOneWidget);
-        expect(textPathSummary(doc, params), contains('Pivot 25%'));
-
-        // Tapping Arc sets text_path without silently writing text_path_bend = 35.
-        await tester.tap(find.byKey(const ValueKey('text:path:1')));
-        await tester.pump();
-        expect(doc.strings[InspectorKey.value('text_path')], 'arc');
-        expect(doc.get(InspectorKey.value('text_path_bend')), 0.0);
+        expect(find.byKey(const ValueKey('text:path_fit')), findsOneWidget);
+        expect(
+          textPathSummary(doc, params),
+          containsAll(['Path', 'Pivot 25%']),
+        );
       },
     );
   });
