@@ -579,20 +579,29 @@ class _TimelinePaneState extends State<TimelinePane>
     final active = snapOn ? !cmd : cmd;
     if (!active) return null;
     final ppf = viewport.view.pixelsPerFrame;
-    // When zoomed far out, restrict snapping to playhead and clip edges to avoid jitter.
+    // When zoomed far out, restrict snapping to playhead, markers, and clip edges.
     final zoomedOut = ppf < 0.5;
     final activeTargets = zoomedOut
         ? [
             for (final t in targets)
               if (t.kind == SnapKind.playhead ||
+                  t.kind == SnapKind.marker ||
                   t.kind == SnapKind.layerIn ||
                   t.kind == SnapKind.layerOut)
                 t,
           ]
         : targets;
+    final rawBeats = zoomedOut ? null : workspace!.beats;
+    final snapBeats = rawBeats == null
+        ? null
+        : rawBeats.step * ppf >= 8
+        ? rawBeats
+        : rawBeats.every * ppf >= 8
+        ? Beats(rawBeats.first, rawBeats.every)
+        : null;
     return FrameSnap(
       targets: activeTargets,
-      beats: zoomedOut ? null : workspace!.beats,
+      beats: snapBeats,
       pixelsPerFrame: ppf,
     );
   }
@@ -620,6 +629,7 @@ class _TimelinePaneState extends State<TimelinePane>
       WorkspaceAspect.layers,
       WorkspaceAspect.picked,
       WorkspaceAspect.animating,
+      WorkspaceAspect.structure,
     });
     final drawn = rows.layOut();
     return Focus(

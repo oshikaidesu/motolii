@@ -216,6 +216,13 @@ timecode_counter:
 
     - `Mode`: Switches between timecode, frame count, and seconds.
     - `Offset (s)`: Shifts the displayed time forward or backward in seconds.
+typewriter:
+  author: motolii
+  guide: |
+    Types a text layer out character by character with a blinking cursor, grapheme and inline-ruby safety, and optional typo retype accents.
+
+    - `Chars / Sec` / `Start Delay (s)`: Sets typing speed and when typing begins.
+    - `Cursor` / `Blink Hz` / `Typo Retype`: Chooses the cursor glyph, blink rate, or a quick mid-line typo and backspace beat.
 wave:
   author: motolii
   guide: |

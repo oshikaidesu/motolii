@@ -65,8 +65,8 @@ class TimelineHeader extends StatelessWidget {
               mid = box.maxWidth >= 900,
               slide =
                   box.maxWidth >=
-                  760; // Narrower than this, only the zoom buttons remain.
-          final narrow = box.maxWidth < 760;
+                  820; // Narrower than this, only the zoom buttons remain.
+          final narrow = box.maxWidth < 820;
           final row = Row(
             mainAxisSize: narrow ? MainAxisSize.min : MainAxisSize.max,
             children: [
@@ -470,17 +470,31 @@ class _TempoState extends State<_Tempo> {
     final ws = widget.ws, bpm = ws.bpm;
     if (!projectOpen(ws)) return const SizedBox.shrink();
     if (!_typing) {
-      return Pressable(
-        key: const ValueKey('ws-tl-bpm'),
-        cursor: SystemMouseCursors.text,
-        onTap: () {
-          _taps.clear();
-          setState(() => _typing = true);
-        },
-        builder: (_, _) => Chip(
-          label: bpm > 0 ? '${_said(bpm)} BPM' : 'BPM',
-          look: _readout(),
-        ),
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Pressable(
+            key: const ValueKey('ws-tl-bpm'),
+            cursor: SystemMouseCursors.text,
+            onTap: () {
+              _taps.clear();
+              setState(() => _typing = true);
+            },
+            builder: (_, _) => Chip(
+              label: bpm > 0 ? '${_said(bpm)} BPM' : 'BPM',
+              look: _readout(),
+            ),
+          ),
+          if (bpm > 0) ...[
+            SizedBox(width: Shape.s(4)),
+            Pressable(
+              key: const ValueKey('ws-tl-bpm-div'),
+              onTap: () => ws.setBeatDivision(ws.beatDivision.next),
+              builder: (_, _) =>
+                  Chip(label: ws.beatDivision.label, look: _readout()),
+            ),
+          ],
+        ],
       );
     }
     return Row(

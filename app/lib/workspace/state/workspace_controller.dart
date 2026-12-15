@@ -22,7 +22,7 @@ export 'package:motolii/workspace/state/project_reader.dart'
 import 'package:motolii/workspace/state/selection.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
-    show Beats, SnapTarget;
+    show BeatDivision, Beats, SnapTarget;
 import 'package:motolii/workspace/state/window/notices.dart';
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart';
@@ -126,6 +126,8 @@ class WorkspaceController extends ChangeNotifier {
   ValueNotifier<List<(int, int)>> get kept => project.kept;
   void shown() => project.shown();
   double get bpm => project.bpm;
+  BeatDivision get beatDivision => project.beatDivision;
+  void setBeatDivision(BeatDivision div) => project.setBeatDivision(div);
   Beats? get beats => project.beats;
   void reread() => project.reread();
   int? get stageTexture => project.stageTexture;

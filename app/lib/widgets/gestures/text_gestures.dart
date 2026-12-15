@@ -208,6 +208,7 @@ class TypedFieldState extends State<TypedField> {
     }
     // Without focus the field shows the caller's current text.
     if (w.standing && !_f.hasFocus && _c.text != w.text) _c.text = w.text;
+    final multi = w.styled != null || w.lines > 1;
     Widget field = NakedTextField(
       controller: _c,
       focusNode: _f,
@@ -216,12 +217,12 @@ class TypedFieldState extends State<TypedField> {
       cursorWidth: w.cursorWidth,
       textAlign: w.align,
       minLines: w.lines,
-      maxLines: w.styled == null ? w.lines : null,
-      keyboardType: w.styled == null ? null : TextInputType.multiline,
+      maxLines: multi ? null : w.lines,
+      keyboardType: multi ? TextInputType.multiline : null,
       enableInteractiveSelection: Overlay.maybeOf(context) != null,
-      onSubmitted: w.styled == null
-          ? (_) => _ime.consumeIfActive() ? null : _leave(true)
-          : null,
+      onSubmitted: multi
+          ? null
+          : (_) => _ime.consumeIfActive() ? null : _leave(true),
       builder: (context, state, editable) {
         if (w.placeholder.isEmpty) return editable;
         return Stack(

@@ -125,6 +125,9 @@ const COPY = {
     save: "Save",
     noPresets: "No saved presets",
     lyricPlaceholder: "Lyric text...",
+    batchSection: "Batch / SRT / LRC",
+    batchPlaceholder: "Paste lines, [00:12.34] LRC, or SRT...",
+    batchImport: "Import Batch",
   },
   ja: {
     apply: "適用する",
@@ -146,6 +149,9 @@ const COPY = {
     save: "保存",
     noPresets: "保存済みプリセットなし",
     lyricPlaceholder: "歌詞を入力...",
+    batchSection: "一括 / SRT / LRC 取込",
+    batchPlaceholder: "複数行の歌詞・[00:12.34] LRC・SRT を貼付...",
+    batchImport: "一括作成",
   },
 };
 
@@ -156,6 +162,7 @@ function _state(ctx) {
   return Object.assign({
     lang: "ja",
     lyricText: "動き出す タイポグラフィ",
+    batchText: "",
     presetName: "MyFlow",
     zabutonColor: "#141414",
     zabutonPad: 0.36,
@@ -431,6 +438,19 @@ function render(ctx) {
       ),
     ], { open: true }),
 
+    // Batch / SRT / LRC lyric importer (creates individual text layers in one undo batch)
+    ui.section(t.batchSection, [
+      ui.input("", st.batchText, {
+        id: "batchText",
+        placeholder: t.batchPlaceholder,
+        style: { bg: "#111111", fg: "#E6E6E6", border: "#2B2B2B", radius: 4, height: 76 },
+      }),
+      ui.button(t.batchImport, "batch_import", {
+        disabled: !String(st.batchText || "").trim(),
+        style: btnActive,
+      }),
+    ], { open: false }),
+
     // Presets (8 built-ins + JSON user presets)
     ui.section(t.presets, [
       ui.grid(
@@ -463,6 +483,71 @@ function render(ctx) {
     pad: 9,
     gap: 7,
   });
+}
+
+function _parseTimecodeSec(tc) {
+  const m = String(tc || "").trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+  if (!m) return NaN;
+  const frac = m[4].padEnd(3, "0").slice(0, 3);
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(frac) / 1000;
+}
+
+function _parseBatchLyrics(raw, baseTime, bpm) {
+  const stepSec = 60 / (bpm > 0 ? bpm : 120) * 2;
+  // 1. SRT blocks (`HH:MM:SS,mmm --> HH:MM:SS,mmm`)
+  if (/-->/.test(raw)) {
+    const blocks = raw.split(/\n[ \t]*\n+/);
+    const out = [];
+    for (const block of blocks) {
+      const lines = block.split("\n").map((s) => s.trim()).filter(Boolean);
+      const arrowIdx = lines.findIndex((l) => l.indexOf("-->") >= 0);
+      if (arrowIdx < 0) continue;
+      const parts = lines[arrowIdx].split("-->");
+      const s0 = _parseTimecodeSec(parts[0]);
+      const s1 = _parseTimecodeSec(parts[1]);
+      const text = lines.slice(arrowIdx + 1).join("\n").trim();
+      if (!text || isNaN(s0)) continue;
+      out.push({ start: s0, duration: !isNaN(s1) && s1 > s0 ? s1 - s0 : stepSec, text: text });
+    }
+    if (out.length > 0) return out;
+  }
+  // 2. LRC lines (supports multiple `[MM:SS.xx][MM:SS.xx]` tags and empty end-stop tags)
+  const lrc = [];
+  const rawLines = raw.split("\n");
+  const tagRe = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
+  for (const line of rawLines) {
+    const times = [];
+    let m;
+    tagRe.lastIndex = 0;
+    while ((m = tagRe.exec(line)) !== null) {
+      const sec = Number(m[1]) * 60 + Number(m[2]);
+      if (!isNaN(sec)) times.push(sec);
+    }
+    if (times.length === 0) continue;
+    const text = line.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, "").trim();
+    for (const sec of times) lrc.push({ start: sec, text: text });
+  }
+  if (lrc.length > 0) {
+    lrc.sort((a, b) => a.start - b.start);
+    const out = [];
+    for (let i = 0; i < lrc.length; i++) {
+      if (!lrc[i].text) continue;
+      const nextStart = i + 1 < lrc.length ? lrc[i + 1].start : lrc[i].start + stepSec;
+      out.push({
+        start: lrc[i].start,
+        duration: Math.max(0.25, nextStart - lrc[i].start),
+        text: lrc[i].text,
+      });
+    }
+    if (out.length > 0) return out;
+  }
+  // 3. Plain multi-line lyrics (placed sequentially from playhead at 2 beats per line)
+  const plain = rawLines.map((s) => s.trim()).filter(Boolean);
+  return plain.map((text, i) => ({
+    start: Math.max(0, baseTime) + i * stepSec,
+    duration: stepSec,
+    text: text,
+  }));
 }
 
 function _exportParams(st) {
@@ -498,6 +583,28 @@ function onAction(action, ctx) {
 
   if (id === "lyricText") {
     return { state: Object.assign({}, st, { lyricText: String(action.value ?? "") }) };
+  }
+  if (id === "batchText") {
+    return { state: Object.assign({}, st, { batchText: String(action.value ?? "") }) };
+  }
+  if (id === "batch_import") {
+    const raw = String(st.batchText || "").replace(/\r\n?/g, "\n").trim();
+    if (!raw) return { notice: "Paste lyrics, SRT, or LRC first" };
+    const entries = _parseBatchLyrics(raw, Number(ctx.time || 0), Number(ctx.bpm || 120));
+    if (entries.length === 0) return { notice: "No lyric lines parsed" };
+    let ops = [];
+    for (const item of entries) {
+      ops.push({ op: "add", kind: "text", file: "" });
+      ops.push({ op: "say", layer: -1, name: "name", word: item.text.slice(0, 24) });
+      ops.push({ op: "say", layer: -1, name: "text", word: item.text });
+      ops.push({ op: "set", layer: -1, name: "start", value: Math.max(0, item.start) });
+      ops.push({ op: "set", layer: -1, name: "duration", value: Math.max(0.25, item.duration) });
+      ops = ops.concat(_texflowOpsForLayer(-1, st, ""));
+    }
+    return {
+      ops: ops,
+      notice: "Imported " + entries.length + " lyric layer(s)",
+    };
   }
   if (id === "presetName") {
     return { state: Object.assign({}, st, { presetName: String(action.value ?? "") }) };

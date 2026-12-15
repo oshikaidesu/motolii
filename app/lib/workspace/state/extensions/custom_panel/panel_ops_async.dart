@@ -520,6 +520,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       switch (o.op) {
         case 'group':
         case 'add':
+          emit.clearNewLayerCache();
           await createLayerOrGroup(o);
         case 'update':
           ensureGroup();

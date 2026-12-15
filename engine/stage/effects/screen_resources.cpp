@@ -224,19 +224,20 @@ void screen_targets(Stage& s, ScreenFx& fx, bool drop, uint32_t pw,
       }
       continue;
     }
+    const bool resized = t.w != w || t.h != h;
     for (int k = 0; k < 2; ++k) {
-      if (drop || (t.wgpu[k] && (t.w != w || t.h != h))) {
+      if (drop || (t.wgpu[k] && resized)) {
         release_wgpu_texture(s.dawn.get(), t.wgpu[k]);
         if (drop) continue;
       }
       if (t.wgpu[k] || !s.dawn) continue;
-      t.w = w, t.h = h;
       t.wgpu[k] = s.dawn->create_texture(
-          t.w, t.h,
+          w, h,
           t.fine ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm,
           WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
           "screen_target");
     }
+    t.w = w, t.h = h;
   }
 }
 

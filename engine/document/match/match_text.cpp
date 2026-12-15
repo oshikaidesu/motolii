@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <string>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/relations.h"
@@ -38,17 +39,19 @@ void match_text(LayerBuild& build) {
   const float4 edge = build.edge;
   Canvas2DFx& fx = build.fx;
   std::string& why = build.why;
-  // No fill: only the stroke is drawn, as for a shape.
   fx.hollow = fill == "none";
-  // Words in a font, set by `say N text ...`. Until then the text is the
-  // name of the font. The words as typed, or as the text effects show them
-  // now.
   const std::string words = doc_text_shown(d, layer, s.now, &made.wordsMove);
   made.words = words;
   fx.wordsMove = made.wordsMove;
   const std::string styles =
       doc_text_styles_shown(d, layer, s.now, &made.stylesMove, &words);
   made.styles = styles;
+  // Explicit or scripted empty text renders blank instead of falling back to the font stem.
+  if (words.empty() &&
+      (doc_core_prop(d, layer, "text") != nullptr || made.wordsMove)) {
+    why.clear();
+    return;
+  }
   if (!fill.empty() && fill != "behind" && !fx.hollow && rgb < 0)
     why =
         "a text's fill is six digits, as ff3366, none, or behind (what is "

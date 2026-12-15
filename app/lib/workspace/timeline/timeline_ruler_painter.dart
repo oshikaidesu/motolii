@@ -140,7 +140,7 @@ class TimelineRulerPainter extends CustomPainter {
         view.scroll,
         view.scroll + s.width / view.pixelsPerFrame,
       )) {
-        if (bar || b.every * view.pixelsPerFrame >= 8) {
+        if (bar || b.step * view.pixelsPerFrame >= 8) {
           c.drawRect(
             Rect.fromLTWH(
               view.x(f).roundToDouble(),

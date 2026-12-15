@@ -713,7 +713,6 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
                  std::none_of(f->targets.begin(), f->targets.end(),
                               [](const auto& t) { return t.persistent; });
         });
-    // Allow static caching during x/y drags when local-space and DAG nodes are clean.
     const bool dagFxClean =
         !d.dag_state.dirty_sources.count(layer) && !d.dag_state.dirty_fx.count(layer);
     const bool workerCarrier =
@@ -724,6 +723,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
         e.solidFile.empty() && !e.shell &&
         (!d.held.touches(layer) || (e.world && dagFxClean)) &&
         sh && doc_members(d, layer) == 1 && doc_sheet_material(d, layer).empty() &&
+        doc_word(d, layer, "fill") != "behind" &&
         !sh->video && !sh->sketch && (!sh->solid || workerCarrier) && !sh->grains &&
         sh->deep.empty() && !sh->wordsMove && !sh->stylesMove && !sh->celMove &&
         (!c || (c->seconds <= 0.f && !c->lottie && !c->sketchLines && !c->redraw &&

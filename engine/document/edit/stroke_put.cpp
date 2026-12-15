@@ -60,9 +60,14 @@ bool doc_stroke_say(Doc& d, int layer, const std::vector<std::string>& list) {
 bool doc_stroke_add(Doc& d, int layer) {
   std::vector<std::string> list = doc_stroke_list(d, layer);
   const std::string id = make_stroke_id(list);
+  const std::string align = doc_word(d, layer, "stroke_align");
   list.push_back(id + ":");
   doc_act(d);
   if (!doc_stroke_say(d, layer, list)) d.act.ok = false;
+  if (align == "outside" || align == "inside") {
+    const std::string key = id + ":stroke_align";
+    if (!doc_say(d, layer, key.c_str(), align.c_str())) d.act.ok = false;
+  }
   return doc_acted(d);
 }
 

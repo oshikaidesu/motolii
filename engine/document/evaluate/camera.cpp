@@ -29,6 +29,7 @@
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_camera.h"
+#include "document/evaluate/evaluate_clipping.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"
@@ -796,13 +797,17 @@ void doc_look(Doc& d) {
 
 namespace {
 
-int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
+int camera_layer_now(Doc& d, const std::vector<int>& lie, double now,
+                     int group = 0) {
   int camera = 0;
-  for (int layer : lie)
+  for (int layer : lie) {
+    if (group > 0 && layer != group && !doc_is_descendant_of(d, layer, group))
+      continue;
     if (d.on_stage.shown.count(layer) && d.on_stage.shown[layer].camera &&
         doc_layer_active_at(d, layer, now) &&
         doc_number(d, layer, "opacity", now, 1.0) > 1e-6)
       camera = layer;
+  }
   return camera;
 }
 
@@ -862,14 +867,15 @@ void evaluate_camera(Evaluation& evaluation) {
   const double now = evaluation.now;
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
   d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
-  if (!isolating) {
-    for (int layer : evaluation.lie)
-      if (const auto it = d.on_stage.shown.find(layer);
-          it != d.on_stage.shown.end() && it->second.camera &&
-          doc_layer_active_at(d, layer, now))
-        it->second.eval_used = true;
-  }
-  const int camera = isolating ? 0 : camera_layer_now(d, evaluation.lie, now);
+  const int camera =
+      camera_layer_now(d, evaluation.lie, now, isolating ? d.isolated_group : 0);
+  for (int layer : evaluation.lie)
+    if (const auto it = d.on_stage.shown.find(layer);
+        it != d.on_stage.shown.end() && it->second.camera &&
+        (!isolating || layer == d.isolated_group ||
+         doc_is_descendant_of(d, layer, d.isolated_group)) &&
+        doc_layer_active_at(d, layer, now))
+      it->second.eval_used = true;
   DocUsedSet* cam_used = nullptr;
   if (camera > 0)
     if (const auto it = d.on_stage.shown.find(camera);
@@ -877,7 +883,7 @@ void evaluate_camera(Evaluation& evaluation) {
       cam_used = &it->second.used;
   DocBuildTrackScope cam_track(d.build_track, camera, nullptr, cam_used);
   const DocCameraFrame frame =
-      isolating ? doc_camera_frame_world(d, 0, now, (int)s.w, (int)s.h)
+      isolating ? doc_camera_frame_world(d, camera, now, (int)s.w, (int)s.h)
                 : doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
   math::double3 eye = frame.eye;
   const math::double3 look = frame.look, up = frame.up;

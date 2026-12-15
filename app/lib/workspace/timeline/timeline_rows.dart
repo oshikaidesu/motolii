@@ -7,7 +7,7 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
     show groupsByLinkedMember, linkHighlightGroups, linkedMembersOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue;
+    show layerValue, layerWord;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/live_edit.dart';
@@ -364,8 +364,12 @@ class TimelineRows extends ChangeNotifier {
       final q = _filter.toLowerCase();
       matched = <int>{};
       for (final l in ws.layers) {
+        final textBody = l.kind == LayerKind.text
+            ? layerWord(ws, l.id, 'text').toLowerCase()
+            : '';
         if (l.name.toLowerCase().contains(q) ||
-            l.kind.name.toLowerCase().contains(q)) {
+            l.kind.name.toLowerCase().contains(q) ||
+            textBody.contains(q)) {
           matched.add(l.id);
           // Keep parent groups visible so nested matches stay intelligible.
           for (final p in l.ancestors(byId)) {

@@ -95,12 +95,12 @@ void _vLines(
         if (x1 > x0) c.drawRect(Rect.fromLTRB(x0, top, x1, bottom), p);
       }
     }
-    // Draw the grid by beat rather than by second while the lines can be told apart.
+    // Draw the grid by subdivided beat while lines remain legible.
     for (final (f, bar) in beats.between(
       v.scroll,
       v.scroll + w / v.pixelsPerFrame,
     )) {
-      if (bar || beats.every * v.pixelsPerFrame >= 8) {
+      if (bar || beats.step * v.pixelsPerFrame >= 8) {
         c.drawRect(
           Rect.fromLTWH(v.x(f).roundToDouble(), top, 1, bottom - top),
           p..color = bar ? major : fine,
@@ -1170,8 +1170,7 @@ class TimelineTracksPainter extends CustomPainter {
       o.vscroll != vscroll ||
       o.restAt != restAt ||
       o.hoveredTrim != hoveredTrim ||
-      o.tempo?.first != tempo?.first ||
-      o.tempo?.every != tempo?.every ||
+      o.tempo != tempo ||
       !listEquals(o.rows, rows);
 }
 

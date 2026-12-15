@@ -1,6 +1,5 @@
 // Unit tests for Pillars 1-3: per-glyph CSS transform codec & ruby indexing,
 // spatial Bezier motion_path editing, and analytic Speed Graph + sibling peaks.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/cards/text/text_transform_strip.dart';
@@ -10,6 +9,7 @@ import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/stage/stage_glyph_edit.dart';
 import 'package:motolii/workspace/stage/stage_trail_edit.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_speed.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
@@ -288,6 +288,47 @@ void main() {
       editLayer = 1;
       expect(ctrl.activeClassRule(1, raw, 6), 'kanji');
       expect(ctrl.classScopeState(1, raw, 6, styles)?.rep, 1);
+    });
+  });
+
+  group('PV Scenario Ergonomics — BPM subdivision & grid math', () {
+    test('BeatDivision cycles 1/4 -> 1/8 -> 1/16 -> 1/3T -> 1/4', () {
+      expect(BeatDivision.quarter.label, '1/4');
+      expect(BeatDivision.quarter.next, BeatDivision.eighth);
+      expect(BeatDivision.eighth.next, BeatDivision.sixteenth);
+      expect(BeatDivision.sixteenth.next, BeatDivision.triplet);
+      expect(BeatDivision.triplet.next, BeatDivision.quarter);
+    });
+
+    test('Beats subdivides steps while preserving 4-beat bars', () {
+      // 120 BPM @ 60fps -> 30 frames per quarter-note beat, 120 frames per bar.
+      const eighth = Beats(0, 30, subdivision: 2);
+      expect(eighth.step, 15.0);
+      expect(eighth.stepsPerBar, 8);
+      final pts = eighth.between(0, 120).toList();
+      expect(pts.length, 9); // 0, 15, 30, 45, 60, 75, 90, 105, 120
+      expect(pts.where((p) => p.$2).map((p) => p.$1).toList(), [0.0, 120.0]);
+      expect(eighth.nearest(22), 15);
+      expect(eighth.nearest(23), 30);
+
+      const triplet = Beats(0, 30, subdivision: 3);
+      expect(triplet.step, 10.0);
+      expect(triplet.stepsPerBar, 12);
+      expect(triplet.nearest(19), 20);
+    });
+
+    test('WorkspaceController exposes beatDivision and notifies on change', () {
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      expect(ws.beatDivision, BeatDivision.quarter);
+      var revs = 0;
+      ws.addListener(() => revs++);
+      ws.setBeatDivision(BeatDivision.sixteenth);
+      expect(ws.beatDivision, BeatDivision.sixteenth);
+      expect(revs, greaterThanOrEqualTo(1));
+      final afterFirst = revs;
+      ws.setBeatDivision(BeatDivision.sixteenth);
+      expect(revs, afterFirst);
     });
   });
 }

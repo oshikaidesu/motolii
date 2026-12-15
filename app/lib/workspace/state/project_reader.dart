@@ -21,7 +21,7 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show frameRateOf;
 import 'package:motolii/workspace/state/playhead.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
-    show Beats, SnapKind, SnapTarget;
+    show BeatDivision, Beats, SnapKind, SnapTarget;
 
 /// The composition's frame rate, length and size.
 /// Starts from saved Project Defaults and updates from the document when opened.
@@ -203,10 +203,21 @@ class ProjectReader {
 
   double get bpm => _inside?.value(0, 'bpm', _inside?.now ?? 0) ?? 0;
 
+  BeatDivision _beatDivision = BeatDivision.quarter;
+  BeatDivision get beatDivision => _beatDivision;
+  void setBeatDivision(BeatDivision div) {
+    if (_beatDivision == div) return;
+    _beatDivision = div;
+    rev++;
+    _onListed();
+    _onChanged();
+  }
+
   Beats? get beats => bpm > 0
       ? Beats(
           (_inside?.value(0, 'bpm_from', 0) ?? 0) * _frameRate,
           60 / bpm * _frameRate,
+          subdivision: _beatDivision.divisor,
         )
       : null;
 

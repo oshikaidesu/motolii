@@ -33,7 +33,7 @@ const char* const doc_preset_placed =
 // Properties whose values are another layer's number; see kinds.h.
 const char* const doc_preset_links =
     "'parent','mosh_with','copy_on','connect','connect_to','boolean_with','"
-    "trail','morph_to'";
+    "trail','morph_to','target','effect_mask_layer'";
 
 // Attaches a preset file as schema `preset`. Returns false and sets d.error
 // on failure.
@@ -196,10 +196,13 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
       cases += " when " + std::to_string(was) + " then " + std::to_string(at),
           carried += (carried.empty() ? "" : ",") + std::to_string(was);
     char* told = sqlite3_mprintf(
-        "delete from preset.keyframe where layer != 1 and name in (%s) and "
-        "cast(value as integer) not in (%s);"
+        "delete from preset.keyframe where (layer != 1 or name != 'parent') "
+        "and (name in (%s) or name like '%%:effect_mask_layer') and "
+        "cast(value as integer) != 0 and cast(value as integer) not in (%s);"
         "update preset.keyframe set value = case cast(value as integer)%s end "
-        "where layer != 1 and name in (%s) and cast(value as integer) in (%s);",
+        "where (layer != 1 or name != 'parent') and "
+        "(name in (%s) or name like '%%:effect_mask_layer') and "
+        "cast(value as integer) in (%s);",
         doc_preset_links, carried.c_str(), cases.c_str(), doc_preset_links,
         carried.c_str());
     ok = sqlite3_exec(d.file, told, nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -332,12 +335,16 @@ bool is_preset_kept_out(const std::string& name) {
 
 bool is_preset_link_prop(const std::string& name) {
   static const char* const kLinks[] = {
-      "parent",     "mosh_with",    "copy_on", "connect",
-      "connect_to", "boolean_with", "trail",   "morph_to",
+      "parent",     "mosh_with",    "copy_on",           "connect",
+      "connect_to", "boolean_with", "trail",             "morph_to",
+      "target",     "effect_mask_layer",
   };
   for (const char* k : kLinks)
     if (name == k) return true;
-  return false;
+  constexpr std::string_view kMaskSuffix = ":effect_mask_layer";
+  return name.size() > kMaskSuffix.size() &&
+         name.compare(name.size() - kMaskSuffix.size(), kMaskSuffix.size(),
+                      kMaskSuffix) == 0;
 }
 
 bool exec_bind_insert_row(sqlite3* db, int targetLayer, const PresetRow& r,
@@ -503,9 +510,6 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
     if (!ok) break;
     const int targetId = pastedAs[r.layer];
     if (targetId == into) {
-      // When refreshing an existing Element root (`into`), update its `exposed`
-      // and `group_links` child IDs to the newly pasted children while keeping
-      // user `pub_*` edits.
       if ((r.name == "exposed" || r.name == "group_links") && r.isText) {
         const std::string mapped =
             r.name == "exposed"
@@ -519,6 +523,15 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
         ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
                        SQLITE_OK;
         sqlite3_free(upd);
+      } else if (r.name != "parent" && is_preset_link_prop(r.name) &&
+                 !r.isText && !r.isNull) {
+        const auto it = pastedAs.find((int)std::lround(r.numVal));
+        if (it != pastedAs.end()) {
+          const bool isAnim = animatedProps.count({r.layer, r.name}) != 0;
+          const double nextAt = isAnim ? std::max(0.0, r.at + by) : r.at;
+          ok = exec_bind_insert_row(d.file, into, r, nextAt, true,
+                                    (double)it->second, roots);
+        }
       }
       continue;
     }
@@ -537,8 +550,8 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
     if (r.name == "start" && !r.isText && !r.isNull) {
       forceNum = true;
       forcedNum = std::max(0.0, r.numVal + by);
-    } else if (targetId != rootNewId && is_preset_link_prop(r.name) &&
-               !r.isText && !r.isNull) {
+    } else if ((targetId != rootNewId || r.name != "parent") &&
+               is_preset_link_prop(r.name) && !r.isText && !r.isNull) {
       const int refWas = (int)std::lround(r.numVal);
       const auto it = pastedAs.find(refWas);
       if (it != pastedAs.end()) {

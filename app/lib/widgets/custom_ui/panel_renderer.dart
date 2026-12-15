@@ -1,6 +1,4 @@
-// Shared native Flutter renderer for declarative QuickJS UI trees
-// (used by both Custom Docking Tabs and Effect Custom Inspector Cards).
-// 詳細: docs/design/custom_panels.md
+// Native Flutter renderer for QuickJS panel trees. 詳細: docs/design/custom_panels.md
 import 'package:motolii/skin/panel_style.dart';
 
 import 'dart:math' as math;
@@ -28,8 +26,6 @@ import 'package:motolii/widgets/overlays/action_hints.dart'
 export 'package:motolii/widgets/custom_ui/panel_framed_surface.dart'
     show PanelActionCallback;
 
-/// Renders a [PanelNode] tree using Motolii's native widgets and current skin
-/// (or a creator's VST faceplate theme when `surface` / `style` is declared).
 class PanelTreeView extends StatelessWidget {
   const PanelTreeView({
     required this.node,
@@ -76,10 +72,7 @@ class PanelTreeView extends StatelessWidget {
     return nodeHints.isEmpty ? built : built.withHints(nodeHints);
   }
 
-  /// Resolves author-provided Vism `hints` / `hint` / `tip`, or concise localized
-  /// gesture defaults for tactile Vism controls (zero boilerplate for authors).
   List<ActionHint> _hintsFor(PanelNode n) {
-    // `slider` and `number` forward custom hints directly to `_PanelNumberField` so inner `NumberField` never overrides them.
     if (n.type == 'slider' || n.type == 'number') return const [];
     if (n.hints.isNotEmpty) return n.hints;
     if (n.tip.isNotEmpty) return [ActionHint.text(n.tip)];
@@ -814,6 +807,7 @@ class PanelTreeView extends StatelessWidget {
       case 'input':
       case 'color':
         final swatch = n.type == 'color' ? parseHexColor(n.stringValue) : null;
+        final isMulti = n.type == 'input' && (st?.height ?? 0) >= 40;
         final bgCol =
             resolvePanelColor(st?.bg ?? '') ??
             theme.controlBg ??
@@ -828,7 +822,10 @@ class PanelTreeView extends StatelessWidget {
           label: n.label,
           child: Container(
             height: st?.height ?? Shape.z(22),
-            padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(6),
+              vertical: isMulti ? Shape.s(4) : 0,
+            ),
             decoration: BoxDecoration(
               color: bgCol,
               borderRadius: BorderRadius.circular(st?.radius ?? 4.0),
@@ -838,6 +835,9 @@ class PanelTreeView extends StatelessWidget {
               ),
             ),
             child: Row(
+              crossAxisAlignment: isMulti
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
                 if (swatch != null) ...[
                   Container(
@@ -857,6 +857,7 @@ class PanelTreeView extends StatelessWidget {
                     text: n.stringValue,
                     placeholder: n.placeholder,
                     placeholderStyle: TextStyles.micro(theme.muted ?? Grey.g56),
+                    lines: isMulti ? 4 : 1,
                     standing: true,
                     escapes: true,
                     style: TextStyles.micro(fgCol),
@@ -897,8 +898,6 @@ class PanelTreeView extends StatelessWidget {
   }
 }
 
-/// Tracks live drag values for panel number/slider fields so `onDrop` commits
-/// the dragged value even when the parent does not rebuild mid-drag.
 class _PanelNumberField extends StatefulWidget {
   const _PanelNumberField({
     required this.fieldKey,

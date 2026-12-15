@@ -1,6 +1,4 @@
-// Engine bridge for JS custom panels: lists panels, evaluates QuickJS render/action,
-// and applies returned document ops in one undo step.
-// 詳細: docs/design/custom_panels.md
+// Engine bridge for JS custom panels. 詳細: docs/design/custom_panels.md
 import 'dart:convert';
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
@@ -11,7 +9,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
-    show resolveAgentWorkspacePath;
+    show resolveAgentFontFile, resolveAgentWorkspacePath;
 import 'package:motolii/storage/io/host_platform.dart'
     show systemFontFolders, tempFolder;
 import 'package:motolii/storage/media/guide_translator.dart'
@@ -228,12 +226,10 @@ List<double> _waveformFor(WorkspaceController ws, double at) {
   return m.soundWaveform(at);
 }
 
-/// Evaluates `render(ctx)` in [path] via QuickJS.
 String customPanelRender(WorkspaceController ws, String path, String ctxJson) =>
     ws.inside?.panelRender(path, ctxJson) ??
     '{"ok":false,"error":"No open project"}';
 
-/// Evaluates `onAction(action, ctx)` in [path] via QuickJS.
 String customPanelAction(
   WorkspaceController ws,
   String path,
@@ -248,7 +244,6 @@ Object? _cardUiCacheOwner;
 final _cardUiWarmQueue = <String>[];
 bool _cardUiWarming = false;
 
-/// Clears cached `.ui.js` detection results (called when packs are imported or folders reload).
 void clearCustomCardUiCache() {
   _cardUiCache.clear();
   _cardUiWarmQueue.clear();
@@ -256,9 +251,7 @@ void clearCustomCardUiCache() {
   _cardUiCacheOwner = null;
 }
 
-/// True when [effectPath] has a sidecar `<stem>.ui.js` or co-located `renderCard(ctx)`.
-/// Bulk shelf builds must never block the UI thread reading 1,400+ files synchronously;
-/// unknown entries return false on the first pass and warm asynchronously in small chunks.
+/// Non-blocking check for `<stem>.ui.js` / `renderCard(ctx)`; warms in chunks.
 bool hasCustomCardUi(WorkspaceController ws, String effectPath) {
   final m = ws.inside;
   if (effectPath.isEmpty || m == null || m.isClosed) return false;
@@ -269,8 +262,6 @@ bool hasCustomCardUi(WorkspaceController ws, String effectPath) {
     _cardUiCacheOwner = m;
   }
   if (_cardUiCache[effectPath] case final cached?) return cached;
-  // Fast synchronous check only for explicit .vism bundles/manifests (rare, <1ms);
-  // defer the 1,400+ regular shaders/scripts to chunked micro-batches so focusing Effects never freezes.
   if (effectPath.endsWith('.vism') || effectPath.endsWith('/vism.json')) {
     final hit = m.cardUiFile(effectPath).isNotEmpty;
     _cardUiCache[effectPath] = hit;
@@ -305,8 +296,6 @@ void _pumpCardUiWarm(Motolii m) {
   });
 }
 
-/// Resolves a custom Inspector card UI (`<effect>.ui.js` sidecar or co-located `renderCard`)
-/// for card [title] on layer [thing], or returns null when the card uses the default grid.
 CardCustomUi? cardCustomUiOf(
   WorkspaceController ws,
   int thing,
@@ -554,6 +543,8 @@ final class PanelOpEmitter {
   final void Function() ensureGroup;
   final void Function(int ticket, String label) onTicket;
   final _pendingFx = <int, String>{};
+
+  void clearNewLayerCache() => _pendingFx.remove(-1);
 
   void sendSay(int layer, String name, String rawWord) {
     final word = normalizePropWord(name, rawWord);
@@ -1206,7 +1197,15 @@ void applyCustomPanelOps(
         case 'add':
           if (o.kind.isNotEmpty || o.file.isNotEmpty) {
             ensureGroup();
-            lastTicket = m.later('add', name: o.kind, word: o.file);
+            emit.clearNewLayerCache();
+            final word = o.kind == 'text' && o.file.isEmpty
+                ? resolveAgentFontFile(
+                    '',
+                    documentFolder: ws.documentFolder,
+                    preferredFont: ws.inks.titleFace,
+                  )
+                : o.file;
+            lastTicket = m.later('add', name: o.kind, word: word);
           }
       }
     }

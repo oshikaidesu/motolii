@@ -143,6 +143,7 @@ struct ScreenFx {
   };
   std::vector<Sound> sounds;
   uint32_t hw = 0, hh = 0;
+  double lastNow = -1e9;
   std::filesystem::file_time_type stamp{};
   int seen = -1;
 };

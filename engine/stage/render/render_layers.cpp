@@ -186,7 +186,9 @@ void release_matte(Stage& s, int slot) {
     if (c.matte != slot || !c.look || !c.look->getMaterial()->hasParameter("matteUse"))
       continue;
     if (c.slot >= 0 && c.slot < 4) c.look->setParameter(matteNames[c.slot], wp, wpSamp);
-    c.look->setParameter("matteUse", float4{0.f});
+    const float keepW =
+        c.slot == 3 ? 0.f : c.look->getParameter<float4>("matteUse").w;
+    c.look->setParameter("matteUse", float4{0.f, 0.f, 0.f, keepW});
   }
   std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   // View::setRenderTarget only replaces its pointer without destroying the old target.
@@ -298,13 +300,21 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
 
 void unmatte_look(Stage& s, MaterialInstance* look) {
   if (!look) return;
+  bool hadSlot3 = false;
+  for (const Stage::Cut& c : s.cuts)
+    if (c.look == look && c.slot == 3) hadSlot3 = true;
   std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
   if (look->getMaterial()->hasParameter("matteUse")) {
+    const float keepW =
+        hadSlot3 ? 0.f : look->getParameter<float4>("matteUse").w;
     Texture* wp = white_point(s);
     const TextureSampler wpSamp;
-    for (const char* name : {"matte0", "matte1", "matte2", "matte3"})
-      look->setParameter(name, wp, wpSamp);
-    look->setParameter("matteUse", float4{0.f});
+    for (int i = 0; i < (keepW != 0.f ? 3 : 4); ++i) {
+      static const char* const names[] = {"matte0", "matte1", "matte2",
+                                          "matte3"};
+      look->setParameter(names[i], wp, wpSamp);
+    }
+    look->setParameter("matteUse", float4{0.f, 0.f, 0.f, keepW});
     look->setParameter("matteSoft", float4{0.f});
   }
 }
@@ -317,6 +327,7 @@ bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
   for (const Stage::Cut& c : s.cuts)
     if (c.look == look) use[c.slot] = c.use, softs[c.slot] = c.soft, ++n;
   if (n == 4 || !look->getMaterial()->hasParameter("matteUse")) return false;
+  if (n < 3) use.w = look->getParameter<float4>("matteUse").w;
   look->setParameter(
       names[n], s.mattes[(size_t)matte].frameTexture,
       TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
@@ -857,7 +868,10 @@ void stage_render_continuous_vectors(Stage& s, filament::Scene* sc, const Camera
 }
 void stage_destroy_entity(Stage& s, utils::Entity e) { if (s.engine) s.engine->destroy(e); }
 void stage_destroy_material_instance(Stage& s, MaterialInstance* mi) {
-  if (s.engine && mi) s.engine->destroy(mi);
+  if (!mi) return;
+  std::erase_if(s.cuts, [mi](const Stage::Cut& c) { return c.look == mi; });
+  std::erase_if(s.scissors, [mi](const Stage::Scissor& sc) { return sc.look == mi; });
+  if (s.engine) s.engine->destroy(mi);
 }
 
 }  // namespace motolii

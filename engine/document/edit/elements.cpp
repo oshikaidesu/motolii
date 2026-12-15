@@ -69,7 +69,7 @@ bool set_key_word(sqlite3* db, int layer, const char* name,
 // `element_length`) for layers pasted from an element file using in-memory
 // `PresetPasteInfo`. Must run inside an active `doc_act`.
 bool write_element_marks(Doc& d, const DocPresetPasteInfo& info,
-                         double written) {
+                         double written, bool preserveRetime = false) {
   bool ok = true;
   int rootId = 0;
   for (const auto& [was, id] : info.pasted_as) {
@@ -84,17 +84,26 @@ bool write_element_marks(Doc& d, const DocPresetPasteInfo& info,
   }
   if (rootId > 0) {
     ok = ok && set_key_num(d.file, rootId, "element_at", written);
-    char* clr = sqlite3_mprintf(
-        "delete from keyframe where layer = %d and name in ('retime', "
-        "'retime_in', 'retime_out', 'element_length');",
-        rootId);
-    ok = ok && sqlite3_exec(d.file, clr, nullptr, nullptr, nullptr) ==
-                   SQLITE_OK;
-    sqlite3_free(clr);
-    for (const auto& [k, v] : info.root_retime_words)
-      ok = ok && set_key_word(d.file, rootId, k.c_str(), v);
-    for (const auto& [k, v] : info.root_retime_nums)
-      ok = ok && set_key_num(d.file, rootId, k.c_str(), v);
+    if (!preserveRetime) {
+      char* clr = sqlite3_mprintf(
+          "delete from keyframe where layer = %d and name in ('retime', "
+          "'retime_in', 'retime_out', 'element_length');",
+          rootId);
+      ok = ok && sqlite3_exec(d.file, clr, nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+      sqlite3_free(clr);
+      for (const auto& [k, v] : info.root_retime_words)
+        ok = ok && set_key_word(d.file, rootId, k.c_str(), v);
+      for (const auto& [k, v] : info.root_retime_nums)
+        ok = ok && set_key_num(d.file, rootId, k.c_str(), v);
+    } else {
+      char* clr = sqlite3_mprintf(
+          "delete from keyframe where layer = %d and name = 'element_length';",
+          rootId);
+      ok = ok && sqlite3_exec(d.file, clr, nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+      sqlite3_free(clr);
+    }
     const double elemLen = info.root_duration > 0.0
                                ? info.root_duration
                                : core::kDefaultLayerDuration;
@@ -195,7 +204,7 @@ int doc_elements_follow(Doc& d) {
         gone.c_str(), &info);
     bool ok = pasted == one && d.act.ok;
     if (ok) {
-      ok = write_element_marks(d, info, written);
+      ok = write_element_marks(d, info, written, /*preserveRetime=*/true);
       for (const auto& [part, words] : keptTexts) {
         if (const auto it = info.pasted_as.find(part);
             it != info.pasted_as.end()) {

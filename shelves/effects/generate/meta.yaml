@@ -417,3 +417,11 @@ typegpu_wave:
     - `Density` / `Jitter`: Changes how many cells pack into the frame and how irregular or grid-like their centers sit.
     - `Distance Metric` / `Color Mode` / `Color 1` / `Color 2`: Shapes cell edges, colors cells or distances, and picks the palette.
     - `Border Width` / `Border Color` / `Speed` / `Seed`: Sets cell border thickness and color, animates motion, or picks a new layout.
+manga_speedlines:
+  author: motolii
+  guide: |
+    Generates radial manga and anime focus speedlines around an elliptical cutout with stepped anime flicker for comic PVs and impact cuts.
+
+    - `Center X` / `Center Y` / `Inner Radius` / `Cutout Aspect`: Moves and shapes the clear focal opening.
+    - `Density` / `Thickness` / `Spike Variance` / `Jitter FPS`: Tunes line count, stroke taper, randomness, and stepped frame flicker.
+    - `Line Color` / `Overlay Source` / `Opacity`: Sets ink color and switches between overlaying the layer or outputting lines on alpha.

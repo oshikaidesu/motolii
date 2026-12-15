@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
@@ -254,6 +255,11 @@ bool layer_made(Rebuild& rebuild, LayerBuild& build) {
                           .generic_string();
       rebuild.all = false;
     }
+  } else if (build.traits.kind == core::LayerKind::Text && build.why.empty() &&
+             !made.drawn &&
+             (made.wordsMove ||
+              doc_core_prop(build.d, build.layer, "text") != nullptr)) {
+    // Explicit/scripted empty text stays alive on stage until non-empty.
   } else if (!made.video && !made.drawn && !made.solid && !made.shape &&
              !made.camera && !made.environment && made.light.isNull()) {
     if (build.why == "there is no such file") {

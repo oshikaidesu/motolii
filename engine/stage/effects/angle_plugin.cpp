@@ -258,15 +258,47 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
     }
   }
 
+  std::vector<PooledLayerSlot*> temp_slots;
   std::vector<AngleSamplerBinding> base_bindings;
   if (run.prep.is_isf) {
     for (const auto& inp : run.prep.inputs) {
       if (inp.type != "image") continue;
       SharedImage* img = primary_in;
-      if (inp.name != "inputImage" && inp.name != "startImage" &&
-          ctx.textures) {
-        if (WGPUTexture wtex = ctx.textures(nkey, inp.name))
-          if (SharedImage* found = screen_pool_find_shared(s, wtex)) img = found;
+      if (inp.name != "inputImage" && inp.name != "startImage") {
+        WGPUTexture wtex = ctx.textures ? ctx.textures(nkey, inp.name) : nullptr;
+        if (!wtex && (inp.name == "endImage" || inp.name == "backdrop"))
+          wtex = ctx.stack.backdropSrgbWgpu
+                     ? ctx.stack.backdropSrgbWgpu
+                     : screen_clear_wgpu(s, ctx.stack);
+        if (wtex) {
+          if (SharedImage* found = screen_pool_find_shared(s, wtex)) {
+            if (found->origin() == SharedImageOrigin::BottomLeft) {
+              img = found;
+            } else if (PooledLayerSlot* slot = screen_pool_acquire_wgpu_slot(
+                           s, w, h,
+                           found->format() == SharedImageFormat::RGBA16F)) {
+              temp_slots.push_back(slot);
+              if (slot->shared &&
+                  screen_copy_shared(s, *found, *slot->shared,
+                                     SharedImageOrigin::BottomLeft))
+                img = slot->shared.get();
+            }
+          } else if (PooledLayerSlot* slot =
+                         screen_pool_acquire_wgpu_slot(s, w, h, false)) {
+            temp_slots.push_back(slot);
+            if (slot->shared) {
+              if (WGPUTexture dstTex = slot->shared->begin_dawn(true)) {
+                if (screen_place_texture(s, wtex, dstTex, 0.f, 0.f, (float)w,
+                                         (float)h, true, /*flipY=*/true)) {
+                  slot->shared->set_origin(SharedImageOrigin::BottomLeft);
+                  slot->shared->set_cleared(true);
+                  img = slot->shared.get();
+                }
+                slot->shared->end_dawn();
+              }
+            }
+          }
+        }
       }
       if (img) base_bindings.push_back({inp.name, img, nullptr, nullptr});
     }
@@ -372,20 +404,29 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
     }
   }
 
-  const bool seek_back =
-      run.has_persistent && run.last_time >= 0.0 && now < run.last_time - 1e-4;
+  const bool same_time = run.has_persistent && run.last_time >= 0.0 &&
+                         std::fabs(now - run.last_time) < 1e-6;
+  const bool seek_reset = run.has_persistent && run.last_time >= 0.0 &&
+                          (now < run.last_time - 1e-4 ||
+                           now - run.last_time > 0.25);
   run.last_time = now;
   for (auto& ps : run.pass_slots) {
     if (ps.target.empty()) continue;
     const uint32_t pw = eval_isf_dim(ps.width_expr, w, w, h);
     const uint32_t ph = eval_isf_dim(ps.height_expr, h, w, h);
     const int nbuf = ps.persistent ? 2 : 1;
+    bool pass_reset = seek_reset;
     for (int k = 0; k < nbuf; ++k) {
-      if (!ps.buf[k] || ps.buf[k]->width() != pw || ps.buf[k]->height() != ph)
+      if (!ps.buf[k] || ps.buf[k]->width() != pw || ps.buf[k]->height() != ph) {
         ps.buf[k] = angle->create_render_target(pw, ph, ps.float_target);
-      else if (seek_back)
+        pass_reset = true;
+      } else if (seek_reset) {
         ps.buf[k]->clear();
+      }
     }
+    // Re-evaluate persistent pass from the prior frame's buffer on same-time redraws.
+    if (ps.persistent && same_time && !pass_reset)
+      ps.read_idx = 1 - ps.read_idx;
   }
 
   const size_t n_passes = std::max<size_t>(1, run.pass_slots.size());
@@ -429,6 +470,7 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
     }
   }
 
+  for (PooledLayerSlot* slot : temp_slots) screen_pool_release_layer(s, slot);
   if (oriented_in) screen_pool_release_layer(s, oriented_in);
 }
 

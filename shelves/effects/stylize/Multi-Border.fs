@@ -43,7 +43,10 @@ float outlineMaxAlphaAtPos(vec2 pos) {
     for (float angle = 0.; angle <= DOUBLE_PI; angle += ANGLE_STEP) {
         displacedPos.x = pos.x + uThickness().x * cos(angle);
         displacedPos.y = pos.y + uThickness().y * sin(angle);
-        displacedColor = uTextureAt(clamp(displacedPos, vec2(0.), vec2(1.)));
+        if (displacedPos.x < 0. || displacedPos.x > 1. || displacedPos.y < 0. || displacedPos.y > 1.) {
+            continue;
+        }
+        displacedColor = uTextureAt(displacedPos);
         maxAlpha = max(maxAlpha, displacedColor.a);
     }
 

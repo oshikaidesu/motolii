@@ -122,24 +122,67 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
       fx.pass[2 + i] = set ? 1.0 : fx.frame[2 + i];
     }
   };
+  std::vector<WGPUTexture> prevPers(fx.targets.size(), nullptr);
+  for (size_t i = 0; i < fx.targets.size(); ++i)
+    if (fx.targets[i].persistent) prevPers[i] = fx.targets[i].wgpu[0];
   screen_targets(s, fx, false, w, h);
+  const bool sameTime =
+      fx.lastNow > -1e8 && std::fabs(s.now - fx.lastNow) < 1e-6;
+  const bool seekReset =
+      fx.lastNow > -1e8 &&
+      (s.now < fx.lastNow - 1e-4 || s.now - fx.lastNow > 0.25);
+  fx.lastNow = s.now;
   if (fx.historyFrames) {
     const uint32_t hw = (uint32_t)std::max(2L, std::lround(w * fx.historyShare)),
                    hh = (uint32_t)std::max(2L, std::lround(h * fx.historyShare));
-    if (fx.history && (fx.hw != hw || fx.hh != hh))
+    bool resetHist = seekReset;
+    if (fx.history && (fx.hw != hw || fx.hh != hh)) {
       s.dawn->release_texture(fx.history);
+      resetHist = true;
+    }
     if (!fx.history) {
       fx.hw = hw, fx.hh = hh;
       fx.history = s.dawn->create_texture(
           hw, hh, WGPUTextureFormat_RGBA8Unorm,
           WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
           "screen_history", (uint32_t)fx.historyFrames);
+      resetHist = true;
     }
-    fx.head = (fx.head + 1) % fx.historyFrames;
+    if (resetHist) {
+      fx.head = 0;
+    } else if (!sameTime || fx.head < 0) {
+      fx.head = (fx.head + 1) % fx.historyFrames;
+    }
     if (DawnPass* copy = screen_shared_copy(s)) {
       DawnDrawOptions ho{};
-      ho.target_layer = (uint32_t)fx.head;
-      copy->draw_ex(*s.dawn, &fromW, 1, fx.history, ho);
+      if (resetHist) {
+        for (int f = 0; f < fx.historyFrames; ++f) {
+          ho.target_layer = (uint32_t)f;
+          copy->draw_ex(*s.dawn, &fromW, 1, fx.history, ho);
+        }
+      } else {
+        ho.target_layer = (uint32_t)fx.head;
+        copy->draw_ex(*s.dawn, &fromW, 1, fx.history, ho);
+      }
+    }
+  }
+  // Keep persistent feedback targets stable across same-timestamp redraws.
+  if (seekReset) {
+    if (DawnPass* copy = screen_shared_copy(s)) {
+      WGPUTexture clr = screen_clear_wgpu(s, st);
+      if (clr) {
+        for (ScreenFx::Target& tgt : fx.targets) {
+          if (!tgt.persistent) continue;
+          for (int k = 0; k < 2; ++k)
+            if (tgt.wgpu[k]) copy->draw_ex(*s.dawn, &clr, 1, tgt.wgpu[k], make_draw_opts(false));
+        }
+      }
+    }
+  } else if (sameTime) {
+    for (size_t i = 0; i < fx.targets.size(); ++i) {
+      ScreenFx::Target& tgt = fx.targets[i];
+      if (tgt.persistent && prevPers[i] && prevPers[i] == tgt.wgpu[0])
+        tgt.front = 1 - tgt.front;
     }
   }
   screen_sounds(s, st, fx);

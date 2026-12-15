@@ -18,13 +18,17 @@
 
 #include "document/document.h"
 #include "document/edit/easings_put.h"
+#include "document/edit/elements.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
 #include "document/edit/presets.h"
+#include "document/edit/stroke_put.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/evaluate_clipping.h"
+#include "document/evaluate/fx_list.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
@@ -34,6 +38,7 @@
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/canvas/path_operations.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
@@ -945,6 +950,218 @@ TEST(PathsContinuity, StaggerModeTotalVsStepAndTextPathFitWaveArcLength) {
   const double fitDist = std::fabs(s4.x - s0.x);
   EXPECT_GT(fitDist, flowDist * 2.0);
   EXPECT_GT(fitDist, 2.2);
+}
+
+TEST(PathsContinuity, PvScenarioGaps_ClipStackEmptyTextStrokeElementsPresetsIsoCam) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  // 1. .psb extension is recognized as image.
+  EXPECT_STREQ(doc_kind_of("comic_page.psb"), "image");
+
+  // 2. Stacked clip=1 layers all clip to the nearest non-clip base layer.
+  const int base = doc_add(d, "shape", "rect");
+  const int clip1 = doc_add(d, "shape", "circle");
+  const int clip2 = doc_add(d, "shape", "star");
+  ASSERT_GT(base, 0);
+  ASSERT_GT(clip1, 0);
+  ASSERT_GT(clip2, 0);
+  ASSERT_TRUE(doc_set(d, clip1, "clip", 1.0));
+  ASSERT_TRUE(doc_set(d, clip2, "clip", 1.0));
+  env.Sync(0.0);
+  const auto lie = doc_laid(d);
+  const auto beforeOf = doc_compute_before_map(d, lie, 0.0);
+  ASSERT_TRUE(beforeOf.count(clip1));
+  ASSERT_TRUE(beforeOf.count(clip2));
+  EXPECT_EQ(beforeOf.at(clip1), base);
+  EXPECT_EQ(beforeOf.at(clip2), base);
+
+  // 3. group_mask ignores hidden/light top layer and picks the topmost visible layer.
+  const int grp = doc_add(d, "shape", "null");
+  const int gChild = doc_add(d, "shape", "rect");
+  const int gMask = doc_add(d, "shape", "circle");
+  const int gHidden = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_say(d, grp, "group_mask", "mask"));
+  ASSERT_TRUE(doc_set(d, gChild, "parent", grp));
+  ASSERT_TRUE(doc_set(d, gMask, "parent", grp));
+  ASSERT_TRUE(doc_set(d, gHidden, "parent", grp));
+  ASSERT_TRUE(doc_set(d, gHidden, "visible", 0.0));
+  env.Sync(0.0);
+  const auto tops = doc_mask_group_tops(d, doc_laid(d));
+  ASSERT_TRUE(tops.count(grp));
+  EXPECT_EQ(tops.at(grp), gMask);
+
+  // 4. Split text with text_clip + clip=1 receives matte on copy MIs without clobbering matteUse.w.
+  const int sTxt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(sTxt, 0);
+  ASSERT_TRUE(doc_say(d, sTxt, "text", "JOJO"));
+  ASSERT_TRUE(doc_say(d, sTxt, "split", "letters"));
+  ASSERT_TRUE(doc_say(d, sTxt, "text_clip", "letter"));
+  ASSERT_TRUE(doc_set(d, sTxt, "clip", 1.0));
+  env.Sync(0.0);
+  const auto stIt = d.on_stage.shown.find(sTxt);
+  ASSERT_NE(stIt, d.on_stage.shown.end());
+  ASSERT_NE(stIt->second.drawn, nullptr);
+  int checkedCopyMis = 0;
+  for (const Stage::Renderable& r : env.stage.renderables) {
+    if (r.of != stIt->second.drawn->sheet || r.matte) continue;
+    const auto miIt = d.copy_materials.looks.find(r.thing.getId());
+    if (miIt == d.copy_materials.looks.end() || !miIt->second) continue;
+    const auto use = stage_param_get_float4(miIt->second, "matteUse");
+    EXPECT_GT(std::fabs(use.x), 0.5f);  // clip matte slot 0 active
+    EXPECT_GT(use.w, 0.5f);             // text_clip slot 3 preserved
+    ++checkedCopyMis;
+  }
+  EXPECT_GT(checkedCopyMis, 0);
+  // Disabling split after clipping must not leave dangling copy MIs in s.cuts (UAF guard).
+  ASSERT_TRUE(doc_say(d, sTxt, "text_clip", "none"));
+  ASSERT_TRUE(doc_say(d, sTxt, "split", "none"));
+  env.Sync(0.0);
+  ASSERT_TRUE(doc_set(d, sTxt, "clip", 0.0));
+  env.Sync(0.0);
+
+  // 5. Adjustment layer (fill == "behind") must never freeze in layer FX static cache.
+  const int adj = doc_add(d, "shape", "rect");
+  ASSERT_GT(adj, 0);
+  ASSERT_TRUE(doc_say(d, adj, "fill", "behind"));
+  const std::string blinkFx =
+      find_font("shelves/effects/stylize/am_blink.wgsl");
+  ASSERT_FALSE(blinkFx.empty());
+  ASSERT_TRUE(doc_say(d, adj, "fx", blinkFx.c_str())) << d.error;
+  env.Sync(0.0);
+  const auto adjFx = d.effects.layerFx.find(adj);
+  ASSERT_NE(adjFx, d.effects.layerFx.end());
+  EXPECT_FALSE(adjFx->second.cacheEligible);
+
+  // 6. Unset text keeps font-stem placeholder; explicit empty "" renders blank without error.
+  const int emptyTxt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(emptyTxt, 0);
+  env.Sync(0.0);
+  ASSERT_TRUE(d.on_stage.shown.count(emptyTxt));
+  EXPECT_NE(d.on_stage.shown.at(emptyTxt).drawn, nullptr);
+  ASSERT_TRUE(doc_say(d, emptyTxt, "text", "")) << d.error;
+  EXPECT_TRUE(doc_match(d)) << d.error;
+  env.Sync(0.0);
+  ASSERT_TRUE(d.on_stage.shown.count(emptyTxt));
+  EXPECT_EQ(d.on_stage.shown.at(emptyTxt).drawn, nullptr);
+  ASSERT_TRUE(doc_say(d, emptyTxt, "text", "GO"));
+  env.Sync(0.0);
+  EXPECT_NE(d.on_stage.shown.at(emptyTxt).drawn, nullptr);
+
+  // 6b. Ariiol-style typewriter.js expression: blank before delay, ruby-safe after delay.
+  const int typeTxt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(typeTxt, 0);
+  const std::string typewriterJs = find_font("shelves/expressions/typewriter.js");
+  ASSERT_FALSE(typewriterJs.empty());
+  ASSERT_TRUE(doc_say(d, typeTxt, "text", "A｜奇妙《きみょう》B"));
+  ASSERT_TRUE(doc_say(d, typeTxt, "script", typewriterJs.c_str())) << d.error;
+  ASSERT_TRUE(doc_set(d, typeTxt, "js_delay", 1.0));
+  ASSERT_TRUE(doc_set(d, typeTxt, "js_cps", 10.0));
+  ASSERT_TRUE(doc_set(d, typeTxt, "js_cursor", 0.0));
+  env.Sync(0.2);
+  ASSERT_TRUE(d.on_stage.shown.count(typeTxt));
+  EXPECT_EQ(d.on_stage.shown.at(typeTxt).drawn, nullptr);
+  env.Sync(1.25);
+  bool wordsMove = false;
+  EXPECT_EQ(doc_text_shown(d, typeTxt, 1.25, &wordsMove), "A｜奇妙《きみょう》");
+  EXPECT_TRUE(wordsMove);
+  EXPECT_NE(d.on_stage.shown.at(typeTxt).drawn, nullptr);
+
+  // 6c. manga_speedlines.wgsl compiles cleanly on Dawn Tint with zero trouble.
+  const int speedLayer = doc_add(d, "shape", "rect");
+  ASSERT_GT(speedLayer, 0);
+  const std::string speedWgsl =
+      find_font("shelves/effects/generate/manga_speedlines.wgsl");
+  ASSERT_FALSE(speedWgsl.empty());
+  const SharedScreen& speedSh = screen_shared(env.stage, speedWgsl);
+  EXPECT_TRUE(speedSh.proto.trouble.empty()) << speedSh.proto.trouble;
+  EXPECT_NE(speedSh.pass.get(), nullptr);
+  ASSERT_TRUE(doc_say(d, speedLayer, "fx", speedWgsl.c_str())) << d.error;
+  env.Sync(0.5);
+
+  // 7. doc_stroke_add inherits outside/inside stroke_align.
+  ASSERT_TRUE(doc_say(d, base, "stroke_align", "outside"));
+  ASSERT_TRUE(doc_stroke_add(d, base));
+  const auto strokes = doc_stroke_list(d, base);
+  ASSERT_FALSE(strokes.empty());
+  const std::string sid = fx_entry_id(strokes.back());
+  EXPECT_EQ(doc_word(d, base, (sid + ":stroke_align").c_str()), "outside");
+
+  // 8. Group isolation uses a camera placed inside the isolated group.
+  const int isoGrp = doc_add(d, "shape", "null");
+  const int isoCam = doc_add(d, "camera", "");
+  ASSERT_GT(isoGrp, 0);
+  ASSERT_GT(isoCam, 0);
+  ASSERT_TRUE(doc_set(d, isoCam, "parent", isoGrp));
+  ASSERT_TRUE(doc_set(d, isoCam, "x", 1.5));
+  d.isolated_group = isoGrp;
+  env.Sync(0.0);
+  EXPECT_TRUE(d.on_stage.shown.at(isoCam).eval_used);
+  d.isolated_group = 0;
+
+  // 9. Preset save/paste remaps target and prefixed :effect_mask_layer links.
+  const fs::path tmpDir = fs::temp_directory_path() / "motolii_pv_preset_test";
+  std::error_code ec;
+  fs::remove_all(tmpDir, ec);
+  fs::create_directories(tmpDir, ec);
+  const fs::path presetFile = tmpDir / "shot.motolii";
+
+  const int pGrp = doc_add(d, "shape", "null");
+  const int pSubject = doc_add(d, "shape", "rect");
+  const int pCam = doc_add(d, "camera", "");
+  ASSERT_TRUE(doc_set(d, pSubject, "parent", pGrp));
+  ASSERT_TRUE(doc_set(d, pCam, "parent", pGrp));
+  ASSERT_TRUE(doc_set(d, pCam, "target", pSubject));
+  ASSERT_TRUE(doc_set(d, pGrp, "a1b2c3:effect_mask_layer", pSubject)) << d.error;
+  ASSERT_TRUE(doc_preset_save(d, pGrp, presetFile.c_str(), true)) << d.error;
+
+  DocPresetPasteInfo pasteInfo;
+  const int pastedRoot =
+      doc_preset_paste(d, presetFile.c_str(), 0.0, "", 0, "", &pasteInfo);
+  ASSERT_GT(pastedRoot, 0) << d.error;
+  int pastedSub = 0, pastedCam = 0;
+  for (const int id : doc_layers(d)) {
+    if ((int)doc_number(d, id, "parent", 0, 0) != pastedRoot) continue;
+    if (doc_word(d, id, "kind") == "camera") pastedCam = id;
+    else if (doc_word(d, id, "kind") == "shape") pastedSub = id;
+  }
+  ASSERT_GT(pastedSub, 0);
+  ASSERT_GT(pastedCam, 0);
+  EXPECT_EQ((int)std::lround(doc_number(d, pastedCam, "target", 0, 0)),
+            pastedSub);
+  EXPECT_EQ((int)std::lround(
+                doc_number(d, pastedRoot, "a1b2c3:effect_mask_layer", 0, 0)),
+            pastedSub);
+
+  // 10. doc_elements_follow preserves instance retime properties when master updates.
+  const int elemInst = doc_element_add(d, presetFile.c_str(), 0.0);
+  ASSERT_GT(elemInst, 0) << d.error;
+  ASSERT_TRUE(doc_say(d, elemInst, "retime", "loop"));
+  ASSERT_TRUE(doc_set(d, elemInst, "retime_in", 0.5));
+  ASSERT_TRUE(doc_set(d, elemInst, "retime_out", 2.0));
+  ASSERT_TRUE(doc_set(d, elemInst, "element_at", 1.0));  // force mtime mismatch
+  EXPECT_GE(doc_elements_follow(d), 1);
+  EXPECT_EQ(doc_word(d, elemInst, "retime"), "loop");
+  EXPECT_NEAR(doc_number(d, elemInst, "retime_in", 0, 0), 0.5, 1e-6);
+  EXPECT_NEAR(doc_number(d, elemInst, "retime_out", 0, 0), 2.0, 1e-6);
+  // Element root link (a1b2c3:effect_mask_layer) must remap to the refreshed child subject.
+  int elemSub = 0;
+  for (const int id : doc_layers(d)) {
+    if ((int)doc_number(d, id, "parent", 0, 0) == elemInst &&
+        doc_word(d, id, "kind") == "shape") {
+      elemSub = id;
+    }
+  }
+  ASSERT_GT(elemSub, 0);
+  EXPECT_EQ((int)std::lround(
+                doc_number(d, elemInst, "a1b2c3:effect_mask_layer", 0, 0)),
+            elemSub);
+
+  fs::remove_all(tmpDir, ec);
 }
 
 }  // namespace

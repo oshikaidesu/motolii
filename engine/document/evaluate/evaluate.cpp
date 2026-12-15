@@ -464,6 +464,8 @@ DawnItemStatus build_dawn_layer_item(
       entry.video = t.video;
       entry.sheet = t.video->sheet;
     } else {
+      if (!t.drawn && !t.solid && !t.shape && doc_word(d, layer, "kind") == "text")
+        return DawnItemStatus::Skip;
       if (!t.drawn || !t.drawn->target || !t.drawn->sheet ||
           t.drawn->sheet->pos.size() < 4)
         return DawnItemStatus::FallbackFilament;
@@ -781,7 +783,7 @@ void prepare_dawn_compose(const Evaluation& evaluation) {
     return;
 
   const auto tops = doc_mask_group_tops(d, evaluation.lie);
-  const auto beforeOf = doc_compute_before_map(d, evaluation.lie);
+  const auto beforeOf = doc_compute_before_map(d, evaluation.lie, now);
   filament::Scene* const overlayScene =
       s.view_overlay ? stage_view_get_scene(s.view_overlay) : nullptr;
   const filament::Camera* const evalCam = s.camera ? s.camera : s.film;

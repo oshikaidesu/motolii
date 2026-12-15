@@ -77,9 +77,6 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   if (kind.empty())
     return d.error = "there is no layer " + std::to_string(layer), false;
   if (!name) return true;
-  // A value of one use of an effect, or of one stroke, is kept with that use's
-  // ID in front of its name ("a1b2c3:js_blur_size", fx_entry_id in script.h).
-  // It is the value its name without the ID is.
   const char* const base = fx_entry_id(name).empty() ? name : name + 7;
   const DocValue* v = nullptr;
   for (const DocValue& one : doc_values)
@@ -87,8 +84,6 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
       v = &one;
       break;
     }
-  // The keys of a value gone through again past the last one: `<name>_loop`
-  // (see doc_keys_at).
   static const DocValue looped{
       "_loop", "video image text solid shape camera light environment stage",
       0,       0,
@@ -207,8 +202,6 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
                false;
     }
   }
-  // copy_fill is colors of six hex digits each. none means the copies are not
-  // colored individually.
   if (word && *word && !strcmp(name, "copy_fill") && strcmp(word, "none")) {
     std::istringstream all(word);
     int n = 0;
@@ -222,9 +215,6 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
                  "none",
              false;
   }
-  // One color: six hex digits.
-  // A per-instance extra stroke is keyed as "<id>:stroke"; treat it as a
-  // colour too. The storage key always ends with ":stroke" exactly.
   const bool is_extra_stroke =
       std::string(name).size() > 7 &&
       std::string(name).substr(std::string(name).size() - 7) == ":stroke";
@@ -247,15 +237,6 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
        is_extra_stroke || (!strcmp(name, "fill") && kind == "light")))
     if (!is_hex_color(word, /*allow_alpha=*/false))
       return d.error = std::string(name) + " is six digits, as ff3366", false;
-  // low and high say how far a control goes, not how far the user may go. A
-  // number typed, keyed or set beyond them is accepted
-  // Slider Control accepts values past its Slider Range and Cavalry accepts
-  // values past its slider. A value is held to its range only where a named
-  // source holds the same value so. A switch is on or off
-  // layer switches Video, Solo and Lock, each a box that is ticked or not. An
-  // opacity is from none to whole: After Effects' Opacity is 0 to 100%, and so
-  // are the End Opacity of its Drop Shadow and of its Repeater. An alpha is 0
-  // to 1 in Porter and Duff's compositing, 1984.
   const bool flag = doc_among(
                  "keyed clip visible solo lock shadows clip_invert", name),
              held = doc_among("opacity copy_opacity_end", name);
@@ -317,7 +298,7 @@ const char* doc_kind_of(const char* file) {
   } made[] = {
       {"video", "mp4 mov m4v webm mkv avi gif apng"},
       {"sound", "mp3 wav m4a aac flac ogg opus"},
-      {"image", "png jpg jpeg webp avif bmp tga tif tiff psd svg json lot mid js srt ass lrc"},
+      {"image", "png jpg jpeg webp avif bmp tga tif tiff psd psb svg json lot mid js srt ass lrc"},
       {"solid", "glb gltf ply splat sog"},
       {"text", "ttf otf ttc"},
       {"environment", "hdr exr"}};
@@ -334,11 +315,6 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (!*kind) kind = doc_kind_of(file);
   if (!*kind)
     return d.error = std::string("no kind of layer is made from ") + file, 0;
-  // A sound is added as a hidden video that is heard.
-  // layer has no image, only its wave on the timeline
-  // (docs/design/alight_motion_ui.md line 177), and Extract Sound's copy
-  // (doc_extract_sound) is likewise a hidden video that is heard. Its
-  // visibility switch shows its wave (video_layer.h).
   const bool sound = !strcmp(kind, "sound");
   if (sound) kind = "video";
   if (!doc_among(doc_kinds, kind))
@@ -346,8 +322,6 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
   if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";
-  // Every layer gets an explicit finite positive duration on creation (no -1
-  // open-ended sentinel exists in the model).
   double defaultLen = core::kDefaultLayerDuration;
   if (const core::Property* lp = doc_core_prop(d, 0, "layer_length");
       lp && lp->hasNumeric) {
@@ -360,13 +334,9 @@ int doc_add(Doc& d, const char* kind, const char* file) {
     }
   }
   if (!strcmp(kind, "video") && file && *file) {
-    // Media clips initialize to their actual probed length (falling back to
-    // defaultLen only when the file cannot be probed).
     const double probed = video_probe_duration(file);
     if (probed >= core::kMinLayerDuration) defaultLen = probed;
   }
-  // The layer comes on at the stage's present time, the playhead, as in
-  // AbsentMotion's addAudio and addText: startTime is frameStart(frame).
   doc_act(d);
   const int layer = doc_create_layer(d);
   bool ok = layer != 0;
@@ -379,14 +349,11 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (ok) ok = doc_write_word(d, layer, fileProp, file);
   if (ok && d.stage && d.stage->now > 0.0)
     ok = doc_write_number(d, layer, "start", d.stage->now);
-  // A new text comes with a word to read, at a size that fits a stage, in the
-  // gray that AbsentMotion's addText fills one with: TextActions.kt 0xFF7F7F7F.
   if (ok && !strcmp(kind, "text")) {
     ok = doc_write_word(d, layer, "text", "Text") &&
          doc_write_number(d, layer, "size", 0.5) &&
          doc_write_word(d, layer, "fill", "7f7f7f");
   }
-  // Every visible layer starts in 2.5d so the first camera move reads as depth.
   if (ok && doc_among("video image text solid shape", kind)) {
     ok = doc_write_word(d, layer, "space", "2.5d");
   } else if (ok && !strcmp(kind, "environment")) {
@@ -427,15 +394,10 @@ bool doc_set(Doc& d, int layer, const char* name, double is) {
   return doc_knows(d, layer, name, &is) && doc_write_number(d, layer, name, is);
 }
 bool doc_say(Doc& d, int layer, const char* name, const char* word) {
-  // A script given by the name of a recipe resolves to its file, so a preset or
-  // a tile can use "Repeater" with no path.
   if (!strcmp(name, "script") && word && *word && !strchr(word, '/')) {
     if (const std::string file = doc_recipe_code_path(word); !file.empty())
       return doc_say(d, layer, name, file.c_str());
   }
-  // An expression is put among the layer's effects after those it has, as many
-  // as it is given (docs/design/create_and_program_shelves.md). If it is
-  // already there, it stays as it is.
   if (!strcmp(name, "script") && word && layer != 0 &&
       doc_knows(d, layer, "fx") && doc_word(d, layer, "kind") != "camera" &&
       doc_word(d, layer, "kind") != "environment" &&
@@ -448,8 +410,6 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
     list.push_back(word);
     return doc_fx_say(d, layer, list);
   }
-  // Alight Motion's Fill is one of a color, a gradient or media. A color takes
-  // the place of the image.
   if (!strcmp(name, "fill") && !doc_word(d, layer, "fill_media").empty()) {
     doc_act(d);
     if (!doc_say(d, layer, "fill_media", "") || !doc_say(d, layer, name, word))

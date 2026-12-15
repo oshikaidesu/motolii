@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir, motoliiOwn;
+import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -15,6 +16,8 @@ import 'package:motolii/storage/io/host_platform.dart'
 import 'package:motolii/storage/media/picture_files.dart'
     show featuresKept, keepFeatures;
 import 'package:motolii/storage/io/disk.dart' show readTextNow;
+import 'package:motolii/workspace/state/inspector/inspector_selection.dart'
+    show activeUnlockedTargets;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/pictures_service.dart';
@@ -173,8 +176,19 @@ bool isTextLayer(WorkspaceController ws, int layer) =>
     layerWord(ws, layer, 'kind') == 'text';
 
 bool selectedIsText(WorkspaceController ws) {
-  final t = ws.selected;
-  return t != null && isTextLayer(ws, t);
+  final ids = <int>{?ws.selected, ...ws.many};
+  for (final id in ids) {
+    if (isTextLayer(ws, id)) return true;
+  }
+  return false;
+}
+
+List<int> _selectedUnlockedTextLayers(WorkspaceController ws, Motolii m) {
+  final targets = activeUnlockedTargets(ws, ws.selected);
+  return [
+    for (final id in targets)
+      if (m.word(id, 'kind') == 'text') id,
+  ];
 }
 
 void setFontOnSelection(
@@ -187,9 +201,9 @@ void setFontOnSelection(
   final m = ws.inside;
   if (m == null) return;
   final t = ws.selected;
-  if (t != null && m.word(t, 'kind') == 'text') {
-    // Letters selected in the text take the font as a range of their own, as a word processor's font menu sets
-    // the selection's font; the range names the file as its font-family (inspector/text/text_ranges.dart).
+  final textTargets = _selectedUnlockedTextLayers(ws, m);
+  if (textTargets.length == 1 && textTargets.first == t && t != null) {
+    // Letters selected in a single unlocked text layer take the font as a range.
     if (pickedLetters(m.word(t, 'text'), picked) case final at?) {
       return ws.after(
         m.sayLater(
@@ -206,17 +220,38 @@ void setFontOnSelection(
         told,
       );
     }
-    if (charClass != null && charClass.isNotEmpty) {
-      final next = styleClass(
-        m.word(t, 'text_styles'),
-        charClass,
-        'font-family',
-        "'$path'",
-      );
-      return ws.after(m.sayLater(t, 'text_styles', next), told);
-    }
-    return ws.after(m.sayLater(t, 'file', path), told);
   }
+  if (textTargets.isNotEmpty) {
+    if (textTargets.length == 1) {
+      final only = textTargets.first;
+      if (charClass != null && charClass.isNotEmpty) {
+        final next = styleClass(
+          m.word(only, 'text_styles'),
+          charClass,
+          'font-family',
+          "'$path'",
+        );
+        return ws.after(m.sayLater(only, 'text_styles', next), told);
+      }
+      return ws.after(m.sayLater(only, 'file', path), told);
+    }
+    m.beginUndoGroup();
+    for (final id in textTargets) {
+      if (charClass != null && charClass.isNotEmpty) {
+        final next = styleClass(
+          m.word(id, 'text_styles'),
+          charClass,
+          'font-family',
+          "'$path'",
+        );
+        ws.after(m.sayLater(id, 'text_styles', next));
+      } else {
+        ws.after(m.sayLater(id, 'file', path));
+      }
+    }
+    return ws.after(m.endUndoGroup(), told);
+  }
+  if (selectedIsText(ws)) return;
   addTextIn(ws, path, told);
 }
 
@@ -226,15 +261,31 @@ void clearFontClassOnSelection(
   required void Function(bool done, String why) told,
 }) {
   final m = ws.inside;
-  final t = ws.selected;
-  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
-  final next = styleClass(
-    m.word(t, 'text_styles'),
-    charClass,
-    'font-family',
-    null,
-  );
-  ws.after(m.sayLater(t, 'text_styles', next), told);
+  if (m == null) return;
+  final textTargets = _selectedUnlockedTextLayers(ws, m);
+  if (textTargets.isEmpty) return;
+  if (textTargets.length == 1) {
+    final only = textTargets.first;
+    final next = styleClass(
+      m.word(only, 'text_styles'),
+      charClass,
+      'font-family',
+      null,
+    );
+    ws.after(m.sayLater(only, 'text_styles', next), told);
+    return;
+  }
+  m.beginUndoGroup();
+  for (final id in textTargets) {
+    final next = styleClass(
+      m.word(id, 'text_styles'),
+      charClass,
+      'font-family',
+      null,
+    );
+    ws.after(m.sayLater(id, 'text_styles', next));
+  }
+  ws.after(m.endUndoGroup(), told);
 }
 
 void clearAllFontClassesOnSelection(
@@ -243,13 +294,27 @@ void clearAllFontClassesOnSelection(
   required void Function(bool done, String why) told,
 }) {
   final m = ws.inside;
-  final t = ws.selected;
-  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
-  var next = m.word(t, 'text_styles');
-  for (final cls in classes) {
-    next = styleClass(next, cls, 'font-family', null);
+  if (m == null) return;
+  final textTargets = _selectedUnlockedTextLayers(ws, m);
+  if (textTargets.isEmpty) return;
+  if (textTargets.length == 1) {
+    final only = textTargets.first;
+    var next = m.word(only, 'text_styles');
+    for (final cls in classes) {
+      next = styleClass(next, cls, 'font-family', null);
+    }
+    ws.after(m.sayLater(only, 'text_styles', next), told);
+    return;
   }
-  ws.after(m.sayLater(t, 'text_styles', next), told);
+  m.beginUndoGroup();
+  for (final id in textTargets) {
+    var next = m.word(id, 'text_styles');
+    for (final cls in classes) {
+      next = styleClass(next, cls, 'font-family', null);
+    }
+    ws.after(m.sayLater(id, 'text_styles', next));
+  }
+  ws.after(m.endUndoGroup(), told);
 }
 
 /// Applies a composite font preset (Base font + all per-class font overrides) in a single undo step.
@@ -261,21 +326,25 @@ void applyCompositePresetOnSelection(
   required void Function(bool done, String why) told,
 }) {
   final m = ws.inside;
-  final t = ws.selected;
-  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
-  var next = m.word(t, 'text_styles');
-  for (final cls in allClasses) {
-    final target = classFonts[cls];
-    final effective = target != null && target.isNotEmpty && target != basePath
-        ? "'$target'"
-        : null;
-    next = styleClass(next, cls, 'font-family', effective);
-  }
+  if (m == null) return;
+  final textTargets = _selectedUnlockedTextLayers(ws, m);
+  if (textTargets.isEmpty) return;
   m.beginUndoGroup();
-  if (basePath.isNotEmpty) {
-    ws.after(m.sayLater(t, 'file', basePath));
+  for (final id in textTargets) {
+    var next = m.word(id, 'text_styles');
+    for (final cls in allClasses) {
+      final target = classFonts[cls];
+      final effective =
+          target != null && target.isNotEmpty && target != basePath
+          ? "'$target'"
+          : null;
+      next = styleClass(next, cls, 'font-family', effective);
+    }
+    if (basePath.isNotEmpty) {
+      ws.after(m.sayLater(id, 'file', basePath));
+    }
+    ws.after(m.sayLater(id, 'text_styles', next));
   }
-  ws.after(m.sayLater(t, 'text_styles', next));
   ws.after(m.endUndoGroup(), told);
 }
 
