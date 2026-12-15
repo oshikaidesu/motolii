@@ -11,7 +11,7 @@
 
 #include "base/file_read.h"
 #include "base/json.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {

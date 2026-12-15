@@ -13,7 +13,7 @@
 
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_run.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_fx.h"

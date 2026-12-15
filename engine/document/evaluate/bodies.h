@@ -18,7 +18,7 @@
 // counts in metres and is accurate for bodies of 0.1 to 10 m
 // (JoltPhysics/Docs/Architecture.md), which a letter then is.
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 
 namespace motolii {
 

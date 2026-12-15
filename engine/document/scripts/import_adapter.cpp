@@ -17,7 +17,7 @@
 #include "base/file_read.h"
 #include "base/hash.h"
 #include "community/isf/isf.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_runner.h"
 #include "community/sites/adapter_net.h"
 #include "community/sites/site_adapter.h"

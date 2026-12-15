@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "stage/canvas/canvas_cache.h"
 
 namespace motolii {

@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "shelf/fx_entry.h"
+
 namespace motolii {
 
 // Uniform field layout extracted by Dawn's Tint WGSL parser/semantic analyzer.
@@ -71,13 +73,6 @@ IsfMeta isf_meta(const std::string& file);
 // from: transition, generator, sound, multipass, feedback, time, image. Returns
 // "" if there are none or if the file is not ISF.
 std::string isf_tags(const std::string& file);
-
-// Returns the file that a duplicated effect is a copy of. Duplicating an effect
-// card (doc_fx_duplicate) names the copy like "Glow~2.fs" beside "Glow.fs". The
-// copy is read from the original file, while its parameter values stay its own
-// because a parameter's name comes from its file (doc_screen_parameter). Any
-// other file is returned as it is.
-std::string fx_source(const std::string& f);
 
 }  // namespace motolii
 

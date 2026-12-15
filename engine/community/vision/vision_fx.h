@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/vision/vision_run.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"

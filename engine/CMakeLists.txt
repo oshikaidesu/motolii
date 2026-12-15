@@ -297,8 +297,7 @@ add_library(motolii_community_quickjs STATIC
   community/quickjs/panel_script.cpp
   community/quickjs/script.cpp
   community/quickjs/script_leva.cpp
-  community/quickjs/tgpu_compile.cpp
-  community/quickjs/wgsl_attributes.cpp)
+  community/quickjs/tgpu_compile.cpp)
 target_link_libraries(motolii_community_quickjs PUBLIC motolii_flags motolii_base motolii_shelf)
 if(APPLE)
   target_link_directories(motolii_community_quickjs PUBLIC ${HOMEBREW}/opt/quickjs-ng/lib)
@@ -399,7 +398,9 @@ endif()
 
 # Where the shelves are on disk.
 add_library(motolii_shelf STATIC
-  shelf/shelf_folders.cpp)
+  shelf/fx_entry.cpp
+  shelf/shelf_folders.cpp
+  shelf/wgsl_attributes.cpp)
 target_link_libraries(motolii_shelf PUBLIC motolii_flags)
 
 # Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).

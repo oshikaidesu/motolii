@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "community/isf/isf.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_runner.h"
 #include "community/three/solid_three.h"
 #include "document/card_table.h"

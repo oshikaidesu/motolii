@@ -17,9 +17,9 @@
 #include <string_view>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/quickjs/script_leva.h"
-#include "community/quickjs/wgsl_attributes.h"
+#include "shelf/wgsl_attributes.h"
 #include "community/sites/site_adapter.h"
 #include "community/three/solid_three.h"
 #include "stage/effects/fx_runtime.h"

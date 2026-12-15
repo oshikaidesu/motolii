@@ -14,7 +14,7 @@
 
 #include "base/file_read.h"
 #include "base/runtime_errors.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_natives.h"
 #include "community/script_runner/script_runner.h"
 #include "community/script_runner/script_runner_own.h"

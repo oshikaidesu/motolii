@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 
 namespace motolii {
 

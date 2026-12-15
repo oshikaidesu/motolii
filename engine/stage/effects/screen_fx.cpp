@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_compute.h"
 #include "stage/effects/screen_pool.h"

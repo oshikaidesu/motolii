@@ -11,7 +11,7 @@
 
 #include "base/cache_folder.h"
 #include "base/hash.h"
-#include "community/isf/isf.h"
+#include "shelf/fx_entry.h"
 
 namespace motolii {
 

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "gpu/angle_host.h"
 #include "gpu/angle_prelude.h"
 #include "stage/effects/fx_plugin.h"

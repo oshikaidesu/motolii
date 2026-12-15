@@ -17,7 +17,7 @@
 #include "community/after_effects/lottie_slots.h"
 #include "community/isf/isf.h"
 #include "community/playcanvas/splatfx.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_parameters.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"

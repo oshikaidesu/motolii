@@ -13,7 +13,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "community/isf/isf.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "document/cards.h"
 #include "document/core_bridge.h"
 #include "document/document.h"

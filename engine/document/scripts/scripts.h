@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "community/absent_motion/absent_motion.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
 #include "document/kinds.h"

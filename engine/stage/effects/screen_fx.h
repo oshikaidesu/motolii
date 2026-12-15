@@ -10,8 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "community/isf/isf.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "gpu/dawn_pass.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/render/render_stage.h"

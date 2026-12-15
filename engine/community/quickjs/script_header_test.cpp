@@ -25,9 +25,9 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/quickjs/script_leva.h"
-#include "community/quickjs/wgsl_attributes.h"
+#include "shelf/wgsl_attributes.h"
 
 namespace motolii {
 namespace {

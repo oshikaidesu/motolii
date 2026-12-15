@@ -27,7 +27,7 @@
 #include "community/aviutl/aviutl_obj_draw.h"
 #include "community/aviutl/aviutl_obj_effect.h"
 #include "community/aviutl/aviutl_pixels.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"

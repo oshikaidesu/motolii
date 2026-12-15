@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "community/absent_motion/absent_motion.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {

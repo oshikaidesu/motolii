@@ -13,7 +13,7 @@
 
 #include "base/file_read.h"
 #include "community/isf/isf.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
 #include "document/document.h"

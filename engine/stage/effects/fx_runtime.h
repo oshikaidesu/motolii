@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "stage/effects/fx_plugin.h"
 
 namespace motolii {

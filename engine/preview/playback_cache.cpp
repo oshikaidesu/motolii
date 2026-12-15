@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "base/hash.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "document/document.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"

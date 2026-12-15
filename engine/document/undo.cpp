@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "base/json.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"

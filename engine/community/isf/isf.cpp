@@ -29,25 +29,6 @@
 
 namespace motolii {
 
-std::string fx_source(const std::string& f) {
-  std::error_code wrong;
-  if (std::filesystem::exists(f, wrong)) return f;
-  // Strip duplicate suffix `~<digits>` before extension (e.g. `Glow~2.fs`).
-  std::string base = f;
-  const size_t slash = f.find_last_of("/\\");
-  const size_t dot = f.rfind('.');
-  if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
-    const size_t tilde = f.rfind('~', dot);
-    if (tilde != std::string::npos && tilde + 1 < dot &&
-        (slash == std::string::npos || tilde > slash) &&
-        std::all_of(f.begin() + (long)tilde + 1, f.begin() + (long)dot,
-                    [](unsigned char c) { return std::isdigit(c); })) {
-      base = f.substr(0, tilde) + f.substr(dot);
-    }
-  }
-  return resolve_shelf_path(base);
-}
-
 namespace {
 
 bool is_transition_prep(const AnglePreparedGlsl& prep) {

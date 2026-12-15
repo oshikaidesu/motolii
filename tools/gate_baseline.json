@@ -6,7 +6,7 @@
   "ffi_exported_functions": 84,
   "widgets_to_workspace_imports": 0,
   "bridge_to_high_storage_imports": 0,
-  "stage_to_community_includes": 28,
+  "stage_to_community_includes": 15,
   "document_to_stage_includes": 133,
   "max_touched_fn_ccn": 40,
   "max_touched_fn_nloc": 250,

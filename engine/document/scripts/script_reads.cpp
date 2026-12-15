@@ -22,7 +22,7 @@
 #include <tuple>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/script_runner.h"
 #include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"

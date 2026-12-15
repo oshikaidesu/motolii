@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "base/json.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "core/layer_traits.h"
 #include "document/card_table.h"
 #include "document/document.h"

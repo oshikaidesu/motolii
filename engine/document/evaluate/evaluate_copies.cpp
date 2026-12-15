@@ -16,7 +16,7 @@
 
 #include "base/color.h"
 #include "community/absent_motion/absent_motion.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"

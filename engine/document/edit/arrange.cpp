@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "document/card_table.h"
 #include "document/core_bridge.h"
 #include "document/document.h"

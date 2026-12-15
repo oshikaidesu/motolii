@@ -23,7 +23,7 @@
 #include "base/json.h"
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/angle_plugin.h"
 #include "stage/effects/screen_fx.h"

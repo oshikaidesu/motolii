@@ -13,7 +13,7 @@
 #include "base/file_read.h"
 #include "base/math_expr.h"
 #include "base/posix.h"
-#include "community/isf/isf.h"
+#include "shelf/fx_entry.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"

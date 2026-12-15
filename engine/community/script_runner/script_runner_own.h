@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "community/quickjs/script.h"
+#include "shelf/fx_entry.h"
 #include "community/script_runner/project_reads.h"
 #include "community/script_runner/script_runner.h"
 #include "community/subtitles/subtitles.h"
