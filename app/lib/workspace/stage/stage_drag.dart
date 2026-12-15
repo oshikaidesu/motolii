@@ -50,9 +50,33 @@ class StageDrag extends ChangeNotifier {
   ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
   Offset? _edgeAxis;
 
-  /// Live spatial Bezier overrides and hovered segment index for the motion trail.
+  /// Live spatial Bezier overrides, serialized spec, and hovered segment index for the motion trail.
   Map<int, TrailDeviation>? liveTrailOverride;
+  String? liveTrailSpec;
+  int? _trailSettlingRev;
+  int? _trailSettlingLayer;
+  int _trailSettleSeq = 0;
   int? hoverTrailSeg;
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  /// Clears settled live trail overrides once the committed snapshot arrives or selection changes.
+  void syncTrailSettle(int rev, int? selected) {
+    if (_trailSettlingRev != null &&
+        (rev != _trailSettlingRev || selected != _trailSettlingLayer)) {
+      _trailSettlingRev = null;
+      _trailSettlingLayer = null;
+      liveTrailOverride = null;
+      liveTrailSpec = null;
+    }
+  }
+
   ({
     List<TrailSegment> segments,
     double pt,
@@ -703,8 +727,12 @@ class StageDrag extends ChangeNotifier {
               wasSmooth: snap.wasSmooth,
             );
           }
+          final spec = formatMotionPathSpec(next);
+          _trailSettlingRev = null;
+          _trailSettlingLayer = null;
           liveTrailOverride = next;
-          ws.live.updateWord('motion_path', formatMotionPathSpec(next));
+          liveTrailSpec = spec;
+          ws.live.updateWord('motion_path', spec);
           held = (from: h.from, moved: true, by: h.by);
           notifyListeners();
         }
@@ -760,14 +788,20 @@ class StageDrag extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _clearDragUi() {
+  void _clearDragUi({bool keepTrailUntilRev = false}) {
     held = null;
     _snapTo = null;
     _cropStart = null;
     _edgeAxis = null;
     _trailSnap = null;
-    if (liveTrailOverride != null) {
+    if (keepTrailUntilRev && liveTrailSpec != null) {
+      _trailSettlingRev = _stage.workspace.rev;
+      _trailSettlingLayer = _stage.selected;
+    } else if (liveTrailOverride != null || liveTrailSpec != null) {
+      _trailSettlingRev = null;
+      _trailSettlingLayer = null;
       liveTrailOverride = null;
+      liveTrailSpec = null;
       notifyListeners();
     }
     var changed = false;
@@ -791,11 +825,33 @@ class StageDrag extends ChangeNotifier {
   void dragEnd({bool keep = true}) {
     final h = held,
         ws = _stage.workspace,
-        free = (h?.by == 'orbit' || h?.by == 'free_pan') && ws.freeEye;
-    _clearDragUi();
+        free = (h?.by == 'orbit' || h?.by == 'free_pan') && ws.freeEye,
+        trailCommit =
+            keep &&
+            (h?.moved ?? false) &&
+            (h?.by == 'trail_bend' || h?.by == 'trail_handle');
+    _clearDragUi(keepTrailUntilRev: trailCommit);
     if (h == null || !projectOpen(ws) || free) return;
     if (keep && h.moved) {
-      ws.live.letGo(keep: true);
+      if (trailCommit) {
+        final seq = ++_trailSettleSeq;
+        ws.live.letGo(
+          keep: true,
+          then: (_, _) {
+            if (!_disposed &&
+                _trailSettleSeq == seq &&
+                _trailSettlingRev != null) {
+              _trailSettlingRev = null;
+              _trailSettlingLayer = null;
+              liveTrailOverride = null;
+              liveTrailSpec = null;
+              notifyListeners();
+            }
+          },
+        );
+      } else {
+        ws.live.letGo(keep: true);
+      }
     } else {
       ws.live.cancel();
     }

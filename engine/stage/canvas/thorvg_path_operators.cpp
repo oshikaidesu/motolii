@@ -1,5 +1,7 @@
-// Path operators (round, bloat, zig zag, offset) via ThorVG Lottie modifiers.
-// Kept separate because ThorVG internal headers clash with engine names.
+// thorvg_path_operators.cpp: After Effects path operators (round corners,
+// pucker & bloat, zig zag, offset paths) using ThorVG's Lottie modifiers.
+// Kept separate from other canvas sources because ThorVG's internal headers
+// declare names that clash with ours.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -11,14 +13,28 @@
 
 namespace motolii {
 
-// Converts path to cubic-only RenderPath for ThorVG Lottie modifiers (`fine < 0` subdivides curves only).
+// Appends the path to `into` using cubic curves only, as an After Effects path
+// does. A line becomes a straight cubic and a closed path ends back at its
+// start. These are the only forms the operators understand.
+// `sharp` places the handles of a line on its end points
+// writes them. Round corners look for that, and pucker & bloat bend from it.
+// When false, the handles are spaced evenly along the line, which a zig zag
+// needs for its ridges.
+// `fine` is the longest piece allowed. Each line and curve is cut into pieces
+// no longer than `fine`, so that an operator that bends the path later has
+// points along its whole length. A `fine` of 0 leaves everything whole. A
+// negative `fine` cuts only the curves and keeps straight lines whole, because
+// nothing bends them and a curve only needs to look round.
 static void curves(RenderPath& into, const PathCommand* cmds, uint32_t cmdsCnt,
                    const Point* pts, uint32_t ptsCnt, bool sharp, float fine) {
   if (!cmds || !pts || cmdsCnt == 0 || ptsCnt == 0) return;
   Point start{}, at{};
   const bool linesWhole = fine < 0.f;
   fine = std::fabs(fine);
-  // Clamp subdivision count to prevent OOM on degenerate/far paths.
+  // Number of pieces a stretch of length `along` is cut into. The count is
+  // limited to 1024 and is 1 when the length is not finite. Without these
+  // limits, a shape moved very far away or a `fine` near zero once asked for
+  // more pieces than memory could hold.
   const auto cut = [&](float along) {
     return fine > 0.f && std::isfinite(along)
                ? (int)std::min(1024.f, std::max(1.f, std::ceil(along / fine)))

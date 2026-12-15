@@ -228,6 +228,8 @@ class PanelNode {
     this.active = false,
     this.open = true,
     this.snap9 = false,
+    this.multiline = false,
+    this.lines = 1,
     this.options = const [],
     this.draw = const [],
     this.svg = '',
@@ -291,6 +293,8 @@ class PanelNode {
   final bool active;
   final bool open;
   final bool snap9;
+  final bool multiline;
+  final int lines;
   final List<String> options;
   final List<CanvasDrawOp> draw;
   final String svg;
@@ -424,6 +428,8 @@ class PanelNode {
       active: raw['active'] == true,
       open: raw['open'] != false,
       snap9: raw['snap9'] == true,
+      multiline: raw['multiline'] == true,
+      lines: finiteInt(raw['lines'], 1, min: 1, max: 20),
       options: [
         if (raw['options'] is List)
           for (final o in raw['options'] as List) o.toString(),

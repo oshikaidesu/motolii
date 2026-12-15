@@ -33,7 +33,7 @@ void release_matte(Stage& s, int slot);
 void matte_picture(Stage& s, int slot, filament::Texture* frameTexture);
 void unmatte_look(Stage& s, filament::MaterialInstance* look);
 
-// Cuts `look` by up to 4 mattes (`inside`: true=inside, false=outside).
+// Cuts `look` by up to 3 clip/group mattes (slot 3 reserved for text_clip).
 bool matted(Stage& s, filament::MaterialInstance* look, int matte,
             bool inside = true, float soft = 0.f);
 

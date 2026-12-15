@@ -19,12 +19,34 @@ namespace motolii {
 
 namespace {
 
+// One corner of a face. (x, y, z) is the position in pixels relative to the
+// centre of the target, with y pointing down. (u, v) is the position in pixels
+// in the source image. colour is premultiplied, with each channel from 0 to 1.
 struct AviutlCorner {
   double x, y, z, u, v;
   float colour[4] = {1, 1, 1, 1};
 };
-// Projects 3/4-corner faces through AviUtl's 1024px perspective camera into `to`.
-// Applies z even into tempbuffers because scripts like GrungeConverter.anm2 rely on it.
+// Draws faces from the image `from` into `to` on the interop's mesh. The centre
+// of `to` is the origin and y points down. A face has three or four corners. A
+// four-corner face is drawn as two triangles, 0-1-2 and 0-2-3 (sashimono-edit's
+// _fill_quad, MIT). The image is mapped onto the faces at the corners' u, v in
+// pixels, or the corners' colours are used (premultiplied, 0 to 1, as lua.txt
+// and sashimono-edit's raster.draw_triangle take them). All faces of one call
+// are drawn at once, as Filament draws its own triangles.
+//
+// The faces are seen through AviUtl's camera, as in sashimono-edit's
+// engine/gpu/projection.py. The canvas is 1024 pixels in front of the camera,
+// and a point z further away appears 1024 / (1024 + z) as large. A face with a
+// corner at or behind the camera is not drawn. The GPU's own divide by w
+// interpolates the image in perspective between the corners.
+//
+// This also draws into the temporary buffer. sashimono-edit leaves z out there,
+// but the script GrungeConverter.anm2 draws with z in that buffer and
+// thresholds the result after blurring the edges, so AviUtl2 itself must apply
+// z there.
+//
+// ox, oy and oz move the whole group. fade multiplies the alpha. way is the
+// blend number from aviutl_way, and sampler is the number from aviutl_sampling.
 void aviutl_mesh(AviutlRun& r, const AviutlBuf& from, const AviutlBuf& to,
                  const std::vector<std::vector<AviutlCorner>>& faces, double ox,
                  double oy, double oz, double fade, int way, int sampler) {

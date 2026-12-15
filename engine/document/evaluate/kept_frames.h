@@ -1,6 +1,10 @@
 #ifndef MOTOLII_DOCUMENT_EVALUATE_KEPT_FRAMES_H_
 #define MOTOLII_DOCUMENT_EVALUATE_KEPT_FRAMES_H_
-// 60Hz incremental solver frame cache with 5ms live-slice yielding and rollback invalidation.
+// Frames that are worked out one after the other and kept: each frame is made
+// from the one before, 60 a second from the start of the project, so going
+// back costs nothing and a change makes only the frames after it again. The
+// world of the relations that push (world.h) and the rigid bodies
+// (bodies.h) keep theirs this way.
 
 #include <sqlite3.h>
 
@@ -18,12 +22,19 @@
 
 namespace motolii {
 
-// Yields live preview solves after 5ms; export/exact solves never yield.
+// Returns true if a cached solve has used up its 5 ms time slice for this
+// image, so it should yield, as React's Scheduler does. The app then shows the
+// frames it already has until the rest are computed. Video export, still-image
+// export, cached images and Bake never yield and wait for the whole solve (see
+// DocExact).
 inline bool doc_spent(const Doc& d) {
   return d.solver.live && !d.solver.exact && !d.video_export.writing &&
          std::chrono::steady_clock::now() - d.solver.slice >
              std::chrono::milliseconds(5);
 }
+// While alive, copies the layers that a cached solve read into
+// d.solver.reading, so that the caller's own dependency tracking sees them even
+// when the cached result is returned.
 struct DocKeptTells {
   Doc& d;
   DocSolver::RelatedKept& k;
@@ -32,6 +43,13 @@ struct DocKeptTells {
       d.solver.reading->insert(k.reads.begin(), k.reads.end());
   }
 };
+// Returns true if the cache `k` is still valid for time `t`. An undo step that
+// changes nothing the solve read leaves the cache alone. What the solve read is
+// found by watching it run, like the dynamic dependencies of a build system,
+// and changes are detected with SQLite's changeset (see doc_note). Any other
+// change invalidates the cache only from the first frame whose input differs,
+// as GGPO's rollback returns to the first differing input and runs forward from
+// there.
 inline bool doc_kept_stands(Doc& d, DocSolver::RelatedKept& k, double t) {
   const long changes = d.file ? (long)sqlite3_total_changes(d.file) : 0;
   const bool same = k.changes == changes && k.made == doc_scripts_made(d) &&
@@ -50,6 +68,11 @@ inline bool doc_kept_stands(Doc& d, DocSolver::RelatedKept& k, double t) {
   k.at = t, k.changes = changes, k.made = doc_scripts_made(d), k.behind = false;
   return false;
 }
+// Solves frames one at a time from the start of the stage at 60 frames per
+// second, the rate of p5_stand.h, and caches each so that going back costs
+// nothing. tell(f) returns the input for frame f. make(input, f) computes the
+// frame and is called only when the input differs from the cached one. Returns
+// false if no frame can be shown.
 template <class Tell, class Make>
 bool doc_kept_walk(Doc& d, DocSolver::RelatedKept& k, double t, Tell tell,
                    Make make) {

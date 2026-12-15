@@ -35,14 +35,79 @@ def iter_code(root_dir, exts):
         if p.suffix.lower() in exts:
             yield p
 
+def count_nloc_text(text: str, single_quote_strings: bool = False) -> int:
+    """Count non-blank, non-comment code lines so comment edits cannot game the ratchet."""
+    nloc = 0
+    in_block = False
+    for line in text.splitlines():
+        i, n = 0, len(line)
+        has_code = False
+        in_dq = False
+        in_sq = False
+        while i < n:
+            ch = line[i]
+            nxt = line[i + 1] if i + 1 < n else ""
+            if in_block:
+                if ch == "*" and nxt == "/":
+                    in_block = False
+                    i += 2
+                else:
+                    i += 1
+                continue
+            if in_dq:
+                has_code = True
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                elif ch == '"':
+                    in_dq = False
+                    i += 1
+                else:
+                    i += 1
+                continue
+            if in_sq:
+                has_code = True
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                elif ch == "'":
+                    in_sq = False
+                    i += 1
+                else:
+                    i += 1
+                continue
+            if ch == "/" and nxt == "/":
+                break
+            if ch == "/" and nxt == "*":
+                in_block = True
+                i += 2
+                continue
+            if ch == '"':
+                has_code = True
+                in_dq = True
+                i += 1
+                continue
+            if single_quote_strings and ch == "'":
+                has_code = True
+                in_sq = True
+                i += 1
+                continue
+            if not ch.isspace():
+                has_code = True
+            i += 1
+        if has_code:
+            nloc += 1
+    return nloc
+
+def file_nloc(p: Path) -> int:
+    return count_nloc_text(p.read_text(errors="ignore"), p.suffix.lower() == ".dart")
+
 cpp_prod = [
     p for p in iter_code("engine", {".cpp", ".cc", ".c", ".h", ".hpp", ".mm", ".rs"})
     if not p.name.endswith("_test.cpp") and not p.name.endswith("_test.cc")
 ]
 bridge_files = list(iter_code("app/lib/bridge", {".dart"}))
 
-engine_lines = sum(sum(1 for _ in p.open("rb")) for p in cpp_prod)
-bridge_lines = sum(sum(1 for _ in p.open("rb")) for p in bridge_files)
+engine_nloc = sum(file_nloc(p) for p in cpp_prod)
+bridge_nloc = sum(file_nloc(p) for p in bridge_files)
 
 fil_rx = re.compile(r'#include\s+[<"]filament/')
 rb_rx = re.compile(r'readPixels\s*\(|wgpuBufferMapAsync\s*\(|MapAsync\s*\(|glReadPixels\s*\(|CVPixelBufferLockBaseAddress\s*\(')
@@ -65,10 +130,10 @@ if dylib.exists():
     except Exception:
         dylib_links = None
 
-# Check new/modified files against max_new_or_touched_file_lines (ignore pre-existing >1000L files unless they grew).
+# Check new/modified files against max_new_or_touched_file_nloc (ignore pre-existing >1000 NLOC files unless they grew).
 diff_out = subprocess.check_output(["git", "status", "--porcelain"], text=True)
 oversized = []
-max_lines = base["max_new_or_touched_file_lines"]
+max_nloc = base["max_new_or_touched_file_nloc"]
 for line in diff_out.splitlines():
     if len(line) < 4:
         continue
@@ -81,14 +146,14 @@ for line in diff_out.splitlines():
         continue
     if any(s in skip for s in p.parts):
         continue
-    cur_n = sum(1 for _ in p.open("rb"))
-    if cur_n > max_lines:
-        # Allow editing an existing >1000L file only if it shrank or stayed <= HEAD line count.
+    cur_n = file_nloc(p)
+    if cur_n > max_nloc:
+        # Allow editing an existing >1000 NLOC file only if its code NLOC shrank or stayed <= HEAD.
         prev_n = None
         if "?" not in st:
             try:
-                old = subprocess.check_output(["git", "show", f"HEAD:{rel}"], stderr=subprocess.DEVNULL)
-                prev_n = old.count(b"\n") + (1 if old and not old.endswith(b"\n") else 0)
+                old = subprocess.check_output(["git", "show", f"HEAD:{rel}"], stderr=subprocess.DEVNULL).decode("utf-8", errors="ignore")
+                prev_n = count_nloc_text(old, p.suffix.lower() == ".dart")
             except Exception:
                 prev_n = None
         if prev_n is None or cur_n > prev_n:
@@ -97,8 +162,8 @@ for line in diff_out.splitlines():
 metrics = {
     "filament_include_files": len(fil_files),
     "cpu_readback_files": len(rb_files),
-    "engine_prod_lines": engine_lines,
-    "bridge_lines": bridge_lines,
+    "engine_prod_nloc": engine_nloc,
+    "bridge_nloc": bridge_nloc,
 }
 if dylib_links is not None:
     metrics["dylib_external_links"] = dylib_links
@@ -112,7 +177,7 @@ for k, v in metrics.items():
         errors.append(f"{k} exceeded ceiling ({v} > {lim})")
 
 for rel, prev_n, cur_n in oversized:
-    msg = f"File bloat: {rel} has {cur_n} lines (was {prev_n}, ceiling {max_lines})"
+    msg = f"File bloat: {rel} has {cur_n} NLOC (was {prev_n}, ceiling {max_nloc})"
     print(f"  [FAIL] {msg}")
     errors.append(msg)
 

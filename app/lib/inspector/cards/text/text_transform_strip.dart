@@ -200,103 +200,116 @@ String applyGlyphTransformToStyles(
   return write(next, 'skew', skewStr);
 }
 
-/// Matches Rust `extract_inline_ruby` bounds: returns end-of-ruby index when
-/// `runes[i]` opens a valid `《ruby》` span (non-empty, no newline/delimiter).
-int _inlineRubyClose(List<int> runes, int openIdx) {
-  if (openIdx >= runes.length || runes[openIdx] != 0x300A) return -1;
-  for (var j = openIdx + 1; j < runes.length; j++) {
-    final c = runes[j];
-    if (c == 0x300B) return j > openIdx + 1 ? j : -1;
-    if (c == 0x0A || c == 0x0D || c == 0x300A) return -1;
-  }
-  return -1;
-}
+/// Single-pass inline ruby scanner mirroring Rust `extract_inline_ruby` (`text_flow.rs`),
+/// handling both explicit `｜親《ルビ》` and implicit `漢字《ルビ》` while leaving orphan `《...》` literal.
+({List<int> cleanRunes, List<int> cleanToRaw, List<int> rawToClean})
+_scanInlineRuby(String raw) {
+  final runes = raw.runes.toList();
+  final n = runes.length;
+  final clean = <int>[];
+  final cleanToRaw = <int>[];
+  final rawToClean = List<int>.filled(n + 1, 0);
+  var lastRubyEnd = 0;
+  var i = 0;
 
-/// Returns true if `runes[i]` (`｜` or `|`) opens a valid inline ruby base before `《...》`.
-bool _isInlineRubyBar(List<int> runes, int barIdx) {
-  for (var j = barIdx + 1; j < runes.length; j++) {
-    final c = runes[j];
-    if (c == 0x300A) return j > barIdx + 1 && _inlineRubyClose(runes, j) > j;
-    if (c == 0x0A || c == 0x0D || c == 0xFF5C || c == 0x007C || c == 0x300B) {
-      return false;
+  bool isRubyBoundary(int c) =>
+      c == 0x20 ||
+      c == 0x09 ||
+      c == 0x0A ||
+      c == 0x0D ||
+      c == 0x3000 ||
+      c == 0x3001 || // 、
+      c == 0x3002 || // 。
+      c == 0x300C || // 「
+      c == 0x300D || // 」
+      c == 0xFF08 || // （
+      c == 0xFF09 || // ）
+      c == 0xFF01 || // ！
+      c == 0xFF1F || // ？
+      c == 0x2C || // ,
+      c == 0x2E; // .
+
+  int findClose(int openIdx) {
+    for (var j = openIdx + 1; j < n; j++) {
+      final c = runes[j];
+      if (c == 0x300B) return j > openIdx + 1 ? j : -1;
+      if (c == 0x0A || c == 0x0D || c == 0x300A) return -1;
     }
+    return -1;
   }
-  return false;
+
+  while (i < n) {
+    final ch = runes[i];
+    if (ch == 0xFF5C || ch == 0x007C) {
+      var open = -1;
+      for (var j = i + 1; j < n; j++) {
+        final c = runes[j];
+        if (c == 0x300A) {
+          open = j;
+          break;
+        }
+        if (c == 0x0A ||
+            c == 0x0D ||
+            c == 0xFF5C ||
+            c == 0x007C ||
+            c == 0x300B) {
+          break;
+        }
+      }
+      final close = open > i + 1 ? findClose(open) : -1;
+      if (close > open) {
+        rawToClean[i] = clean.length;
+        for (var k = i + 1; k < open; k++) {
+          rawToClean[k] = clean.length;
+          cleanToRaw.add(k);
+          clean.add(runes[k]);
+        }
+        for (var k = open; k <= close; k++) {
+          rawToClean[k] = clean.length;
+        }
+        lastRubyEnd = clean.length;
+        i = close + 1;
+        continue;
+      }
+    }
+    if (ch == 0x300A &&
+        clean.length > lastRubyEnd &&
+        !isRubyBoundary(clean.last)) {
+      final close = findClose(i);
+      if (close > i) {
+        for (var k = i; k <= close; k++) {
+          rawToClean[k] = clean.length;
+        }
+        lastRubyEnd = clean.length;
+        i = close + 1;
+        continue;
+      }
+    }
+    rawToClean[i] = clean.length;
+    cleanToRaw.add(i);
+    clean.add(ch);
+    i++;
+  }
+  rawToClean[n] = clean.length;
+  return (cleanRunes: clean, cleanToRaw: cleanToRaw, rawToClean: rawToClean);
 }
 
 /// Strips inline ruby markup (`｜親《ルビ》` / `親《ルビ》`) matching `extract_inline_ruby` in Rust.
-String stripInlineRuby(String raw) {
-  final runes = raw.runes.toList();
-  final out = <int>[];
-  var i = 0;
-  while (i < runes.length) {
-    final ch = runes[i];
-    if (ch == 0x300A) {
-      final close = _inlineRubyClose(runes, i);
-      if (close > i) {
-        i = close + 1;
-        continue;
-      }
-    }
-    if ((ch == 0xFF5C || ch == 0x007C) && _isInlineRubyBar(runes, i)) {
-      i++;
-      continue;
-    }
-    out.add(ch);
-    i++;
-  }
-  return String.fromCharCodes(out);
-}
+String stripInlineRuby(String raw) =>
+    String.fromCharCodes(_scanInlineRuby(raw).cleanRunes);
 
 /// Maps a clean-text rune index (inline ruby `《...》` stripped) to raw rune index.
 int cleanToRawTextIndex(String raw, int cleanIdx) {
-  final runes = raw.runes.toList();
-  var clean = 0;
-  var i = 0;
-  while (i < runes.length) {
-    final ch = runes[i];
-    if (ch == 0x300A /* 《 */ ) {
-      final close = _inlineRubyClose(runes, i);
-      if (close > i) {
-        i = close + 1;
-        continue;
-      }
-    }
-    if ((ch == 0xFF5C /* ｜ */ || ch == 0x007C /* | */ ) &&
-        _isInlineRubyBar(runes, i)) {
-      i++;
-      continue;
-    }
-    if (clean == cleanIdx) return i;
-    clean++;
-    i++;
-  }
-  return runes.length;
+  final map = _scanInlineRuby(raw);
+  if (cleanIdx < 0) return 0;
+  if (cleanIdx >= map.cleanToRaw.length) return raw.runes.length;
+  return map.cleanToRaw[cleanIdx];
 }
 
 /// Maps a raw rune index to clean-text rune index (`《...》` stripped).
 int rawToCleanTextIndex(String raw, int rawIdx) {
-  final runes = raw.runes.toList();
-  var clean = 0;
-  var i = 0;
-  final limit = rawIdx.clamp(0, runes.length);
-  while (i < limit) {
-    final ch = runes[i];
-    if (ch == 0x300A) {
-      final close = _inlineRubyClose(runes, i);
-      if (close > i) {
-        i = close + 1;
-        continue;
-      }
-    }
-    if ((ch == 0xFF5C || ch == 0x007C) && _isInlineRubyBar(runes, i)) {
-      i++;
-      continue;
-    }
-    clean++;
-    i++;
-  }
-  return clean;
+  final map = _scanInlineRuby(raw);
+  return map.rawToClean[rawIdx.clamp(0, map.rawToClean.length - 1)];
 }
 
 /// Shared scoped text parameters (extracted from `text_body.dart`).

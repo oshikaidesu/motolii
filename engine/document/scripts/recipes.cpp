@@ -34,6 +34,13 @@ namespace motolii {
 
 namespace {
 
+// Returns space-separated tags describing a WGSL effect, read from the file as
+// isf_tags reads an ISF file. From the head comment lines, which are Motolii's
+// own (screen_fx.h): "multipass" for more than one pass (--pass@), "feedback"
+// when a pass is kept from frame to frame (its first flag is 1, or --history@),
+// and "image" when it takes another image (--picture@). A line `// --tag:a b`
+// adds the words it names, so a file can say what it is (for example "basic").
+// From the body: "time" when it reads the stage's clock (.time or .frame).
 std::string doc_wgsl_tags(const std::filesystem::path& file) {
   std::ifstream in(file);
   int passes = 0;
@@ -111,14 +118,25 @@ std::vector<DocRecipe> doc_recipes_read() {
     DocRecipe r;
     r.path = path;
     const std::string text = read_text(path);
+    // Detect which program the pasted sketch comes from and convert it to plain
+    // JavaScript (adapter.h).
     const std::string form = adapter_form(text), told = adapter_js(text, form);
+    // A p5.js sketch as pasted has no head of ours, so it gets a default recipe
+    // that adds one layer.
     if (text.find("\n// make ") == std::string::npos &&
         script_is_sketch(told)) {
+      // The sketch makes its own layers and motion, see
+      // docs/design/create_and_program_shelves.md. The code flag is set for a
+      // WEBGL sketch.
       r.name = f.stem().generic_string(),
       r.what = form.empty() ? "A p5.js sketch" : "A sketch from the net",
       r.code = told.find("WEBGL") != std::string::npos,
       r.program = adapter_name(form);
+      // In 3D the sketch's solids stand in the world. In 2D what it paints
+      // becomes an image layer.
       r.lines = {r.code ? "make solid cube" : "make image " + r.path};
+      // Scale the image layer to fill the frame (doc_fit
+      // Fit to Comp).
       if (!r.code) r.lines.push_back("fit fit");
       cache[path] = {stamp, true, r};
       all.push_back(std::move(r));
@@ -134,6 +152,9 @@ std::vector<DocRecipe> doc_recipes_read() {
         continue;
       }
       line.erase(0, line.find_first_not_of("/ "));
+      // A head line "--label:" names the program the recipe was written for,
+      // for example
+      // "--label:Cavalry" at the top of a whole Cavalry script.
       if (line.rfind("--label:", 0) == 0) {
         const size_t last = line.find_last_not_of(" \r");
         r.program = (last != std::string::npos && last >= 8)
@@ -141,7 +162,10 @@ std::vector<DocRecipe> doc_recipes_read() {
                         : "";
         continue;
       }
+      // Other "--" lines declare parameters and are read elsewhere.
       if (line.rfind("--", 0) == 0) continue;
+      // The first remaining comment line is "name: what it does". Later ones
+      // are the recipe's commands.
       if (r.name.empty()) {
         const size_t colon = line.find(':');
         r.name = line.substr(0, colon);
@@ -171,7 +195,11 @@ std::string doc_recipe_names() {
 
 bool doc_files_moved(Doc& d) {
   bool moved = screen_moved(d.effects.screen);
+  // Each layer checks its script file's modification time and rereads the file
+  // if it changed.
   for (int t : doc_laid(d)) doc_scripts_on(d, t);
+  // Scripts reread since the last check also count as moved. The app may have
+  // reread them first, when it asked for the layer cards.
   if (DocScripts& kept = doc_scripts_kept(d); kept.made != kept.told)
     kept.told = kept.made, moved = true, d.place_cache.scripted.clear();
   return moved;
@@ -339,7 +367,9 @@ std::map<std::string, std::string> doc_own_easings() {
   std::lock_guard<std::mutex> hold(doc_own_easings_lock());
   static std::map<std::string, std::string> kept;
   static int seen = -1;
-  // GFileMonitor needs a GLib main loop; app-side dart:io reports file changes.
+  // Look again only when the app reports a file change. The OS file watch,
+  // GIO's GFileMonitor, reports only while GLib's default main context runs,
+  // and none runs here. dart:io's watch runs in the app.
   if (seen == files_changed()) return kept;
   seen = files_changed();
   std::map<std::string, std::string> all;
@@ -381,7 +411,11 @@ int doc_make(Doc& d, const char* name) {
     if (one.name == name) r = &one;
   if (!r) return d.error = std::string("there is no recipe ") + name, 0;
   doc_act(d);
+  // now: the layer the current line applies to. "make" starts the first layer
+  // and "then" starts another, each named after the recipe. first: the first
+  // layer made. before: the layer made before now.
   int now = 0, first = 0, before = 0;
+  // Time that key times count from. "here" sets it to the playhead.
   double from = 0.0;
   for (const std::string& line : r->lines) {
     std::istringstream w(line);
@@ -402,21 +436,33 @@ int doc_make(Doc& d, const char* name) {
     }
     const int layer = now;
     if (!layer) break;
+    // A set line takes a number, "first" or "before" for the id of the recipe's
+    // first layer or of the layer made before this one, or "behind", which is
+    // half a step below the first layer's id so it orders just behind it.
     if (call == "set")
       doc_set(d, layer, value.c_str(),
               rest == "first"    ? first
               : rest == "before" ? before
               : rest == "behind" ? first - 0.5
                                  : std::atof(rest.c_str()));
+    // A say line sets a text property. For "script", "this" runs the layer with
+    // the recipe's own code. Another recipe's name runs that recipe's code, for
+    // example a preset that lays copies out says "Repeater" (doc_say). A shelf
+    // file is given as shelf and name, such as "expressions/wave.js"
+    // (script_shelf_file).
     else if (call == "say")
       doc_say(d, layer, value.c_str(),
               value == "script" && rest == "this" ? r->path.c_str()
               : value == "script" ? script_shelf_file(rest).c_str()
                                   : rest.c_str());
+    // "here" starts the layer at the playhead, like a placed clip, instead of
+    // looping with the project.
     else if (call == "here")
       from = d.stage->now, doc_set(d, layer, "start", from);
     else if (call == "fit")
       doc_fit(d, layer, value);
+    // Key times are relative to the start set above, wherever the stage is now,
+    // so the video loops as made.
     else if (call == "key") {
       std::istringstream k(rest);
       double at = 0, is = 0;

@@ -597,8 +597,13 @@ class _StageViewState extends State<StageView>
           builder: (context, box) {
             final v = _shown = _view(box.biggest),
                 scene = widget.scene,
-                wsNow = WorkspaceScope.read(context),
-                trail = _lastTrail = trailOf.of(wsNow, widget.selected);
+                wsNow = WorkspaceScope.read(context);
+            _drag.syncTrailSettle(wsNow.rev, widget.selected);
+            final trail = _lastTrail = trailOf.of(
+              wsNow,
+              widget.selected,
+              liveSpec: _drag.liveTrailSpec,
+            );
             final activeCam = stageCameraLayer(wsNow, widget.selected);
             final selectedIsCamera =
                 widget.selected != null &&

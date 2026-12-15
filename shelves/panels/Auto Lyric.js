@@ -127,6 +127,7 @@ const COPY = {
     lyricPlaceholder: "Lyric text...",
     batchSection: "Batch / SRT / LRC",
     batchPlaceholder: "Paste lines, [00:12.34] LRC, or SRT...",
+    batchBeats: "Beats / Line",
     batchImport: "Import Batch",
   },
   ja: {
@@ -151,6 +152,7 @@ const COPY = {
     lyricPlaceholder: "歌詞を入力...",
     batchSection: "一括 / SRT / LRC 取込",
     batchPlaceholder: "複数行の歌詞・[00:12.34] LRC・SRT を貼付...",
+    batchBeats: "1行の拍数",
     batchImport: "一括作成",
   },
 };
@@ -163,6 +165,7 @@ function _state(ctx) {
     lang: "ja",
     lyricText: "動き出す タイポグラフィ",
     batchText: "",
+    batchBeats: 2,
     presetName: "MyFlow",
     zabutonColor: "#141414",
     zabutonPad: 0.36,
@@ -442,8 +445,17 @@ function render(ctx) {
     ui.section(t.batchSection, [
       ui.input("", st.batchText, {
         id: "batchText",
+        multiline: true,
+        lines: 4,
         placeholder: t.batchPlaceholder,
         style: { bg: "#111111", fg: "#E6E6E6", border: "#2B2B2B", radius: 4, height: 76 },
+      }),
+      ui.number(t.batchBeats, Number(st.batchBeats), {
+        id: "batchBeats",
+        min: 0.25,
+        max: 16,
+        step: 0.25,
+        dec: 2,
       }),
       ui.button(t.batchImport, "batch_import", {
         disabled: !String(st.batchText || "").trim(),
@@ -492,8 +504,9 @@ function _parseTimecodeSec(tc) {
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(frac) / 1000;
 }
 
-function _parseBatchLyrics(raw, baseTime, bpm) {
-  const stepSec = 60 / (bpm > 0 ? bpm : 120) * 2;
+function _parseBatchLyrics(raw, baseTime, bpm, beatsPerLine) {
+  const beats = Number(beatsPerLine) > 0 ? Number(beatsPerLine) : 2;
+  const stepSec = 60 / (bpm > 0 ? bpm : 120) * beats;
   // 1. SRT blocks (`HH:MM:SS,mmm --> HH:MM:SS,mmm`)
   if (/-->/.test(raw)) {
     const blocks = raw.split(/\n[ \t]*\n+/);
@@ -587,10 +600,14 @@ function onAction(action, ctx) {
   if (id === "batchText") {
     return { state: Object.assign({}, st, { batchText: String(action.value ?? "") }) };
   }
+  if (id === "batchBeats") {
+    const v = Number(action.value);
+    return { state: Object.assign({}, st, { batchBeats: isFinite(v) && v > 0 ? v : 2 }) };
+  }
   if (id === "batch_import") {
     const raw = String(st.batchText || "").replace(/\r\n?/g, "\n").trim();
     if (!raw) return { notice: "Paste lyrics, SRT, or LRC first" };
-    const entries = _parseBatchLyrics(raw, Number(ctx.time || 0), Number(ctx.bpm || 120));
+    const entries = _parseBatchLyrics(raw, Number(ctx.time || 0), Number(ctx.bpm || 120), Number(st.batchBeats || 2));
     if (entries.length === 0) return { notice: "No lyric lines parsed" };
     let ops = [];
     for (const item of entries) {

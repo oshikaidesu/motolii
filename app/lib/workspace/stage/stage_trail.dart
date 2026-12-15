@@ -19,6 +19,8 @@ typedef StageTrailData = ({
   List<double> keyTimes,
   List<TrailSegment> segments,
   double pt,
+  double start,
+  double end,
 });
 
 class StageTrail {
@@ -29,6 +31,7 @@ class StageTrail {
   final void Function(VoidCallback change) rebuild;
 
   (Object?, StageTrailData?) _trail = (null, null);
+  (Object?, int)? _trailOwner;
 
   static (List<Offset>, List<double>) sampleKeyPointsAndTimes(
     List<Offset> pts,
@@ -65,7 +68,11 @@ class StageTrail {
     Iterable<double> keyTimes,
   ) => sampleKeyPointsAndTimes(pts, start, end, keyTimes).$1;
 
-  StageTrailData? of(WorkspaceController ws, int? selected) {
+  StageTrailData? of(
+    WorkspaceController ws,
+    int? selected, {
+    String? liveSpec,
+  }) {
     final t = selected;
     if (!projectOpen(ws) ||
         t == null ||
@@ -74,21 +81,28 @@ class StageTrail {
             layerWord(ws, t, 'split').isNotEmpty &&
             layerWord(ws, t, 'fx').isNotEmpty)) {
       _trail = (null, null);
+      _trailOwner = null;
       return null;
     }
     final session = projectSession(ws);
     final camId = ws.hasCamera ? stageCameraLayer(ws, null) : null;
+    final owner = (session, t);
     final key = (
       session,
       ws.rev,
       t,
+      liveSpec,
       ws.freeEye,
       ws.freeEye ? Object.hashAll(ws.layout.eye) : 0,
       camId,
       camId != null ? ws.frame : 0,
     );
     if (_trail.$1 != key) {
-      _trail = (key, null);
+      // Keep the previous engine-evaluated curve on screen while an updated
+      // motion_path sample is in flight for the same layer (zero flicker during live drag).
+      final keep = _trailOwner == owner ? _trail.$2 : null;
+      _trailOwner = owner;
+      _trail = (key, keep);
       final start = layerValue(ws, t, 'start', 0) ?? 0,
           lasts = stageLasts(ws, t),
           end = start + lasts;
@@ -125,7 +139,9 @@ class StageTrail {
                 end,
                 uniqAll,
               );
-              final devs = parseMotionPathSpec(layerWord(ws, t, 'motion_path'));
+              final devs = parseMotionPathSpec(
+                liveSpec ?? layerWord(ws, t, 'motion_path'),
+              );
               int engineSegIndex(double t0) {
                 for (var u = 0; u < uniqAll.length; u++) {
                   if ((uniqAll[u] - t0).abs() <= 1e-3) return u;
@@ -158,6 +174,8 @@ class StageTrail {
                           keyTimes: kTimes,
                           segments: segs,
                           pt: pt,
+                          start: start,
+                          end: end,
                         )
                       : null,
                 ),

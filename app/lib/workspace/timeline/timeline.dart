@@ -648,6 +648,7 @@ class _TimelinePaneState extends State<TimelinePane>
                 builder: (_, _) => TimelineHeader(
                   ws: ws,
                   zoom: viewport.zoom,
+                  pixelsPerFrame: viewport.view.pixelsPerFrame,
                   onToggle: _toggle,
                   onStep: _step,
                   onLoop: () => timeline_service.toggleLooping(ws),

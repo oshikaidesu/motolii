@@ -35,6 +35,7 @@ class TimelineHeader extends StatelessWidget {
     super.key,
     required this.ws,
     required this.zoom,
+    this.pixelsPerFrame,
     required this.onToggle,
     required this.onStep,
     required this.onLoop,
@@ -44,6 +45,7 @@ class TimelineHeader extends StatelessWidget {
   });
   final WorkspaceController ws;
   final double zoom;
+  final double? pixelsPerFrame;
   final VoidCallback onToggle, onLoop, onFit, onMark;
   final ValueChanged<int> onStep;
   final void Function(double z, {int? anchor, bool animate}) onZoom;
@@ -204,7 +206,7 @@ class TimelineHeader extends StatelessWidget {
               ],
               _PreviewRateChip(ws: ws),
               SizedBox(width: Shape.s(4)),
-              _Tempo(ws: ws),
+              _Tempo(ws: ws, pixelsPerFrame: pixelsPerFrame),
               SizedBox(width: Shape.s(12)),
               if (layer != null && layer.kind.canTimeStretch && !mid) ...[
                 TimelineSpeedControl(ws: ws, layer: layer),
@@ -405,8 +407,9 @@ class _RoundButton extends StatelessWidget {
 /// Clicking it lets the user type a value. Tap sets it from presses made in time with the beat; more presses give a more
 /// accurate value (see "Tapping the Tempo" in the Live manual). With no tempo set, no beats are shown.
 class _Tempo extends StatefulWidget {
-  const _Tempo({required this.ws});
+  const _Tempo({required this.ws, this.pixelsPerFrame});
   final WorkspaceController ws;
+  final double? pixelsPerFrame;
   @override
   State<_Tempo> createState() => _TempoState();
 }
@@ -487,12 +490,26 @@ class _TempoState extends State<_Tempo> {
           ),
           if (bpm > 0) ...[
             SizedBox(width: Shape.s(4)),
-            Pressable(
-              key: const ValueKey('ws-tl-bpm-div'),
-              onTap: () => ws.setBeatDivision(ws.beatDivision.next),
-              builder: (_, _) =>
-                  Chip(label: ws.beatDivision.label, look: _readout()),
-            ),
+            () {
+              final beats = ws.beats;
+              final ppf = widget.pixelsPerFrame;
+              final folded =
+                  beats != null && ppf != null && beats.step * ppf < 8;
+              final divLabel = ws.beatDivision.label;
+              return Tip(
+                folded
+                    ? '$divLabel snap active · zoom in to show sub-beat grid lines'
+                    : 'Beat grid subdivision ($divLabel)',
+                child: Pressable(
+                  key: const ValueKey('ws-tl-bpm-div'),
+                  onTap: () => ws.setBeatDivision(ws.beatDivision.next),
+                  builder: (_, _) => Chip(
+                    label: folded ? '$divLabel·' : divLabel,
+                    look: _readout(muted: folded),
+                  ),
+                ),
+              );
+            }(),
           ],
         ],
       );
@@ -580,8 +597,8 @@ class _PreviewRateChip extends StatelessWidget {
 }
 
 /// Chip style of the header's readouts: well background, Grey.g91 text, and the same corner radius as the buttons.
-ChipLook _readout({bool mono = true}) => ChipLook.readout(
-  ink: Grey.g91,
+ChipLook _readout({bool mono = true, bool muted = false}) => ChipLook.readout(
+  ink: muted ? Grey.g56 : Grey.g91,
   size: 10.5,
   radius: WindowTokens.radius,
   mono: mono,

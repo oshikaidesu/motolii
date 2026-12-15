@@ -129,8 +129,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   const bool sameTime =
       fx.lastNow > -1e8 && std::fabs(s.now - fx.lastNow) < 1e-6;
   const bool seekReset =
-      fx.lastNow > -1e8 &&
-      (s.now < fx.lastNow - 1e-4 || s.now - fx.lastNow > 0.25);
+      fx.lastNow > -1e8 && s.now < fx.lastNow - 1e-4;
   fx.lastNow = s.now;
   if (fx.historyFrames) {
     const uint32_t hw = (uint32_t)std::max(2L, std::lround(w * fx.historyShare)),

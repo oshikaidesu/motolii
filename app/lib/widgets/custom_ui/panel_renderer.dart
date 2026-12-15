@@ -807,7 +807,7 @@ class PanelTreeView extends StatelessWidget {
       case 'input':
       case 'color':
         final swatch = n.type == 'color' ? parseHexColor(n.stringValue) : null;
-        final isMulti = n.type == 'input' && (st?.height ?? 0) >= 40;
+        final isMulti = n.type == 'input' && (n.multiline || n.lines > 1);
         final bgCol =
             resolvePanelColor(st?.bg ?? '') ??
             theme.controlBg ??
@@ -857,7 +857,7 @@ class PanelTreeView extends StatelessWidget {
                     text: n.stringValue,
                     placeholder: n.placeholder,
                     placeholderStyle: TextStyles.micro(theme.muted ?? Grey.g56),
-                    lines: isMulti ? 4 : 1,
+                    lines: isMulti ? (n.lines > 1 ? n.lines : 4) : 1,
                     standing: true,
                     escapes: true,
                     style: TextStyles.micro(fgCol),

@@ -192,6 +192,8 @@ class ViewPainter extends CustomPainter {
         keyPoints: t.keyPoints,
         segments: t.segments,
         pt: t.pt,
+        start: t.start,
+        end: t.end,
         liveOverride: liveTrailOverride,
         hoverSeg: hoverTrailSeg,
         activeGrip: grip,

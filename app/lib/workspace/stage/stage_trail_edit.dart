@@ -353,64 +353,58 @@ void paintStageTrail(
   required List<Offset> keyPoints,
   required List<TrailSegment> segments,
   required double pt,
+  double start = 0,
+  double end = 0,
   Map<int, TrailDeviation>? liveOverride,
   int? hoverSeg,
   String? activeGrip,
 }) {
   final accent = WindowTokens.accent;
   final hasOverride = liveOverride != null && liveOverride.isNotEmpty;
-  if (hasOverride && segments.isNotEmpty) {
-    for (final s in segments) {
-      final ov = liveOverride[s.index];
-      final path = Path();
-      for (var k = 0; k <= 24; k++) {
-        final p = v.toScreen(
-          evalTrailSegmentComp(s, k / 24.0, pt, override: ov),
-        );
-        if (k == 0) {
-          path.moveTo(p.dx, p.dy);
-        } else {
-          path.lineTo(p.dx, p.dy);
-        }
+  // Always draw engine-evaluated trail points (including live drag updates via
+  // doc_carry_word) so live drag matches the committed easing, overshoot, and 3D projection.
+  final pts = [for (final q in points) v.toScreen(q)];
+  c.drawPoints(
+    PointMode.polygon,
+    pts,
+    _trailStroke(
+      accent.withValues(alpha: hasOverride ? .55 : .32),
+      hasOverride ? 1.3 : 1.0,
+    ),
+  );
+  final dot = Paint()..color = accent.withValues(alpha: .72);
+  Offset? prev;
+  for (var i = 1; i + 1 < pts.length; i += 2) {
+    final p = pts[i];
+    if (prev != null && (p - prev).distance < 5.0) continue;
+    c.drawCircle(p, 1.5, dot);
+    prev = p;
+  }
+  if (!hasOverride && hoverSeg != null && pts.length > 1 && end > start) {
+    final hIdx = segments.indexWhere((s) => s.index == hoverSeg);
+    if (hIdx >= 0) {
+      final s = segments[hIdx];
+      final span = end - start;
+      final maxIdx = pts.length - 1;
+      Offset sampleAt(double t) {
+        final f = ((t - start) / span).clamp(0.0, 1.0) * maxIdx;
+        final i0 = f.floor().clamp(0, maxIdx);
+        final i1 = (i0 + 1).clamp(0, maxIdx);
+        return Offset.lerp(pts[i0], pts[i1], f - i0)!;
       }
-      c.drawPath(
-        path,
-        _trailStroke(
-          accent.withValues(alpha: hoverSeg == s.index ? 0.72 : 0.42),
-          1.3,
-        ),
-      );
-    }
-  } else {
-    final pts = [for (final q in points) v.toScreen(q)];
-    c.drawPoints(
-      PointMode.polygon,
-      pts,
-      _trailStroke(accent.withValues(alpha: .32), 1.0),
-    );
-    final dot = Paint()..color = accent.withValues(alpha: .72);
-    Offset? prev;
-    for (var i = 1; i + 1 < pts.length; i += 2) {
-      final p = pts[i];
-      if (prev != null && (p - prev).distance < 5.0) continue;
-      c.drawCircle(p, 1.5, dot);
-      prev = p;
-    }
-    if (hoverSeg != null) {
-      final hIdx = segments.indexWhere((s) => s.index == hoverSeg);
-      if (hIdx >= 0) {
-        final s = segments[hIdx];
-        final hp = Path();
-        for (var k = 0; k <= 20; k++) {
-          final q = v.toScreen(evalTrailSegmentComp(s, k / 20.0, pt));
-          if (k == 0) {
-            hp.moveTo(q.dx, q.dy);
-          } else {
-            hp.lineTo(q.dx, q.dy);
-          }
-        }
-        c.drawPath(hp, _trailStroke(accent.withValues(alpha: 0.75), 1.8));
+
+      final f0 = ((s.t0 - start) / span).clamp(0.0, 1.0) * maxIdx;
+      final f1 = ((s.t1 - start) / span).clamp(0.0, 1.0) * maxIdx;
+      final iFirst = f0.ceil().clamp(0, maxIdx);
+      final iLast = f1.floor().clamp(0, maxIdx);
+      final pStart = sampleAt(s.t0);
+      final pEnd = sampleAt(s.t1);
+      final hp = Path()..moveTo(pStart.dx, pStart.dy);
+      for (var i = iFirst; i <= iLast; i++) {
+        hp.lineTo(pts[i].dx, pts[i].dy);
       }
+      hp.lineTo(pEnd.dx, pEnd.dy);
+      c.drawPath(hp, _trailStroke(accent.withValues(alpha: 0.75), 1.8));
     }
   }
 

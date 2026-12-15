@@ -406,9 +406,8 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
 
   const bool same_time = run.has_persistent && run.last_time >= 0.0 &&
                          std::fabs(now - run.last_time) < 1e-6;
-  const bool seek_reset = run.has_persistent && run.last_time >= 0.0 &&
-                          (now < run.last_time - 1e-4 ||
-                           now - run.last_time > 0.25);
+  const bool seek_reset =
+      run.has_persistent && run.last_time >= 0.0 && now < run.last_time - 1e-4;
   run.last_time = now;
   for (auto& ps : run.pass_slots) {
     if (ps.target.empty()) continue;

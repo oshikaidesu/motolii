@@ -178,17 +178,17 @@ void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
   if (!m.scene) return;
-  // Rebind surviving materials to white_point before destroying frameTexture (avoids Filament UAF).
-  static const char* const matteNames[] = {"matte0", "matte1", "matte2", "matte3"};
+  // Matte slots 0..2 belong to clip/group mattes; slot 3 (matteUse.w) is reserved for text_clip.
+  static const char* const matteNames[] = {"matte0", "matte1", "matte2"};
   Texture* wp = white_point(s);
   const TextureSampler wpSamp;
   for (const Stage::Cut& c : s.cuts) {
     if (c.matte != slot || !c.look || !c.look->getMaterial()->hasParameter("matteUse"))
       continue;
-    if (c.slot >= 0 && c.slot < 4) c.look->setParameter(matteNames[c.slot], wp, wpSamp);
-    const float keepW =
-        c.slot == 3 ? 0.f : c.look->getParameter<float4>("matteUse").w;
-    c.look->setParameter("matteUse", float4{0.f, 0.f, 0.f, keepW});
+    if (c.slot >= 0 && c.slot < 3) c.look->setParameter(matteNames[c.slot], wp, wpSamp);
+    float4 use = c.look->getParameter<float4>("matteUse");
+    if (c.slot >= 0 && c.slot < 3) use[c.slot] = 0.f;
+    c.look->setParameter("matteUse", use);
   }
   std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   // View::setRenderTarget only replaces its pointer without destroying the old target.
@@ -300,20 +300,13 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
 
 void unmatte_look(Stage& s, MaterialInstance* look) {
   if (!look) return;
-  bool hadSlot3 = false;
-  for (const Stage::Cut& c : s.cuts)
-    if (c.look == look && c.slot == 3) hadSlot3 = true;
   std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
   if (look->getMaterial()->hasParameter("matteUse")) {
-    const float keepW =
-        hadSlot3 ? 0.f : look->getParameter<float4>("matteUse").w;
+    const float keepW = look->getParameter<float4>("matteUse").w;
     Texture* wp = white_point(s);
     const TextureSampler wpSamp;
-    for (int i = 0; i < (keepW != 0.f ? 3 : 4); ++i) {
-      static const char* const names[] = {"matte0", "matte1", "matte2",
-                                          "matte3"};
-      look->setParameter(names[i], wp, wpSamp);
-    }
+    for (const char* name : {"matte0", "matte1", "matte2"})
+      look->setParameter(name, wp, wpSamp);
     look->setParameter("matteUse", float4{0.f, 0.f, 0.f, keepW});
     look->setParameter("matteSoft", float4{0.f});
   }
@@ -321,24 +314,27 @@ void unmatte_look(Stage& s, MaterialInstance* look) {
 
 bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
             float soft) {
-  static const char* const names[] = {"matte0", "matte1", "matte2", "matte3"};
+  static const char* const names[] = {"matte0", "matte1", "matte2"};
   float4 use{0.f}, softs{0.f};
-  int n = 0;
+  bool used[3] = {false, false, false};
   for (const Stage::Cut& c : s.cuts)
-    if (c.look == look) use[c.slot] = c.use, softs[c.slot] = c.soft, ++n;
-  if (n == 4 || !look->getMaterial()->hasParameter("matteUse")) return false;
-  if (n < 3) use.w = look->getParameter<float4>("matteUse").w;
+    if (c.look == look && c.slot >= 0 && c.slot < 3)
+      used[c.slot] = true, use[c.slot] = c.use, softs[c.slot] = c.soft;
+  int slot = 0;
+  while (slot < 3 && used[slot]) ++slot;
+  if (slot >= 3 || !look->getMaterial()->hasParameter("matteUse")) return false;
+  use.w = look->getParameter<float4>("matteUse").w;
   look->setParameter(
-      names[n], s.mattes[(size_t)matte].frameTexture,
+      names[slot], s.mattes[(size_t)matte].frameTexture,
       TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
                      TextureSampler::MagFilter::LINEAR,
                      TextureSampler::WrapMode::CLAMP_TO_EDGE));
-  use[n] = inside ? 1.f : -1.f;
-  softs[n] = std::log2(1.f + 2.f * std::max(soft, 0.f));
+  use[slot] = inside ? 1.f : -1.f;
+  softs[slot] = std::log2(1.f + 2.f * std::max(soft, 0.f));
   look->setParameter("matteUse", use);
   look->setParameter("matteSoft", softs);
   if (soft > 0.f) s.mattes[(size_t)matte].soft = true;
-  s.cuts.push_back({look, n, matte, use[n], softs[n]});
+  s.cuts.push_back({look, slot, matte, use[slot], softs[slot]});
   return true;
 }
 

@@ -137,24 +137,7 @@ class TextPathControls extends StatelessWidget {
                           ][i],
                           child: Pressable(
                             key: ValueKey('text:path:$i'),
-                            onTap: () {
-                              final next = _pathModes[i];
-                              doc.str(pathKey, next);
-                              if ((i == 1 || i == 2) &&
-                                  (doc.get(
-                                                InspectorKey.value(
-                                                  'text_path_bend',
-                                                ),
-                                              ) ??
-                                              0)
-                                          .abs() <
-                                      1e-3) {
-                                doc.set(
-                                  InspectorKey.value('text_path_bend'),
-                                  35.0,
-                                );
-                              }
-                            },
+                            onTap: () => doc.str(pathKey, _pathModes[i]),
                             builder: (_, hot) {
                               final on = i == modeIdx;
                               return Container(
@@ -301,7 +284,7 @@ class TextPathControls extends StatelessWidget {
   }
 }
 
-/// Type tab Pivot (`Bot | Mid | Top`) and Clip Mask (`None | Line | Letter`) controls.
+/// Type tab Pivot (`text_pivot`), Clip Mask (`None | Line | Letter`), and Delay (`stagger`) controls.
 class TextMotionControls extends StatelessWidget {
   const TextMotionControls({super.key, required this.doc, required this.layer});
 
@@ -310,13 +293,12 @@ class TextMotionControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasPivot = layer.containsKey('text_pivot');
+    final pivotParam = layer['text_pivot'];
     final hasClip = layer.containsKey('text_clip');
     final staggerParam = layer['stagger'];
-    final hasStagger = staggerParam != null;
-    if (!hasPivot && !hasClip && !hasStagger) return const SizedBox.shrink();
-    final pivRaw = doc.get(InspectorKey.value('text_pivot')) ?? 0.0;
-    final pivIdx = pivRaw < -25 ? 0 : (pivRaw > 25 ? 2 : 1);
+    if (pivotParam == null && !hasClip && staggerParam == null) {
+      return const SizedBox.shrink();
+    }
     final clipIdx = (doc.get(InspectorKey.value('text_clip')) ?? 0)
         .round()
         .clamp(0, 2);
@@ -327,27 +309,15 @@ class TextMotionControls extends StatelessWidget {
         .round()
         .clamp(0, 3);
     final staggerVal = doc.get(InspectorKey.value('stagger')) ?? 0.0;
-    final stepStaggerParam = staggerParam == null
-        ? null
-        : (staggerModeIdx == 1
-              ? Parameter(
-                  id: staggerParam.id,
-                  label: staggerParam.label,
-                  look: staggerParam.look,
-                  unit: staggerParam.unit,
-                  dec: 3,
-                  min: 0,
-                  max: 0.5,
-                  def: 0,
-                  open: true,
-                )
-              : staggerParam);
+    final staggerKeyed =
+        (doc.keys[InspectorKey.value('stagger')] ?? KeyframeState.off) !=
+        KeyframeState.off;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (hasPivot) ...[
+        if (pivotParam != null) ...[
           SizedBox(height: Shape.s(6)),
           Row(
             children: [
@@ -356,15 +326,17 @@ class TextMotionControls extends StatelessWidget {
                 child: Text('Pivot', style: TextStyles.micro(Grey.g63)),
               ),
               Expanded(
-                child: Segmented(
-                  key: const ValueKey('text:pivot'),
-                  items: const ['Bot', 'Mid', 'Top'],
-                  index: pivIdx,
-                  subtle: true,
-                  compact: true,
-                  onChanged: (i) => doc.set(
-                    InspectorKey.value('text_pivot'),
-                    const [-100.0, 0.0, 100.0][i],
+                child: RowInfo(
+                  keys:
+                      doc.keys[InspectorKey.value('text_pivot')] ??
+                      KeyframeState.off,
+                  child: InspectorNumberField(
+                    pivotParam,
+                    key: const ValueKey('text:pivot'),
+                    id: InspectorKey.value('text_pivot'),
+                    caption: '',
+                    compact: true,
+                    showUnitWhenCompact: true,
                   ),
                 ),
               ),
@@ -393,7 +365,7 @@ class TextMotionControls extends StatelessWidget {
             ],
           ),
         ],
-        if (stepStaggerParam != null) ...[
+        if (staggerParam != null) ...[
           SizedBox(height: Shape.s(6)),
           Row(
             children: [
@@ -408,7 +380,7 @@ class TextMotionControls extends StatelessWidget {
                       doc.keys[InspectorKey.value('stagger')] ??
                       KeyframeState.off,
                   child: InspectorNumberField(
-                    stepStaggerParam,
+                    staggerParam,
                     id: InspectorKey.value('stagger'),
                     caption: '',
                     compact: true,
@@ -435,7 +407,8 @@ class TextMotionControls extends StatelessWidget {
               ],
             ],
           ),
-          if (staggerVal > 1e-6 && layer.containsKey('stagger_from')) ...[
+          if ((staggerVal.abs() > 1e-6 || staggerKeyed) &&
+              layer.containsKey('stagger_from')) ...[
             SizedBox(height: Shape.s(4)),
             Row(
               children: [
@@ -485,8 +458,7 @@ List<String> textPathSummary(
   }
   if (layer.containsKey('text_pivot')) {
     final piv = doc.get(InspectorKey.value('text_pivot')) ?? 0.0;
-    if (piv < -25) out.add('Bot');
-    if (piv > 25) out.add('Top');
+    if (piv.abs() > 0.5) out.add('Pivot ${piv.round()}%');
   }
   return out;
 }

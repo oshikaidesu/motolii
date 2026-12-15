@@ -11,6 +11,7 @@
 #include <vector>
 
 #ifdef __APPLE__
+// Used by aviutl_font_file to find a font by name.
 #include <CoreText/CoreText.h>
 #endif
 
@@ -26,11 +27,18 @@ namespace motolii {
 
 namespace {
 
-// Negative count = star with -N points; 0 = circle; 1 = full-screen background.
+// Corner count of each figure name accepted by obj.load: circle (0), background
+// (1, a rectangle the size of the screen), rectangle (4), triangle (3),
+// pentagon (5), hexagon (6) and five-point star (-5; a negative count means a
+// star with that many points).
 const std::map<std::string, int> aviutl_figures = {
     {"円", 0},     {"四角形", 4}, {"三角形", 3}, {"五角形", 5},
     {"六角形", 6}, {"星形", -5},  {"背景", 1}};
 
+// Returns an image of the pixels drawn by `paint` on a ThorVG canvas of w x h
+// pixels, cached in r.loaded under `key`. Returns nullptr if the size is zero
+// or over 4096, or if drawing fails. The pointer stays valid while r.loaded
+// keeps the entry.
 const AviutlBuf* aviutl_canvas(
     AviutlRun& r, const std::string& key, uint32_t w, uint32_t h,
     const std::function<bool(tvg::SwCanvas*)>& paint) {
@@ -65,6 +73,10 @@ const AviutlBuf* aviutl_canvas(
   return &b;
 }
 
+// Returns a ThorVG shape of the figure with `corners` corners (see
+// aviutl_figures) that fills a w x h box. A positive count gives a regular
+// polygon with one corner up. A negative count gives a star with -corners
+// points whose inner vertices lie at 0.382 of the outer radius.
 tvg::Shape* aviutl_figure(int corners, float w, float h) {
   tvg::Shape* s = tvg::Shape::gen();
   if (corners == 0) return s->appendCircle(w / 2, h / 2, w / 2, h / 2), s;
@@ -82,7 +94,13 @@ tvg::Shape* aviutl_figure(int corners, float w, float h) {
   return s->close(), s;
 }
 
-// Sets *slant when italic was requested but the resolved face is non-italic.
+// Returns the path of a font file for the font called `name`, found as macOS
+// finds it (CoreText): by family name, face name or display name, using the
+// bold and italic faces when they exist. If the font is not found, or the file
+// is one ThorVG cannot read (such as a .ttc collection), returns the app's
+// default text font (wsTextFont in app/lib/workspace/state/window.dart).
+// `*slant` is set when italic was requested but the face found is not italic,
+// so the caller must slant the text.
 std::string aviutl_font_file(const std::string& name, bool bold, bool italic,
                              bool* slant) {
   std::string file;
@@ -138,7 +156,28 @@ std::string aviutl_font_file(const std::string& name, bool bold, bool italic,
   return *slant = sloped, file;
 }
 
-// AviUtl obj.load "text" (ThorVG pt = px * 72/96; deco 1-2 shadow, 3-6 outline).
+// Implements obj.load "text": draws `words` into an image just large enough for
+// them, using the font, size, color and decoration set by obj.setfont. Returns
+// nullptr if nothing can be drawn. With empty text the caller makes the object
+// one clear pixel instead.
+//
+// If `measured` is not null, nothing is drawn: measured[0] and measured[1]
+// receive the width and height the text would take, and the result is nullptr.
+//
+// The layout follows YMM4-LuaScript (routersys, MIT, TextRenderer.Render, the
+// layout's own box). Text is set with ThorVG text as for Motolii's text layers
+// (canvas_renderables.h): ThorVG sizes are in points while AviUtl's are in
+// pixels, hence the factor 72 / 96.
+//
+// The decorations follow sashimono-edit's measurements of AviUtl2 v2.1.6a (MIT,
+// compat/decoration.py DECORATIONS, indexed by obj.setfont's number in the
+// order of mapping.py _DECORATION_BY_INDEX):
+//   - 1 and 2 are a shadow offset 5 hundredths of the size right and down. 2 is
+//   the lighter
+//     shadow, half as strong. The shadow is drawn in the edge color.
+//   - 3 to 6 are outlines of 8, 4, 12 and 4 hundredths of the size outside the
+//   letters (outline,
+//     thin, thick and square-cornered), in the edge color.
 const AviutlBuf* aviutl_text(AviutlRun& r, const std::string& words,
                              uint32_t* measured = nullptr) {
   const auto& f = r.font;
@@ -236,6 +275,8 @@ int aviutl_load(lua_State* L) {
   const std::string kind = aviutl_str(L, 1);
   if (kind == "tempbuffer" && lua_gettop(L) == 1 && r.bufs.count(kind))
     return aviutl_copy(r, "object", kind), lua_pushboolean(L, 1), 1;
+  // Replaces the object with `from`, a new object buffer of the same size.
+  // Pushes false if `from` is null.
   const auto lay = [&](const AviutlBuf* from) {
     if (!from) return lua_pushboolean(L, 0), 1;
     const AviutlBuf& to = aviutl_buf(r, "object", from->w, from->h);
@@ -280,6 +321,9 @@ int aviutl_load(lua_State* L) {
         }));
   }
   if (kind == "image") return lay(aviutl_image(r, aviutl_str(L, 2)));
+  // obj.load("framebuffer"[, x, y, w, h, alpha]) loads the w x h part of the
+  // frame whose top left corner is at x, y (lua.txt). Unless alpha is
+  // requested, the part is laid over black, as it appears on the screen.
   if (kind == "framebuffer") {
     const AviutlBuf fb = r.bufs["framebuffer"];
     if (!fb.t) return lua_pushboolean(L, 0), 1;
@@ -298,6 +342,8 @@ int aviutl_load(lua_State* L) {
                fb.h / 2.0 - y - h / 2.0, 1, 1, 0, 1, 0, 0, 0, 1);
     return lua_pushboolean(L, 1), 1;
   }
+  // obj.load("text.layout", words) returns the width and height the words would
+  // take when set, and leaves the object as it is (lua.txt, text layout).
   if (kind == "text.layout") {
     uint32_t size[2] = {0, 0};
     if (lua_isstring(L, 2) && *lua_tostring(L, 2))

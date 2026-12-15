@@ -1164,5 +1164,122 @@ TEST(PathsContinuity, PvScenarioGaps_ClipStackEmptyTextStrokeElementsPresetsIsoC
   fs::remove_all(tmpDir, ec);
 }
 
+TEST(PathsContinuity, AuditFixes_MotionPathOvershootHoldWaveCacheAndSlot3) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  // V4a: motion_path preserves overshoot progress s > 1.5 without clamping.
+  const int over = doc_add(d, "shape", "rect");
+  ASSERT_GT(over, 0);
+  ASSERT_TRUE(doc_key(d, over, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, over, "x", 1.0, 1.0));
+  ASSERT_TRUE(doc_easing(d, over, "x", 0.0, "Bezier 0.2 3.0 0.8 3.0"));
+  ASSERT_TRUE(doc_say(d, over, "motion_path", "0:0,0.4,0,0,0.4,0"));
+  const double sx = doc_number(d, over, "x", 0.5, 0.0);
+  ASSERT_GT(sx, 1.5);  // Overshoot exceeds old 1.5 clamp ceiling.
+  const math::double3 mpOver = doc_motion_path_offset(d, over, 0.5);
+  const double expectedY =
+      3.0 * (1.0 - sx) * (1.0 - sx) * sx * 0.4 + 3.0 * (1.0 - sx) * sx * sx * 0.4;
+  EXPECT_NEAR(mpOver.y, expectedY, 1e-4);
+
+  // V4b: static Hold on X must NOT suppress motion_path when Y is moving.
+  const int yMove = doc_add(d, "shape", "rect");
+  ASSERT_GT(yMove, 0);
+  ASSERT_TRUE(doc_key(d, yMove, "x", 0.0, 0.2));
+  ASSERT_TRUE(doc_key(d, yMove, "x", 1.0, 0.2));
+  ASSERT_TRUE(doc_easing(d, yMove, "x", 0.0, "Hold"));
+  ASSERT_TRUE(doc_key(d, yMove, "y", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, yMove, "y", 1.0, 1.0));
+  ASSERT_TRUE(doc_say(d, yMove, "motion_path", "0:0.4,0,0,0.4,0,0"));
+  const math::double3 mpY = doc_motion_path_offset(d, yMove, 0.5);
+  EXPECT_NEAR(mpY.x, 0.3, 1e-4);
+
+  // V8: text_path = "wave" populates place_cache.along[layer] for O(1) per-letter reuse.
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "WAVE"));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
+  ASSERT_TRUE(doc_say(d, txt, "text_path", "wave"));
+  ASSERT_TRUE(doc_set(d, txt, "text_path_bend", 0.4));
+  env.Sync(0.0);
+  const auto p0 = doc_place(d, txt, 0.0, 0, 1, true);
+  ASSERT_TRUE(d.place_cache.along.count(txt) > 0);
+  EXPECT_EQ(d.place_cache.along.at(txt).of, nullptr);
+  EXPECT_EQ(d.place_cache.along.at(txt).each.size(), 12u);
+  const auto p1 = doc_place(d, txt, 0.0, 0, 1, true);
+  EXPECT_NEAR(p0[3][0], p1[3][0], 1e-6);
+  EXPECT_NEAR(p0[3][1], p1[3][1], 1e-6);
+
+  // V6: 3 clip mattes + text_clip (slot 3) coexist cleanly without clobbering slot 3.
+  ASSERT_TRUE(doc_say(d, txt, "text_clip", "letter"));
+  int prev = txt;
+  for (int i = 0; i < 3; ++i) {
+    const int clip = doc_add(d, "shape", "rect");
+    ASSERT_GT(clip, 0);
+    ASSERT_TRUE(doc_set(d, prev, "clip", 1.0));
+    prev = clip;
+  }
+  env.Sync(0.0);
+  const auto txtIt = d.on_stage.shown.find(txt);
+  ASSERT_NE(txtIt, d.on_stage.shown.end());
+  ASSERT_TRUE(txtIt->second.in);
+  ASSERT_NE(txtIt->second.drawn, nullptr);
+  int checkedSlot3 = 0;
+  for (const Stage::Renderable& r : env.stage.renderables) {
+    if (r.of != txtIt->second.drawn->sheet || r.matte) continue;
+    const auto miIt = d.copy_materials.looks.find(r.thing.getId());
+    if (miIt == d.copy_materials.looks.end() || !miIt->second) continue;
+    const auto use = stage_param_get_float4(miIt->second, "matteUse");
+    EXPECT_GT(use.w, 0.5f);  // slot 3 reserved for text_clip must stay intact
+    ++checkedSlot3;
+  }
+  EXPECT_GT(checkedSlot3, 0);
+
+  // V6b: releasing slot 0 while slot 1 is active must allocate the free slot 0
+  // on the next matted() call without colliding with or overwriting slot 1.
+  filament::MaterialInstance* testMi = nullptr;
+  for (const Stage::Renderable& r : env.stage.renderables) {
+    if (r.of != txtIt->second.drawn->sheet || r.matte) continue;
+    auto miIt = d.copy_materials.looks.find(r.thing.getId());
+    if (miIt != d.copy_materials.looks.end() && miIt->second) {
+      testMi = miIt->second;
+      break;
+    }
+  }
+  ASSERT_NE(testMi, nullptr);
+  unmatte_look(env.stage, testMi);
+  const int m0 = matte(env.stage, txtIt->second.drawn->sheet,
+                       {filament::math::mat4f{}});
+  const int m1 = matte(env.stage, txtIt->second.drawn->sheet,
+                       {filament::math::mat4f{}});
+  ASSERT_GE(m0, 0);
+  ASSERT_GE(m1, 0);
+  ASSERT_TRUE(matted(env.stage, testMi, m0, true, 0.f));   // slot 0
+  ASSERT_TRUE(matted(env.stage, testMi, m1, false, 0.f));  // slot 1
+  release_matte(env.stage, m0);                            // frees slot 0; slot 1 stays
+  const int m2 = matte(env.stage, txtIt->second.drawn->sheet,
+                       {filament::math::mat4f{}});
+  ASSERT_GE(m2, 0);
+  ASSERT_TRUE(matted(env.stage, testMi, m2, true, 0.f));   // must reuse slot 0, not clobber slot 1
+  const auto afterRealloc = stage_param_get_float4(testMi, "matteUse");
+  EXPECT_GT(afterRealloc.x, 0.5f);   // slot 0 = inside (+1)
+  EXPECT_LT(afterRealloc.y, -0.5f);  // slot 1 = outside (-1) preserved
+  EXPECT_GT(afterRealloc.w, 0.5f);   // slot 3 = text_clip preserved
+  int slot0Count = 0, slot1Count = 0;
+  for (const Stage::Cut& c : env.stage.cuts) {
+    if (c.look != testMi) continue;
+    if (c.slot == 0) ++slot0Count;
+    if (c.slot == 1) ++slot1Count;
+  }
+  EXPECT_EQ(slot0Count, 1);
+  EXPECT_EQ(slot1Count, 1);
+  release_matte(env.stage, m1);
+  release_matte(env.stage, m2);
+}
+
 }  // namespace
 }  // namespace motolii

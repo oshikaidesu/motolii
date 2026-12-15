@@ -1,11 +1,11 @@
 {
-  "_comment": "Mechanical ratchet ceilings for Motolii v1->Unix-zero-copy subtraction. Lower these numbers as each Wave completes; NEVER raise them.",
+  "_comment": "Mechanical NLOC ratchet ceilings (non-blank, non-comment code lines; comment edits cannot game this). Lower as refactoring lands; NEVER raise.",
   "filament_include_files": 7,
   "cpu_readback_files": 5,
-  "engine_prod_lines": 112700,
-  "bridge_lines": 4555,
+  "engine_prod_nloc": 99523,
+  "bridge_nloc": 3768,
   "dylib_external_links": 18,
-  "max_new_or_touched_file_lines": 1000,
+  "max_new_or_touched_file_nloc": 1000,
   "max_touched_fn_ccn": 40,
   "max_touched_fn_nloc": 250,
   "max_duplication_percent": 1.0

@@ -90,7 +90,7 @@ math::double3 doc_motion_path_offset(Doc& d, int layer, double at) {
     return math::double3{0.0};
   const double u = (localAt - t0) / (t1 - t0);
   double s = u;
-  bool pickedRef = false, pickedMoving = false;
+  bool pickedRef = false, pickedMoving = false, pickedHold = false;
   for (const char* ax : kPosAxes) {
     const DocKeys& k = doc_keys_of(d, layer, ax);
     if (k.at.size() < 2) continue;
@@ -98,11 +98,13 @@ math::double3 doc_motion_path_offset(Doc& d, int layer, double at) {
       if (std::fabs(k.at[i] - t0) < 1e-3 && std::fabs(k.at[i + 1] - t1) < 1e-3) {
         const bool moves = std::fabs(k.value[i + 1] - k.value[i]) > 1e-9;
         if (!pickedRef || (moves && !pickedMoving)) {
-          if (k.interp[i].kind == Interp::Hold && k.own[i].empty())
-            return math::double3{0.0};
-          s = k.own[i].empty()
-                  ? interp_ease(k.interp[i], u)
-                  : doc_went_by(d, k.own[i], u, localAt - t0, t1 - t0, 0.0, 1.0);
+          pickedHold = k.interp[i].kind == Interp::Hold && k.own[i].empty();
+          s = pickedHold
+                  ? 0.0
+                  : (k.own[i].empty()
+                         ? interp_ease(k.interp[i], u)
+                         : doc_went_by(d, k.own[i], u, localAt - t0, t1 - t0,
+                                       0.0, 1.0));
           pickedRef = true;
           if (moves) {
             pickedMoving = true;
@@ -113,7 +115,7 @@ math::double3 doc_motion_path_offset(Doc& d, int layer, double at) {
     }
     if (pickedMoving) break;
   }
-  s = std::clamp(s, -0.5, 1.5);
+  if (pickedHold) return math::double3{0.0};
   const double om = 1.0 - s;
   return d0 * (3.0 * om * om * s) + d1 * (3.0 * om * s * s);
 }
@@ -562,28 +564,54 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
         py = r * (std::cos(a) - 1.0);
         theta = -a;
       } else if (textPath == "wave" && std::fabs(bend) >= 1e-5) {
-        const double amp = bend * 0.25 * span;
-        constexpr int kSeg = 32;
-        std::vector<tvg::PathCommand> wc;
-        std::vector<tvg::Point> wp;
-        wc.reserve(kSeg + 1), wp.reserve(kSeg + 1);
-        for (int k = 0; k <= kSeg; ++k) {
-          const double f = (double)k / (double)kSeg;
-          const float wx = (float)((f - 0.5) * span);
-          const float wy = (float)(-amp * std::sin(2.0 * M_PI * f));
-          wc.push_back(k == 0 ? tvg::PathCommand::MoveTo
-                              : tvg::PathCommand::LineTo);
-          wp.push_back({wx, wy});
+        DocPlaceCache::Along& kept = d.place_cache.along[layer];
+        uint64_t wh = kFnv1aOffset;
+        const auto mixf = [&](float v) {
+          uint32_t bits = 0;
+          std::memcpy(&bits, &v, sizeof(bits));
+          fnv1a64_mix_u64(wh, bits);
+        };
+        fnv1a64_mix_u64(wh, 0x57415645ull);  // "WAVE"
+        fnv1a64_mix_u64(wh, (uint64_t)(uint32_t)n);
+        mixf((float)span), mixf((float)bend), mixf((float)offset);
+        if (isSplit)
+          for (const float2& lt : selfDrawn->letters) mixf(lt.x), mixf(lt.y);
+        const double hLo = (double)(wh & 0xffffffffull);
+        const double hHi = (double)(wh >> 32);
+        if (kept.of != nullptr || kept.at != hLo || kept.key != hHi) {
+          kept.of = nullptr, kept.at = hLo, kept.key = hHi;
+          const double amp = bend * 0.25 * span;
+          constexpr int kSeg = 32;
+          std::vector<tvg::PathCommand> wc;
+          std::vector<tvg::Point> wp;
+          wc.reserve(kSeg + 1), wp.reserve(kSeg + 1);
+          for (int k = 0; k <= kSeg; ++k) {
+            const double f = (double)k / (double)kSeg;
+            wc.push_back(k == 0 ? tvg::PathCommand::MoveTo
+                                : tvg::PathCommand::LineTo);
+            wp.push_back({(float)((f - 0.5) * span),
+                          (float)(-amp * std::sin(2.0 * M_PI * f))});
+          }
+          float totalW = 0.f;
+          std::vector<float> dummy;
+          sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
+                      (uint32_t)wp.size(), nullptr, 1, 0.f, dummy, &totalW);
+          std::vector<float> dists((size_t)n, 0.f);
+          for (int k = 0; k < n; ++k) {
+            const double uk =
+                isSplit && (size_t)k < selfDrawn->letters.size()
+                    ? 0.5 * ((double)selfDrawn->letters[(size_t)k].x +
+                             (double)selfDrawn->letters[(size_t)k].y)
+                    : (n > 1 ? (double)k / (double)(n - 1) : 0.5);
+            dists[(size_t)k] =
+                0.5f * totalW + (float)((uk - 0.5 + offset) * span);
+          }
+          sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
+                      (uint32_t)wp.size(), dists.data(), n, 0.f, kept.each);
         }
-        float totalW = 0.f;
-        std::vector<float> dummy;
-        sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
-                    (uint32_t)wp.size(), nullptr, 1, 0.f, dummy, &totalW);
-        const float dist = 0.5f * totalW + (float)(s_i + offset * span);
-        std::vector<float> res;
-        if (sk_along_at(wc.data(), (uint32_t)wc.size(), wp.data(),
-                        (uint32_t)wp.size(), &dist, 1, 0.f, res) == 1) {
-          px = res[0], py = -res[1], theta = -res[2];
+        if ((size_t)copy * 3 + 2 < kept.each.size()) {
+          const float* e = &kept.each[(size_t)copy * 3];
+          px = e[0], py = -e[1], theta = -e[2];
         }
       }
       const math::double3 eachLocal = shift;

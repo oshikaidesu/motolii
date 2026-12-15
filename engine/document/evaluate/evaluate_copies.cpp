@@ -349,7 +349,7 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
                  t.drawn->lettersDown ? 2.f : 1.f, 0.f});
       const float4 mainUse = stage_param_get_float4(main, "matteUse");
       float4 mUse = stage_param_get_float4(own, "matteUse");
-      if (hasTextClip && mainUse.w < 0.5f) {
+      if (hasTextClip) {
         const float2 l = letters[(size_t)made.nth];
         double x0 = -clipHalf.x, x1 = clipHalf.x;
         double y0 = -clipHalf.y, y1 = clipHalf.y;
