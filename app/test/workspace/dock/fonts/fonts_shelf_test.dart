@@ -1,14 +1,9 @@
 // Unit and widget tests for the Fonts shelf: composite font header, script probe priority,
 // multilingual native specimens, scroll-queue cancellation, and full-width footer.
-import 'dart:ffi' hide Size;
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart' show StringUtf8Pointer, Utf8, Utf8Pointer, using;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
@@ -29,131 +24,10 @@ import 'package:motolii/workspace/state/media/fonts_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
-typedef _LaterCall = ({
-  String call,
-  int layer,
-  String name,
-  String word,
-  double number,
-});
+import '../../../helpers/fake_motolii.dart';
 
-class _FakeBindings implements c.MotoliiBindings {
-  final calls = <_LaterCall>[];
-  int _ticket = 0;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) {
-    final cName = call.toDartString();
-    final nName = name.toDartString();
-    final wWord = word.toDartString();
-    calls.add((
-      call: cName,
-      layer: layer,
-      name: nName,
-      word: wWord,
-      number: number,
-    ));
-    onLater?.call(cName, layer, nName, wWord, number);
-    return ++_ticket;
-  }
-
-  void Function(
-    String call,
-    int layer,
-    String name,
-    String word,
-    double number,
-  )?
-  onLater;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_answer(Pointer<c.Motolii> m, int ticket) => 1;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_answer_why(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeEngine implements Motolii {
-  _FakeEngine(this.spy);
-  final _FakeBindings spy;
-
-  @override
-  String get libPath => '';
-  @override
-  bool get isClosed => false;
-  @override
-  c.MotoliiBindings get bindings => spy;
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  Map<String, dynamic> documentSnapshot = const {};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{};
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  final fontKinds = <String, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
-  @override
-  String get answerWhy => '';
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final timeIndex = <int, int>{};
-  @override
-  void takeSnapshots([int taken = 1]) {}
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  List<int> get layers =>
-      ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
-  @override
-  String whole(String file) => file;
-
-  @override
-  T withStrings<T>(List<String> words, T Function(List<Pointer<Utf8>>) call) =>
-      using((a) => call([for (final w in words) w.toNativeUtf8(allocator: a)]));
+class _FakeEngine extends FakeMotolii {
+  _FakeEngine([super.bindings]);
 
   void seedTextLayer({
     int id = 1,
@@ -242,17 +116,6 @@ class _FakeEngine implements Motolii {
       },
     });
   }
-
-  void setWord(int id, String name, String value) {
-    final snap = layerSnapshots[id];
-    if (snap == null) return;
-    final words = Map<String, dynamic>.from((snap['word'] as Map?) ?? const {});
-    words[name] = value;
-    layerSnapshots[id] = {...snap, 'word': words};
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 const _sampleFonts = <FontFile>[
@@ -301,7 +164,7 @@ const _sampleTags = <String, Set<String>>{
 
 ({
   WorkspaceController ws,
-  _FakeBindings spy,
+  FakeMotoliiBindings spy,
   _FakeEngine engine,
   FontsController controller,
   ShelfMemory mem,
@@ -313,16 +176,16 @@ _makeHarness({
   String file = '/fonts/AvenirNext.ttc',
   String textStyles = '',
 }) {
-  final spy = _FakeBindings();
+  final spy = FakeMotoliiBindings();
   final engine = _FakeEngine(spy);
   if (textSelected) {
     engine.seedTextLayer(text: text, file: file, textStyles: textStyles);
   } else {
     engine.seedShapeLayer();
   }
-  spy.onLater = (call, layer, name, word, _) {
-    if (call == 'say') {
-      engine.setWord(layer, name, word);
+  spy.onLater = (entry) {
+    if (entry.call == 'say') {
+      engine.setWord(entry.layer, entry.name, entry.word);
     }
   };
   final ws = WorkspaceController();

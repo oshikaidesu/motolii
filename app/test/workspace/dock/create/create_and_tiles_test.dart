@@ -1,12 +1,6 @@
 // Tests TileMoving VSync-aligned 24fps/12fps math, tileMoments (32 frames),
 // EffectTiles library folders, isSolidFile cross-platform helper, and CreateCommands fx_file path.
-import 'dart:ffi' hide Size;
-import 'dart:typed_data';
-
-import 'package:ffi/ffi.dart' show StringUtf8Pointer, Utf8, Utf8Pointer, using;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
@@ -19,121 +13,7 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-typedef _Call = ({
-  String call,
-  int layer,
-  String name,
-  String word,
-  double num,
-});
-
-class _SpyBindings implements c.MotoliiBindings {
-  int _ticket = 0;
-  final calls = <_Call>[];
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) {
-    calls.add((
-      call: call == nullptr ? '' : call.toDartString(),
-      layer: layer,
-      name: name == nullptr ? '' : name.toDartString(),
-      word: word == nullptr ? '' : word.toDartString(),
-      num: number,
-    ));
-    return ++_ticket;
-  }
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_answer(Pointer<c.Motolii> m, int ticket) => 1;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_answer_why(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeEngine implements Motolii {
-  _FakeEngine(this.spy);
-  final _SpyBindings spy;
-
-  @override
-  String get libPath => '';
-  @override
-  bool get isClosed => false;
-  @override
-  c.MotoliiBindings get bindings => spy;
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  Map<String, dynamic> documentSnapshot = const {'layers': <int>[]};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{};
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  final fontKinds = <String, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
-  @override
-  String get answerWhy => '';
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final timeIndex = <int, int>{};
-  @override
-  void takeSnapshots([int taken = 1]) {}
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  List<int> get layers => const [];
-  @override
-  String whole(String file) => file;
-
-  @override
-  T withStrings<T>(List<String> words, T Function(List<Pointer<Utf8>>) call) =>
-      using((a) => call([for (final w in words) w.toNativeUtf8(allocator: a)]));
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
+import '../../../helpers/fake_motolii.dart';
 
 void main() {
   test('tileMoments uses 32 frames at 24 fps (~1.33s) with still at 20', () {
@@ -209,8 +89,8 @@ void main() {
   });
 
   test('CreateCommands uses fx_file (not raw say fx) for new .mat and solids/*.js layers', () {
-    final spy = _SpyBindings();
-    final engine = _FakeEngine(spy);
+    final spy = FakeMotoliiBindings();
+    final engine = FakeMotolii(spy);
     final ws = WorkspaceController()..project.join(engine);
     addTearDown(ws.dispose);
     final ctx = ShelfContext(

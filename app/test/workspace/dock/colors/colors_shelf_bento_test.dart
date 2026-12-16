@@ -1,14 +1,9 @@
 // Tests Colors Bento single-selection (same-color tiles + gradients), Photo palette unique IDs,
 // Saved filter inclusion of saved palettes, and quiet fallback hint when selecting a Video layer.
-import 'dart:ffi' hide Size;
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart' show StringUtf8Pointer, Utf8, using;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
@@ -24,107 +19,9 @@ import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
-class _TestBindings implements c.MotoliiBindings {
-  int _ticket = 0;
+import '../../../helpers/fake_motolii.dart';
 
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) => ++_ticket;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_answer(Pointer<c.Motolii> m, int ticket) => 1;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_answer_why(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
-
-  static final _emptyUtf8 = ''.toNativeUtf8();
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_kind_of(Pointer<Utf8> file) => _emptyUtf8;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _TestEngine implements Motolii {
-  _TestEngine(this.spy);
-  final _TestBindings spy;
-
-  @override
-  String get libPath => '';
-  @override
-  bool get isClosed => false;
-  @override
-  c.MotoliiBindings get bindings => spy;
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  Map<String, dynamic> documentSnapshot = const {};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{};
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  final fontKinds = <String, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
-  @override
-  String get answerWhy => '';
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final timeIndex = <int, int>{};
-  @override
-  void takeSnapshots([int taken = 1]) {}
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  List<int> get layers =>
-      ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
-  @override
-  String whole(String file) => file;
-
-  @override
-  T withStrings<T>(List<String> words, T Function(List<Pointer<Utf8>>) call) =>
-      using((a) => call([for (final w in words) w.toNativeUtf8(allocator: a)]));
-
+class _TestEngine extends FakeMotolii {
   void seedLayers(Map<int, ({String kind, String name, String fill})> items) {
     put({
       'document': {
@@ -166,9 +63,6 @@ class _TestEngine implements Motolii {
       },
     });
   }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 BoxBorder? _boxBorderOf(WidgetTester tester, Key key) {
@@ -311,7 +205,7 @@ void main() {
   testWidgets(
     'ColorsShelf shows Saved palettes in Saved filter, quiet fallback hint on Video, and clears stale errors on switch',
     (tester) async {
-      final engine = _TestEngine(_TestBindings())
+      final engine = _TestEngine()
         ..seedLayers({
           1: (kind: 'video', name: 'Hero Clip', fill: ''),
           2: (kind: 'text', name: 'Headline', fill: 'ff6600'),

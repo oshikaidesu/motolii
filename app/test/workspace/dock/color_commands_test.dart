@@ -1,137 +1,18 @@
 // Tests ColorCommands whitelist (engine/document/kinds.h), multi-select peer filtering,
 // gradient safety for non-gradient targets, and gradient stop picking vs solid preset replacement.
-import 'dart:ffi' hide Size;
-import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:ffi/ffi.dart' show StringUtf8Pointer, Utf8, Utf8Pointer, using;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-typedef _Call = ({
-  String call,
-  int layer,
-  String name,
-  String word,
-  double num,
-});
+import '../../helpers/fake_motolii.dart';
 
-class _SpyBindings implements c.MotoliiBindings {
-  int _ticket = 0;
-  final calls = <_Call>[];
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) {
-    calls.add((
-      call: call == nullptr ? '' : call.toDartString(),
-      layer: layer,
-      name: name == nullptr ? '' : name.toDartString(),
-      word: word == nullptr ? '' : word.toDartString(),
-      num: number,
-    ));
-    return ++_ticket;
-  }
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_answer(Pointer<c.Motolii> m, int ticket) => 1;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_answer_why(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
-
-  static final _emptyUtf8 = ''.toNativeUtf8();
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_kind_of(Pointer<Utf8> file) => _emptyUtf8;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeEngine implements Motolii {
-  _FakeEngine(this.spy);
-  final _SpyBindings spy;
-
-  @override
-  String get libPath => '';
-  @override
-  bool get isClosed => false;
-  @override
-  c.MotoliiBindings get bindings => spy;
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  Map<String, dynamic> documentSnapshot = const {};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{};
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  final fontKinds = <String, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
-  @override
-  String get answerWhy => '';
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final timeIndex = <int, int>{};
-  @override
-  void takeSnapshots([int taken = 1]) {}
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  List<int> get layers =>
-      ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
-  @override
-  String whole(String file) => file;
-
-  @override
-  T withStrings<T>(List<String> words, T Function(List<Pointer<Utf8>>) call) =>
-      using((a) => call([for (final w in words) w.toNativeUtf8(allocator: a)]));
+class _FakeEngine extends FakeMotolii {
+  _FakeEngine([super.bindings]);
 
   void seedLayers(Map<int, ({String kind, String name, String fill})> items) {
     put({
@@ -176,9 +57,6 @@ class _FakeEngine implements Motolii {
       },
     });
   }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 void main() {
@@ -305,7 +183,7 @@ void main() {
   );
 
   test('light fill and image stroke are accepted; video fill falls back cleanly', () {
-    final spy = _SpyBindings();
+    final spy = FakeMotoliiBindings();
     final engine = _FakeEngine(spy)
       ..seedLayers({
         1: (kind: 'light', name: 'Sun', fill: 'ffffff'),
@@ -357,7 +235,7 @@ void main() {
             c.call == 'set' &&
             c.layer == 2 &&
             c.name == 'stroke_width' &&
-            c.num == 6,
+            c.number == 6,
       ),
       isTrue,
     );
@@ -373,7 +251,7 @@ void main() {
   });
 
   test('mixed multi-select filters unsupported video peers and non-gradient solid peers', () {
-    final spy = _SpyBindings();
+    final spy = FakeMotoliiBindings();
     final engine = _FakeEngine(spy)
       ..seedLayers({
         1: (kind: 'text', name: 'Title', fill: 'ffffff'),

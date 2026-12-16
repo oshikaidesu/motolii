@@ -3,14 +3,9 @@
 // window's layers must be what a reader that has just opened the same document reads, and the window must be
 // told of the list exactly when it differs.
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:math';
-import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart' show Utf8, Utf8Pointer, calloc, StringUtf8Pointer;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
@@ -18,91 +13,10 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-class _Bindings implements c.MotoliiBindings {
-  final List<({String call, String word})> calls = [];
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) {
-    calls.add((
-      call: call == nullptr ? '' : call.toDartString(),
-      word: word == nullptr ? '' : word.toDartString(),
-    ));
-    return 0;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
+import '../../helpers/fake_motolii.dart';
 
 /// An engine that is only its snapshots: what the app holds of them, and the document they are made from.
-class _Engine implements Motolii {
-  @override
-  Map<String, dynamic> documentSnapshot = const {};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{};
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': {}};
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  final _Bindings bindings = _Bindings();
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  bool get isClosed => false;
-  @override
-  List<int> get layers =>
-      ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
-  @override
-  T withStrings<T>(List<String> ss, T Function(List<Pointer<Utf8>>) fn) {
-    final ptrs = [for (final s in ss) s.toNativeUtf8()];
-    try {
-      return fn(ptrs);
-    } finally {
-      for (final p in ptrs) {
-        calloc.free(p);
-      }
-    }
-  }
-
-  @override
-  String whole(String file) => file;
-
+class _Engine extends FakeMotolii {
   // The parts as last handed over, each as its JSON text.
   final _handed = <String, Map<String, String>>{};
 
@@ -138,9 +52,6 @@ class _Engine implements Motolii {
       ) as Map<String, dynamic>,
     );
   }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 Map<String, dynamic> _layer(int id) => {

@@ -4,19 +4,13 @@
 // propagate multi-selected peers automatically, commit as a single undo step on
 // release, and roll back cleanly on Escape cancel.
 import 'dart:convert';
-import 'dart:ffi' hide Size;
-import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, PointerDeviceKind, Rect, Size;
 
-import 'package:ffi/ffi.dart' show StringUtf8Pointer, Utf8, Utf8Pointer, using;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -42,159 +36,21 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 
+import '../helpers/fake_motolii.dart';
 import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
-typedef _LaterCall = ({
-  String call,
-  int layer,
-  String name,
-  String word,
-  double number,
-});
-
-typedef _DragUpdateCall = ({String by, double a, double b});
-
-class _SpyBindings implements c.MotoliiBindings {
-  final laterCalls = <_LaterCall>[];
-  final dragUpdates = <_DragUpdateCall>[];
-  int _tickets = 0;
-
-  void clear() {
-    laterCalls.clear();
-    dragUpdates.clear();
+class _SpyEngine extends FakeMotolii {
+  _SpyEngine(super.bindings) {
+    kindProperties['shape'] = {
+      'x',
+      'y',
+      'rotate',
+      'opacity',
+      'fill',
+      'scale_x',
+      'scale_y',
+    };
   }
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_rate(Pointer<c.Motolii> m) => 60;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_later(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> call,
-    int layer,
-    Pointer<Utf8> name,
-    Pointer<Utf8> word,
-    double number,
-  ) {
-    laterCalls.add((
-      call: call.toDartString(),
-      layer: layer,
-      name: name.toDartString(),
-      word: word.toDartString(),
-      number: number,
-    ));
-    return ++_tickets;
-  }
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_drag_update(
-    Pointer<c.Motolii> m,
-    Pointer<Utf8> by,
-    double a,
-    double b,
-  ) {
-    dragUpdates.add((by: by.toDartString(), a: a, b: b));
-    return 1;
-  }
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_answer(Pointer<c.Motolii> m, int ticket) => 1;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_answer_why(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_sound_spectrum(
-    Pointer<c.Motolii> m,
-    int layer,
-    double at,
-    Pointer<Float> out,
-    int bands,
-  ) => 0;
-
-  @override
-  // ignore: non_constant_identifier_names
-  int motolii_loudness_over(
-    Pointer<c.Motolii> m,
-    int layer,
-    double from,
-    double to,
-    int count,
-    Pointer<Float> out,
-  ) => 0;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _SpyEngine implements Motolii {
-  _SpyEngine(this.spy);
-  final _SpyBindings spy;
-
-  @override
-  bool get isClosed => false;
-  @override
-  c.MotoliiBindings get bindings => spy;
-  @override
-  EngineHandle get handle => nullptr;
-  @override
-  Map<String, dynamic> documentSnapshot = const {};
-  @override
-  final layerSnapshots = <int, Map<String, dynamic>>{};
-  @override
-  bool structureTaken = false;
-  @override
-  final layersTaken = <int>{};
-  @override
-  bool layerListTaken = false;
-  @override
-  final shownOf = <String, Shown?>{};
-  @override
-  final kindProperties = <String, Set<String>>{
-    'shape': {'x', 'y', 'rotate', 'opacity', 'fill', 'scale_x', 'scale_y'},
-  };
-  @override
-  final asked = <int, Set<String>>{};
-  @override
-  Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
-  @override
-  String get answerWhy => '';
-  @override
-  Float64List timeLayout = Float64List(0);
-  @override
-  final timeIndex = <int, int>{};
-  @override
-  void takeSnapshots([int taken = 1]) {}
-  @override
-  final Set<String> shaping = const {};
-  @override
-  Set<int> watched = const {};
-  @override
-  void Function({
-    required bool document,
-    required bool moment,
-    required bool cache,
-  })?
-  listener;
-  @override
-  List<int> get layers =>
-      ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
-  @override
-  String whole(String file) => file;
-
-  @override
-  T withStrings<T>(List<String> words, T Function(List<Pointer<Utf8>>) call) =>
-      using((a) => call([for (final w in words) w.toNativeUtf8(allocator: a)]));
 
   void seedLayers() {
     put({
@@ -269,9 +125,6 @@ class _SpyEngine implements Motolii {
       },
     });
   }
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 class _FakeStageContext implements StageContext {
@@ -300,8 +153,8 @@ class _FakeStageContext implements StageContext {
   };
 }
 
-({WorkspaceController ws, _SpyBindings spy}) _makeWorkspace() {
-  final spy = _SpyBindings();
+({WorkspaceController ws, FakeMotoliiBindings spy}) _makeWorkspace() {
+  final spy = FakeMotoliiBindings();
   final engine = _SpyEngine(spy)..seedLayers();
   final ws = WorkspaceController();
   ws.project.join(engine);
@@ -349,11 +202,11 @@ void main() {
 
       // Before release: drag_start holds lead=1 with peer=2; zero direct SQLite set/say.
       expect(
-        spy.laterCalls.where((e) => e.call == 'set' || e.call == 'say'),
+        spy.calls.where((e) => e.call == 'set' || e.call == 'say'),
         isEmpty,
       );
-      expect(spy.laterCalls.where((e) => e.call == 'drag_start'), hasLength(1));
-      final start = spy.laterCalls.firstWhere((e) => e.call == 'drag_start');
+      expect(spy.calls.where((e) => e.call == 'drag_start'), hasLength(1));
+      final start = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(start.layer, 1);
       expect(start.word, '2');
       expect(spy.dragUpdates.where((u) => u.by == 'place'), isNotEmpty);
@@ -361,10 +214,10 @@ void main() {
 
       // Release commits everything in one drag_end (no post-drop multi-select warp).
       drag.dragEnd(keep: true);
-      final ends = spy.laterCalls.where((e) => e.call == 'drag_end').toList();
+      final ends = spy.calls.where((e) => e.call == 'drag_end').toList();
       expect(ends, hasLength(1));
       expect(ends.first.number, 1);
-      expect(spy.laterCalls.where((e) => e.call == 'drag_start'), hasLength(1));
+      expect(spy.calls.where((e) => e.call == 'drag_start'), hasLength(1));
     });
 
     test('Stage multi-select handle scale/turn holds peers live and Esc cancels cleanly', () {
@@ -384,15 +237,15 @@ void main() {
       expect(drag.handleDragStart(vp, const Offset(150, 80)), isTrue);
       drag.dragUpdate(vp, const Offset(200, 120));
 
-      final start = spy.laterCalls.firstWhere((e) => e.call == 'drag_start');
+      final start = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(start.layer, 1);
       expect(start.word, '2');
       expect(spy.dragUpdates.any((u) => u.by == 'turn'), isTrue);
 
       // Escape cancels via ws.live.cancel() -> drag_end(0).
       expect(ws.live.cancel(), isTrue);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 0);
     });
 
     test('Inspector multi-select numeric & word drags hold peers live with zero SQLite writes', () {
@@ -402,39 +255,37 @@ void main() {
       // Numeric live drag.
       writeNumbers(ws, 1, {'v_rotate': 45.0}, live: true);
       expect(
-        spy.laterCalls.where((e) => e.call == 'set' || e.call == 'say'),
+        spy.calls.where((e) => e.call == 'set' || e.call == 'say'),
         isEmpty,
       );
-      final numStart = spy.laterCalls.firstWhere((e) => e.call == 'drag_start');
+      final numStart = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(numStart.layer, 1);
       expect(numStart.word, '2');
       expect(spy.dragUpdates.last.by, 'rotate');
 
       // Settled release commits in one drag_end without re-taking peers.
       writeNumbers(ws, 1, {'v_rotate': 60.0}, live: false);
-      expect(spy.laterCalls.where((e) => e.call == 'drag_start'), hasLength(1));
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 1);
+      expect(spy.calls.where((e) => e.call == 'drag_start'), hasLength(1));
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 1);
 
       spy.clear();
 
       // Word/color live drag.
       expect(writeWords(ws, 1, {'v_fill': '00ff00'}, live: true), isTrue);
       expect(
-        spy.laterCalls.where((e) => e.call == 'set' || e.call == 'say'),
+        spy.calls.where((e) => e.call == 'set' || e.call == 'say'),
         isEmpty,
       );
-      final wordStart = spy.laterCalls.firstWhere(
-        (e) => e.call == 'drag_start',
-      );
+      final wordStart = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(wordStart.layer, 1);
       expect(wordStart.word, '2');
       expect(spy.dragUpdates.last.by, 'say:fill=00ff00');
 
       expect(writeWords(ws, 1, {'v_fill': '00ff88'}, live: false), isTrue);
-      expect(spy.laterCalls.where((e) => e.call == 'say'), isEmpty);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 1);
+      expect(spy.calls.where((e) => e.call == 'say'), isEmpty);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 1);
     });
 
     testWidgets(
@@ -552,12 +403,12 @@ struct VismDemo {
         await tester.pump();
         expect(ws.live.isCarry, isTrue);
         expect(ws.live.carriedPeers, [2]);
-        expect(spy.laterCalls.where((e) => e.call == 'set'), isEmpty);
+        expect(spy.calls.where((e) => e.call == 'set'), isEmpty);
         await g.up();
         await tester.pump();
         expect(ws.live.isCarry, isFalse);
-        expect(spy.laterCalls.last.call, 'drag_end');
-        expect(spy.laterCalls.last.number, 1);
+        expect(spy.calls.last.call, 'drag_end');
+        expect(spy.calls.last.number, 1);
 
         // 2. Live string/color update through CustomCardBody enters gesture & routes live word drag.
         spy.clear();
@@ -565,12 +416,12 @@ struct VismDemo {
         doc.str('v_fill', 'ff3366');
         expect(ws.live.isCarry, isTrue);
         expect(ws.live.carriedPeers, [2]);
-        expect(spy.laterCalls.where((e) => e.call == 'say'), isEmpty);
+        expect(spy.calls.where((e) => e.call == 'say'), isEmpty);
         expect(spy.dragUpdates.last.by, 'say:fill=ff3366');
         doc.endGesture();
         expect(ws.live.isCarry, isFalse);
-        expect(spy.laterCalls.last.call, 'drag_end');
-        expect(spy.laterCalls.last.number, 1);
+        expect(spy.calls.last.call, 'drag_end');
+        expect(spy.calls.last.number, 1);
       },
     );
 
@@ -584,8 +435,8 @@ struct VismDemo {
       ], live: true);
 
       // Host automatically uses selected lead=1 + peer=2 via DocHeld with zero SQLite `set`.
-      expect(spy.laterCalls.where((e) => e.call == 'set'), isEmpty);
-      final start = spy.laterCalls.firstWhere((e) => e.call == 'drag_start');
+      expect(spy.calls.where((e) => e.call == 'set'), isEmpty);
+      final start = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(start.layer, 1);
       expect(start.word, '2');
       expect(spy.dragUpdates.last.by, 'rotate');
@@ -595,13 +446,13 @@ struct VismDemo {
       applyCustomPanelLiveAction(ws, [
         _op('say', name: 'fill', word: '#12ab34'),
       ], live: true);
-      expect(spy.laterCalls.where((e) => e.call == 'say'), isEmpty);
+      expect(spy.calls.where((e) => e.call == 'say'), isEmpty);
       expect(spy.dragUpdates.last.by, 'say:fill=12ab34');
 
       // Escape cancels both numeric and color previews cleanly.
       expect(ws.live.cancel(), isTrue);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 0);
 
       // Next drag + release commits in one undo step.
       spy.clear();
@@ -611,9 +462,9 @@ struct VismDemo {
       applyCustomPanelLiveAction(ws, [
         _op('set', layer: 1, name: 'opacity', value: 0.4),
       ], live: false);
-      expect(spy.laterCalls.where((e) => e.call == 'set'), isEmpty);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 1);
+      expect(spy.calls.where((e) => e.call == 'set'), isEmpty);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 1);
 
       // Structural/complex live ops still open a ws.live transaction so Esc rolls them back.
       spy.clear();
@@ -623,7 +474,7 @@ struct VismDemo {
       expect(ws.live.isOpen, isTrue);
       expect(ws.live.cancel(), isTrue);
       expect(
-        spy.laterCalls.any((e) => e.call == 'together' && e.number == -1),
+        spy.calls.any((e) => e.call == 'together' && e.number == -1),
         isTrue,
       );
     });
@@ -635,24 +486,24 @@ struct VismDemo {
       // Timeline multi-selected bar shift.
       ws.live.holdBars([1, 2]);
       ws.live.update('bar', 1.5);
-      final barStart = spy.laterCalls.firstWhere((e) => e.call == 'drag_start');
+      final barStart = spy.calls.firstWhere((e) => e.call == 'drag_start');
       expect(barStart.layer, 0);
       expect(barStart.word, '1 2');
       expect(spy.dragUpdates.last.by, 'bar');
-      expect(spy.laterCalls.where((e) => e.call == 'set'), isEmpty);
+      expect(spy.calls.where((e) => e.call == 'set'), isEmpty);
       expect(ws.live.cancel(), isTrue);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 0);
 
       // Depth radar camera focus drag.
       spy.clear();
       ws.live.hold(1);
       ws.live.update('focus', 3.5);
       expect(spy.dragUpdates.last.by, 'focus');
-      expect(spy.laterCalls.where((e) => e.call == 'set'), isEmpty);
+      expect(spy.calls.where((e) => e.call == 'set'), isEmpty);
       ws.live.letGo(keep: true);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 1);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 1);
 
       // Bar span trim + commitCarryBatch runs atomically in one undo group.
       spy.clear();
@@ -668,11 +519,11 @@ struct VismDemo {
       });
       expect(ws.live.isOpen, isFalse);
       expect(
-        spy.laterCalls.any((e) => e.call == 'together' && e.number == 1),
+        spy.calls.any((e) => e.call == 'together' && e.number == 1),
         isTrue,
       );
-      expect(spy.laterCalls.last.call, 'together');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'together');
+      expect(spy.calls.last.number, 0);
 
       // Keyframe overlay drag routes through LiveEdit and cancels cleanly via ws.live.cancel().
       spy.clear();
@@ -698,13 +549,13 @@ struct VismDemo {
       });
       expect(ws.live.isOpen, isFalse);
       expect(
-        spy.laterCalls.any(
+        spy.calls.any(
           (e) => e.call == 'drag_update' && e.name == 'keys' && e.word == '',
         ),
         isTrue,
       );
-      expect(spy.laterCalls.last.call, 'together');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'together');
+      expect(spy.calls.last.number, 0);
     });
 
     test('Vism panel live opt-in, live drag readout, history context & jump_history op', () {
@@ -818,7 +669,7 @@ struct VismDemo {
       spy.clear();
       applyCustomPanelOps(ws, [_op('jump_history', value: 1)]);
       expect(
-        spy.laterCalls.any((e) => e.call == 'jump_history' && e.number == 1.0),
+        spy.calls.any((e) => e.call == 'jump_history' && e.number == 1.0),
         isTrue,
       );
     });
@@ -839,7 +690,7 @@ struct VismDemo {
       expect(ws.live.carriedLayer, isNull);
       ws.live.updateHover('effect', word: 'Glow.fs');
       expect(
-        spy.laterCalls.any(
+        spy.calls.any(
           (e) =>
               e.call == 'drag_update' &&
               e.name == 'effect' &&
@@ -853,8 +704,8 @@ struct VismDemo {
       expect(hoverCancelled, isTrue);
       expect(ws.live.isOpen, isFalse);
       expect(ws.live.isHover, isFalse);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 0);
 
       // 2. Active real carry drag blocks hover preview from stealing the drag.
       spy.clear();
@@ -862,22 +713,22 @@ struct VismDemo {
       expect(ws.live.holdHover(1), isFalse);
       expect(ws.live.isCarry, isTrue);
       expect(ws.live.isHover, isFalse);
-      expect(spy.laterCalls.where((e) => e.call == 'drag_start'), hasLength(1));
+      expect(spy.calls.where((e) => e.call == 'drag_start'), hasLength(1));
 
       // putDownValue cancels the active carry drag; calling again when idle emits no rogue drag_end.
       putDownValue(ws);
       expect(ws.live.isOpen, isFalse);
-      expect(spy.laterCalls.last.call, 'drag_end');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.last.call, 'drag_end');
+      expect(spy.calls.last.number, 0);
       spy.clear();
       putDownValue(ws);
-      expect(spy.laterCalls, isEmpty);
+      expect(spy.calls, isEmpty);
 
       // 3. Starting a real carry drag while hover is active discards hover (keep: false) first.
       spy.clear();
       expect(ws.live.holdHover(1), isTrue);
       ws.live.hold(1, peers: [2]);
-      final calls = spy.laterCalls.map((e) => '${e.call}:${e.number}').toList();
+      final calls = spy.calls.map((e) => '${e.call}:${e.number}').toList();
       expect(calls, ['drag_start:0.0', 'drag_end:0.0', 'drag_start:0.0']);
       expect(ws.live.isCarry, isTrue);
       expect(ws.live.isHover, isFalse);
@@ -888,13 +739,13 @@ struct VismDemo {
       expect(ws.live.holdHover(1), isTrue);
       shiftLayersBy(ws, [1, 2], 0.5);
       expect(ws.live.isHover, isFalse);
-      expect(spy.laterCalls.first.call, 'drag_start');
-      expect(spy.laterCalls[1].call, 'drag_end');
-      expect(spy.laterCalls[1].number, 0);
-      expect(spy.laterCalls[2].call, 'together');
-      expect(spy.laterCalls[2].number, 1);
-      expect(spy.laterCalls.last.call, 'together');
-      expect(spy.laterCalls.last.number, 0);
+      expect(spy.calls.first.call, 'drag_start');
+      expect(spy.calls[1].call, 'drag_end');
+      expect(spy.calls[1].number, 0);
+      expect(spy.calls[2].call, 'together');
+      expect(spy.calls[2].number, 1);
+      expect(spy.calls.last.call, 'together');
+      expect(spy.calls.last.number, 0);
     });
   });
 }

@@ -20,9 +20,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/runtime_errors.h"
@@ -149,6 +152,17 @@ std::string ensure_test_png() {
   return cached;
 }
 
+std::string find_repo(const char* rel, const fs::path& start = fs::current_path()) {
+  fs::path p = start;
+  for (int i = 0; i < 6; ++i) {
+    const fs::path cand = p / rel;
+    if (fs::is_regular_file(cand)) return cand.generic_string();
+    if (!p.has_parent_path()) break;
+    p = p.parent_path();
+  }
+  return "";
+}
+
 std::string find_test_font() {
   const char* candidates[] = {
       "/System/Library/Fonts/Helvetica.ttc",
@@ -158,6 +172,13 @@ std::string find_test_font() {
   };
   for (const char* p : candidates) {
     if (fs::exists(p)) return p;
+  }
+  for (const char* rel : {
+           "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf",
+           "third_party/filament_src/assets/fonts/Roboto-Medium.ttf",
+       }) {
+    const std::string bundled = find_repo(rel);
+    if (!bundled.empty()) return bundled;
   }
   return "";
 }
@@ -192,23 +213,102 @@ struct Silhouette {
   int height() const { return maxY >= minY ? (maxY - minY + 1) : 0; }
 };
 
+// Resolution-keyed GPU Stage pool so sub-cases reuse Dawn/Metal/Filament/Skia
+// contexts instead of recreating them dozens of times, with clean teardown in
+// TearDownTestSuite.
+struct StagePool {
+  struct Entry {
+    std::unique_ptr<Stage> stage;
+    Live* live = nullptr;
+  };
+  std::unique_ptr<PoliceCwdGuard> cwd;
+  std::map<std::pair<int, int>, Entry> entries;
+
+  static void reset(Stage& s) {
+    s.desk = StageDeskState{};
+    s.now = 0.0;
+    s.transparentStage = false;
+    s.behindRead = false;
+    s.backdropRead = false;
+    s.viewerShadowOverride = false;
+    s.viewerDofOverride = false;
+    s.toneKeep = 0.f;
+    s.aim.clear();
+    s.before.clear();
+    s.after.clear();
+    s.once.clear();
+    s.over = nullptr;
+    s.vizOver = nullptr;
+    s.vizLastly = nullptr;
+    s.dawnCompose = nullptr;
+    s.dawnOverlay = nullptr;
+    s.hasOverlay = false;
+    s.continuousVectors.clear();
+    s.continuousRasterize = nullptr;
+    s.beforeFilament.clear();
+    s.sounding.clear();
+    s.playing.clear();
+    s.scissors.clear();
+    s.sceneBodies.clear();
+    ++s.docFeedbackRev;
+  }
+
+  Entry& ensure(int w, int h) {
+    if (!cwd) cwd = std::make_unique<PoliceCwdGuard>();
+    Entry& e = entries[{w, h}];
+    if (!e.stage) e.stage = std::make_unique<Stage>(open_stage(w, h));
+    reset(*e.stage);
+    return e;
+  }
+
+  Stage& acquire(int w, int h) { return *ensure(w, h).stage; }
+
+  std::pair<Stage*, Live*> acquire_rig(int w, int h) {
+    Entry& e = ensure(w, h);
+    if (!e.live) e.live = live_open(*e.stage, (uint32_t)w, (uint32_t)h);
+    return {e.stage.get(), e.live};
+  }
+
+  void clear() {
+    for (auto& [key, e] : entries) {
+      if (e.stage) {
+        if (e.live) {
+          live_close(*e.stage, e.live);
+          e.live = nullptr;
+        }
+        close_stage(*e.stage);
+      }
+    }
+    entries.clear();
+    cwd.reset();
+  }
+};
+
+StagePool& stage_pool() {
+  static StagePool pool;
+  return pool;
+}
+
+class InvariantPolice : public ::testing::Test {
+ protected:
+  void TearDown() override { stage_pool().clear(); }
+};
+
 struct PoliceRig {
   static constexpr int kW = 320;
   static constexpr int kH = 180;
-  PoliceCwdGuard cwd;
-  Stage stage;
+  Stage& stage;
   Doc* doc = nullptr;
   Live* live = nullptr;
 
-  PoliceRig() : stage(open_stage(kW, kH)) {
-    live = live_open(stage, kW, kH);
+  PoliceRig() : stage(*stage_pool().acquire_rig(kW, kH).first) {
+    live = stage_pool().entries[{kW, kH}].live;
     ResetDoc();
   }
 
   ~PoliceRig() {
-    if (live) live_close(stage, live);
     CloseDoc();
-    close_stage(stage);
+    StagePool::reset(stage);
   }
 
   void CloseDoc() {
@@ -222,6 +322,7 @@ struct PoliceRig {
 
   void ResetDoc() {
     CloseDoc();
+    StagePool::reset(stage);
     doc = doc_open(stage, ":memory:");
     doc_say(*doc, 0, "behind", "colour");
     doc_say(*doc, 0, "background", "f8fafc");
@@ -363,7 +464,7 @@ double epsilon_for_param(const DocValue& v) {
 // POLICE 1A: Schema-Driven Zero-to-Epsilon Continuity Across ALL Layer Kinds
 // ============================================================================
 
-TEST(InvariantPolice, SchemaSweep_ZeroToEpsilon_Shape) {
+TEST_F(InvariantPolice, SchemaSweep_ZeroToEpsilon_Shape) {
   PoliceRig rig;
   struct Setup {
     const char* label;
@@ -443,7 +544,7 @@ TEST(InvariantPolice, SchemaSweep_ZeroToEpsilon_Shape) {
   }
 }
 
-TEST(InvariantPolice, SchemaSweep_ZeroToEpsilon_ImageTextCameraLight) {
+TEST_F(InvariantPolice, SchemaSweep_ZeroToEpsilon_ImageTextCameraLight) {
   PoliceRig rig;
   const std::string png = ensure_test_png();
   const std::string font = find_test_font();
@@ -587,7 +688,7 @@ TEST(InvariantPolice, SchemaSweep_ZeroToEpsilon_ImageTextCameraLight) {
 // POLICE 1B: Keyframed Zero Must Match Static Zero Across ALL Schema Params
 // ============================================================================
 
-TEST(InvariantPolice, SchemaSweep_KeyframedZeroMatchesStaticZero) {
+TEST_F(InvariantPolice, SchemaSweep_KeyframedZeroMatchesStaticZero) {
   PoliceRig rig;
   struct KSetup {
     const char* label;
@@ -664,7 +765,7 @@ TEST(InvariantPolice, SchemaSweep_KeyframedZeroMatchesStaticZero) {
 // POLICE 1C: Live Drag (doc_hold + doc_carry) Must Match Committed (doc_set)
 // ============================================================================
 
-TEST(InvariantPolice, LiveDragMatchesCommitted_AllCoreControls) {
+TEST_F(InvariantPolice, LiveDragMatchesCommitted_AllCoreControls) {
   PoliceRig rig;
   struct DragCase {
     const char* space;
@@ -723,7 +824,7 @@ TEST(InvariantPolice, LiveDragMatchesCommitted_AllCoreControls) {
 //           Bevel + Extrusion + Text)
 // ============================================================================
 
-TEST(InvariantPolice, NoSilentClipping_ExhaustiveMatrix) {
+TEST_F(InvariantPolice, NoSilentClipping_ExhaustiveMatrix) {
   PoliceRig rig;
   struct ClipCase {
     const char* label;
@@ -851,7 +952,7 @@ TEST(InvariantPolice, NoSilentClipping_ExhaustiveMatrix) {
 // POLICE 3: Space Semantics & View Invariance (2D / 2.5D Billboard / 3D)
 // ============================================================================
 
-TEST(InvariantPolice, SpaceSemanticsAndEditViewInvariance) {
+TEST_F(InvariantPolice, SpaceSemanticsAndEditViewInvariance) {
   PoliceRig rig;
   Doc& d = *rig.doc;
 
@@ -935,7 +1036,7 @@ TEST(InvariantPolice, SpaceSemanticsAndEditViewInvariance) {
 // POLICE 4: No Silent Feature Drop Across Combinations + Zero Runtime Errors
 // ============================================================================
 
-TEST(InvariantPolice, NoSilentFeatureDrop_ExtrudedFeaturesStayActive) {
+TEST_F(InvariantPolice, NoSilentFeatureDrop_ExtrudedFeaturesStayActive) {
   PoliceRig rig;
   const uint64_t errBefore = runtime_error_count();
 
@@ -1075,7 +1176,7 @@ TEST(InvariantPolice, NoSilentFeatureDrop_ExtrudedFeaturesStayActive) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
-TEST(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
+TEST_F(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
   std::set<std::string> schemaNames;
   for (const DocValue& v : doc_values) schemaNames.insert(v.name);
   for (const std::string& name : non_continuity_params()) {
@@ -1095,7 +1196,7 @@ TEST(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
 //      Camera) must preserve the same stroke-to-fill ratio as Camera View /
 //      Export — no 3x-5x stroke inflation or swallowed fills in Stage.
 // ============================================================================
-TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
+TEST_F(InvariantPolice, StageVsCameraViewAndExportParity) {
   PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
@@ -1182,7 +1283,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
   {
     SCOPED_TRACE("resolution_independence_preview_vs_export");
     auto render_at_res = [&](int w, int h) -> StrokeFillRatio {
-      Stage s = open_stage(w, h);
+      Stage& s = stage_pool().acquire(w, h);
       EXPECT_NE(s.dawn, nullptr);
       Doc* d = doc_open(s, ":memory:");
       build_scene(*d, false);
@@ -1195,7 +1296,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
       doc_teardown(*d);
       doc_close_file(*d);
       delete d;
-      close_stage(s);
+      StagePool::reset(s);
       return r;
     };
     const auto rLow = render_at_res(320, 180);
@@ -1217,7 +1318,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
     SCOPED_TRACE("stage_desk_working_view_vs_camera_view");
     const int compW = 960, compH = 540;
     const int deskW = 720, deskH = 600;
-    Stage s = open_stage(compW, compH);
+    Stage& s = stage_pool().acquire(compW, compH);
     ASSERT_NE(s.dawn, nullptr);
     Doc* d = doc_open(s, ":memory:");
     build_scene(*d, true);
@@ -1279,7 +1380,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
       SCOPED_TRACE(std::string("perspective_stroke_align_") + align);
       auto run_view = [&](bool useDesk, bool useWorking,
                           double deskScale) -> StrokeFillRatio {
-        Stage ps = open_stage(640, 360);
+        Stage& ps = stage_pool().acquire(640, 360);
         Doc* pd = doc_open(ps, ":memory:");
         doc_say(*pd, 0, "behind", "colour");
         doc_say(*pd, 0, "background", "f8fafc");
@@ -1342,7 +1443,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
         doc_teardown(*pd);
         doc_close_file(*pd);
         delete pd;
-        close_stage(ps);
+        StagePool::reset(ps);
         return r;
       };
       const auto rCamAlign = run_view(false, false, 1.0);
@@ -1366,7 +1467,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
   <rect x="40" y="40" width="120" height="120" rx="18" fill="#cbd5e1" stroke="#e84545" stroke-width="14"/>
 </svg>)SVG";
       }
-      Stage ps = open_stage(640, 360);
+      Stage& ps = stage_pool().acquire(640, 360);
       Doc* pd = doc_open(ps, ":memory:");
       doc_say(*pd, 0, "behind", "colour");
       doc_say(*pd, 0, "background", "f8fafc");
@@ -1391,7 +1492,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
       doc_teardown(*pd);
       doc_close_file(*pd);
       delete pd;
-      close_stage(ps);
+      StagePool::reset(ps);
       std::error_code ec;
       fs::remove(svgPath, ec);
       EXPECT_GT(rTilt.fillPx, 500) << "3D-tilted SVG disappeared in pure Dawn!";
@@ -1407,7 +1508,7 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
     doc_teardown(*d);
     doc_close_file(*d);
     delete d;
-    close_stage(s);
+    StagePool::reset(s);
 
     ASSERT_GT(rCam.fillPx, 100) << "CameraView flower fill missing";
     ASSERT_GT(rDesk.fillPx, 50) << "StageDesk flower fill missing";
@@ -1432,20 +1533,9 @@ TEST(InvariantPolice, StageVsCameraViewAndExportParity) {
 //   Uses a generic normalized 160x90 box-downsample comparator so every visual
 //   category (Shape/Dash, Text, Bevel, SVG, LayerFX Blur) is policed uniformly.
 // ============================================================================
-TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
+TEST_F(InvariantPolice, ViewInvariance_AllVisualCategories) {
   PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
-
-  auto find_repo = [&](const char* rel) -> std::string {
-    fs::path p = cwd.prev;
-    for (int i = 0; i < 6; ++i) {
-      const fs::path cand = p / rel;
-      if (fs::is_regular_file(cand)) return cand.generic_string();
-      if (!p.has_parent_path()) break;
-      p = p.parent_path();
-    }
-    return "";
-  };
 
   // Generic area-average resample of sub-rect [rx,ry,rw,rh] from (srcW,srcH)
   // onto a canonical (dstW,dstH) grid so any resolution or desk zoom compares
@@ -1525,7 +1615,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
 </svg>)SVG";
     }
     auto import_stroke_at = [&](int w, int h) -> double {
-      Stage s = open_stage(w, h);
+      Stage& s = stage_pool().acquire(w, h);
       Doc* d = doc_open(s, ":memory:");
       doc_set(*d, 0, "wide", 1920.0);
       doc_set(*d, 0, "high", 1080.0);
@@ -1542,7 +1632,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
       doc_teardown(*d);
       doc_close_file(*d);
       delete d;
-      close_stage(s);
+      StagePool::reset(s);
       return sw;
     };
     const double swLow = import_stroke_at(320, 180);
@@ -1557,7 +1647,8 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
 
   // --- Axes 1 & 2: Generic 160x90 parity across Resolution & Desk Zoom ---
   const std::string fontPath = find_test_font();
-  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  const std::string blurFx =
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
   ASSERT_FALSE(blurFx.empty()) << "Blur (Sashimono).fs not found";
 
   struct VisualCase {
@@ -1634,7 +1725,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
 
     // Axis 1: 320x180 vs 960x540 (same 1920x1080 comp)
     auto render_grid = [&](int w, int h) {
-      Stage s = open_stage(w, h);
+      Stage& s = stage_pool().acquire(w, h);
       Doc* d = doc_open(s, ":memory:");
       init_doc(*d);
       s.now = 0.0;
@@ -1646,7 +1737,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
       doc_teardown(*d);
       doc_close_file(*d);
       delete d;
-      close_stage(s);
+      StagePool::reset(s);
       return grid;
     };
     const auto gLow = render_grid(320, 180);
@@ -1660,7 +1751,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
     // Axis 2: Stage desk zoom=0.35 vs Camera View 1.0 (same Stage 960x540)
     {
       const int compW = 960, compH = 540, deskW = 640, deskH = 480;
-      Stage s = open_stage(compW, compH);
+      Stage& s = stage_pool().acquire(compW, compH);
       Doc* d = doc_open(s, ":memory:");
       init_doc(*d);
       Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
@@ -1711,7 +1802,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
       doc_teardown(*d);
       doc_close_file(*d);
       delete d;
-      close_stage(s);
+      StagePool::reset(s);
     }
   }
 
@@ -1719,7 +1810,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
   if (!fontPath.empty()) {
     SCOPED_TRACE("axis3_3d_text_orbited_edit_view_preserves_fill");
     const int compW = 960, compH = 540, deskW = 640, deskH = 480;
-    Stage s = open_stage(compW, compH);
+    Stage& s = stage_pool().acquire(compW, compH);
     Doc* d = doc_open(s, ":memory:");
     doc_say(*d, 0, "behind", "colour");
     doc_say(*d, 0, "background", "f8fafc");
@@ -1768,7 +1859,7 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
     doc_teardown(*d);
     doc_close_file(*d);
     delete d;
-    close_stage(s);
+    StagePool::reset(s);
   }
 
   EXPECT_EQ(runtime_error_count(), errBefore)
@@ -1782,22 +1873,14 @@ TEST(InvariantPolice, ViewInvariance_AllVisualCategories) {
 //     B) Track matte (clip=1, both Pure Dawn & Filament) across resolution & zoom
 //     C) Stage Post-FX (Layer 0 script) across resolution & desk(placed=true)
 // ============================================================================
-TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
+TEST_F(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
   PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
-  auto find_repo = [&](const char* rel) -> std::string {
-    fs::path p = cwd.prev;
-    for (int i = 0; i < 6; ++i) {
-      const fs::path cand = p / rel;
-      if (fs::is_regular_file(cand)) return cand.generic_string();
-      if (!p.has_parent_path()) break;
-      p = p.parent_path();
-    }
-    return "";
-  };
-  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
-  const std::string bleachFx = find_repo("shelves/effects/color/bleach_bypass.wgsl");
+  const std::string blurFx =
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
+  const std::string bleachFx =
+      find_repo("shelves/effects/color/bleach_bypass.wgsl", cwd.prev);
   ASSERT_FALSE(blurFx.empty());
   ASSERT_FALSE(bleachFx.empty());
 
@@ -1944,7 +2027,7 @@ TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
       cs.setup(d);
     };
     auto render_grid = [&](int w, int h) {
-      Stage s = open_stage(w, h);
+      Stage& s = stage_pool().acquire(w, h);
       Doc* d = doc_open(s, ":memory:");
       init_doc(*d);
       s.now = 0.0;
@@ -1956,7 +2039,7 @@ TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
       doc_teardown(*d);
       doc_close_file(*d);
       delete d;
-      close_stage(s);
+      StagePool::reset(s);
       return g;
     };
     const auto [diffRes, pxRes] = active_diff(render_grid(320, 180),
@@ -1964,7 +2047,7 @@ TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
 
     // Axis 2: Stage desk zoom=0.35 vs CameraView 1.0
     const int compW = 960, compH = 540, deskW = 640, deskH = 480;
-    Stage s = open_stage(compW, compH);
+    Stage& s = stage_pool().acquire(compW, compH);
     Doc* d = doc_open(s, ":memory:");
     init_doc(*d);
     Live* live = live_open(s, (uint32_t)compW, (uint32_t)compH);
@@ -2014,7 +2097,7 @@ TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
     doc_teardown(*d);
     doc_close_file(*d);
     delete d;
-    close_stage(s);
+    StagePool::reset(s);
   }
 
   EXPECT_EQ(runtime_error_count(), errBefore)
@@ -2028,21 +2111,12 @@ TEST(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
 //   C) Two-Views Ping-Pong: alternating StageDesk <-> CameraView x3 stays
 //      bit-stable (zero cross-view cache/state contamination)
 // ============================================================================
-TEST(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
+TEST_F(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
   PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
-  auto find_repo = [&](const char* rel) -> std::string {
-    fs::path p = cwd.prev;
-    for (int i = 0; i < 6; ++i) {
-      const fs::path cand = p / rel;
-      if (fs::is_regular_file(cand)) return cand.generic_string();
-      if (!p.has_parent_path()) break;
-      p = p.parent_path();
-    }
-    return "";
-  };
-  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  const std::string blurFx =
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
   ASSERT_FALSE(blurFx.empty());
 
   // --- A) Scrub / Time-Jump Order Independence ---
@@ -2177,7 +2251,7 @@ TEST(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
   {
     SCOPED_TRACE("two_views_ping_pong_stability");
     const int compW = 640, compH = 360, deskW = 480, deskH = 360;
-    Stage s = open_stage(compW, compH);
+    Stage& s = stage_pool().acquire(compW, compH);
     Doc* d = doc_open(s, ":memory:");
     auto setup_two_views_scene = [&](Doc& doc) {
       doc_say(doc, 0, "behind", "colour");
@@ -2278,7 +2352,7 @@ TEST(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
     doc_teardown(*d);
     doc_close_file(*d);
     delete d;
-    close_stage(s);
+    StagePool::reset(s);
   }
 
   EXPECT_EQ(runtime_error_count(), errBefore)
@@ -2291,21 +2365,12 @@ TEST(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
 //   to Filament) MUST NOT shift colors, opacity, blend modes, strokes, crops,
 //   track mattes, or LayerFX on existing layers in the central viewport.
 // ============================================================================
-TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
+TEST_F(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
   PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
-  auto find_repo = [&](const char* rel) -> std::string {
-    fs::path p = cwd.prev;
-    for (int i = 0; i < 6; ++i) {
-      const fs::path cand = p / rel;
-      if (fs::is_regular_file(cand)) return cand.generic_string();
-      if (!p.has_parent_path()) break;
-      p = p.parent_path();
-    }
-    return "";
-  };
-  const std::string blurFx = find_repo("shelves/effects/blur/Blur (Sashimono).fs");
+  const std::string blurFx =
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
   const std::string fontPath = find_test_font();
   ASSERT_FALSE(blurFx.empty());
 
@@ -2510,9 +2575,10 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
        }},
   };
 
+  PoliceRig rig;
   for (const ParityCase& pc : cases) {
     SCOPED_TRACE(std::string("dawn_vs_filament_") + pc.name);
-    PoliceRig rig;
+    rig.ResetDoc();
     Doc& d = *rig.doc;
     doc_say(d, 0, "behind", "colour");
     doc_say(d, 0, "background", "f8fafc");
@@ -2527,8 +2593,8 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
                                rig.stage.filamentRenderCount == filBefore);
 
     // Trigger Filament hybrid path with a tiny off-corner 3D solid cube.
-    PoliceRig rigFil;
-    Doc& dFil = *rigFil.doc;
+    rig.ResetDoc();
+    Doc& dFil = *rig.doc;
     doc_say(dFil, 0, "behind", "colour");
     doc_say(dFil, 0, "background", "f8fafc");
     doc_set(dFil, 0, "wide", 1920.0);
@@ -2544,9 +2610,9 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
     if (pc.cubeBelow) addCube(dFil);
     pc.setup(dFil);
     if (!pc.cubeBelow) addCube(dFil);
-    const uint64_t filBefore2 = rigFil.stage.filamentRenderCount;
-    const auto fFil = rigFil.Render(0.0);
-    const bool usedFilament = (rigFil.stage.filamentRenderCount > filBefore2);
+    const uint64_t filBefore2 = rig.stage.filamentRenderCount;
+    const auto fFil = rig.Render(0.0);
+    const bool usedFilament = (rig.stage.filamentRenderCount > filBefore2);
 
     const auto [meanAll, meanInt, p99Int] =
         compare_center(fDawn, fFil, PoliceRig::kW, PoliceRig::kH);
@@ -2564,7 +2630,7 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
   {
     SCOPED_TRACE("filament_matte_luma_no_double_alpha_and_group_occlusion");
     auto renderFilamentMatte = [&](const char* maskFill, const char* clipMatte) {
-      PoliceRig rig;
+      rig.ResetDoc();
       Doc& d = *rig.doc;
       doc_say(d, 0, "behind", "colour");
       doc_say(d, 0, "background", "1e293b");
@@ -2604,8 +2670,8 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
 
     // Group luma matte: opaque black inner circle on top of opaque white outer circle
     // must occlude the white at center (src.a = p.a = 1.0, not c = 0.0).
-    PoliceRig rigGrp;
-    Doc& dg = *rigGrp.doc;
+    rig.ResetDoc();
+    Doc& dg = *rig.doc;
     doc_say(dg, 0, "behind", "colour");
     doc_say(dg, 0, "background", "1e293b");
     doc_set(dg, 0, "wide", 1920.0);
@@ -2632,7 +2698,7 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
     doc_set(dg, cube, "size", 0.05);
     doc_set(dg, cube, "x", -2.6);
     doc_set(dg, cube, "y", -1.4);
-    const auto grpFrame = rigGrp.Render(0.0);
+    const auto grpFrame = rig.Render(0.0);
     const size_t ck = ((size_t)(PoliceRig::kH / 2) * PoliceRig::kW + PoliceRig::kW / 2) * 4u;
     // Center is under opaque black -> must show background #1e293b (30,41,59), not green (16,185,129).
     EXPECT_LT((int)grpFrame[ck + 1], 70)
@@ -2643,7 +2709,7 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
   // Continuity guard: opacity 0.992 -> 0.994 -> 0.996 in Filament must be smooth (no threshold pop).
   {
     SCOPED_TRACE("filament_opacity_continuity_0994_vs_0996");
-    PoliceRig rig;
+    rig.ResetDoc();
     Doc& d = *rig.doc;
     doc_say(d, 0, "behind", "colour");
     doc_say(d, 0, "background", "ffffff");
@@ -2681,7 +2747,7 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
-TEST(InvariantPolice, AuditWavesPolice_ClearExportTextAlignAndSlidePasteKeys) {
+TEST_F(InvariantPolice, AuditWavesPolice_ClearExportTextAlignAndSlidePasteKeys) {
   PoliceCwdGuard cwd;
   PoliceRig rig;
   Doc& d = *rig.doc;
