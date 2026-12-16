@@ -656,6 +656,7 @@ endif()
 add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/fx_kind.cpp
   stage/layer_effects/layer_fx.cpp
+  stage/layer_effects/stage_fx.cpp
   stage/layer_effects/layer_fx_place.cpp)
 target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_stage_effects motolii_stage_canvas)
 

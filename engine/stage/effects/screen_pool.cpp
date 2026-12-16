@@ -628,14 +628,16 @@ void screen_blit_flat_wgpu(Stage& s, WGPUTexture fromWgpu, WGPUTexture toWgpu,
 )" +
                std::string(
                    toLinear
-                       ? "  var lin = to_lin(d.rgb) * d.a;\n"
+                       ? "  let c = min(d.rgb / d.a, vec3f(1.0));\n"
+                         "  var lin = to_lin(c) * d.a;\n"
                          "  if (u.wash.a > 0.0) { lin = mix(lin, u.wash.rgb * d.a, u.wash.a); }\n"
                          "  return vec4f(lin, d.a);\n}\n"
                        : "  if (u.wash.a > 0.0) {\n"
-                         "    let lin = mix(to_lin(d.rgb) * d.a, u.wash.rgb * d.a, u.wash.a);\n"
+                         "    let c = min(d.rgb / d.a, vec3f(1.0));\n"
+                         "    let lin = mix(to_lin(c) * d.a, u.wash.rgb * d.a, u.wash.a);\n"
                          "    return vec4f(to_srgb(clamp(lin / d.a, vec3f(0.0), vec3f(1.0))) * d.a, d.a);\n"
                          "  }\n"
-                         "  return vec4f(d.rgb * d.a, d.a);\n}\n");
+                         "  return vec4f(d.rgb, d.a);\n}\n");
       });
   if (!sh) return;
   float u[8] = {rect[0], rect[1], rect[2], rect[3], 0.f, 0.f, 0.f, 0.f};

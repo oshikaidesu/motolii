@@ -280,7 +280,7 @@ void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, dou
       pm == "exclude" || doc_members(d, layer) != 1 ||
       !doc_sheet_material(d, layer).empty() ||
       doc_word(d, layer, "fill") == "behind" ||
-      doc_number(d, layer, "emissive", now, 0) != 0.0 ||
+      doc_number(d, layer, "emissive", now, 0.0) > 1e-4 ||
       !stage_mi_has_param(e.look, "opacity") || sh.sketch || sh.solid ||
       sh.shape || sh.look || !sh.customMatFile.empty() || sh.grains ||
       !sh.deep.empty() || sh.clipped)
@@ -295,8 +295,7 @@ void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, dou
     };
   };
   if (sh.video && !sh.drawn) {
-    if (!sh.video->hasAlpha && !sh.video->inLight &&
-        doc_number(d, layer, "depth", now, 0.0) <= 1e-4 && sh.video->sheet &&
+    if (!sh.video->hasAlpha && !sh.video->inLight && sh.video->sheet &&
         sh.video->sheet->pos.size() >= 4 && video_current_wgpu(sh.video))
       bindDawnDraw(nullptr, sh.video);
     return;

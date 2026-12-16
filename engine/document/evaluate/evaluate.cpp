@@ -369,8 +369,7 @@ bool is_layer_fx_dawn_eligible(Doc& d, Stage& s, filament::Scene* overlayScene,
       doc_number(d, layer, "connect", 0, 0) != 0.0)
     return false;
   if (t.drawn && (t.drawn->inLight || t.drawn->boxed.z > 0.f)) return false;
-  if (t.video && (t.video->inLight || doc_number(d, layer, "depth", now, 0.0) > 1e-4))
-    return false;
+  if (t.video && t.video->inLight) return false;
   return true;
 }
 
@@ -495,8 +494,7 @@ DawnItemStatus build_dawn_layer_item(
     if (isVideo) {
       if (t.drawn || !t.video->sheet || t.video->sheet->pos.size() < 4 ||
           t.video->hasAlpha || t.video->inLight ||
-          video_current_wgpu(t.video) == nullptr ||
-          doc_number(d, layer, "depth", now, 0.0) > 1e-4)
+          video_current_wgpu(t.video) == nullptr)
         return DawnItemStatus::FallbackFilament;
       entry.video = t.video;
       entry.sheet = t.video->sheet;
