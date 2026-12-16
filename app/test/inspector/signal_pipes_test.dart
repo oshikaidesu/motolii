@@ -12,6 +12,7 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/inspector/values_card.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 
 import 'wgsl_card_fixture.dart' show wgslCard;
 
@@ -71,6 +72,76 @@ unknown_syntax_kept_verbatim
         fixed,
         'radius + 0 12 ref 2 x 0 100\nintensity + 0 0.5 audio 2 1.5 0.05',
       );
+    });
+
+    test('defaultSignalRange converts display px/% into engine units', () {
+      final (xLo, xHi) = defaultSignalRange(
+        current: 960.0,
+        unitScale: 540.0,
+        unitOffset: 960.0,
+      );
+      expect(xLo, 0.0);
+      expect(xHi, greaterThan(0.05));
+      expect(xHi, lessThan(1.0));
+
+      final (oLo, oHi) = defaultSignalRange(
+        min: 0.0,
+        max: 100.0,
+        current: 100.0,
+        unitScale: 100.0,
+        unitOffset: 0.0,
+      );
+      expect(oLo, 0.0);
+      expect(oHi, closeTo(0.25, 1e-6));
+
+      final (yLo, yHi) = defaultSignalRange(
+        min: 0.0,
+        max: 1080.0,
+        op: '=',
+        unitScale: -540.0,
+        unitOffset: 540.0,
+      );
+      expect(yLo, closeTo(-1.0, 1e-6));
+      expect(yHi, closeTo(1.0, 1e-6));
+
+      final presets = signalPresetsFor(
+        current: 960.0,
+        unitScale: 540.0,
+        unitOffset: 960.0,
+        layers: const [(id: 7, name: 'Target', hasAudio: false)],
+      );
+      final refPreset = presets.firstWhere((p) => p.source == 'ref');
+      expect(refPreset.args, ['7', 'x', '-1', '1']);
+      expect(refPreset.hi, lessThan(1.0));
+    });
+
+    test('mergeSignalsDiff preserves unrelated peer pipes and patches only changed props', () {
+      const oldLead = 'x + 0 10 wave sine 1 0 0';
+      const newLead =
+          'x + 0 10 wave sine 1 0 0\nopacity + 0 0.5 beat pulse 1 0 4';
+      const peerExisting =
+          'rotate + 0 45 wave noise 2 0 0\nopacity + 0 0.2 wave tri 1 0 0';
+
+      final merged = mergeSignalsDiff(oldLead, newLead, peerExisting);
+      expect(
+        merged,
+        'rotate + 0 45 wave noise 2 0 0\nopacity + 0 0.5 beat pulse 1 0 4',
+      );
+
+      final removed = mergeSignalsDiff(
+        oldLead,
+        '',
+        'rotate + 0 45 wave noise 2 0 0\nx + 0 5 wave sine 1 0 0',
+      );
+      expect(removed, 'rotate + 0 45 wave noise 2 0 0');
+    });
+
+    test('signalPresetsFor emits valid engine wave/index sub-modes', () {
+      final presets = signalPresetsFor(min: 0, max: 100);
+      final waveRandom = presets.firstWhere((p) => p.id == 'wave-random');
+      expect(waveRandom.args.first, 'noise');
+      final indexStagger = presets.firstWhere((p) => p.id == 'index-stagger');
+      expect(indexStagger.args.first, 'stagger');
     });
   });
 

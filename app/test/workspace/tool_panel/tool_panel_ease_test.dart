@@ -2,6 +2,7 @@
 // values are what the code gave when this was written, so a move that changes one fails here. Needs no engine.
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
+import 'package:motolii/workspace/state/layers/keyframe_moves.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _elastic = Ease(
@@ -151,5 +152,19 @@ void main() {
     for (final p in easingPresets) {
       expect(heard(said(p)), p, reason: p.name);
     }
+  });
+
+  test('reverseEasingCurve mirrors Bezier handles symmetrically and preserves operator prefixes', () {
+    expect(reverseEasingCurve('Bezier 0.42 0 1 1'), 'Bezier 0 0 0.58 1');
+    expect(
+      reverseEasingCurve('morph Bezier 0.2 0.1 0.8 0.9'),
+      'morph Bezier 0.2 0.1 0.8 0.9',
+    );
+    expect(
+      reverseEasingCurve('morph Bezier 0.1 0.2 0.3 0.8'),
+      'morph Bezier 0.7 0.2 0.9 0.8',
+    );
+    expect(reverseEasingCurve('Linear'), 'Linear');
+    expect(reverseEasingCurve(''), '');
   });
 }

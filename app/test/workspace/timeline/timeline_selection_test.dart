@@ -5,7 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
+import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
+import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart';
+import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 Layer _layer(
   int id, {
@@ -440,5 +444,39 @@ void main() {
       expect(ws.selected, 4);
       expect(ws.many, isEmpty);
     });
+  });
+
+  test('TimelineRows filters 500 layers cleanly', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.layers
+      ..clear()
+      ..addAll([
+        for (var i = 1; i <= 500; i++)
+          Layer(i, 'Layer $i', LayerKind.shape, 0, 120, const []),
+      ]);
+    final viewport = TimelineViewport(() => 120)
+      ..layout(trackWidth: 600, rowsHeight: 240, rows: 500);
+    final media = TimelineMediaCache();
+    final slip = SlipEdit(media: media);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: viewport,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(() {
+      rows.dispose();
+      slip.dispose();
+      media.dispose();
+      viewport.dispose();
+    });
+
+    expect(rows.layOut().length, 500);
+    rows.setFilter('Layer 48');
+    final filtered = rows.layOut();
+    expect(filtered.length, 11);
+    rows.setFilter('');
+    expect(rows.layOut().length, 500);
   });
 }

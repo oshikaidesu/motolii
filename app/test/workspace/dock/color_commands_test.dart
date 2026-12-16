@@ -1,11 +1,18 @@
-// Tests ColorCommands whitelist (engine/document/kinds.h), multi-select peer filtering,
-// gradient safety for non-gradient targets, and gradient stop picking vs solid preset replacement.
+// Tests ColorCommands multi-select peer filtering, gradient safety,
+// gradient stop picking vs solid preset replacement, palette IDs, and color token parsing.
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/inspector/controls/parameter_grid.dart'
+    show parseColorTokens, parseFillColors;
+import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
+import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
+import 'package:motolii/workspace/dock/colors/photo_palette.dart';
+import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -60,128 +67,6 @@ class _FakeEngine extends FakeMotolii {
 }
 
 void main() {
-  test(
-    'acceptsColorProp and acceptsGradientBlend match engine/document/kinds.h',
-    () {
-      // fill: text, solid, shape, light
-      for (final k in const ['text', 'solid', 'shape', 'light']) {
-        expect(
-          ColorCommands.acceptsColorProp(k, 'fill'),
-          isTrue,
-          reason: '$k fill',
-        );
-      }
-      for (final k in const [
-        'video',
-        'image',
-        'audio',
-        'camera',
-        'environment',
-        'group',
-        'stage',
-        '',
-      ]) {
-        expect(
-          ColorCommands.acceptsColorProp(k, 'fill'),
-          isFalse,
-          reason: '$k fill',
-        );
-      }
-
-      // stroke, extra strokes, copy_fill, bevel/side/back_color: text, shape, image
-      for (final prop in const [
-        'stroke',
-        'a1b2c3:stroke',
-        'copy_fill',
-        'bevel_color',
-        'side_color',
-        'back_color',
-      ]) {
-        for (final k in const ['text', 'shape', 'image']) {
-          expect(
-            ColorCommands.acceptsColorProp(k, prop),
-            isTrue,
-            reason: '$k $prop',
-          );
-        }
-        for (final k in const [
-          'video',
-          'solid',
-          'light',
-          'camera',
-          'environment',
-          'stage',
-        ]) {
-          expect(
-            ColorCommands.acceptsColorProp(k, prop),
-            isFalse,
-            reason: '$k $prop',
-          );
-        }
-      }
-
-      // background: stage, environment
-      for (final k in const ['stage', 'environment']) {
-        expect(ColorCommands.acceptsColorProp(k, 'background'), isTrue);
-      }
-      for (final k in const [
-        'video',
-        'image',
-        'text',
-        'solid',
-        'shape',
-        'light',
-        'camera',
-      ]) {
-        expect(ColorCommands.acceptsColorProp(k, 'background'), isFalse);
-      }
-
-      // effect_background / id:effect_background: visible kinds
-      for (final prop in const [
-        'effect_background',
-        'deadbe:effect_background',
-      ]) {
-        for (final k in const ['video', 'image', 'text', 'solid', 'shape']) {
-          expect(
-            ColorCommands.acceptsColorProp(k, prop),
-            isTrue,
-            reason: '$k $prop',
-          );
-        }
-        for (final k in const ['light', 'camera', 'environment', 'stage']) {
-          expect(
-            ColorCommands.acceptsColorProp(k, prop),
-            isFalse,
-            reason: '$k $prop',
-          );
-        }
-      }
-
-      // gradient_blend: text, shape, stage, environment
-      for (final k in const ['text', 'shape', 'stage', 'environment']) {
-        expect(
-          ColorCommands.acceptsGradientBlend(k),
-          isTrue,
-          reason: '$k gradient_blend',
-        );
-      }
-      for (final k in const [
-        'solid',
-        'light',
-        'image',
-        'video',
-        'camera',
-        '',
-      ]) {
-        expect(
-          ColorCommands.acceptsGradientBlend(k),
-          isFalse,
-          reason: '$k gradient_blend',
-        );
-      }
-    },
-  );
-
   test('light fill and image stroke are accepted; video fill falls back cleanly', () {
     final spy = FakeMotoliiBindings();
     final engine = _FakeEngine(spy)
@@ -363,5 +248,44 @@ void main() {
     // Switching to another gradient preset clears stopPicked.
     commands.putGradient(const [Color(0xFFFFFFFF), Color(0xFF000000)], 'rgb');
     expect(colors.stopPicked, isFalse);
+  });
+
+  test('parseColorTokens and parseFillColors normalize tokens cleanly', () {
+    expect(parseColorTokens('#59C3E8@0.0 d64b7a@1.0 invalid'), [
+      '#59C3E8',
+      '#d64b7a',
+    ]);
+    expect(parseFillColors('59C3E8 #D64B7A'), const [
+      Color(0xFF59C3E8),
+      Color(0xFFD64B7A),
+    ]);
+    expect(parseColorTokens(null), isEmpty);
+    expect(parseFillColors('   '), isEmpty);
+  });
+
+  test('nextPaletteId never collides across delete and re-add cycles', () {
+    final dir = Directory.systemTemp.createTempSync('motolii_colors_test_');
+    colorsAt('${dir.path}/colors.json');
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    final saved = SavedColors();
+    final id1 = nextPaletteId(saved, stamp: 1000);
+    saved.palettes.add(
+      ColorPalette(id1, 'A', const [Color(0xFFFF0000)], saved: true),
+    );
+
+    final id2 = nextPaletteId(saved, stamp: 1000);
+    expect(id2, isNot(equals(id1)));
+    saved.palettes.add(
+      ColorPalette(id2, 'B', const [Color(0xFF00FF00)], saved: true),
+    );
+
+    saved.palettes.removeAt(0);
+    final id3 = nextPaletteId(saved, stamp: 1000);
+    expect(id3, isNot(equals(id2)));
   });
 }

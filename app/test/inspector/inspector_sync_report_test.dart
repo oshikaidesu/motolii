@@ -4,7 +4,9 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
+import 'package:motolii/inspector/inspector_state.dart';
 
 import 'inspector_sync_fixture.dart';
 
@@ -417,6 +419,66 @@ void main() {
         ],
         '}',
       ]);
+    },
+  );
+
+  test('explicitly setting a Mixed number or string to lead value still emits while untouched Mixed fields do not', () {
+    final (doc, _, owner) = syncStarted(
+      snapshot: const InspectorSnapshot(
+        numbers: {'v_amount': 1.0, 'v_x': 5.0},
+        words: {'v_mode': 'High', 'name': 'Lead'},
+      ),
+    );
+    doc.layer = InspectedLayer(
+      kind: LayerKind.shape,
+      cards: doc.cards,
+      mixed: const {'v_amount', 'v_x', 'v_mode', 'name'},
+    );
+    doc.set('v_amount', 1.0);
+    expect(owner.take(), [
+      '{',
+      [
+        'values',
+        {'v_amount': 1.0},
+      ],
+      '}',
+    ]);
+    doc.poke();
+    expect(owner.take(), ['{', '}']);
+
+    doc.str('v_mode', 'High');
+    expect(owner.take(), [
+      '{',
+      [
+        'words',
+        {'v_mode': 'High'},
+      ],
+      '}',
+    ]);
+    doc.poke();
+    expect(owner.take(), ['{', '}']);
+  });
+
+  test(
+    'cancelGesture restores all mutated numbers and strings and drops drag',
+    () {
+      final (doc, _, owner) = syncStarted(
+        snapshot: const InspectorSnapshot(
+          numbers: {'v_amount': 4.0, 'v_x': 10.0},
+          words: {'name': 'Start'},
+        ),
+      );
+      doc.beginGesture();
+      doc.setMany({'v_amount': 9.0, 'v_x': 50.0});
+      doc.str('name', 'Changed');
+      expect(owner.take(), isNotEmpty);
+
+      doc.cancelGesture();
+      expect(doc.inGesture, isFalse);
+      expect(doc.get('v_amount'), 4.0);
+      expect(doc.get('v_x'), 10.0);
+      expect(doc.strings['name'], 'Start');
+      expect(owner.take(), ['{', 'drop', '}']);
     },
   );
 }

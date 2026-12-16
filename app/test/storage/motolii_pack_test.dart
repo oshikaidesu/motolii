@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/project/motolii_pack.dart';
 import 'package:motolii/storage/project/panel_presets_file.dart';
+import 'package:motolii/workspace/commands/command_layers.dart'
+    show sanitizeElementName;
 
 void main() {
   test('exports effect with .ui.js companion and imports cleanly into fresh ownFolder', () {
@@ -185,5 +187,11 @@ void main() {
     );
     expect(imported.name, 'Glow Async');
     expect(File('$own/effects/GlowAsync.fs').existsSync(), isTrue);
+  });
+
+  test('sanitizeElementName strips path separators and falls back cleanly', () {
+    expect(sanitizeElementName('Hyper//Distortion: 01'), 'Hyper Distortion 01');
+    expect(sanitizeElementName('  /// ::  '), 'Element');
+    expect(sanitizeElementName('Torus Glass'), 'Torus Glass');
   });
 }

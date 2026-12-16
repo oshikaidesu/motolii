@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/cards/group_body.dart'
+    show formatGroupLinks, parseGroupLinks;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_header.dart';
@@ -86,6 +88,12 @@ void main() {
       // Already-selected counterparts are not dimmed/highlighted as unselected peers.
       final both = linkHighlightGroups(layers, const {10, 1});
       expect(both.keys.toSet(), {2});
+    });
+
+    test('parseGroupLinks and formatGroupLinks deduplicate, ignore invalid tokens, and round-trip', () {
+      expect(parseGroupLinks('  3 7  3 -1 foo 0 12 '), [3, 7, 12]);
+      expect(formatGroupLinks([3, 7, 12]), '3 7 12');
+      expect(parseGroupLinks(''), isEmpty);
     });
   });
 

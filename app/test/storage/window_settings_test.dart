@@ -1,8 +1,14 @@
 // WindowFile caching, revision notification, and XML escaping/unescaping.
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/project/window_settings.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/media/folder_navigation.dart';
+import 'package:motolii/workspace/dock/media/media_controller.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 void main() {
   late Directory dir;
@@ -116,4 +122,42 @@ void main() {
       expect(() => WindowFile.set(bad, 'v'), throwsArgumentError);
     }
   });
+
+  test(
+    'folderPathOf resolves Favorites root instead of falling back to Project',
+    () {
+      final tempDir = Directory.systemTemp.createTempSync('motolii_fav_test_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      final reads = ValueNotifier<int>(0);
+      addTearDown(reads.dispose);
+      final media = MediaController(ws, reads, ShelfTags.shared);
+      addTearDown(() {
+        media.removeFavoriteFolder(tempDir.path);
+        media.dispose();
+      });
+      final c = ShelfContext(
+        'Media',
+        ShelfMemory(),
+        '',
+        ws,
+        (fn) => fn(),
+        () {},
+      );
+
+      expect(media.addFavoriteFolder(tempDir.path), isTrue);
+      final favPath = folderPathOf(c, media, 'Favorites');
+      expect(favPath, hasLength(1));
+      expect(favPath.single.id, equals('Favorites'));
+      expect(favPath.single.name, equals('Favorites'));
+
+      final projPath = folderPathOf(c, media, 'Project');
+      expect(projPath, hasLength(1));
+      expect(projPath.single.id, equals('Project'));
+    },
+  );
 }

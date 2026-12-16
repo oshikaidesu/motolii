@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
+import 'package:motolii/widgets/primitives/mini_slider.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
 
 void main() {
   group('ImeGuard', () {
@@ -122,5 +124,79 @@ void main() {
     // Still focused and did not cancel/commit the field while composing.
     expect(focus.hasFocus, isTrue);
     expect(result, 'unset');
+  });
+
+  testWidgets('NumberField ignores Enter and Escape while IME is composing', (
+    tester,
+  ) async {
+    double? typed;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (_, _) => Actions(
+          actions: {DismissIntent: DoNothingAction()},
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: NumberField(
+                value: () => 10,
+                text: (v, _) => v.toStringAsFixed(0),
+                onType: (v) => typed = v,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(NumberField));
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsOneWidget);
+
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    editable.controller.value = const TextEditingValue(
+      text: '42',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 0, end: 2),
+    );
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(typed, isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(EditableText), findsOneWidget);
+
+    editable.controller.value = const TextEditingValue(
+      text: '42',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange.empty,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byType(EditableText), findsNothing);
+    expect(typed, 42);
+  });
+
+  testWidgets('MiniSlider handles width <= 0 without NaN/Infinity', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: MiniSlider(
+            values: const [0.5],
+            width: 0,
+            onChanged: (_) {},
+            onChangeEnd: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(MiniSlider), findsOneWidget);
   });
 }

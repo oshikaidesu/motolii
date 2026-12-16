@@ -5,6 +5,8 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:motolii/inspector/cards/room_body.dart'
+    show wrapEnvironmentDegrees;
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
@@ -341,5 +343,54 @@ struct Media {
         amount = doc.watch('v_amount');
     doc.dispose();
     expect(() => amount.addListener(() {}), throwsFlutterError);
+  });
+
+  test('setKey syncs scale_x and scale_y when transform.link is active', () {
+    final doc = InspectorValues(LayerKind.shape)
+      ..numbers['v_scale_x'] = 100
+      ..numbers['v_scale_y'] = 100;
+    addTearDown(doc.dispose);
+
+    doc.setKey('v_scale_x', KeyframeState.at);
+    expect(doc.keys['v_scale_x'], KeyframeState.at);
+    expect(doc.keys['v_scale_y'], KeyframeState.at);
+
+    doc.flag('transform.link', false);
+    doc.setKey('v_scale_x', KeyframeState.anim);
+    expect(doc.keys['v_scale_x'], KeyframeState.anim);
+    expect(doc.keys['v_scale_y'], KeyframeState.at);
+  });
+
+  test('gestureStart anchors linked scale ratio across zero crossing', () {
+    const transformParams = '''
+struct Params {
+  scale_x: f32, // @default(100)
+  scale_y: f32, // @default(200)
+}
+''';
+    final card = wgslCard('Transform', transformParams, toneOf: _tone);
+    final doc = InspectorValues(LayerKind.shape, cards: [card]);
+    addTearDown(doc.dispose);
+    doc.setMany({'v_scale_x': 100.0, 'v_scale_y': 200.0});
+    doc.beginGesture();
+    expect(doc.gestureStart('v_scale_x'), 100.0);
+    expect(doc.gestureStart('v_scale_y'), 200.0);
+    for (final target in [0.0, -50.0, 100.0]) {
+      final base = doc.gestureStart('v_scale_x')!;
+      doc.setMany({
+        'v_scale_x': target,
+        'v_scale_y': doc.gestureStart('v_scale_y')! * target / base,
+      });
+    }
+    expect(doc.get('v_scale_x'), 100.0);
+    expect(doc.get('v_scale_y'), 200.0);
+    doc.endGesture();
+  });
+
+  test('wrapEnvironmentDegrees keeps angles inside [-180, 180]', () {
+    expect(wrapEnvironmentDegrees(0), 0);
+    expect(wrapEnvironmentDegrees(180), 180);
+    expect(wrapEnvironmentDegrees(190), -170);
+    expect(wrapEnvironmentDegrees(-195), 165);
   });
 }

@@ -11,7 +11,9 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show analyzeCardSource, clearCardGuidanceCache;
@@ -317,6 +319,23 @@ void main() {
               '$path runs a periodic timer without pausing while app is hidden/paused',
         );
       }
+    });
+
+    testWidgets('TileLoading settles cleanly in tests without hanging timers', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 120,
+            height: 68,
+            child: TileLoading(glyph: AppGlyphs.video),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TileLoading), findsOneWidget);
     });
   });
 

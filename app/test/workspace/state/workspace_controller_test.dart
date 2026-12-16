@@ -5,6 +5,7 @@ import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/selection.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -226,6 +227,27 @@ void main() {
       expect(_told(ws, () => ws.aim = 'stroke'), isEmpty);
       expect(ws.aim, 'stroke');
     });
+
+    test(
+      'Selection.revision increments even when lead and count stay identical',
+      () {
+        final sel = Selection(
+          engine: () => null,
+          layers: () => const [],
+          composition: CompositionSettings(),
+          onChanged: () {},
+          onLayerSelected: () {},
+          onStretchSelected: () {},
+        );
+        sel.select(1);
+        sel.pickMany([1, 2], lead: 1);
+        final revA = sel.revision;
+        sel.pickMany([1, 3], lead: 1);
+        expect(sel.selected, 1);
+        expect(sel.many.length, 2);
+        expect(sel.revision, greaterThan(revA));
+      },
+    );
   });
 
   group('the playhead', () {
