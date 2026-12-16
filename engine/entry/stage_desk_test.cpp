@@ -1273,5 +1273,69 @@ TEST(StageDesk, PureDawnStaticTextMatteLayerFxAndAdvancedBlends) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
+TEST(StageDesk, SplitTextAnimatedStrokeRebuildsWithoutClipping) {
+  EngineCwdGuard cwd;
+  const uint64_t errBefore = runtime_error_count();
+  StageDoc env(320, 180);
+  Doc& d = *env.doc;
+  Stage& s = env.stage;
+  ASSERT_NE(s.dawn, nullptr);
+
+  const std::string font = find_repo_file(
+      env.cwd.prev, "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "AB"));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
+  ASSERT_TRUE(doc_say(d, txt, "stroke", "ff2244"));
+  ASSERT_TRUE(doc_say(d, txt, "stroke_align", "outside"));
+  ASSERT_TRUE(doc_key(d, txt, "stroke_width", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, txt, "stroke_width", 1.0, 40.0));
+  env.Sync(0.0);
+
+  auto it0 = d.on_stage.shown.find(txt);
+  ASSERT_NE(it0, d.on_stage.shown.end());
+  ASSERT_NE(it0->second.drawn, nullptr);
+  ASSERT_EQ(it0->second.drawn->letters.size(), 2u);
+  const float canvasW0 = it0->second.drawn->canvasWide;
+  const float canvasH0 = it0->second.drawn->canvasHigh;
+
+  // Advancing to t=1.0 grows stroke_width beyond built logical bounds; split text
+  // must flag outgrown and rebuild within the same doc_evaluate without clipping.
+  env.Sync(1.0);
+  auto it1 = d.on_stage.shown.find(txt);
+  ASSERT_NE(it1, d.on_stage.shown.end());
+  ASSERT_NE(it1->second.drawn, nullptr);
+  EXPECT_EQ(it1->second.drawn->letters.size(), 2u);
+  EXPECT_FALSE(it1->second.drawn->outgrown.load());
+  EXPECT_GT(it1->second.drawn->canvasWide, canvasW0 + 10.f);
+  EXPECT_GT(it1->second.drawn->canvasHigh, canvasH0 + 10.f);
+
+  // Re-evaluating the same frame (even with path deform like offset) must not loop rebuilds.
+  const WGPUTexture targetAfterRebuild = it1->second.drawn->target;
+  const float canvasW1 = it1->second.drawn->canvasWide;
+  const float canvasH1 = it1->second.drawn->canvasHigh;
+  ASSERT_NE(targetAfterRebuild, nullptr);
+  env.Sync(1.0);
+  EXPECT_EQ(d.on_stage.shown.at(txt).drawn->target, targetAfterRebuild);
+  EXPECT_FLOAT_EQ(d.on_stage.shown.at(txt).drawn->canvasWide, canvasW1);
+  EXPECT_FLOAT_EQ(d.on_stage.shown.at(txt).drawn->canvasHigh, canvasH1);
+  EXPECT_FALSE(d.on_stage.shown.at(txt).drawn->outgrown.load());
+
+  ASSERT_TRUE(doc_set(d, txt, "offset", 12.0));
+  env.Sync(1.0);
+  const WGPUTexture targetAfterDeform = d.on_stage.shown.at(txt).drawn->target;
+  EXPECT_FALSE(d.on_stage.shown.at(txt).drawn->outgrown.load());
+  env.Sync(1.0);
+  EXPECT_EQ(d.on_stage.shown.at(txt).drawn->target, targetAfterDeform);
+  EXPECT_FALSE(d.on_stage.shown.at(txt).drawn->outgrown.load());
+
+  std::vector<uint8_t> pic;
+  ASSERT_TRUE(draw(s, &pic, true));
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

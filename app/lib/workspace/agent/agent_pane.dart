@@ -4,7 +4,6 @@
 // rows, the skin's Forms for the agent's questions. A reply is Markdown, laid out by flutter_markdown_plus (BSD-3,
 // the Flutter authors' flutter_markdown carried on) in the app's text styles.
 import 'dart:async' show unawaited;
-import 'dart:convert' show jsonEncode;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart' show Clipboard;
@@ -18,7 +17,6 @@ import 'package:motolii/storage/agent/agent_files.dart'
     show fileImageProvider, imageMimeForPath, tryFileUriToPath;
 import 'package:motolii/storage/agent/agent_registry_file.dart'
     show cachedAgentIconSvg, clearFailedAgentIconCache, fetchAgentIconSvg;
-import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/io/pasteboard_files.dart'
     show
@@ -33,16 +31,12 @@ import 'package:motolii/storage/agent/reference_intake.dart'
         isReferenceImageUrl,
         keepReferenceImageCopy;
 
-import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
-import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
     show DisclosureTriangle;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/custom_ui/panel_node.dart'
-    show parsePanelOpsJson;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
@@ -52,22 +46,15 @@ import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
 import 'package:motolii/workspace/agent/agent_thought_card.dart'
     show AgentThoughtCard;
+import 'package:motolii/workspace/agent/agent_turn_settlement.dart'
+    show attachAgentTurnSettlement;
 import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/widgets/primitives/search_field.dart';
-import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
-    show putEffectFile;
-import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
-    show openVismPanelInDock, reloadAgentShelves;
-import 'package:motolii/workspace/state/extensions/mcp/agent_scene_snapshot.dart'
-    show writeAgentSceneSnapshot;
-import 'package:motolii/workspace/state/extensions/custom_panel/panel_ops_async.dart'
-    show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
-import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -628,125 +615,14 @@ class _AgentPaneState extends State<AgentPane> {
             referenceModes: modesSnap,
           )
         : const <ContentBlock>[];
-    DateTime? time(String f) => modifiedOf(f);
-    final opsFile = '$fresh/ops.json';
-    final opsResultFile = '$fresh/ops_result.json';
-    final sceneFile = '$fresh/scene.json';
-    final stageFile = '$fresh/stage.png';
-    DateTime? opsSeen = time(opsFile);
-    String? opsAppliedRaw;
-    final opsOwnedFiles = <String>{};
-    final seen = <String, DateTime?>{};
-    for (final b in more) {
-      if (b is ResourceLink) {
-        final path = tryFileUriToPath(b.uri);
-        if (path != null) seen[path] = time(path);
-      }
-    }
-    final originDoc = ws.document;
-    if (!talk.sending) {
-      talk.settled = ({required bool turnEnded}) {
-        if (talk.turnMode == AgentTurnMode.talk ||
-            !mounted ||
-            ws.document != originDoc) {
-          return;
-        }
-        // Apply ops.json only once at turn end (never mid-turn on incremental edits,
-        // which previously duplicated `add` layers across repeated file writes).
-        if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
-          opsSeen = time(opsFile);
-          try {
-            final raw = readTextNow(opsFile);
-            if (raw != opsAppliedRaw) {
-              opsAppliedRaw = raw;
-              final parsed = parsePanelOpsJson(raw);
-              if (parsed.error != null) {
-                writeText(
-                  opsResultFile,
-                  jsonEncode({'ok': false, 'error': parsed.error}),
-                );
-                talk.tell('ops.json error: ${parsed.error}');
-              } else if (parsed.ops.isNotEmpty) {
-                for (final o in parsed.ops) {
-                  if (o.op == 'fx' && o.file.isNotEmpty) {
-                    opsOwnedFiles.add(o.file);
-                    seen[o.file] = time(o.file);
-                  }
-                }
-                applyPanelOpsAsync(ws, parsed.ops).then((res) {
-                  final done = res.ok, why = res.error;
-                  final fps = ws.composition.frameRate > 0
-                      ? ws.composition.frameRate
-                      : 60;
-                  writeText(
-                    opsResultFile,
-                    jsonEncode({
-                      'ok': done,
-                      'applied': done ? parsed.ops.length : 0,
-                      if (res.created.isNotEmpty) 'created': res.created,
-                      if (!done)
-                        'error': why.trim().isEmpty
-                            ? 'Operation refused by engine (undo group rolled back).'
-                            : why.trim(),
-                      'layerCount': ws.layers.length,
-                      'frame': ws.frame,
-                      'time': ws.frame / fps,
-                    }),
-                  );
-                  if (!done) {
-                    talk.tell(
-                      'ops.json refused (all ops rolled back): '
-                      '${why.trim().isEmpty ? 'invalid property or value' : why.trim()}',
-                    );
-                    return;
-                  }
-                  if (parsed.notice != null && parsed.notice!.isNotEmpty) {
-                    ws.notice = parsed.notice;
-                  }
-                  if (!mounted) return;
-                  Future<void>.delayed(const Duration(milliseconds: 120), () {
-                    if (!mounted) return;
-                    writeAgentSceneSnapshot(ws, fresh);
-                    seen[sceneFile] = time(sceneFile);
-                    seen[stageFile] = time(stageFile);
-                  });
-                });
-              }
-            }
-          } catch (e) {
-            talk.tell('ops.json could not be read: $e');
-          }
-        }
-        for (final f in filesIn(fresh)) {
-          if (f == opsFile ||
-              f == opsResultFile ||
-              f == sceneFile ||
-              f == stageFile) {
-            continue;
-          }
-          if (opsOwnedFiles.contains(f)) continue;
-          if (!seen.containsKey(f)) {
-            seen[f] = time(f);
-            _handleNewFile(ws, talk, code != null, f);
-          }
-        }
-        for (final f in seen.keys.toList()) {
-          if (f == sceneFile ||
-              f == stageFile ||
-              f == opsFile ||
-              f == opsResultFile) {
-            continue;
-          }
-          if (time(f) case final t when t != seen[f]) {
-            seen[f] = t;
-            _read(ws, talk, f);
-          }
-        }
-        // Refresh shelf metadata cache so newly written `meta.yaml` guides show up immediately.
-        clearShelfMetaCache();
-        ws.reread();
-      };
-    }
+    attachAgentTurnSettlement(
+      ws: ws,
+      talk: talk,
+      fresh: fresh,
+      attachedBlocks: more,
+      hasSelectedLayer: code != null,
+      isActive: () => mounted,
+    );
     String? stagePreviewPath;
     for (final b in more) {
       if (b is ImageContent && b.uri != null && b.uri!.endsWith('/stage.png')) {

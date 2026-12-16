@@ -69,9 +69,24 @@ void for_each_sheet_material(
     Stage& s, Canvas2D* d,
     const std::function<void(filament::MaterialInstance*)>& fn);
 
+void flag_outgrown_fixed_sheet(Canvas2D* d, const VectorScene& v) {
+  // Split text sheets keep per-glyph UV slices fixed; request a doc_match rebuild
+  // only when animated strokes exceed the outer reach baked into built logical bounds.
+  if (v.kind != VectorScene::Kind::Path || v.path.isEmpty()) return;
+  float maxOut = 0.f, strokeVisualOut = 0.f;
+  bool hasMiter = false;
+  vector_detail::compute_stroke_reach(v, maxOut, hasMiter, &strokeVisualOut);
+  if (strokeVisualOut > v.builtStrokeOut + 1.f) {
+    d->outgrown.store(true, std::memory_order_release);
+  }
+}
+
 void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
-  if (!d || !d->sheet || d->sheet->pos.size() < 4 || !can_expand_sheet(d, v))
+  if (!d || !d->sheet || d->sheet->pos.size() < 4) return;
+  if (!can_expand_sheet(d, v)) {
+    flag_outgrown_fixed_sheet(d, v);
     return;
+  }
   float minX = 0.f, minY = 0.f, maxX = v.logicalW, maxY = v.logicalH;
   SkRect tightBounds = SkRect::MakeEmpty();
   float strokeVisualOut = 0.f;
@@ -378,6 +393,12 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
                    d->letters.empty();
   v->quadMinX = 0.f, v->quadMinY = 0.f;
   v->quadMaxX = v->logicalW, v->quadMaxY = v->logicalH;
+  if (v->kind == VectorScene::Kind::Path) {
+    float maxOut = 0.f;
+    bool hasMiter = false;
+    vector_detail::compute_stroke_reach(*v, maxOut, hasMiter,
+                                        &v->builtStrokeOut);
+  }
   d->vector = v, d->fx = fx, d->sheetHigh = high;
   d->canvasWide = v->logicalW, d->canvasHigh = v->logicalH;
   d->ownHalf = {0.5f * high * (v->logicalW / std::max(v->logicalH, 1e-6f)),

@@ -66,11 +66,14 @@ bool rebuilt_changed_layer(Doc& d, double now) {
   };
   auto match_once = [&]() { Guard g(in_rebuild); doc_match(d); return true; };
   for (auto& [layer, t] : d.on_stage.shown) {
-    if (!t.wordsMove) continue;
-    if (const std::string w = doc_text_shown(d, layer, now);
-        w != t.words || (t.drawn && t.drawn->outgrown)) {
-      if (t.drawn && words_at(s, t.drawn, w)) t.words = w;
-      else return match_once();
+    if (t.wordsMove) {
+      if (const std::string w = doc_text_shown(d, layer, now);
+          w != t.words || (t.drawn && t.drawn->outgrown)) {
+        if (t.drawn && words_at(s, t.drawn, w)) t.words = w;
+        else return match_once();
+      }
+    } else if (t.drawn && t.drawn->outgrown) {
+      return match_once();
     }
   }
   for (auto& [layer, t] : d.on_stage.shown)
@@ -313,6 +316,12 @@ void doc_evaluate(Doc& d, double now) {
   populate_scene_bodies(evaluation);
   evaluate_depth_of_field(evaluation);
   evaluate_layers(evaluation);
+  for (const auto& [layer, t] : d.on_stage.shown) {
+    if (t.drawn && t.drawn->outgrown) {
+      if (rebuilt_changed_layer(d, now)) return;
+      break;
+    }
+  }
   evaluate_shadow_type(evaluation);
   evaluate_lights(evaluation);
   evaluate_clipping(evaluation);

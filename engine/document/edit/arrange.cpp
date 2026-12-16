@@ -358,8 +358,14 @@ double doc_usual(Doc& d, const char* name) {
 }
 
 double doc_usual_on(Doc& d, int layer, const char* name) {
-  return !strcmp(name, "scale_z") && doc_word(d, layer, "kind") != "solid" ? 0.0
-         : !strcmp(name, "post_process")
+  if (!strcmp(name, "scale_z")) {
+    const std::string kind = doc_word(d, layer, "kind");
+    const bool extrudable =
+        (kind == "shape" && doc_word(d, layer, "shape") != "null") ||
+        kind == "text" || kind == "image";
+    return extrudable ? 0.0 : 1.0;
+  }
+  return !strcmp(name, "post_process")
              ? (doc_word(d, layer, "space") == "2d" ? 0.0 : 1.0)
          : !strcmp(name, "points")
              ? (doc_word(d, layer, "shape") == "star"   ? 5.0

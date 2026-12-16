@@ -139,7 +139,8 @@ bool doc_parent(Doc& d, int layer, double to) {
   transferScale("size", wasChain.size, toChain.size, 1e-3, 1e4);
   transferScale("scale_x", wasChain.sx, toChain.sx, -1e4, 1e4);
   transferScale("scale_y", wasChain.sy, toChain.sy, -1e4, 1e4);
-  if (doc_number(d, layer, "scale_z", now, 0.0) != 0.0 ||
+  double sz = 0.0;
+  if ((doc_value(d, layer, "scale_z", now, &sz) && sz != 0.0) ||
       doc_keys(d, layer, "scale_z"))
     transferScale("scale_z", wasChain.sz, toChain.sz, -1e4, 1e4);
   if (!ok) d.act.ok = false;

@@ -29,6 +29,7 @@
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/easings_put.h"
+#include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
@@ -41,6 +42,7 @@
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
+#include "document/match.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/gltf_model.h"
@@ -1790,6 +1792,58 @@ TEST(Cards, TextContentKeyframingLifecycle) {
   ASSERT_TRUE(doc_stay(*doc.d, txt, "text", 1.0));
   EXPECT_EQ(doc_keys(*doc.d, txt, "text"), 0);
   EXPECT_EQ(doc_word(*doc.d, txt, "text"), "Second");
+
+  doc.d->stage = nullptr;
+}
+
+TEST(Cards, NullGroupScaleZKeyingAndPeerUniform3DDragPreserveDepth) {
+  Layer doc("shape");
+  Stage dummy{1280, 720};
+  dummy.now = 0.0;
+  doc.d->stage = &dummy;
+  doc.d->act.depth = 1;
+  doc.d->act.together = true;
+  sqlite3_exec(doc.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+
+  // 1. Null group & video default scale_z is 1.0 (not 0.0), while extrudable
+  // shapes default to 0.0. Keying scale_z on a Null preserves 3D child depth.
+  const int grp = doc_add(*doc.d, "shape", "null");
+  const int child = doc_add(*doc.d, "solid", "cube");
+  const int flatRect = doc_add(*doc.d, "shape", "rect");
+  ASSERT_GT(grp, 0);
+  ASSERT_GT(child, 0);
+  ASSERT_GT(flatRect, 0);
+  EXPECT_NEAR(doc_usual_on(*doc.d, grp, "scale_z"), 1.0, 1e-6);
+  EXPECT_NEAR(doc_usual_on(*doc.d, flatRect, "scale_z"), 0.0, 1e-6);
+  ASSERT_TRUE(doc_set(*doc.d, child, "parent", (double)grp));
+  ASSERT_TRUE(doc_set(*doc.d, child, "z", 2.0));
+  const double zBefore = (doc_place(*doc.d, child, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
+  ASSERT_TRUE(doc_key_here(*doc.d, grp, "scale_z", 0.0));
+  EXPECT_FALSE(doc_extruded(*doc.d, grp, 0.0));
+  const double zAfter = (doc_place(*doc.d, child, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
+  EXPECT_NEAR(zAfter, zBefore, 1e-4);
+
+  // 2. Multi-select uniform3d scale drag with a solid lead + flat peer does not
+  // pollute the flat peer's scale_z.
+  doc.d->act.depth = 0;
+  doc.d->act.together = false;
+  const bool prevDefer = doc_carry_defer_set(true);
+  ASSERT_TRUE(doc_hold_layers(*doc.d, child, {flatRect}));
+  doc.d->held.from[" grip x"] = 700.0;
+  doc.d->held.from[" grip y"] = 360.0;
+  doc.d->held.from[" pivot x"] = 640.0;
+  doc.d->held.from[" pivot y"] = 360.0;
+  doc.d->held.from[" turned"] = 0.0;
+  doc.d->held.from[" uniform3d"] = 1.0;
+  ASSERT_TRUE(doc_carry(*doc.d, "scale", 760.0, 360.0));
+  ASSERT_EQ(doc.d->held.peers.size(), 1u);
+  EXPECT_EQ(doc.d->held.peers[0].tried.count("scale_z"), 0u);
+  doc_carry_defer_set(prevDefer);
+  doc_carry_defer_take();
+  doc.d->held = {};
 
   doc.d->stage = nullptr;
 }

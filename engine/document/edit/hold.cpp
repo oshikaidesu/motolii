@@ -343,6 +343,24 @@ struct CarryCtx {
   bool peer_tries(DocHeld::Peer& p, const char* n, double v) {
     return held_tries(d, p.layer, p.tried, n, v);
   }
+  bool try_scale_z(bool useBase, bool applyFactor, double k, bool uniform3d) {
+    if (!doc_knows(d, h.layer, "scale_z") ||
+        !(uniform3d || h.tried.count("scale_z")))
+      return true;
+    const double cur = useBase ? was_base("scale_z") : was("scale_z");
+    if (cur == 0.0) return true;
+    return tries("scale_z", applyFactor ? cur * k : cur);
+  }
+  void try_peer_scale_z(DocHeld::Peer& p, bool useBase, bool applyFactor,
+                        double k, bool uniform3d) {
+    if (!doc_knows(d, p.layer, "scale_z") ||
+        !(uniform3d || p.tried.count("scale_z")))
+      return;
+    const double cur =
+        useBase ? peer_was_base(p, "scale_z") : peer_was(p, "scale_z");
+    if (cur == 0.0) return;
+    peer_tries(p, "scale_z", applyFactor ? cur * k : cur);
+  }
 };
 
 bool carry_place_one(Doc& d, double now, int lid,
@@ -456,13 +474,7 @@ bool carry_scale(CarryCtx& cx, double a, double b) {
                   on0 ? cx.was_base("scale_x") * k0 : cx.was_base("scale_x")) &&
          cx.tries("scale_y",
                   on1 ? cx.was_base("scale_y") * k1 : cx.was_base("scale_y"));
-    if (ok && doc_knows(cx.d, cx.h.layer, "scale_z") &&
-        cx.was_base("scale_z") != 0.0 &&
-        (uniform3d || cx.h.tried.count("scale_z"))) {
-      ok = cx.tries("scale_z", uniform3d && (on0 || on1)
-                                   ? cx.was_base("scale_z") * k0
-                                   : cx.was_base("scale_z"));
-    }
+    if (ok) ok = cx.try_scale_z(true, uniform3d && (on0 || on1), k0, uniform3d);
     // Reset position if switching from "side" to "scale" (Alt) mid-drag.
     for (const char* ax : {"x", "y", "z"})
       if (ok && cx.h.tried.count(ax)) ok = cx.tries(ax, cx.was_base(ax));
@@ -472,13 +484,7 @@ bool carry_scale(CarryCtx& cx, double a, double b) {
       if (peer_has_held_ancestor(cx.d, cx.h, p.layer)) continue;
       if (on0) cx.peer_tries(p, "scale_x", cx.peer_was_base(p, "scale_x") * k0);
       if (on1) cx.peer_tries(p, "scale_y", cx.peer_was_base(p, "scale_y") * k1);
-      if (doc_knows(cx.d, p.layer, "scale_z") &&
-          (uniform3d || p.tried.count("scale_z"))) {
-        cx.peer_tries(p, "scale_z",
-                      uniform3d && (on0 || on1)
-                          ? cx.peer_was_base(p, "scale_z") * k0
-                          : cx.peer_was_base(p, "scale_z"));
-      }
+      cx.try_peer_scale_z(p, true, uniform3d && (on0 || on1), k0, uniform3d);
       for (const char* ax : {"x", "y", "z"})
         if (p.tried.count(ax)) cx.peer_tries(p, ax, cx.peer_was_base(p, ax));
     }
@@ -592,8 +598,7 @@ void refine_side_scale_frame(CarryCtx& cx, double mx, double my, double w,
           kCur1 *= ratio;
           if (on0) cx.tries("scale_x", cx.was("scale_x") * kCur0);
           if (on1) cx.tries("scale_y", cx.was("scale_y") * kCur1);
-          if (doc_knows(cx.d, cx.h.layer, "scale_z") && cx.was("scale_z") != 0.0)
-            cx.tries("scale_z", cx.was("scale_z") * kCur0);
+          cx.try_scale_z(false, true, kCur0, true);
         }
       } else {
         if (on0 && cur[2] > 1e-3 && targetW > 1e-3) {
@@ -629,14 +634,8 @@ void apply_side_scale_peers(CarryCtx& cx, bool on0, bool on1, bool uniform3d,
     if (peer_has_held_ancestor(cx.d, cx.h, p.layer)) continue;
     if (on0) cx.peer_tries(p, "scale_x", cx.peer_was(p, "scale_x") * kApplied0);
     if (on1) cx.peer_tries(p, "scale_y", cx.peer_was(p, "scale_y") * kApplied1);
-    if (doc_knows(cx.d, p.layer, "scale_z") &&
-        cx.peer_was(p, "scale_z") != 0.0 &&
-        (uniform3d || p.tried.count("scale_z"))) {
-      cx.peer_tries(p, "scale_z",
-                    uniform3d && (on0 || on1)
-                        ? cx.peer_was(p, "scale_z") * kApplied0
-                        : cx.peer_was(p, "scale_z"));
-    }
+    cx.try_peer_scale_z(p, false, uniform3d && (on0 || on1), kApplied0,
+                        uniform3d);
   }
 }
 
@@ -650,13 +649,7 @@ bool carry_side_lead(CarryCtx& cx, double mx, double my, double w, double hi,
                on0 ? cx.was_base("scale_x") * k0 : cx.was_base("scale_x")) &&
       cx.tries("scale_y",
                on1 ? cx.was_base("scale_y") * k1 : cx.was_base("scale_y"));
-  if (ok && doc_knows(cx.d, cx.h.layer, "scale_z") &&
-      cx.was_base("scale_z") != 0.0 &&
-      (uniform3d || cx.h.tried.count("scale_z"))) {
-    ok = cx.tries("scale_z", uniform3d && (on0 || on1)
-                                 ? cx.was_base("scale_z") * k0
-                                 : cx.was_base("scale_z"));
-  }
+  if (ok) ok = cx.try_scale_z(true, uniform3d && (on0 || on1), k0, uniform3d);
   const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
                            (1.0 - k1) * (o.y - pivot.y)};
   const double dx = c * back.x + s * back.y;

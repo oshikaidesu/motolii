@@ -59,6 +59,7 @@ struct VectorScene {
   float gradOx = 0.f, gradOy = 0.f, gradW = 1.f, gradH = 1.f;
   Canvas2DFx fx;
   float strokeScale = 1.f;
+  float builtStrokeOut = 0.f;
   float livePrimaryW = 0.f;
   std::vector<float> liveRimW;
   filament::math::float3 trim{0.f};

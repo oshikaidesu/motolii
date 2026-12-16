@@ -143,7 +143,7 @@ RATCHET_CEILINGS: dict[str, int] = {
     "zero_gate_doc_on": 5,
     "working_camera_leak": 3,
     "implicit_lighting_or_bevel": 20,
-    "zero_threshold_branch": 17,
+    "zero_threshold_branch": 13,
     "document_stage_size_leak": 0,
     "silent_path_clamp_or_drop": 32,
     "silent_pipeline_fork": 25,

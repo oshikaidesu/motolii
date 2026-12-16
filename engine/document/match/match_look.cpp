@@ -332,7 +332,9 @@ bool doc_lit(Doc& d, int layer) {
 }
 
 bool doc_extruded(Doc& d, int layer, double now) {
-  if (!doc_among("shape text image", doc_word_ref(d, layer, "kind").c_str()))
+  const std::string& kind = doc_word_ref(d, layer, "kind");
+  if (!doc_among("shape text image", kind.c_str())) return false;
+  if (kind == "shape" && doc_word_ref(d, layer, "shape") == "null")
     return false;
   return doc_literal(d, layer, "scale_z", now, 0.0) != 0.0;
 }
