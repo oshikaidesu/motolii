@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "base/color.h"
+#include "base/text_util.h"
 #include "core/layer_traits.h"
 #include "document/card_table.h"
 #include "document/cards.h"
@@ -314,8 +315,7 @@ const char* doc_kind_of(const char* file) {
       {"solid", "glb gltf ply splat sog"},
       {"text", "ttf otf ttc"},
       {"environment", "hdr exr"}};
-  std::string end = std::filesystem::path(file).extension().generic_string();
-  for (char& c : end) c = (char)std::tolower((unsigned char)c);
+  const std::string end = lower_ext(file);
   if (doc_among(doc_shapes, file)) return "solid";
   if (doc_among(doc_flat_shapes, file)) return "shape";
   for (const auto& one : made)
@@ -384,8 +384,7 @@ int doc_add(Doc& d, const char* kind, const char* file) {
     ok = doc_write_word(d, layer, "space",
                         core::layer_traits(kind).default_space_word());
   } else if (ok && !strcmp(kind, "environment")) {
-    std::string ext = std::filesystem::path(file).extension().generic_string();
-    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    const std::string ext = lower_ext(file);
     if (ext == ".hdr" || ext == ".exr") {
       ok = doc_write_word(d, layer, "hdr_file", file) &&
            doc_write_word(d, layer, "behind", "hdr");

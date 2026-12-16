@@ -1,6 +1,7 @@
 // A tile's moving image: played forward and back on a shared VSync-aligned clock
 // while playing (24 fps for 32-frame caches, 12 fps for 16-frame caches), otherwise its still.
 import 'package:flutter/widgets.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/tile_clock.dart';
@@ -108,10 +109,13 @@ class TileMoving extends StatefulWidget {
       return hit;
     }
     final created = _TileProviders(file, _frameCountOf(file));
-    _providers[file] = created;
-    if (_providers.length > _maxProviderCache) {
-      _providers.remove(_providers.keys.first);
-    }
+    putBounded(
+      _providers,
+      file,
+      created,
+      maxEntries: _maxProviderCache,
+      refreshOrder: true,
+    );
     return created;
   }
 

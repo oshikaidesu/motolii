@@ -8,7 +8,6 @@
 #include <cstring>
 #include <sstream>
 
-#include "base/file_read.h"
 #include "base/pixel_alpha.h"
 #include "base/runtime_errors.h"
 #include "shelf/shelf_folders.h"
@@ -327,37 +326,7 @@ void upload_and_draw(Stage& s, AePluginRun& r, WGPUTexture to,
   const WGPUExtent3D ext{ow, oh, 1};
   wgpuQueueWriteTexture(s.dawn_queue(), &dst, out_pixels.data(),
                         out_pixels.size(), &layout, &ext);
-  if (ow < w || oh < h) {
-    auto ensure_fsr = [&](int slot, const char* label, const char* file,
-                          uint32_t ubo) {
-      if (s.place_fsr[slot]) return;
-      screen_cache(s);
-      const std::string wgsl = read_text(doc_engine(file));
-      if (!wgsl.empty())
-        s.place_fsr[slot] =
-            DawnPass::create(*s.dawn, label, wgsl.c_str(), 1, ubo);
-    };
-    ensure_fsr(0, "fsr1_easu", "stage/effects/fsr1_easu.wgsl", 0);
-    ensure_fsr(1, "fsr1_rcas", "stage/effects/fsr1_rcas.wgsl", 16);
-    if (s.place_fsr[0] && s.place_fsr[1]) {
-      if (!s.fsr_mid_wgpu || s.fsr_mid_w != w || s.fsr_mid_h != h) {
-        s.dawn->release_texture(s.fsr_mid_wgpu);
-        s.fsr_mid_wgpu = s.dawn->create_texture(
-            w, h, WGPUTextureFormat_RGBA8Unorm,
-            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
-            "fsr_mid");
-        s.fsr_mid_w = w, s.fsr_mid_h = h;
-      }
-      if (s.fsr_mid_wgpu) {
-        s.place_fsr[0]->draw(*s.dawn, &r.out_wgpu, 1, s.fsr_mid_wgpu);
-        const float u[4] = {0.2f, 0.0f, 0.0f, 0.0f};
-        s.place_fsr[1]->draw(*s.dawn, &s.fsr_mid_wgpu, 1, to, u, sizeof u);
-        return;
-      }
-    }
-  }
-  if (DawnPass* copy = screen_shared_copy(s))
-    copy->draw(*s.dawn, &r.out_wgpu, 1, to);
+  screen_upscale_wgpu(s, r.out_wgpu, to, w, h, 0.2f);
 }
 
 }  // namespace

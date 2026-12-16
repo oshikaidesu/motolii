@@ -9,11 +9,11 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "base/file_read.h"
 #include "base/posix.h"
 #include "document/document.h"
 #include "document/evaluate/value_at.h"
@@ -104,9 +104,7 @@ int motolii_poster(Motolii* m, const char* png) {
     const bool small = shot && thumbnail_at(whole.c_str(), png, wide, 0.0);
     std::remove(whole.c_str());
     if (!checked(m, small, "the picture could not be drawn")) return 0;
-    std::ifstream in(png, std::ios::binary);
-    const std::vector<char> bytes((std::istreambuf_iterator<char>(in)),
-                                  std::istreambuf_iterator<char>());
+    const std::vector<uint8_t> bytes = read_bytes(png);
     if (!checked(m, !bytes.empty(), "the picture could not be read back"))
       return 0;
     sqlite3_exec(

@@ -2,7 +2,6 @@
 #include "document/scripts/data_bind.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -21,10 +20,6 @@
 namespace motolii {
 
 namespace {
-
-std::string json_str(const std::string& s) { return json_quote(s); }
-
-std::string trim_cell(const std::string& s) { return trim_ascii(s); }
 
 // Parses RFC-4180 CSV (supports quoted fields, embedded commas/newlines, ""
 // escapes, and UTF-8 BOM).
@@ -82,7 +77,7 @@ std::vector<std::vector<std::string>> parse_csv(const std::string& raw) {
 }
 
 bool parse_strict_number(const std::string& s, double& out) {
-  const std::string t = trim_cell(s);
+  const std::string t = trim_ascii(s);
   if (t.empty()) return false;
   char* end = nullptr;
   const double v = std::strtod(t.c_str(), &end);
@@ -115,8 +110,7 @@ CachedTable load_table(const std::string& path) {
   CachedTable tbl;
   const std::string text = read_text(path);
   if (text.empty()) return tbl;
-  std::string ext = std::filesystem::path(path).extension().generic_string();
-  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+  const std::string ext = lower_ext(path);
 
   if (ext == ".json") {
     rapidjson::Document doc;
@@ -151,7 +145,7 @@ CachedTable load_table(const std::string& path) {
   const auto grid = parse_csv(text);
   if (grid.empty()) return tbl;
   tbl.headers = grid[0];
-  for (auto& h : tbl.headers) h = trim_cell(h);
+  for (auto& h : tbl.headers) h = trim_ascii(h);
   for (size_t r = 1; r < grid.size(); ++r) {
     rapidjson::StringBuffer sb;
     rapidjson::Writer<rapidjson::StringBuffer> w(sb);
@@ -203,12 +197,12 @@ std::string data_bind_json(const std::string& file, int rowIndex) {
   const int count = (int)tbl.rowJson.size();
   const int idx = count > 0 ? std::clamp(rowIndex, 0, count - 1) : 0;
 
-  std::string out = "{\"file\":" + json_str(resolved) +
+  std::string out = "{\"file\":" + json_quote(resolved) +
                     ",\"index\":" + std::to_string(idx) +
                     ",\"count\":" + std::to_string(count) + ",\"headers\":[";
   for (size_t i = 0; i < tbl.headers.size(); ++i) {
     if (i > 0) out += ",";
-    out += json_str(tbl.headers[i]);
+    out += json_quote(tbl.headers[i]);
   }
   out += "],\"rows\":[";
   for (size_t i = 0; i < tbl.rowJson.size(); ++i) {

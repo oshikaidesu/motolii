@@ -11,6 +11,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/storage/agent/agent_files.dart' show fileImageProvider;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// One visual item shown in the composer, user bubble, tool card, or live strip.
@@ -54,10 +55,13 @@ ImageProvider? resolveAgentMediaProvider(AgentMediaItem item) {
     try {
       final bytes = base64Decode(b64);
       final img = MemoryImage(bytes);
-      _decodedBase64Cache[b64] = img;
-      while (_decodedBase64Cache.length > _maxDecodedBase64) {
-        _decodedBase64Cache.remove(_decodedBase64Cache.keys.first);
-      }
+      putBounded(
+        _decodedBase64Cache,
+        b64,
+        img,
+        maxEntries: _maxDecodedBase64,
+        refreshOrder: true,
+      );
       return img;
     } catch (_) {
       return null;

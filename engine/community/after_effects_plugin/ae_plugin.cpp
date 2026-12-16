@@ -14,6 +14,7 @@
 #include <system_error>
 
 #include "base/cache_folder.h"
+#include "base/file_read.h"
 #include "base/hash.h"
 #include "base/text_util.h"
 #include "base/worker_proc.h"
@@ -329,12 +330,7 @@ AePluginInfo ae_plugin_probe(const std::string& path) {
                 (unsigned long long)fnv1a64(key));
   const std::filesystem::path cache_file = cache_folder("ae_plugins") / name;
 
-  std::string raw;
-  if (std::ifstream in(cache_file); in) {
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    raw = ss.str();
-  }
+  std::string raw = read_text(cache_file);
   if (raw.empty()) {
     raw = run_probe_worker(clean, 4000);
     // Do not cache empty probe results from transient timeouts or missing workers.

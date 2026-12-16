@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/workspace/state/document/expression_reference.dart'
     show expressionReference, runsHere, runtimeAdds;
@@ -20,9 +21,6 @@ Future<Map<String, String>?> supportedIn(WorkspaceController ws, String file) {
   if (m == null || m.isClosed) return Future.value(null);
   final key = '$file ${modifiedOf(file)?.microsecondsSinceEpoch ?? 0}';
   if (_asked[key] case final existing?) return existing;
-  if (_asked.length >= _maxAskedEntries) {
-    _asked.remove(_asked.keys.first);
-  }
   final future = m
       .askScript(file, runsHere(expressionReference))
       .then<Map<String, String>?>((said) {
@@ -50,7 +48,8 @@ Future<Map<String, String>?> supportedIn(WorkspaceController ws, String file) {
         _asked.remove(key);
         return null;
       });
-  return _asked[key] = future;
+  putBounded(_asked, key, future, maxEntries: _maxAskedEntries);
+  return future;
 }
 
 /// What [supportedIn] and the runtime's own functions say of [file], asked together: the reference's names that run,

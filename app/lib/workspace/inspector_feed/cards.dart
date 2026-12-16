@@ -8,6 +8,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/skin/inspector_tokens.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
@@ -203,10 +204,11 @@ class InspectorCardCache {
     Object? project,
   ) {
     _epoch = _cardCacheEpoch;
-    if (_entries.length >= maxEntries && !_entries.containsKey(layerId)) {
-      _entries.remove(_entries.keys.first);
-    }
-    _entries[layerId] = (shape, cards, project);
+    putBounded(_entries, layerId, (
+      shape,
+      cards,
+      project,
+    ), maxEntries: maxEntries);
   }
 
   void clear() {

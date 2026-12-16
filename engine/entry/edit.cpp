@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/text_util.h"
 #include "entry/motolii_internal.h"
 #ifdef __APPLE__
 #include <gst/gstmacos.h>
@@ -217,9 +218,8 @@ static int edit_main(int argc, char** argv) {
           }
         }
         std::printf("%s", motolii_find(m, rest(1).c_str(), items.c_str(), 10));
-        std::string words = rest(1), lower = words, lines, said;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return (char)std::tolower(c); });
+        std::string words = rest(1), lower = motolii::ascii_lower(words), lines,
+                    said;
         int plain = 0;
         for (const char* book : {"../../../docs/design/golf_noise.md"}) {
           std::ifstream in(book);
@@ -230,10 +230,7 @@ static int edit_main(int argc, char** argv) {
             const std::string id =
                 std::string(book).substr(std::string(book).rfind('/') + 1) +
                 ":" + std::to_string(n);
-            std::string low = l;
-            std::transform(
-                low.begin(), low.end(), low.begin(),
-                [](unsigned char c) { return (char)std::tolower(c); });
+            const std::string low = motolii::ascii_lower(l);
             // The head of a line ends at the first full-width colon.
             const size_t colon = l.find("\xEF\xBC\x9A");
             if (low.find(lower) != std::string::npos) {

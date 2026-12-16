@@ -156,9 +156,7 @@ std::string isf_trouble(const std::string& asked) {
 }
 
 bool isf_is(const std::string& asked) {
-  const std::string file = fx_source(asked);
-  std::string ext = std::filesystem::path(file).extension().generic_string();
-  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+  const std::string ext = lower_ext(fx_source(asked));
   return ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh";
 }
 

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "base/json.h"
 #include "base/text_util.h"
 #include "community/subtitles/subtitles.h"
 
@@ -29,17 +30,6 @@ size_t skip_ws(std::string_view s, size_t i) {
 size_t skip_hws(std::string_view s, size_t i) {
   while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
   return i;
-}
-
-std::string adapter_quoted(const std::string& t) {
-  std::string out = "\"";
-  for (const char c : t)
-    out += c == '"'    ? "\\\""
-           : c == '\\' ? "\\\\"
-           : c == '\n' ? "\\n"
-           : c == '\r' ? ""
-                       : std::string(1, c);
-  return out + "\"";
 }
 
 // Reads a JS single/double/backtick quoted string literal starting at `p`.
@@ -523,8 +513,8 @@ std::string adapter_shader_files(const std::string& text,
                 if (rp != std::string::npos) {
                   const std::string vert = file(vPath), frag = file(fPath);
                   if (!vert.empty() && !frag.empty()) {
-                    out += "createShader(" + adapter_quoted(vert) + "," +
-                           adapter_quoted(frag) + ")";
+                    out += "createShader(" + json_quote(vert) + "," +
+                           json_quote(frag) + ")";
                     i = rp + 1;
                     continue;
                   }
@@ -728,7 +718,7 @@ std::string adapter_js(const std::string& src, const std::string& form) {
     return "function "
            "setup(){createCanvas(1920,1080);__adapter_canvas();paper.setup("
            "drawingContext.canvas);paper.PaperScript.execute(" +
-           adapter_quoted(src) +
+           json_quote(src) +
            ",paper);paper.view.play&&paper.view.play()}\n";
   return src;
 }

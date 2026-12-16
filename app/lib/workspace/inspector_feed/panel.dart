@@ -26,6 +26,7 @@ import 'package:motolii/inspector/signal_pipes.dart'
         parseSignalLines,
         upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
@@ -476,10 +477,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     final hit = _tempBucketCache[src];
     if (hit != null && hit.$1 == stamp) return hit.$2;
     final bucket = shelfBucketForCode(src, readText(src) ?? '');
-    if (_tempBucketCache.length >= 64) {
-      _tempBucketCache.remove(_tempBucketCache.keys.first);
-    }
-    _tempBucketCache[src] = (stamp, bucket);
+    putBounded(_tempBucketCache, src, (stamp, bucket), maxEntries: 64);
     return bucket;
   }
 

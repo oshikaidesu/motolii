@@ -6,6 +6,7 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/media/guide_translator.dart'
     show
         GuideTranslateResult,
@@ -84,11 +85,13 @@ class _ThoughtTranslationQueue {
   }
 
   static void _remember(String key, String translated) {
-    _cache.remove(key);
-    _cache[key] = translated;
-    while (_cache.length > _maxEntries) {
-      _cache.remove(_cache.keys.first);
-    }
+    putBounded(
+      _cache,
+      key,
+      translated,
+      maxEntries: _maxEntries,
+      refreshOrder: true,
+    );
   }
 
   static Future<GuideTranslateResult> enqueue(

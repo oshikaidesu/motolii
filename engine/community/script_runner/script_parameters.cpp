@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <istream>
 #include <set>
 #include <sstream>
@@ -17,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/file_read.h"
 #include "shelf/fx_entry.h"
 #include "community/quickjs/script_leva.h"
 #include "shelf/wgsl_attributes.h"
@@ -182,35 +182,26 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
     if (rt->parameters(file, params)) return params;
   }
   std::vector<ScriptParameter> parameters;
-  std::ifstream in(file);
+  const std::string src = read_text(file);
+  std::istringstream in(src);
   std::stringstream told_head;
   std::istream* from = &in;
   const std::string ext = std::filesystem::path(file).extension().generic_string();
   if (ext == ".wgsl") {
-    std::stringstream wgsl_all;
-    wgsl_all << in.rdbuf();
-    const std::string wgsl_src = wgsl_all.str();
-    std::istringstream wgsl_head(wgsl_src);
-    auto headerParams = script_header_parameters(wgsl_head);
+    auto headerParams = script_header_parameters(in);
     parameters.insert(parameters.end(), headerParams.begin(), headerParams.end());
-    auto attrParams = wgsl_attribute_parameters(wgsl_src);
+    auto attrParams = wgsl_attribute_parameters(src);
     parameters.insert(parameters.end(), attrParams.begin(), attrParams.end());
     return parameters;
   }
   if (ext == ".css") {
-    std::stringstream all;
-    all << in.rdbuf();
-    append_css_variable_params(all.str(), parameters);
-    in.clear(), in.seekg(0);
+    append_css_variable_params(src, parameters);
     auto headerParams = script_header_parameters(in);
     parameters.insert(parameters.end(), headerParams.begin(),
                       headerParams.end());
     return parameters;
   }
   if (ext == ".js") {
-    std::stringstream all;
-    all << in.rdbuf();
-    const std::string src = all.str();
     const std::string form = adapter_form(src);
     const std::string told = adapter_js(src, form);
     if (script_is_sketch(told) &&
@@ -223,8 +214,7 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
       }
       // Explicit --track@ / --check@ / --select@ parameters declared in the
       // sketch header appear first on the Inspector Script card.
-      std::istringstream sketch_head(src);
-      parameters = script_header_parameters(sketch_head);
+      parameters = script_header_parameters(in);
       std::vector<SketchLine> lines;
       sketch_marked(told, &lines);
       for (const SketchLine& l : lines) {
@@ -242,7 +232,6 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
     if (form == "css") {
       append_css_variable_params(src, parameters);
     }
-    in.clear(), in.seekg(0);
     if (const std::string head = leva_head(src); !head.empty())
       told_head.str(head), from = &told_head;
   }

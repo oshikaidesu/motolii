@@ -5,14 +5,14 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "base/file_read.h"
 #include "media/gstreamer_file_source.h"
 
 namespace motolii {
@@ -100,14 +100,13 @@ std::map<double, double> midi_keys(const std::vector<MidiEvent>& events,
 }
 
 double midi_bpm(const char* file) {
-  std::ifstream in(file, std::ios::binary);
-  const std::string b((std::istreambuf_iterator<char>(in)),
-                      std::istreambuf_iterator<char>());
+  const std::vector<uint8_t> bytes = read_bytes(file);
+  const std::string_view b(reinterpret_cast<const char*>(bytes.data()),
+                           bytes.size());
   const size_t at = b.find("\xff\x51\x03");
-  if (at == std::string::npos || at + 6 > b.size()) return 120.0;
+  if (at == std::string_view::npos || at + 6 > b.size()) return 120.0;
   const double us =
-      (double)(((unsigned char)b[at + 3] << 16) |
-               ((unsigned char)b[at + 4] << 8) | (unsigned char)b[at + 5]);
+      (double)((bytes[at + 3] << 16) | (bytes[at + 4] << 8) | bytes[at + 5]);
   return us > 0 ? 60e6 / us : 120.0;
 }
 

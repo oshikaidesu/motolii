@@ -16,6 +16,7 @@
 #include "base/default_font.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "base/text_util.h"
 #include "community/isf/isf.h"
 #include "shelf/fx_entry.h"
 #include "community/script_runner/script_runner.h"
@@ -133,8 +134,7 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     word = dst.generic_string();
   }
   if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong)) {
-    std::string low = word;
-    for (char& c : low) c = (char)std::tolower((unsigned char)c);
+    const std::string low = ascii_lower(word);
     auto ends_with = [&](const char* e) {
       const size_t n = std::char_traits<char>::length(e);
       return low.size() >= n && low.compare(low.size() - n, n, e) == 0;

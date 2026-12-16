@@ -43,6 +43,7 @@ void screen_upscale_wgpu(Stage& s, WGPUTexture fromWgpu, WGPUTexture toWgpu,
         "fsr_mid");
     s.fsr_mid_w = w, s.fsr_mid_h = h;
   }
+  if (!s.fsr_mid_wgpu) return screen_place_wgpu(s, fromWgpu, toWgpu);
 
   s.place_fsr[0]->draw(*s.dawn, &fromWgpu, 1, s.fsr_mid_wgpu);
   const float u[4] = {sharpness, 0.0f, 0.0f, 0.0f};

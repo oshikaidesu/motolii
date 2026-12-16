@@ -129,8 +129,6 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
   return pure && !touched_layers.empty();
 }
 
-std::string json_escape(std::string_view s) { return json_quote(s); }
-
 std::string json_sqlite_val(sqlite3_value* v) {
   if (!v) return "null";
   switch (sqlite3_value_type(v)) {
@@ -147,7 +145,7 @@ std::string json_sqlite_val(sqlite3_value* v) {
     }
     case SQLITE_TEXT: {
       const char* t = (const char*)sqlite3_value_text(v);
-      return json_escape(t ? t : "");
+      return json_quote(t ? t : "");
     }
     default:
       return "null";
@@ -211,9 +209,9 @@ void build_history_record(int size, void* changeset, std::string& summary,
       if (!first) json.push_back(',');
       first = false;
       std::ostringstream row;
-      row << "{\"op\":" << json_escape(opName)
+      row << "{\"op\":" << json_quote(opName)
           << ",\"table\":\"keyframe\",\"layer\":" << layer
-          << ",\"name\":" << json_escape(name)
+          << ",\"name\":" << json_quote(name)
           << ",\"at\":" << std::setprecision(9)
           << (std::isfinite(at) ? at : 0.0)
           << ",\"old\":" << json_sqlite_val(ov)
@@ -229,8 +227,8 @@ void build_history_record(int size, void* changeset, std::string& summary,
       const std::string name = nc ? nc : "";
       if (!first) json.push_back(',');
       first = false;
-      json += "{\"op\":" + json_escape(opName) +
-              ",\"table\":\"easing\",\"name\":" + json_escape(name) +
+      json += "{\"op\":" + json_quote(opName) +
+              ",\"table\":\"easing\",\"name\":" + json_quote(name) +
               ",\"old\":" + json_sqlite_val(ov) +
               ",\"new\":" + json_sqlite_val(vv) + "}";
     }
@@ -691,7 +689,7 @@ std::string doc_history_json(Doc& d) {
         out << "{\"n\":" << n << ",\"undone\":" << (undone ? "true" : "false")
             << ",\"made\":" << std::setprecision(13)
             << (std::isfinite(made) ? made : 0.0)
-            << ",\"summary\":" << json_escape(sc ? sc : "")
+            << ",\"summary\":" << json_quote(sc ? sc : "")
             << ",\"changes\":" << (cc && *cc ? cc : "[]") << "}";
       });
   out << "],\"current\":" << currentN << "}";

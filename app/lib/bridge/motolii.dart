@@ -1,4 +1,5 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/host_platform.dart'
     show slashed, userCacheFolder;
 
@@ -42,10 +43,7 @@ bool takePendingTicket(Motolii m, int ticket) =>
 
 void recordResolvedAnswer(Motolii m, int ticket, (int, String) result) {
   final map = _resolvedAnswersByEngine[m] ??= <int, (int, String)>{};
-  if (map.length >= _maxResolvedAnswers) {
-    map.remove(map.keys.first);
-  }
-  map[ticket] = result;
+  putBounded(map, ticket, result, maxEntries: _maxResolvedAnswers);
 }
 
 void _clearResolvedAnswers(Motolii m) {
@@ -74,13 +72,10 @@ Future<List<String>> _mediaSaid(String lib, String file) {
   final key = '$file@$stamp';
   final existing = _mediaInfos[key];
   if (existing != null) return existing;
-  if (_mediaInfos.length >= _maxMediaInfoCache) {
-    _mediaInfos.remove(_mediaInfos.keys.first);
-  }
   final future = askEngine(lib, [
     file,
   ], (b, w) => b.motolii_media_info(w[0]).toDartString().split(' '));
-  _mediaInfos[key] = future;
+  putBounded(_mediaInfos, key, future, maxEntries: _maxMediaInfoCache);
   future.catchError((Object _) {
     _mediaInfos.remove(key);
     return const <String>[];

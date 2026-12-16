@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show readBytesOrNullAsync;
 
 import 'dart:ui' as ui;
@@ -161,11 +162,13 @@ Future<ReferenceAnalysis?> analyzeReferenceImage(
       sourceUrl: sourceUrl,
     );
     if (res != null) {
-      _analysisCache.remove(path);
-      if (_analysisCache.length >= _maxAnalysisCacheEntries) {
-        _analysisCache.remove(_analysisCache.keys.first);
-      }
-      _analysisCache[path] = res;
+      putBounded(
+        _analysisCache,
+        path,
+        res,
+        maxEntries: _maxAnalysisCacheEntries,
+        refreshOrder: true,
+      );
     }
     return res;
   } catch (_) {

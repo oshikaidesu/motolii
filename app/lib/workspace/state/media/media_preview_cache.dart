@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, pathSeparator;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show existsFile, existsFolder;
 import 'package:motolii/storage/io/host_platform.dart'
     show resolveProgramPath, userCacheFolder;
@@ -176,11 +177,13 @@ class _AsyncCacheQueue<T> {
   int _running = 0;
 
   void _putCache(String key, T value) {
-    _cache.remove(key);
-    _cache[key] = value;
-    while (_cache.length > _maxCacheEntries) {
-      _cache.remove(_cache.keys.first);
-    }
+    putBounded(
+      _cache,
+      key,
+      value,
+      maxEntries: _maxCacheEntries,
+      refreshOrder: true,
+    );
   }
 
   void clear() {

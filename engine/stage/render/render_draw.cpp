@@ -33,6 +33,7 @@
 
 #include "base/pixel_alpha.h"
 #include "base/posix.h"
+#include "base/text_util.h"
 #include "base/video_encoder.h"
 #include "stage/render/render_layers.h"
 
@@ -255,8 +256,7 @@ bool film(Stage& s, const char* path, int frameCount,
   std::vector<Stage::Sound> soundList;
   if (said.hasSounds) soundList = said.sounds;
   else for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
-  std::string ending = std::filesystem::path(path).extension().generic_string();
-  for (char& c : ending) c = (char)std::tolower((unsigned char)c);
+  const std::string ending = lower_ext(path ? path : "");
   const double inputRate = said.rate > 0.0 ? said.rate : 60.0;
   const std::string way = build_film_way(ending, path, said, inputRate);
   if (way.empty()) return false;

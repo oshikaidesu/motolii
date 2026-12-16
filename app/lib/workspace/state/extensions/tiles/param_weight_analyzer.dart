@@ -9,6 +9,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readBytes;
 
@@ -97,8 +98,7 @@ abstract final class ParamWeightAnalyzer {
 
     final weights = _scoreAndCalibrate(parsed);
     final explicit = _extractExplicit(parsed);
-    if (_cache.length >= 256) _cache.remove(_cache.keys.first);
-    _cache[filePath] = (mtime, weights, explicit);
+    putBounded(_cache, filePath, (mtime, weights, explicit), maxEntries: 256);
     return (weights, explicit);
   }
 

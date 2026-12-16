@@ -6,6 +6,7 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart' show isRegexRule;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, writeText;
@@ -66,10 +67,7 @@ bool _fileHasTextStyles(String word) {
   final hit = _hasTextStylesCache[src];
   if (hit != null && hit.$1 == stamp) return hit.$2;
   final found = _textStylesFn.hasMatch(readText(src) ?? '');
-  if (_hasTextStylesCache.length >= 128) {
-    _hasTextStylesCache.remove(_hasTextStylesCache.keys.first);
-  }
-  _hasTextStylesCache[src] = (stamp, found);
+  putBounded(_hasTextStylesCache, src, (stamp, found), maxEntries: 128);
   return found;
 }
 

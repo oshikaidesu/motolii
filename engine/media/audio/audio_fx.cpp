@@ -12,20 +12,15 @@
 #include <string>
 #include <vector>
 
+#include "base/text_util.h"
 #include "shelf/fx_entry.h"
 
 namespace motolii {
 
 namespace {
 
-std::string trim(std::string s) {
-  while (!s.empty() && std::isspace((unsigned char)s.front())) s.erase(0, 1);
-  while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
-  return s;
-}
-
 std::string expand_preset(const std::string& spec) {
-  const std::string clean = trim(spec);
+  const std::string clean = trim_ascii(spec);
   if (clean.empty()) return "";
   std::string path = clean;
   if (std::filesystem::path(path).extension() == ".af") {
@@ -35,7 +30,7 @@ std::string expand_preset(const std::string& spec) {
     if (in) {
       std::string joined;
       for (std::string line; std::getline(in, line);) {
-        line = trim(line);
+        line = trim_ascii(line);
         if (line.empty() || line.rfind("//", 0) == 0 || line[0] == '#')
           continue;
         if (!joined.empty()) joined += " ";
@@ -51,7 +46,7 @@ std::vector<double> parse_nums(const std::string& s) {
   std::vector<double> out;
   std::stringstream ss(s);
   for (std::string tok; std::getline(ss, tok, ':');) {
-    tok = trim(tok);
+    tok = trim_ascii(tok);
     if (!tok.empty()) out.push_back(std::atof(tok.c_str()));
   }
   return out;
@@ -96,8 +91,8 @@ std::vector<AudioFxOp> parse_ops(const std::string& raw) {
   std::vector<AudioFxOp> ops;
   for (const std::string& tok : split_tokens(raw)) {
     const size_t eq = tok.find('=');
-    std::string key = eq == std::string::npos ? tok : tok.substr(0, eq);
-    for (char& ch : key) ch = (char)std::tolower((unsigned char)ch);
+    const std::string key =
+        ascii_lower(eq == std::string::npos ? tok : tok.substr(0, eq));
     const std::string val = eq == std::string::npos ? "" : tok.substr(eq + 1);
     const std::vector<double> nums = parse_nums(val);
 
@@ -152,7 +147,7 @@ std::vector<AudioFxOp> parse_ops(const std::string& raw) {
 std::string audio_fx_gst(const std::string& spec) {
   const std::string raw = expand_preset(spec);
   if (raw.empty()) return "";
-  if (raw.rfind("gst:", 0) == 0) return trim(raw.substr(4));
+  if (raw.rfind("gst:", 0) == 0) return trim_ascii(raw.substr(4));
 
   std::vector<std::string> elems;
   for (const AudioFxOp& op : parse_ops(raw)) {

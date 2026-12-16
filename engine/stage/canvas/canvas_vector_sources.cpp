@@ -14,13 +14,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/file_read.h"
 #include "community/css/svg.h"
 #include "stage/canvas/canvas_renderables.h"
 
@@ -226,10 +225,7 @@ Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,
                      const char* lay, const Canvas2DFx& fx) {
   if (!s.dawn_device() || !s.ensure_skia()) return nullptr;
   std::string text = svgText;
-  if (text.empty() && file && *file) {
-    std::ifstream in(file, std::ios::binary);
-    if (in) text.assign(std::istreambuf_iterator<char>(in), {});
-  }
+  if (text.empty() && file && *file) text = read_text(file);
   if (text.empty()) return nullptr;
 
   auto v = std::make_shared<VectorScene>();
@@ -346,10 +342,7 @@ void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
 }
 
 float vector_svg_aspect(const char* file) {
-  if (!file || !*file) return 0.f;
-  std::ifstream in(file, std::ios::binary);
-  if (!in) return 0.f;
-  std::string text((std::istreambuf_iterator<char>(in)), {});
+  const std::string text = read_text(file);
   if (text.empty()) return 0.f;
   SkMemoryStream stream(text.data(), text.size(), false);
   auto dom = SkSVGDOM::Builder()

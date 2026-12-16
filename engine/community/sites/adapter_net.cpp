@@ -19,6 +19,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "base/subprocess.h"
+#include "base/text_util.h"
 
 namespace motolii {
 namespace {
@@ -51,8 +52,7 @@ bool extract_http_host(std::string_view url, std::string& host_out) {
   }
   while (!auth.empty() && auth.back() == '.') auth.remove_suffix(1);
   if (auth.empty()) return false;
-  host_out.assign(auth.begin(), auth.end());
-  for (char& c : host_out) c = (char)std::tolower((unsigned char)c);
+  host_out = ascii_lower(std::string(auth));
   return true;
 }
 
@@ -104,8 +104,7 @@ bool is_windows_reserved_name(std::string_view name) {
 }
 
 bool is_reserved_sketch_file(std::string_view name) {
-  std::string low(name);
-  for (char& c : low) c = (char)std::tolower((unsigned char)c);
+  const std::string low = ascii_lower(std::string(name));
   return low == "index.html" || low == "about.json" || low == "code.json" ||
          low == "files.json";
 }
@@ -243,8 +242,8 @@ std::string adapter_code_url(const std::string& word) {
     }
   }
   const size_t q = s.find_first_of("?#");
-  std::string path_part = q == std::string::npos ? s : s.substr(0, q);
-  for (char& c : path_part) c = (char)std::tolower((unsigned char)c);
+  const std::string path_part =
+      ascii_lower(q == std::string::npos ? s : s.substr(0, q));
   for (const char* ext : {".js", ".mjs", ".ts", ".wgsl", ".glsl", ".fs",
                           ".frag", ".py", ".blend", ".css", ".svg"}) {
     const size_t elen = std::char_traits<char>::length(ext);
