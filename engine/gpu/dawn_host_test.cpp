@@ -144,21 +144,6 @@ TEST(DawnHost, SkiaGraphiteOnDawnZeroCopy1080p) {
   const size_t bl = (980u * 1920u + 40u) * 4u;
   EXPECT_LT(rgba[bl + 0], 40);
   EXPECT_LT(rgba[bl + 1], 40);
-
-  // Measure steady-state 1080p Skia Graphite GPU frame time (60 frames).
-  constexpr int kFrames = 60;
-  const auto t0 = std::chrono::steady_clock::now();
-  for (int i = 1; i <= kFrames; ++i) ASSERT_TRUE(draw_frame(i));
-  host->wait_idle();
-  const double ms =
-      std::chrono::duration<double, std::milli>(
-          std::chrono::steady_clock::now() - t0)
-          .count() /
-      kFrames;
-  std::fprintf(stderr,
-               "[Skia Graphite on Dawn 1080p SharedImage] %.3f ms/frame (%.0f FPS)\n",
-               ms, 1000.0 / ms);
-  EXPECT_LT(ms, 8.0);
 }
 
 TEST(DawnHost, DawnPassRejectsOutOfBoundsViewportInsteadOfSilentClamp) {

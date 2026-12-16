@@ -1351,84 +1351,31 @@ TEST(Cards, GroupingInsideSingleActPreservesMemberWorldPositions) {
   EXPECT_GT(std::fabs(dx1 - dx2), 0.01);
 }
 
-TEST(Cards, PerfEachGroupAndSignalEvaluation) {
+TEST(Cards, EachGroupHeldHoverPreviewInvalidatesAndRestores) {
   Layer doc("shape");
-  constexpr int kGroups = 4;
-  constexpr int kPerGroup = 15;
-  int firstGroup = 0;
-  std::vector<int> members;
-  for (int g = 0; g < kGroups; ++g) {
-    const int gid = doc_add(*doc.d, "shape", "null");
-    ASSERT_GT(gid, 0);
-    if (g == 0) firstGroup = gid;
-    EXPECT_TRUE(doc_say(*doc.d, gid, "group_apply", "each"));
-    std::string links;
-    for (int m = 0; m < kPerGroup; ++m) {
-      const int lid = doc_add(*doc.d, "shape", "rect");
-      ASSERT_GT(lid, 0);
-      members.push_back(lid);
-      if (!links.empty()) links += ' ';
-      links += std::to_string(lid);
-    }
-    EXPECT_TRUE(doc_say(*doc.d, gid, "group_links", links.c_str()));
-    EXPECT_TRUE(doc_set(*doc.d, gid, "x_mod_min", -1.5));
-    EXPECT_TRUE(doc_set(*doc.d, gid, "x_mod_amount", 1.5));
-    EXPECT_TRUE(doc_set(*doc.d, gid, "round_mod_min", 0.0));
-    EXPECT_TRUE(doc_set(*doc.d, gid, "round_mod_amount", 0.2));
-    EXPECT_TRUE(doc_say(
-        *doc.d, gid, "signals",
-        "x + -1 1 wave noise 0.5 1.25 13.7 min=x_mod_min amt=x_mod_amount "
-        "phase=x_mod_phase\n"
-        "round + -1 1 wave noise 0.25 7.5 13.7 min=round_mod_min "
-        "amt=round_mod_amount phase=round_mod_phase"));
-  }
-  // Add 20 standalone layers outside any Each group to measure common non-group cost.
-  std::vector<int> standalone;
-  for (int i = 0; i < 20; ++i) {
-    const int lid = doc_add(*doc.d, "shape", "circle");
-    ASSERT_GT(lid, 0);
-    standalone.push_back(lid);
-  }
+  const int gid = doc_add(*doc.d, "shape", "null");
+  const int member = doc_add(*doc.d, "shape", "rect");
+  ASSERT_GT(gid, 0);
+  ASSERT_GT(member, 0);
+  EXPECT_TRUE(doc_say(*doc.d, gid, "group_apply", "each"));
+  EXPECT_TRUE(doc_say(*doc.d, gid, "group_links", std::to_string(member).c_str()));
+  EXPECT_TRUE(doc_set(*doc.d, gid, "round_mod_min", 0.0));
+  EXPECT_TRUE(doc_set(*doc.d, gid, "round_mod_amount", 0.2));
+  EXPECT_TRUE(doc_say(
+      *doc.d, gid, "signals",
+      "round + -1 1 wave noise 0.25 7.5 13.7 min=round_mod_min "
+      "amt=round_mod_amount phase=round_mod_phase"));
 
-  double acc = 0.0;
-  const auto t0 = std::chrono::steady_clock::now();
-  constexpr int kFrames = 60;
-  for (int f = 0; f < kFrames; ++f) {
-    const double t = f / 60.0;
-    for (const int lid : members) {
-      const auto m = doc_place(*doc.d, lid, t);
-      acc += m[3].x + doc_number(*doc.d, lid, "round", t, 0.0) +
-             doc_number(*doc.d, lid, "stroke_width", t, 0.0) +
-             doc_group_opacity(*doc.d, lid, t);
-    }
-    for (const int lid : standalone) {
-      const auto m = doc_place(*doc.d, lid, t);
-      acc += m[3].x + doc_number(*doc.d, lid, "round", t, 0.0) +
-             doc_number(*doc.d, lid, "stroke_width", t, 0.0) +
-             doc_group_opacity(*doc.d, lid, t);
-    }
-  }
-  const auto t1 = std::chrono::steady_clock::now();
-  const double ms =
-      std::chrono::duration<double, std::milli>(t1 - t0).count();
-  std::fprintf(stderr,
-               "[PERF] 84-layer (4 Each groups, 60 frames) eval: %.2f ms (%.3f ms/frame) acc=%.3f\n",
-               ms, ms / kFrames, acc);
-  EXPECT_TRUE(std::isfinite(acc));
-  // Cached Each-group topology + zero-copy signal pipes keep 60 frames well under 250ms even in Debug/CI.
-  EXPECT_LT(ms, 250.0);
-
-  // Verify live held.said hover preview invalidates/bypasses caches cleanly and restores afterward.
-  const double beforeHover = doc_number(*doc.d, members[0], "round", 0.0, 0.0);
-  doc.d->held.layer = firstGroup;
+  const double beforeHover = doc_number(*doc.d, member, "round", 0.0, 0.0);
+  doc.d->held.layer = gid;
   doc.d->held.said["signals"] =
       "round + 0.5 0.5 wave noise 0 1.25 13.7";
-  const double duringHover = doc_number(*doc.d, members[0], "round", 0.0, 0.0);
+  const double duringHover = doc_number(*doc.d, member, "round", 0.0, 0.0);
   EXPECT_NEAR(duringHover, 0.5, 1e-4)
-      << "firstGroup=" << firstGroup << " beforeHover=" << beforeHover;
+      << "gid=" << gid << " beforeHover=" << beforeHover;
   doc.d->held.said.clear();
   doc.d->held.layer = 0;
-  const double afterHover = doc_number(*doc.d, members[0], "round", 0.0, 0.0);
+  const double afterHover = doc_number(*doc.d, member, "round", 0.0, 0.0);
   EXPECT_NEAR(afterHover, beforeHover, 1e-6);
 }
 

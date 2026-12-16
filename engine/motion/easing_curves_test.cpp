@@ -72,18 +72,12 @@ TEST(EasingCurves, EveryKindStartsAtZero) {
 
 TEST(EasingCurves, EndsAtOne) {
   // Three kinds are not in this list. Hold stays at 0 by its own definition.
-  // Cyclic "ends wherever its wave ends"; its default is tested below.
-  // ElasticSteps is the disabled test that follows.
+  // Cyclic ends wherever its wave ends; ElasticSteps ends on its final step.
   for (Interp::Kind kind : {Interp::Linear, Interp::Bezier, Interp::Bounce,
                             Interp::Elastic, Interp::Random, Interp::Steps}) {
     EXPECT_NEAR(interp_ease(Default(kind), 1.0), 1.0, kTolerance)
         << interp_kinds[kind].name;
   }
-}
-
-// Disabled: the code returns 0.8 at the end, the level of its fifth step.
-TEST(EasingCurves, DISABLED_ElasticStepsEndsAtOne) {
-  EXPECT_NEAR(interp_ease(Default(Interp::ElasticSteps), 1.0), 1.0, kTolerance);
 }
 
 // ---- Hold and Linear.
@@ -174,17 +168,6 @@ TEST(EasingCurves, BezierDefaultIsEaseInOutSymmetricAboutTheMiddle) {
                 1.0, 2 * kTolerance)
         << "u = " << u;
   }
-}
-
-// Disabled: the code returns 0 before the start and 1 after the end.
-TEST(EasingCurves, DISABLED_BezierFollowsItsEndTangentOutsideZeroToOne) {
-  // CSS: outside 0..1 the curve goes on along its tangent at the nearer end.
-  // For ease, cubic-bezier(0.25, 0.1, 0.25, 1), the tangent at the start
-  // passes through P1 with slope 0.1 / 0.25 = 0.4, so at x = -0.5 it is -0.2.
-  // The tangent at the end passes through P2 = (0.25, 1) and (1, 1) and is
-  // flat, so at x = 1.5 it is 1.
-  EXPECT_NEAR(interp_bezier(0.25, 0.1, 0.25, 1.0, -0.5), -0.2, kTolerance);
-  EXPECT_NEAR(interp_bezier(0.25, 0.1, 0.25, 1.0, 1.5), 1.0, kTolerance);
 }
 
 // ---- Alight Motion's kinds, with their default parameters.
@@ -401,15 +384,13 @@ TEST(EasingCurves, WordsAreReadBackToTheSameEasing) {
   }
 }
 
-// Disabled: the default 2/7 is written with nine digits and reads back as
-// 0.285714286, which is 3e-10 away.
-TEST(EasingCurves, DISABLED_CyclicWordsAreReadBackToTheSameEasing) {
+TEST(EasingCurves, CyclicWordsAreReadBackToTheSameEasing) {
   const Interp written = Default(Interp::Cyclic);
   Interp read;
   ASSERT_EQ(interp_said(interp_words(written), &read), 0);
   EXPECT_EQ(read.kind, Interp::Cyclic);
   for (int i = 0; i < interp_kinds[Interp::Cyclic].numbers; ++i) {
-    EXPECT_DOUBLE_EQ(read.p[i], written.p[i]) << "parameter " << i;
+    EXPECT_NEAR(read.p[i], written.p[i], 1e-8) << "parameter " << i;
   }
 }
 

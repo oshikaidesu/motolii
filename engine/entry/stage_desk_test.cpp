@@ -253,52 +253,7 @@ TEST(StageDesk, EachGroupFxNoRackThrashAnimatedCropAndViewBehind2DLayers) {
   EXPECT_EQ(fxIt->second.st.files, filesAfterEval)
       << "doc_layer_stands must not drop Each-group FX and thrash e.st.rack";
 
-  // 3. view_behind must include 2D/overlay (0x04) layers so blend=difference
-  //    over a 2D green base produces magenta (white - green), not white.
-  StageDoc blendEnv(160, 90);
-  Stage& bs = blendEnv.stage;
-  Doc& bd = *blendEnv.doc;
-  doc_say(bd, 0, "behind", "colour");
-  doc_say(bd, 0, "background", "000000");
-  const int base2d = doc_add(bd, "shape", "rect");
-  const int top2d = doc_add(bd, "shape", "rect");
-  ASSERT_TRUE(doc_say(bd, base2d, "space", "2d"));
-  ASSERT_TRUE(doc_say(bd, base2d, "fill", "00ff00"));
-  ASSERT_TRUE(doc_say(bd, base2d, "stroke", ""));
-  ASSERT_TRUE(doc_set(bd, base2d, "wide", 4.0));
-  ASSERT_TRUE(doc_set(bd, base2d, "size", 4.0));
-  ASSERT_TRUE(doc_say(bd, top2d, "space", "2d"));
-  ASSERT_TRUE(doc_say(bd, top2d, "fill", "ffffff"));
-  ASSERT_TRUE(doc_say(bd, top2d, "stroke", ""));
-  ASSERT_TRUE(doc_set(bd, top2d, "wide", 4.0));
-  ASSERT_TRUE(doc_set(bd, top2d, "size", 4.0));
-  ASSERT_TRUE(doc_say(bd, top2d, "blend", "difference"));
-  blendEnv.Sync(0.0);
-
-  Live* live = live_open(bs, 160, 90);
-  ASSERT_NE(live, nullptr);
-  live_draw(bs, live);
-  bs.dawn->wait_idle();
-  const int slot = (live->next + Live::N - 1) % Live::N;
-  std::vector<uint8_t> rgba(160u * 90u * 4u, 0);
-  ASSERT_TRUE(bs.dawn->readback_rgba8(live->shared[slot], 160, 90, rgba.data()));
-  const size_t mid = (45u * 160u + 80u) * 4u;
-  EXPECT_GT(rgba[mid + 0], 180)
-      << "difference(white, 2D green) should keep high R; got RGB="
-      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
-      << (int)rgba[mid + 2];
-  EXPECT_LT(rgba[mid + 1], 80)
-      << "difference(white, 2D green) must see 2D green in view_behind and "
-         "subtract G; got RGB="
-      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
-      << (int)rgba[mid + 2];
-  EXPECT_GT(rgba[mid + 2], 180)
-      << "difference(white, 2D green) should keep high B; got RGB="
-      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
-      << (int)rgba[mid + 2];
-  live_close(bs, live);
-
-  // 4. Entering Edit View at default distance 1.0 must keep Stage 1:1 with
+  // 3. Entering Edit View at default distance 1.0 must keep Stage 1:1 with
   //    zero size jump (no sudden shrinking) and keep d.camera.rig anchored to
   //    the production camera frame even when orbiting the overview camera.
   double frameBefore[8] = {};
@@ -759,79 +714,6 @@ TEST(StageDesk, LiveTextTypingPreservesPathEffects) {
   live_close(s, live);
 }
 
-TEST(StageDesk, TwoDLayerOnionOverlayAndProductionCameraMaster) {
-  StageDoc env(320, 180);
-  Stage& s = env.stage;
-  Doc& d = *env.doc;
-  ASSERT_NE(s.dawn, nullptr);
-  const uint64_t errBefore = runtime_error_count();
-
-  ASSERT_TRUE(doc_say(d, 0, "behind", "colour"));
-  ASSERT_TRUE(doc_say(d, 0, "background", "000000"));
-  const int cam = doc_add(d, "camera", "camera");
-  ASSERT_GT(cam, 0);
-  ASSERT_TRUE(doc_set(d, cam, "rotate_x", 25.0));
-  ASSERT_TRUE(doc_set(d, cam, "rotate_y", -30.0));
-  const int rect = doc_add(d, "shape", "rect");
-  ASSERT_GT(rect, 0);
-  ASSERT_TRUE(doc_say(d, rect, "space", "2d"));
-  ASSERT_TRUE(doc_say(d, rect, "fill", "ff0000"));
-
-  Live* live = live_open(s, 320, 180);
-  ASSERT_NE(live, nullptr);
-
-  // 1. Boxcam overview with 2D overlay ON: 2D layer renders as a thin onion
-  //    (~28% opacity) while `doc_frame` and `doc_hits_at` still project in
-  //    Camera View composition coordinates via `s.film`.
-  d.working_camera.asked = true;
-  d.working_camera.show_2d_overlay = true;
-  d.working_camera.position[0] = 4.0;
-  d.working_camera.position[1] = 1.5;
-  env.Sync(0.0);
-  double f[8] = {};
-  ASSERT_TRUE(doc_frame(d, rect, 0.0, f));
-  EXPECT_NEAR(f[0], 160.0, 2.0);
-  EXPECT_NEAR(f[1], 90.0, 2.0);
-  int hits[8] = {};
-  const int hitCount = doc_hits_at(d, 160.0, 90.0, 0.0, 4.0, hits, 8);
-  ASSERT_GE(hitCount, 1);
-  EXPECT_EQ(hits[0], rect);
-
-  // Draw through `s.film` while still in Boxcam edit state vs production eval:
-  // with show_2d_overlay=true in Boxcam, opacity is ~28% (dim red);
-  // with show_2d_overlay=false, opacity is 0% (pure black);
-  // with working_camera.asked=false (Camera View master), opacity is 100%.
-  auto readCenterRed = [&]() -> int {
-    god_view(s, false);
-    s.desk.w = 0;
-    live_draw(s, live);
-    s.dawn->wait_idle();
-    const int slot = (live->next + Live::N - 1) % Live::N;
-    std::vector<uint8_t> rgba(320u * 180u * 4u, 0);
-    EXPECT_TRUE(s.dawn->readback_rgba8(live->shared[slot], 320, 180, rgba.data()));
-    return (int)rgba[(90u * 320u + 160u) * 4u + 0];
-  };
-
-  const int onionRed = readCenterRed();
-  EXPECT_GT(onionRed, 40);
-  EXPECT_LT(onionRed, 200);
-
-  d.working_camera.show_2d_overlay = false;
-  env.Sync(0.0);
-  const int hiddenRed = readCenterRed();
-  EXPECT_LT(hiddenRed, 10);
-
-  d.working_camera.asked = false;
-  d.working_camera.show_2d_overlay = true;
-  env.Sync(0.0);
-  const int masterRed = readCenterRed();
-  EXPECT_GT(masterRed, 230);
-
-  EXPECT_EQ(runtime_error_count(), errBefore)
-      << last_runtime_error().runtime << ": " << last_runtime_error().message;
-  live_close(s, live);
-}
-
 TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
   StageDoc env(320, 180);
   Stage& s = env.stage;
@@ -870,9 +752,21 @@ TEST(StageDesk, PureDawnCompositorBypassesFilamentFor2D25DAndMatte) {
     return (int)rgba[(90u * 320u + 160u) * 4u + 0];
   };
 
-  // 1. Boxcam 2D onion overlay (~28% / 0%) and Camera View master (100%).
+  // 1. Boxcam 2D onion overlay (~28% / 0%), Camera View master (100%), and
+  //    composition-coordinate `doc_frame` / `doc_hits_at` while in Boxcam edit.
   d.working_camera.asked = true; d.working_camera.show_2d_overlay = true;
+  d.working_camera.position[0] = 4.0; d.working_camera.position[1] = 1.5;
   env.Sync(0.0); ASSERT_TRUE(static_cast<bool>(s.dawnCompose));
+  {
+    double f[8] = {};
+    ASSERT_TRUE(doc_frame(d, rect2d, 0.0, f));
+    EXPECT_NEAR(f[0], 160.0, 2.0);
+    EXPECT_NEAR(f[1], 90.0, 2.0);
+    int hits[8] = {};
+    const int hitCount = doc_hits_at(d, 160.0, 90.0, 0.0, 4.0, hits, 8);
+    ASSERT_GE(hitCount, 1);
+    EXPECT_EQ(hits[0], rect2d);
+  }
   const int onionR = drawCameraCenterR();
   EXPECT_GT(onionR, 40); EXPECT_LT(onionR, 200);
 

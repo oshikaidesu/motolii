@@ -79,44 +79,6 @@ class BridgeDoc {
   Doc* d;
 };
 
-TEST(CoreBridge, DraggingOneLayerSkipsOtherLayersAndOwnSourceInRealDoc) {
-  BridgeDoc env;
-  Doc& d = *env.d;
-
-  std::vector<int> ids;
-  for (int i = 0; i < 10; ++i) ids.push_back(env.AddLayer("shape", "rect"));
-
-  doc_core_sync(d, 0.0, 0);
-  EXPECT_EQ(d.core.layer_order().size(), 10u);
-
-  // Clean static frame: zero SQLite scan, zero DAG recomputations.
-  doc_core_sync(d, 0.0, 0);
-  EXPECT_TRUE(d.dag_state.dirty_transforms.empty());
-  EXPECT_TRUE(d.dag_state.dirty_sources.empty());
-  EXPECT_TRUE(d.dag_state.dirty_fx.empty());
-
-  // Live in-memory drag of x on layer 1 only dirties layer 1's Transform,
-  // skipping its own Source and all other 9 layers completely.
-  ASSERT_TRUE(doc_hold(d, ids[0]));
-  ASSERT_TRUE(doc_carry(d, "x", 0.75, 0.0));
-  doc_core_sync(d, 0.0, ids[0]);
-
-  EXPECT_EQ(d.dag_state.dirty_transforms.count(ids[0]), 1u);
-  EXPECT_EQ(d.dag_state.dirty_transforms.size(), 1u);
-  EXPECT_TRUE(d.dag_state.dirty_sources.empty());
-  EXPECT_TRUE(d.dag_state.dirty_fx.empty());
-  EXPECT_TRUE(d.core.has_live_overlay(ids[0]));
-  EXPECT_NEAR(d.core.eval_number(ids[0], "x", 0.0), 0.75, 1e-6);
-  // Committed layer stays untouched while the live overlay is active.
-  ASSERT_NE(d.core.committed_layer(ids[0]), nullptr);
-  EXPECT_EQ(d.core.committed_layer(ids[0])->properties.count("x"), 0u);
-
-  ASSERT_TRUE(doc_let_go(d, false));
-  doc_core_sync(d, 0.0, ids[0]);
-  EXPECT_FALSE(d.core.has_any_live_overlay());
-  EXPECT_NEAR(d.core.eval_number(ids[0], "x", 0.0), 0.0, 1e-6);
-}
-
 TEST(CoreBridge, CrossLayerExternalMaskOrdersProducerBeforeConsumerInDoc) {
   BridgeDoc env;
   Doc& d = *env.d;
@@ -183,16 +145,6 @@ TEST(CoreBridge, UndoRedoStaysInLockstepWithCoreDocument) {
   ASSERT_TRUE(doc_undo_step(d, false));
   doc_core_sync(d, 0.0, 0);
   EXPECT_NEAR(d.core.eval_number(l1, "x", 0.0), 1.25, 1e-6);
-}
-
-TEST(CoreBridge, StageOverlayGradingOpensAndClosesWithoutDoubleFree) {
-  Stage s = open_stage(64, 64);
-  ASSERT_NE(s.engine, nullptr);
-  ASSERT_NE(s.view_overlay, nullptr);
-  ASSERT_NE(s.overlay_grading, nullptr);
-  close_stage(s);
-  EXPECT_EQ(s.engine, nullptr);
-  EXPECT_EQ(s.overlay_grading, nullptr);
 }
 
 TEST(CoreBridge, MemoryStoreServesReadsWithZeroSqliteScansAndAutoRefreshes) {

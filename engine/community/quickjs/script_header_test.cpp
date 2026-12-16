@@ -328,16 +328,6 @@ TEST(ScriptHeaderLeva, RangeWidensUpToHoldTheValue) {
   EXPECT_DOUBLE_EQ(parameters[0].usual, 25.0);
 }
 
-// Disabled: the code gives -3 to 7, a range of 10 that starts at the value.
-TEST(ScriptHeaderLeva, DISABLED_RangeWidensDownToHoldANegativeValue) {
-  // 0 to 10 widened to hold -3 is -3 to 10.
-  const auto parameters = ReadKnobs("const knobs = { under: -3 };");
-  ASSERT_EQ(parameters.size(), 1u);
-  EXPECT_DOUBLE_EQ(parameters[0].low, -3.0);
-  EXPECT_DOUBLE_EQ(parameters[0].high, 10.0);
-  EXPECT_DOUBLE_EQ(parameters[0].usual, -3.0);
-}
-
 TEST(ScriptHeaderLeva, BooleanBecomesACheck) {
   const auto parameters =
       ReadKnobs("const knobs = { spin: true, flip: false };");

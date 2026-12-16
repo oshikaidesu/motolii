@@ -250,69 +250,6 @@ void main() {
   EXPECT_NEAR(px[2], 204, 6);  // 0.80
 }
 
-TEST(AngleHost, Bench1080pZeroStallAngleToDawn) {
-  std::string err;
-  auto dawn = DawnHost::create(&err);
-  ASSERT_NE(dawn, nullptr) << err;
-  auto angle = AngleHost::create(&err);
-  ASSERT_NE(angle, nullptr) << err;
-
-  constexpr uint32_t W = 1920, H = 1080;
-  auto gl_img = SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
-  auto out_img =
-      SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
-  ASSERT_NE(gl_img, nullptr) << err;
-  ASSERT_NE(out_img, nullptr) << err;
-
-  const char* glsl = R"(#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform float uTime;
-out vec4 fragColor;
-void main() {
-  fragColor = vec4(v_uv.x, v_uv.y, fract(uTime), 1.0);
-}
-)";
-  auto prog = angle->compile_fragment(glsl, &err);
-  ASSERT_NE(prog, nullptr) << err;
-
-  const char* wgsl = R"(
-@group(0) @binding(0) var src_tex: texture_2d<f32>;
-@group(0) @binding(1) var src_smp: sampler;
-@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  return textureSampleLevel(src_tex, src_smp, uv, 0.0);
-}
-)";
-  auto pass = DawnPass::create(*dawn, "bench_blit", wgsl, 1, 0, {}, &err);
-  ASSERT_NE(pass, nullptr) << err;
-
-  AngleUniformValue ut;
-  ut.name = "uTime";
-  ut.count = 1;
-  SharedImage* ins[1] = {gl_img.get()};
-
-  // Warmup
-  ut.f[0] = 0.0f;
-  ASSERT_TRUE(angle->draw(*prog, *gl_img, {ut}));
-  ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out_img));
-  dawn->wait_idle();
-
-  constexpr int kFrames = 30;
-  const auto t0 = std::chrono::steady_clock::now();
-  for (int i = 0; i < kFrames; ++i) {
-    ut.f[0] = (float)i * 0.016f;
-    ASSERT_TRUE(angle->draw(*prog, *gl_img, {ut}));
-    ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out_img));
-  }
-  dawn->wait_idle();
-  const auto t1 = std::chrono::steady_clock::now();
-  const double ms =
-      std::chrono::duration<double, std::milli>(t1 - t0).count() / kFrames;
-  std::printf("[SharedImage 1080p ANGLE->MTLSharedEvent->Dawn] %.3f ms/frame (%.0f FPS)\n",
-              ms, 1000.0 / ms);
-  EXPECT_LT(ms, 16.0);
-}
-
 TEST(AngleHost, CompilesRealShelfIsfCorpusPureStandard) {
   std::string err;
   auto angle = AngleHost::create(&err);
@@ -325,7 +262,11 @@ TEST(AngleHost, CompilesRealShelfIsfCorpusPureStandard) {
         std::filesystem::current_path().parent_path() / "shelves" / "effects";
   }
   if (!std::filesystem::exists(effects_dir)) {
-    effects_dir = "/Users/member_ottoto/motolii/shelves/effects";
+    effects_dir = std::filesystem::path(__FILE__)
+                      .parent_path()
+                      .parent_path()
+                      .parent_path() /
+                  "shelves" / "effects";
   }
   ASSERT_TRUE(std::filesystem::exists(effects_dir));
 

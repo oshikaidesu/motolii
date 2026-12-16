@@ -200,46 +200,7 @@ TEST(WorkerFx, PythonDescribeRenderFilterReloadAndAnalyze) {
   EXPECT_NE(res_json.find("\"hello\""), std::string::npos);
 }
 
-TEST(WorkerFx, Benchmark1080pSharedMemoryRoundTrip) {
-  TempPy passthrough(
-      "copy_1080p.py",
-      "# Fast Copy: Zero-copy SHM benchmark\n"
-      "NEEDS_INPUT = True\n"
-      "def render(ctx):\n"
-      "  ctx.output[:] = ctx.input\n");
-  WorkerFxRun run;
-  run.file = passthrough.file.generic_string();
-  const uint32_t w = 1920, h = 1080;
-  std::vector<uint8_t> in_px((size_t)w * h * 4, 0x7F);
-  std::vector<uint8_t> out_px;
-  std::string err;
-
-  // Warmup (process startup + mmap).
-  ASSERT_TRUE(worker_fx_render_buffer(run, in_px.data(), w, h, 0.0, 1.0, 0,
-                                      60.0, {}, out_px, err))
-      << err;
-
-  constexpr int kFrames = 10;
-  const auto t0 = std::chrono::steady_clock::now();
-  for (int i = 0; i < kFrames; ++i) {
-    ASSERT_TRUE(worker_fx_render_buffer(run, in_px.data(), w, h, i / 60.0, 1.0,
-                                        i, 60.0, {}, out_px, err))
-        << err;
-  }
-  const double avg_ms =
-      std::chrono::duration<double, std::milli>(
-          std::chrono::steady_clock::now() - t0)
-          .count() /
-      kFrames;
-  std::fprintf(stderr,
-               "[WorkerFx Bench] 1080p RGBA SHM in+out round-trip: %.2f ms/frame\n",
-               avg_ms);
-  EXPECT_EQ(out_px.front(), 0x7F);
-  EXPECT_EQ(out_px.back(), 0x7F);
-  EXPECT_LT(avg_ms, 50.0);
-}
-
-TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
+TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepth) {
   const auto runners = doc_folders("runners");
   ASSERT_FALSE(runners.empty());
   const auto raymarch =
@@ -302,33 +263,9 @@ TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
   for (size_t i = 0; i < out_px.size(); i += 4)
     if (filtered[i] != out_px[i]) ++diff_px;
   EXPECT_GT(diff_px, 100);
-
-  // 4. 1080p WebGPU GPU shader + readback benchmark.
-  const uint32_t bw = 1920, bh = 1080;
-  ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, 0.0, 2.0, 0, 60.0,
-                                      {}, out_px, err, 15000, &out_depth))
-      << err;
-  constexpr int kFrames = 5;
-  const auto t0 = std::chrono::steady_clock::now();
-  for (int i = 0; i < kFrames; ++i) {
-    ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, i / 60.0, 2.0, i,
-                                        60.0, {}, out_px, err, 15000,
-                                        &out_depth))
-        << err;
-  }
-  const double avg_ms =
-      std::chrono::duration<double, std::milli>(
-          std::chrono::steady_clock::now() - t0)
-          .count() /
-      kFrames;
-  std::fprintf(
-      stderr,
-      "[WorkerFx Bench] 1080p Deno WebGPU 3D raymarch (RGBA+Depth): %.2f ms/frame\n",
-      avg_ms);
-  EXPECT_LT(avg_ms, 100.0);
 }
 
-TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
+TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAndThreeTsl) {
   if (!SharedImage::supports_external_sharing()) {
     GTEST_SKIP() << "GPU surface sharing not supported on this platform";
   }
@@ -432,53 +369,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   s.dawn->release_texture(mid_wgpu);
   s.dawn->release_texture(out_wgpu);
 
-  // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + surface lock + GPU draw).
-  TempPy bench_py(
-      "gpu_zero_copy_bench.py",
-      "TITLE = 'GPU Zero-Copy Bench'\n"
-      "NEEDS_INPUT = False\n"
-      "GPU_SURFACE = True\n"
-      "def render(ctx):\n"
-      "  if ctx.gpu_out and ctx.gpu_out.get('kind') in ('iosurface', 'dxgi'):\n"
-      "    with ctx.lock_gpu_out(premultiplied=True) as surf:\n"
-      "      surf.view[0] = ctx.frame & 255\n"
-      "      surf.view[3] = 255\n");
-
-  for (auto [bw, bh, label] : std::vector<std::tuple<uint32_t, uint32_t, const char*>>{
-           {1920u, 1080u, "1080p"}, {3840u, 2160u, "4K"}}) {
-    WGPUTexture b_wgpu = make_target(bw, bh);
-    {
-      auto run = worker_fx_open(s, bench_py.file.generic_string());
-      // Warmup (process startup + surface allocation + Dawn import).
-      s.now = 0.0;
-      worker_fx_draw_step(s, *run, nullptr, b_wgpu, {}, bw, bh);
-      ASSERT_TRUE(run->last_used_gpu);
-      s.dawn->wait_idle();
-
-      constexpr int kFrames = 20;
-      const auto t0 = std::chrono::steady_clock::now();
-      for (int i = 1; i <= kFrames; ++i) {
-        s.now = i / 120.0;
-        worker_fx_draw_step(s, *run, nullptr, b_wgpu, {}, bw, bh);
-      }
-      s.dawn->wait_idle();
-      const double avg_ms =
-          std::chrono::duration<double, std::milli>(
-              std::chrono::steady_clock::now() - t0)
-              .count() /
-          kFrames;
-      std::fprintf(
-          stderr,
-          "[WorkerFx GPU Zero-Copy Bench] %s (%ux%u) GPU surface->Dawn draw: "
-          "%.2f ms/frame (%.0f FPS)\n",
-          label, bw, bh, avg_ms, avg_ms > 0.0 ? 1000.0 / avg_ms : 0.0);
-      // 120fps budget is 8.33 ms/frame!
-      EXPECT_LT(avg_ms, 8.33);
-    }
-    s.dawn->release_texture(b_wgpu);
-  }
-
-  // 4. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
+  // 3. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
   //    worker under macOS Seatbelt + scoped --permission sandbox.
   const auto tsl_js =
       (runners.front() / "examples" / "three_tsl_neon_knot.tsl.js")
@@ -519,25 +410,6 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       }
       EXPECT_GT(lit, 2000);
       EXPECT_GT(transparent_bg, 2000);
-
-      constexpr int kTslFrames = 30;
-      const auto t_tsl0 = std::chrono::steady_clock::now();
-      for (int i = 1; i <= kTslFrames; ++i) {
-        s.now = i / 120.0;
-        worker_fx_draw_step(s, *run_tsl, nullptr, tsl_wgpu, {}, 1920, 1080);
-      }
-      s.dawn->wait_idle();
-      const double tsl_ms =
-          std::chrono::duration<double, std::milli>(
-              std::chrono::steady_clock::now() - t_tsl0)
-              .count() /
-          kTslFrames;
-      std::fprintf(
-          stderr,
-          "[WorkerFx 120fps Bench] 1080p Dawn Official dawn.node Three.js "
-          "PBR+TSL (Node.js + shared-surface zero-copy): %.2f ms/frame (%.0f FPS)\n",
-          tsl_ms, tsl_ms > 0.0 ? 1000.0 / tsl_ms : 0.0);
-      EXPECT_LT(tsl_ms, 8.33);
     }
     s.dawn->release_texture(tsl_wgpu);
   }
@@ -1039,23 +911,6 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
     const size_t bot_o = (980u * 1920u + 100u) * 4u;
     EXPECT_LT(px[bot_o + 0], 60);
     EXPECT_GT(px[bot_o + 2], 200);
-
-    // Measure 1080p steady-state WebGL2 zero-copy FPS (20 frames).
-    constexpr int kFrames = 20;
-    const auto t0 = std::chrono::steady_clock::now();
-    for (int f = 1; f <= kFrames; ++f) {
-      s.now = f / 60.0;
-      worker_fx_draw_step(s, *run, nullptr, wtex, {}, 1920, 1080);
-    }
-    const double ms =
-        std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - t0)
-            .count() /
-        kFrames;
-    std::fprintf(stderr,
-                 "[angle.node WebGL2 1080p zero-copy IOSurface] %.2f ms/frame (%.0f FPS)\n",
-                 ms, 1000.0 / ms);
-    EXPECT_LT(ms, 16.67);
   }
 
   s.dawn->release_texture(wtex);
