@@ -1,4 +1,4 @@
-#include "entry/calls_time.h"
+#include "entry/calls/calls_time.h"
 
 #include <sqlite3.h>
 
@@ -19,7 +19,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
-#include "entry/calls_files.h"
+#include "entry/calls/calls_files.h"
 #include "entry/motolii.h"
 #include "entry/motolii_handle.h"
 #include "entry/on_render_thread.h"

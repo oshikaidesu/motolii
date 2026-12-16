@@ -1,5 +1,5 @@
 // Keyframe, easing, time-edit, drag/preview, and audio commands for motolii_later.
-#include "entry/calls_later_internal.h"
+#include "entry/calls/calls_later_internal.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,8 +28,8 @@
 #include "document/scripts/expressions.h"
 #include "document/evaluate/bodies.h"
 #include "document/scripts/script_reads.h"
-#include "entry/calls.h"
-#include "entry/calls_sound.h"
+#include "entry/calls/calls.h"
+#include "entry/calls/calls_sound.h"
 #include "entry/motolii_handle.h"
 #include "entry/snapshot.h"
 #include "entry/window.h"

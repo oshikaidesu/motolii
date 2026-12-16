@@ -8,8 +8,8 @@
 #include <mutex>
 #include <string>
 
-#include "entry/calls_later.h"
-#include "entry/calls_time.h"
+#include "entry/calls/calls_later.h"
+#include "entry/calls/calls_time.h"
 #include "entry/motolii_internal.h"
 #include "entry/playback.h"
 #include "entry/render_thread.h"

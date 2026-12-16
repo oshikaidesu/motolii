@@ -1,5 +1,5 @@
 // Queued changes (motolii_later / motolii_answer) and undo.
-#include "entry/calls_later.h"
+#include "entry/calls/calls_later.h"
 
 #include <sqlite3.h>
 
@@ -16,7 +16,7 @@
 
 #include "document/document.h"
 #include "document/edit/time_edit.h"
-#include "entry/calls_later_internal.h"
+#include "entry/calls/calls_later_internal.h"
 #include "entry/crash_report.h"
 #include "entry/motolii.h"
 #include "entry/motolii_handle.h"

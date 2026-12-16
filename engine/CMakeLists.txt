@@ -732,19 +732,19 @@ target_link_libraries(motolii_preview PUBLIC motolii_flags motolii_base motolii_
 
 # The C API the app calls (entry/motolii.h).
 add_library(motolii_entry OBJECT
-  entry/calls.cpp
-  entry/calls_easing.cpp
-  entry/calls_files.cpp
-  entry/calls_find.cpp
-  entry/calls_fonts.cpp
-  entry/calls_later.cpp
-  entry/calls_later_animation.cpp
-  entry/calls_later_fx_paths.cpp
-  entry/calls_later_layers.cpp
-  entry/calls_map.cpp
-  entry/calls_shelf.cpp
-  entry/calls_sound.cpp
-  entry/calls_time.cpp
+  entry/calls/calls.cpp
+  entry/calls/calls_easing.cpp
+  entry/calls/calls_files.cpp
+  entry/calls/calls_find.cpp
+  entry/calls/calls_fonts.cpp
+  entry/calls/calls_later.cpp
+  entry/calls/calls_later_animation.cpp
+  entry/calls/calls_later_fx_paths.cpp
+  entry/calls/calls_later_layers.cpp
+  entry/calls/calls_map.cpp
+  entry/calls/calls_shelf.cpp
+  entry/calls/calls_sound.cpp
+  entry/calls/calls_time.cpp
   entry/crash_report.cpp
   entry/export.cpp
   entry/register_fx_runtimes.cpp

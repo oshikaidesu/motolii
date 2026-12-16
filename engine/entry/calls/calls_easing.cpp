@@ -7,7 +7,7 @@
 
 #include "document/edit/easings_put.h"
 #include "document/scripts/recipes.h"
-#include "entry/calls.h"
+#include "entry/calls/calls.h"
 #include "entry/on_render_thread.h"
 
 using namespace motolii;

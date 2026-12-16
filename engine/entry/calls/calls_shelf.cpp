@@ -11,7 +11,7 @@
 #include "document/edit/presets.h"
 #include "document/scripts/recipes.h"
 #include "document/scripts/scripts.h"
-#include "entry/calls.h"
+#include "entry/calls/calls.h"
 #include "entry/on_render_thread.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_renderables.h"
