@@ -18,6 +18,7 @@
 #include "document/marks.h"
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
+#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 

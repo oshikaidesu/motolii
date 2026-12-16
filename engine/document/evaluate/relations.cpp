@@ -1,5 +1,7 @@
 #include "document/evaluate/relations.h"
 
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

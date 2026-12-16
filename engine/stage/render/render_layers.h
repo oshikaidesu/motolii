@@ -46,9 +46,6 @@ void filament_render_offscreen(Stage& s, filament::View* view);
 void filament_sync_submit(Stage& s);
 void stage_run_pre_passes(Stage& s);
 void stage_update_mattes(Stage& s, bool renderStandalone = false);
-void stage_run_viz(Stage& s);
-bool begins(Stage& s);
-void textures_of(Stage& s);
 bool draw(Stage& s, std::vector<uint8_t>* pic = nullptr, bool wait = true);
 void take_off(Stage& s, Mesh* m);
 

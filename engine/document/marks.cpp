@@ -1,5 +1,7 @@
 #include "document/marks.h"
 
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +12,6 @@
 #include "document/evaluate/value_at.h"
 #include "document/undo.h"
 #include "media/video/video_layer.h"
-#include "stage/render/gltf_model.h"
 
 namespace motolii {
 

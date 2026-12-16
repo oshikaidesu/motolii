@@ -204,9 +204,9 @@ std::string decode_utf8(const double* c, const double* end) {
 
 }  // namespace
 
-void sketch_replay_skia(SkCanvas& c, SkiaGraphiteHost* skia, Canvas2D* d,
-                        const std::vector<double>& o, float scale,
-                        bool forceWipe) {
+static void sketch_replay_skia(SkCanvas& c, SkiaGraphiteHost* skia, Canvas2D* d,
+                               const std::vector<double>& o, float scale,
+                               bool forceWipe) {
   if (o.empty()) return;
   if (forceWipe || o[0] != 0.0) c.clear(SK_ColorTRANSPARENT);
   c.save();
@@ -318,7 +318,7 @@ void sketch_replay_skia(SkCanvas& c, SkiaGraphiteHost* skia, Canvas2D* d,
         if (needsFallback) {
           bool resolved = false;
           if (!fontPath.empty()) {
-            const std::string fb = type_fallback(fontPath, words, false);
+            const std::string fb = type_fallback(fontPath, words);
             if (!fb.empty()) {
               if (auto fbtf = resolve_typeface(skia, fb)) {
                 tf = std::move(fbtf);

@@ -14,13 +14,8 @@
 #include "stage/canvas/image_pixels.h"
 #include "stage/render/render_stage.h"
 
-class SkCanvas;
-
 namespace motolii {
 
-void sketch_replay_skia(SkCanvas& c, SkiaGraphiteHost* skia, Canvas2D* d,
-                        const std::vector<double>& o, float scale,
-                        bool forceWipe = false);
 bool sketch_draw_graphite(Stage& s, Canvas2D* d, const std::vector<double>& o);
 bool sketch_clear_graphite(Stage& s, WGPUTexture target);
 std::shared_ptr<const ImagePixels> sketch_rasterize_skia(

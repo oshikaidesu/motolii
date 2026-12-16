@@ -389,6 +389,8 @@ IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
     std::lock_guard<std::mutex> hold(ktx_lock);
     auto& buf = ktxs[ktx];
     if (buf.empty()) buf = read_bytes(ktx);
+    if (buf.empty() && std::strncmp(ktx, "out/", 4) == 0)
+      buf = read_bytes(std::string("../") + (ktx + 4));
     if (buf.empty()) return nullptr;
     bytes = &buf;
   }
@@ -609,8 +611,9 @@ Texture* white_point(Stage& s) {
 }
 
 std::string flat_laid(const char* lay, bool lit, const std::string& wear) {
-  // Glass sheets run inline in flat.filamat (wearGlass.x > 0.5).
-  if (!wear.empty() && wear != "glass") return "flat_" + wear + ".filamat";
+  // Glass sheets run inline in flat.filamat (wearGlass.x > 0.5) unlit.
+  if (wear == "glass") return "flat.filamat";
+  if (!wear.empty()) return "flat_" + wear + ".filamat";
   if (lit)
     return std::string("flat_lit_") + (lay ? lay : "transparent") + ".filamat";
   return lay ? std::string("flat_") + lay + ".filamat" : "flat.filamat";

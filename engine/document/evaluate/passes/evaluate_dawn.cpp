@@ -31,6 +31,7 @@
 #include "document/match/match_layers.h"
 #include "gpu/dawn_compositor.h"
 #include "media/video/video_layer.h"
+#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 

@@ -28,7 +28,11 @@ const char* motolii_moving(Motolii* m, int layer);
 const char* motolii_values(Motolii* m, int layer);
 int motolii_range(Motolii* m, int layer, const char* name, double* low,
                   double* high);
+const char* motolii_cards(Motolii* m, int layer);
 const char* motolii_cards_more(Motolii* m, int layer);
+const char* motolii_fx_titles(Motolii* m, int layer);
+const char* motolii_words(Motolii* m, int layer, const char* name);
+double motolii_seconds(Motolii* m);
 const char* motolii_effect_names(Motolii* m);
 const char* motolii_easings(Motolii* m);
 const char* motolii_easing_names(Motolii* m);
@@ -36,6 +40,8 @@ const char* motolii_list(Motolii* m);
 
 // Synchronous CLI / internal edit & benchmark helpers (Flutter routes these
 // through motolii_later).
+int motolii_key_word(Motolii* m, int layer, const char* name, double at,
+                     const char* word, const char* easing);
 int motolii_midi(Motolii* m, int layer, const char* name, const char* file,
                  const char* kind, int channel, double bpm);
 int motolii_easing(Motolii* m, int layer, const char* name, double at,

@@ -55,14 +55,6 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
 bool canvas_vector_contours(const Canvas2D* d,
                             std::vector<std::vector<float>>& out);
 
-// Decomposes a vector Canvas2D's current (possibly deformed) silhouette into
-// convex 2D polygons via libtess2 in local stage coordinates (Y up), recentered
-// around `(aboutX, aboutY)`. When `copy >= 0` and `d` is split into letters/
-// lines, only contours inside that copy's slice are included.
-bool canvas_silhouette_polygons(
-    const Canvas2D* d, int copy, float aboutX, float aboutY,
-    std::vector<std::vector<filament::math::float2>>& outPolys);
-
 // Extracts the layer's vector path commands and points at an arbitrary
 // `PathDeform` state (reusing `d->outline`/`d->shape` when `deform` matches
 // `d->bent`, otherwise evaluating on a temporary CPU shape without mutating

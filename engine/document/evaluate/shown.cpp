@@ -18,7 +18,6 @@
 #include "document/evaluate/value_at.h"
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_vector.h"
-#include "stage/render/gltf_model.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {

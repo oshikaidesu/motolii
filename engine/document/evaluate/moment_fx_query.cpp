@@ -18,6 +18,7 @@
 #include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "media/video/video_layer.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/effects/viewer_settings.h"
 
 namespace motolii {

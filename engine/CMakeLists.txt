@@ -333,7 +333,8 @@ else()
 endif()
 add_custom_command(
   OUTPUT "${MOTOLII_CSS_LIB}"
-  COMMAND ${CARGO_EXECUTABLE} build --release --locked --lib
+  COMMAND ${CMAKE_COMMAND} -E env --unset=CARGO_BUILD_TARGET
+    ${CARGO_EXECUTABLE} build --release --locked --lib
     --manifest-path "${ENGINE}/community/css/Cargo.toml"
     --target-dir "${MOTOLII_CSS_TARGET_DIR}"
   DEPENDS ${MOTOLII_CSS_RS} "${ENGINE}/community/css/Cargo.toml" "${ENGINE}/community/css/Cargo.lock"
@@ -344,7 +345,8 @@ add_library(motolii_css STATIC IMPORTED)
 set_target_properties(motolii_css PROPERTIES IMPORTED_LOCATION "${MOTOLII_CSS_LIB}")
 add_dependencies(motolii_css motolii_css_build)
 if(WIN32)
-  set_property(TARGET motolii_css APPEND PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv bcrypt ntdll)
+  set_property(TARGET motolii_css APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+    ws2_32 userenv bcrypt ntdll advapi32 dbghelp synchronization)
 elseif(UNIX AND NOT APPLE)
   set_property(TARGET motolii_css APPEND PROPERTY INTERFACE_LINK_LIBRARIES dl pthread m)
 endif()

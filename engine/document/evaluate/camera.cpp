@@ -42,7 +42,6 @@
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
-#include "stage/effects/screen_fx.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"

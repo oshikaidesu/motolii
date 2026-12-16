@@ -110,7 +110,10 @@ void look_material(LayerBuild& build) {
   fx.lit = doc_lit(d, layer);
   fx.wear = doc_sheet_material(d, layer);
   // Sheet materials use lit flat.mat variants except glass, which refracts unlit.
-  if (!fx.wear.empty() && fx.wear != "glass") fx.lit = true;
+  if (fx.wear == "glass")
+    fx.lit = false;
+  else if (!fx.wear.empty())
+    fx.lit = true;
   // PBR-lit sheets blend add/multiply/screen in hardware after lighting (flat_lit_*).
   if (fx.lit && fx.wear.empty() &&
       doc_keys(d, layer, "blend") <= 1 && !doc_has_signals(d, layer) &&

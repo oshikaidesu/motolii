@@ -4,10 +4,10 @@
 // The project's length, work area, marks, guides, window settings and stage
 // size.
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <string>
+
+struct sqlite3;
 
 namespace motolii {
 

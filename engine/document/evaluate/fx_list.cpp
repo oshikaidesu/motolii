@@ -23,8 +23,8 @@
 #include "document/scripts/expressions.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/layer_effects/fx_kind.h"
-#include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
 

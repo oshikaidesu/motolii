@@ -281,8 +281,7 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
             filament::math::float3 colour);
 bool words_at(Stage& s, Canvas2D* d, const std::string& words);
 std::string type_fallback_for_lacks(const std::string& fontFile,
-                                    const std::string& lacks,
-                                    bool allowTtc = true);
+                                    const std::string& lacks);
 // ~/Library/Caches/Motolii/frames (zstd, auto-trimmed to 20 GB).
 const std::filesystem::path& cache_dir();
 extern std::atomic<int> cache_unwritten;

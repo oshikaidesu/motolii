@@ -2,6 +2,7 @@
 #define MOTOLII_BASE_COLOR_H_
 // Shared 6/8-digit hex color validation and sRGB [0, 1] parsing helpers.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -80,6 +81,15 @@ inline bool parse_hex_rgb24(std::string_view s, long& rgb,
         s.size() == 8 ? static_cast<float>(hex_byte_at(s, 6)) / 255.f : 1.f;
   }
   return true;
+}
+
+inline float srgb_to_linear_channel(float c) {
+  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+inline float linear_to_srgb_channel(float c) {
+  return c <= 0.0031308f ? c * 12.92f
+                         : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
 }
 
 }  // namespace motolii

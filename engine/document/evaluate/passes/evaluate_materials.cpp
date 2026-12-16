@@ -25,7 +25,6 @@
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
-#include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"
 #include "stage/render/render_stage.h"
 
@@ -186,7 +185,7 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
                     lacquer ? 0.04f : at("clear_coat_roughness", 0),
                     lacquer ? 0.f : at("sheen", 0),
                     lacquer ? 0.f : at("anisotropy", 0)};
-  const float4 glass{material == "glass" ? at("ior", 1.5) : 0.f,
+  const float4 glass{material == "glass" ? std::max(1.f, at("ior", 1.5)) : 0.f,
                      at("thickness", 0.5),
                      at("dispersion", 0.1), at("swim", 0.5)};
   const float dark = material == "bubble" ? vivid : at("dark", 4);
@@ -207,9 +206,10 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
 void evaluate_part_colours(Doc& d, int layer, DocShownLayer& t, double now) {
   if (!t.drawn || t.drawn->boxed.z <= 0.f) return;
   float4 colour[3], surface[3];
+  const bool lacquer = doc_material(d, layer) == "lacquer";
   const float3 front{(float)doc_number(d, layer, "metallic", now, 0.0),
-                     (float)doc_number(d, layer, "roughness", now, 0.35),
-                     (float)doc_number(d, layer, "reflectance", now, 0.5)};
+                     lacquer ? 0.22f : (float)doc_number(d, layer, "roughness", now, 0.35),
+                     lacquer ? 0.6f : (float)doc_number(d, layer, "reflectance", now, 0.5)};
   static constexpr const char* kParts[3] = {"bevel_", "side_", "back_"};
   for (int p = 0; p < 3; ++p) {
     const std::string part = kParts[p];

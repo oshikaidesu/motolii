@@ -22,8 +22,6 @@
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_renderables.h"
-#include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -166,7 +164,9 @@ void evaluate_lights(const Evaluation& evaluation) {
     const std::string fill = doc_word_at(d, one.layer, "fill", now);
     float rgba[4] = {1.f, 1.f, 1.f, 1.f};
     if (!fill.empty()) parse_hex_rgba(fill, rgba);
-    st.color = canvas_srgb_to_linear(math::float3{rgba[0], rgba[1], rgba[2]});
+    st.color = math::float3{srgb_to_linear_channel(rgba[0]),
+                            srgb_to_linear_channel(rgba[1]),
+                            srgb_to_linear_channel(rgba[2])};
     st.colorLinear = true;
     st.intensity = (float)doc_number(d, one.layer, "intensity", now, 1);
     if (!isSun)

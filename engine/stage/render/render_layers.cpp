@@ -449,7 +449,7 @@ void stage_update_mattes(Stage& s, bool renderStandalone) {
   if (renderStandalone) render_matte_views(s, true);
 }
 
-void stage_run_viz(Stage& s) {
+static void stage_run_viz(Stage& s) {
   s.vizOut = nullptr;
   if (!s.vizOver && !s.vizLastly) return;
   filament_sync_submit(s);
@@ -481,9 +481,7 @@ static bool begins_impl(Stage& s, bool skipPrePasses, bool skipCausalRollup) {
   return true;
 }
 
-bool begins(Stage& s) { return begins_impl(s, false, false); }
-
-void textures_of(Stage& s) {
+static void textures_of(Stage& s) {
   render_matte_views(s, false);
   if (s.behindRead && stage_ensure_behind(s)) {
     stage_fit_backdrop(s, s.film);

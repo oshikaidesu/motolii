@@ -25,7 +25,7 @@ void mesh_points_restore(Stage& s, Mesh* m, PointsFx*& state);
 void points_fx_free(PointsFx*& state);
 void points_programs_drop(filament::Engine* engine);
 
-inline constexpr uint32_t kMotoliiRenderAbiVersion = 2;
+inline constexpr uint32_t kMotoliiRenderAbiVersion = 3;
 
 // Single source of truth for every exported render-module function pointer.
 #define MOTOLII_RENDER_FOR_EACH_OP(M)                                          \
@@ -48,7 +48,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 2;
   M(stage_destroy_texture)                                                     \
   M(stage_destroy_rt)                                                          \
   M(flat_laid)                                                                 \
-  M(material)                                                                  \
   M(sketch_mesh)                                                               \
   M(add_parts)                                                                 \
   M(add)                                                                       \
@@ -102,9 +101,6 @@ inline constexpr uint32_t kMotoliiRenderAbiVersion = 2;
   M(filament_render_offscreen)                                                 \
   M(filament_sync_submit)                                                      \
   M(stage_update_mattes)                                                       \
-  M(stage_run_viz)                                                             \
-  M(begins)                                                                    \
-  M(textures_of)                                                               \
   M(draw)                                                                      \
   M(take_off)                                                                  \
   /* render_draw.h */                                                          \

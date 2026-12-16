@@ -256,7 +256,15 @@ Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,
           v->lastParsedSvgFrame = 0;
           d->frames = 36000.f;
           d->seconds = 600.f;
-          d->redraw = [&s, d](int at) { vector_sync_svg_frame(d, at); };
+          d->redraw = [d](int at) {
+            if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Svg)
+              return;
+            VectorScene& vs = *d->vector;
+            if (!vs.cssSvg || at == vs.svgFrame) return;
+            vs.svgFrame = at;
+            ++vs.contentVersion;
+            vs.lastRenderHash = 0;
+          };
           return vector_detail::finish_vector_canvas(
               s, d, std::move(v), place, high, shown, lay, fx);
         }
@@ -322,15 +330,6 @@ void vector_attach_lottie(Stage& s, Canvas2D* d, float srcW, float srcH,
   v->lottiePaint = d->film->picture();
   d->vector = v;
   vector_detail::register_continuous(s, d);
-}
-
-void vector_sync_svg_frame(Canvas2D* d, int frame) {
-  if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Svg) return;
-  VectorScene& v = *d->vector;
-  if (!v.cssSvg || frame == v.svgFrame) return;
-  v.svgFrame = frame;
-  ++v.contentVersion;
-  v.lastRenderHash = 0;
 }
 
 void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,

@@ -43,6 +43,7 @@
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 

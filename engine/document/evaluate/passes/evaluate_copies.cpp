@@ -29,7 +29,6 @@
 #include "document/kinds.h"
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
-#include "stage/canvas/canvas_renderables.h"
 #include "stage/render/gltf_model.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_stage.h"
@@ -45,12 +44,16 @@ using filament::math::mat4f;
 
 namespace {
 
+float3 srgb_to_linear3(float r, float g, float b) {
+  return {srgb_to_linear_channel(r), srgb_to_linear_channel(g),
+          srgb_to_linear_channel(b)};
+}
+
 float4 hex_to_linear_wash(double colour) {
   const long hex = (long)colour;
-  return {canvas_srgb_to_linear(float3{(float)((hex >> 16) & 255),
-                                       (float)((hex >> 8) & 255),
-                                       (float)(hex & 255)} /
-                                255.f),
+  return {srgb_to_linear3((float)((hex >> 16) & 255) / 255.f,
+                          (float)((hex >> 8) & 255) / 255.f,
+                          (float)(hex & 255) / 255.f),
           1.f};
 }
 
@@ -95,7 +98,7 @@ std::vector<float3> copy_fill_ramp(Doc& d, int layer, double now) {
     if (one == "none") break;
     float rgba[4];
     if (!parse_hex_rgba(one, rgba)) rgba[0] = rgba[1] = rgba[2] = 0.f;
-    ramp.push_back(canvas_srgb_to_linear(float3{rgba[0], rgba[1], rgba[2]}));
+    ramp.push_back(srgb_to_linear3(rgba[0], rgba[1], rgba[2]));
   }
   // A single colour fills every copy uniformly via the 2+ stop ramp path.
   if (ramp.size() == 1) ramp.push_back(ramp[0]);
@@ -156,7 +159,7 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
     stage_param_float4(
         own, "wash",
         parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true)
-            ? float4{canvas_srgb_to_linear(float3{rgba[0], rgba[1], rgba[2]}), 1.f}
+            ? float4{srgb_to_linear3(rgba[0], rgba[1], rgba[2]), 1.f}
             : defaultWash);
   } else {
     stage_param_float4(own, "wash", defaultWash);

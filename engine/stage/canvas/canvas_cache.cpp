@@ -162,15 +162,9 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
     d->targetAt = at;
     return;
   }
-  if (d->redraw) {
-    d->redraw(at);
-    canvas_redraw_now(d);
-    d->targetAt = at;
-    canvas_refresh_mips(s, d);
-  } else if (d->film &&
-             (d->film->frame(d->fromFrame + (float)at) ==
-                  tvg::Result::Success ||
-              d->targetAt != at)) {
+  if (d->film &&
+      (d->film->frame(d->fromFrame + (float)at) == tvg::Result::Success ||
+       d->targetAt != at)) {
     // The 3D layers have sheets of their own and are not drawn flat here.
     for (uint32_t id : d->deep)
       if (const tvg::Paint* one = d->film->picture()->paint(id))

@@ -14,7 +14,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "stage/canvas/canvas_cache.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 

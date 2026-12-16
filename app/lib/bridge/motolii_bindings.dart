@@ -217,21 +217,6 @@ class MotoliiBindings {
         )
       >();
 
-  ffi.Pointer<pkg_ffi.Utf8> motolii_cards(ffi.Pointer<Motolii> m, int layer) {
-    return _motolii_cards(m, layer);
-  }
-
-  late final _motolii_cardsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>, ffi.Int)
-        >
-      >('motolii_cards');
-  late final _motolii_cards = _motolii_cardsPtr
-      .asFunction<
-        ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>, int)
-      >();
-
   void motolii_close(ffi.Pointer<Motolii> m) {
     return _motolii_close(m);
   }
@@ -669,24 +654,6 @@ class MotoliiBindings {
   late final _motolii_front = _motolii_frontPtr
       .asFunction<ffi.Pointer<ffi.Void> Function(ffi.Pointer<Motolii>)>();
 
-  ffi.Pointer<pkg_ffi.Utf8> motolii_fx_titles(
-    ffi.Pointer<Motolii> m,
-    int layer,
-  ) {
-    return _motolii_fx_titles(m, layer);
-  }
-
-  late final _motolii_fx_titlesPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>, ffi.Int)
-        >
-      >('motolii_fx_titles');
-  late final _motolii_fx_titles = _motolii_fx_titlesPtr
-      .asFunction<
-        ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>, int)
-      >();
-
   int motolii_hits_at(
     ffi.Pointer<Motolii> m,
     double x,
@@ -764,42 +731,6 @@ class MotoliiBindings {
           ffi.Pointer<pkg_ffi.Utf8>,
           double,
           double,
-        )
-      >();
-
-  int motolii_key_word(
-    ffi.Pointer<Motolii> m,
-    int layer,
-    ffi.Pointer<pkg_ffi.Utf8> name,
-    double at,
-    ffi.Pointer<pkg_ffi.Utf8> word,
-    ffi.Pointer<pkg_ffi.Utf8> easing,
-  ) {
-    return _motolii_key_word(m, layer, name, at, word, easing);
-  }
-
-  late final _motolii_key_wordPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Int Function(
-            ffi.Pointer<Motolii>,
-            ffi.Int,
-            ffi.Pointer<pkg_ffi.Utf8>,
-            ffi.Double,
-            ffi.Pointer<pkg_ffi.Utf8>,
-            ffi.Pointer<pkg_ffi.Utf8>,
-          )
-        >
-      >('motolii_key_word');
-  late final _motolii_key_word = _motolii_key_wordPtr
-      .asFunction<
-        int Function(
-          ffi.Pointer<Motolii>,
-          int,
-          ffi.Pointer<pkg_ffi.Utf8>,
-          double,
-          ffi.Pointer<pkg_ffi.Utf8>,
-          ffi.Pointer<pkg_ffi.Utf8>,
         )
       >();
 
@@ -1315,17 +1246,6 @@ class MotoliiBindings {
   late final _motolii_schema_json = _motolii_schema_jsonPtr
       .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function()>();
 
-  double motolii_seconds(ffi.Pointer<Motolii> m) {
-    return _motolii_seconds(m);
-  }
-
-  late final _motolii_secondsPtr =
-      _lookup<ffi.NativeFunction<ffi.Double Function(ffi.Pointer<Motolii>)>>(
-        'motolii_seconds',
-      );
-  late final _motolii_seconds = _motolii_secondsPtr
-      .asFunction<double Function(ffi.Pointer<Motolii>)>();
-
   int motolii_set(
     ffi.Pointer<Motolii> m,
     int layer,
@@ -1653,33 +1573,6 @@ class MotoliiBindings {
           int,
           double,
           ffi.Pointer<ffi.UnsignedChar>,
-        )
-      >();
-
-  ffi.Pointer<pkg_ffi.Utf8> motolii_words(
-    ffi.Pointer<Motolii> m,
-    int layer,
-    ffi.Pointer<pkg_ffi.Utf8> name,
-  ) {
-    return _motolii_words(m, layer, name);
-  }
-
-  late final _motolii_wordsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(
-            ffi.Pointer<Motolii>,
-            ffi.Int,
-            ffi.Pointer<pkg_ffi.Utf8>,
-          )
-        >
-      >('motolii_words');
-  late final _motolii_words = _motolii_wordsPtr
-      .asFunction<
-        ffi.Pointer<pkg_ffi.Utf8> Function(
-          ffi.Pointer<Motolii>,
-          int,
-          ffi.Pointer<pkg_ffi.Utf8>,
         )
       >();
 

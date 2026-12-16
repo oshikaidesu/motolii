@@ -24,6 +24,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/undo.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"

@@ -58,8 +58,6 @@ int motolii_set(Motolii* m, int layer, const char* name, double number);
 int motolii_say(Motolii* m, int layer, const char* name, const char* word);
 int motolii_key(Motolii* m, int layer, const char* name, double at,
                 double number);
-int motolii_key_word(Motolii* m, int layer, const char* name, double at,
-                     const char* word, const char* easing);
 /* Auto-keying mode (1=on, 0=off, <0=query). */
 int motolii_keying(Motolii* m, int on);
 /* Non-blocking command queue for UI edits, drags, undo/redo, markers, and JS
@@ -76,11 +74,6 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b);
 int motolii_create(Motolii* m, const char* script);
 /* Lists properties/layers changed by recent undo steps since last query. */
 const char* motolii_shaping(Motolii* m);
-const char* motolii_cards(Motolii* m, int layer);
-/* Semicolon-separated effect card titles on `layer` in stack order. */
-const char* motolii_fx_titles(Motolii* m, int layer);
-/* Space-separated allowed enum words for a layer property, or "". */
-const char* motolii_words(Motolii* m, int layer, const char* name);
 /* Evaluates a built-in or project easing curve at progress u in [0, 1]. */
 double motolii_easing_at(Motolii* m, const char* easing, double u);
 /* Evaluates an arithmetic expression (+ - * / parentheses) typed in a number
@@ -111,7 +104,6 @@ double motolii_play_rate(Motolii* m, double rate);
 int motolii_loop(Motolii* m, int on);
 /* Non-blocking seek to `seconds` (coalesced on render thread). */
 int motolii_at(Motolii* m, double seconds);
-double motolii_seconds(Motolii* m);
 int motolii_rate(Motolii* m);
 /* Disk-cached playback frame spans ("from to from to"). */
 const char* motolii_cache(Motolii* m);

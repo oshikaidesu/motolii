@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
 
@@ -37,17 +38,13 @@ inline uint8_t canvas_mip_levels(uint32_t w, uint32_t h) {
 
 // Exact IEC 61966-2-1 sRGB <-> linear float3 conversions.
 inline filament::math::float3 canvas_srgb_to_linear(filament::math::float3 c) {
-  for (size_t i = 0; i < 3; ++i)
-    c[i] = c[i] <= 0.04045f ? c[i] / 12.92f
-                            : std::pow((c[i] + 0.055f) / 1.055f, 2.4f);
-  return c;
+  return {srgb_to_linear_channel(c.x), srgb_to_linear_channel(c.y),
+          srgb_to_linear_channel(c.z)};
 }
 
 inline filament::math::float3 canvas_linear_to_srgb(filament::math::float3 c) {
-  for (size_t i = 0; i < 3; ++i)
-    c[i] = c[i] <= 0.0031308f ? c[i] * 12.92f
-                              : 1.055f * std::pow(c[i], 1.f / 2.4f) - 0.055f;
-  return c;
+  return {linear_to_srgb_channel(c.x), linear_to_srgb_channel(c.y),
+          linear_to_srgb_channel(c.z)};
 }
 
 // Rebuilds GPU mipmaps after a Canvas2D texture is drawn or updated (main thread).
@@ -106,10 +103,9 @@ Canvas2D* image_canvas(
 // Characters of `words` missing from the font (cmap via skrifa). Cached.
 std::string type_lacks(const std::string& fontFile, const std::string& words);
 // Returns a fallback font that has every character, or "" if none found.
-// Searches bundled fonts then user's own fonts/ folder. Set `allowTtc = false`
-// for callers (like ThorVG text) that only load standalone TTF/OTF files.
-std::string type_fallback(const std::string& fontFile, const std::string& words,
-                          bool allowTtc = true);
+// Searches bundled fonts then user's own fonts/ folder.
+std::string type_fallback(const std::string& fontFile,
+                          const std::string& words);
 
 // Whether ThorVG can set `words` in the font file. Thread-safe after ThorVG
 // init.

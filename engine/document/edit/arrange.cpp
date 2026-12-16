@@ -24,6 +24,7 @@
 #include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
+#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 

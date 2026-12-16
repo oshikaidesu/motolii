@@ -52,19 +52,17 @@ struct Set {
 struct FontFallbackCache {
   std::mutex lock;
   int gen = -1;
-  bool dirValid[2] = {false, false};
-  std::vector<std::filesystem::path> fonts[2];
+  bool dirValid = false;
+  std::vector<std::filesystem::path> fonts;
   struct Key {
     std::string fontFile, lacks;
-    bool allowTtc = true;
     bool operator==(const Key&) const = default;
   };
   struct KeyHash {
     size_t operator()(const Key& k) const noexcept {
       size_t h = std::hash<std::string>{}(k.fontFile);
-      h ^= std::hash<std::string>{}(k.lacks) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
-      return h ^ (k.allowTtc ? 1ull : 0ull);
+      return h ^ (std::hash<std::string>{}(k.lacks) + 0x9e3779b97f4a7c15ull +
+                  (h << 6) + (h >> 2));
     }
   };
   std::unordered_map<Key, std::string, KeyHash> fallback;
@@ -244,11 +242,10 @@ std::string type_lacks(const std::string& fontFile, const std::string& words) {
 }
 
 std::string type_fallback_for_lacks(const std::string& fontFile,
-                                    const std::string& lacks, bool allowTtc) {
+                                    const std::string& lacks) {
   if (fontFile.empty() || lacks.empty()) return "";
   const int curGen = files_changed().load(std::memory_order_acquire);
-  const int slot = allowTtc ? 1 : 0;
-  const FontFallbackCache::Key key{fontFile, lacks, allowTtc};
+  const FontFallbackCache::Key key{fontFile, lacks};
   FontFallbackCache& cache = font_fallback_cache();
   std::vector<std::filesystem::path> candidates;
   bool haveDir = false;
@@ -256,13 +253,13 @@ std::string type_fallback_for_lacks(const std::string& fontFile,
     std::lock_guard<std::mutex> hold(cache.lock);
     if (cache.gen != curGen) {
       cache.gen = curGen;
-      cache.dirValid[0] = cache.dirValid[1] = false;
-      cache.fonts[0].clear(), cache.fonts[1].clear(), cache.fallback.clear();
+      cache.dirValid = false;
+      cache.fonts.clear(), cache.fallback.clear();
     } else if (const auto it = cache.fallback.find(key);
                it != cache.fallback.end()) {
       return it->second;
-    } else if (cache.dirValid[slot]) {
-      candidates = cache.fonts[slot], haveDir = true;
+    } else if (cache.dirValid) {
+      candidates = cache.fonts, haveDir = true;
     }
   }
   if (!haveDir) {
@@ -272,14 +269,14 @@ std::string type_fallback_for_lacks(const std::string& fontFile,
       for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
         if (const std::string x = e.path().extension().generic_string();
             x == ".otf" || x == ".ttf" || x == ".OTF" || x == ".TTF" ||
-            (allowTtc && (x == ".ttc" || x == ".TTC")))
+            x == ".ttc" || x == ".TTC")
           dirFonts.push_back(e.path());
       std::sort(dirFonts.begin(), dirFonts.end());
       candidates.insert(candidates.end(), dirFonts.begin(), dirFonts.end());
     }
     std::lock_guard<std::mutex> hold(cache.lock);
     if (cache.gen == curGen)
-      cache.fonts[slot] = candidates, cache.dirValid[slot] = true;
+      cache.fonts = candidates, cache.dirValid = true;
   }
   std::string found;
   const std::filesystem::path skipPath(fontFile);
@@ -296,10 +293,10 @@ std::string type_fallback_for_lacks(const std::string& fontFile,
   return found;
 }
 
-std::string type_fallback(const std::string& fontFile, const std::string& words,
-                          bool allowTtc) {
+std::string type_fallback(const std::string& fontFile,
+                          const std::string& words) {
   const std::string lacks = type_lacks(fontFile, words);
-  return lacks.empty() ? "" : type_fallback_for_lacks(fontFile, lacks, allowTtc);
+  return lacks.empty() ? "" : type_fallback_for_lacks(fontFile, lacks);
 }
 
 bool type_sets(const char* fontFile, const char* words) {

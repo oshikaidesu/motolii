@@ -270,7 +270,7 @@ PY
 # 3. Bundle Filament materials, IBL/skybox rooms, tiny runtime JS libraries, and shelves/
 echo "==> Copying filament_webgpu, IBL rooms, and shelves/ into Resources"
 rm -rf "$RESOURCES/engine/out/filament_webgpu" "$RESOURCES/shelves"
-mkdir -p "$RESOURCES/engine/out/filament_webgpu"
+mkdir -p "$RESOURCES/engine/out/filament_webgpu/out"
 cp -f "$REPO_ROOT/engine/out/filament_webgpu"/*.filamat "$RESOURCES/engine/out/filament_webgpu/"
 IBL_ROOMS="$(manifest_lines ibl_rooms)"
 while IFS= read -r room_dir; do
@@ -279,6 +279,7 @@ while IFS= read -r room_dir; do
     rm -rf "$RESOURCES/engine/out/$room_dir"
     ditto "$REPO_ROOT/engine/out/$room_dir" "$RESOURCES/engine/out/$room_dir"
     chmod -R a+rX "$RESOURCES/engine/out/$room_dir"
+    ln -sfn "../../$room_dir" "$RESOURCES/engine/out/filament_webgpu/out/$room_dir"
   fi
 done <<< "$IBL_ROOMS"
 

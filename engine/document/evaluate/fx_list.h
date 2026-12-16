@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "shelf/fx_entry.h"
-#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 
+struct Canvas2DFx;
 struct Doc;
 
 // A multi-code Vism pack folder described by `vism.json`: bundles Expression,

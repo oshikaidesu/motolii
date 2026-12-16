@@ -79,10 +79,6 @@ class _GoldenBindings implements c.MotoliiBindings {
   int motolii_keying(Pointer<c.Motolii> m, int on) => 0;
 
   @override
-  // ignore: non_constant_identifier_names
-  double motolii_seconds(Pointer<c.Motolii> m) => 8.0;
-
-  @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 

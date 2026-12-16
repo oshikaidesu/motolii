@@ -120,7 +120,6 @@ void vector_sync_trim(Canvas2D* d, filament::math::float3 trim);
 void vector_sync_strokes(Stage& s, Canvas2D* d, float primaryW,
                          const std::vector<float>& rimW);
 bool vector_sync_color(Canvas2D* d, bool edge, filament::math::float3 colour);
-void vector_sync_svg_frame(Canvas2D* d, int frame);
 void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
                           const std::vector<tvg::Matrix>& moves,
                           filament::math::float3 baseColour);

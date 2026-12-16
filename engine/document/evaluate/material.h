@@ -3,17 +3,22 @@
 // Contains the material a layer wears and the helpers that reach the materials
 // and renderables of a layer on the stage.
 
+#include <math/mat4.h>
 #include <utils/Entity.h>
 
 #include <functional>
 #include <string>
 
-#include "stage/render/render_stage.h"
+namespace filament {
+class MaterialInstance;
+class Texture;
+}  // namespace filament
 
 namespace motolii {
 
 struct Doc;
 struct DocShownLayer;
+struct Stage;
 
 // Returns the material a layer wears. In the Material group of the Create tab
 // any layer can wear one, one at a time, and the shading property names it.

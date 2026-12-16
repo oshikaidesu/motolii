@@ -516,9 +516,9 @@ bool silhouette_polygons_from_raw(const Canvas2D* d,
              outPolys);
 }
 
-bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
-                                float aboutY,
-                                std::vector<std::vector<float2>>& outPolys) {
+static bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
+                                       float aboutY,
+                                       std::vector<std::vector<float2>>& outPolys) {
   outPolys.clear();
   std::vector<std::vector<float>> raw;
   return canvas_vector_contours(d, raw) &&

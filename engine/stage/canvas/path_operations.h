@@ -150,10 +150,6 @@ struct PathDeform {
         offset = 0.f;
   std::vector<PathOpStep> steps;
 
-  std::array<float, 12> bent_array() const {
-    return {round, bloat, zigzag, ridges, smooth, offset,
-            0.f,   0.f,   0.f,    0.f,    0.f,    0.f};
-  }
   bool is_identity() const {
     return round == 0.f && bloat == 0.f && zigzag == 0.f && offset == 0.f &&
            steps.empty();

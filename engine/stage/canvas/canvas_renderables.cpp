@@ -180,8 +180,6 @@ Canvas2D* place_canvas(
     tvg::Initializer::init(0);
     tvg::Paint* p = paints(d, &w, &h);
     if (!p || w <= 0 || h <= 0) break;
-    // Scale sheet for multi-line text so `high` stays the height of one line.
-    high *= d->tallBy;
     d->ownHalf = {0.5f * high * (float)w / (float)h, 0.5f * high};
     if (const float most = (float)std::max(w, h); most > 4096.f) {
       const float scale = 4096.f / most;
