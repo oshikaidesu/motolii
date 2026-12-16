@@ -141,12 +141,12 @@ RATCHET_CEILINGS: dict[str, int] = {
     "forbidden_stage_h_unit_leak": 0,
     "forbidden_perspective_skia_filter": 0,
     "zero_gate_doc_on": 8,
-    "working_camera_leak": 10,
+    "working_camera_leak": 3,
     "implicit_lighting_or_bevel": 20,
-    "zero_threshold_branch": 21,
-    "document_stage_size_leak": 36,
+    "zero_threshold_branch": 17,
+    "document_stage_size_leak": 0,
     "silent_path_clamp_or_drop": 32,
-    "silent_pipeline_fork": 36,
+    "silent_pipeline_fork": 25,
 }
 
 
