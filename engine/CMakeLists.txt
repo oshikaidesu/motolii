@@ -584,6 +584,7 @@ target_link_libraries(motolii_community_jolt PRIVATE Jolt::Jolt)
 add_library(motolii_community_worker STATIC
   community/worker/worker_shm.cpp
   community/worker/worker_fx.cpp
+  community/worker/worker_fx_draw.cpp
   community/worker/worker_fx_runtime.cpp)
 target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_gpu motolii_stage_effects)
 
