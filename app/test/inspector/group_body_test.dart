@@ -144,13 +144,13 @@ void main() {
         await tester.pump();
         expect(jumpedTo, [2]);
 
-        // Adding another linked layer while in Composite auto-switches to Each (1.0).
+        // Adding another linked layer preserves Composite (0.0); mode switches only on explicit tap.
         await tester.tap(find.byKey(const ValueKey('group-link-add')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Neon Ring'));
         await tester.pumpAndSettle();
         expect(links, '2 5');
-        expect(applyIdx, 1.0);
+        expect(applyIdx, 0.0);
 
         // Re-render with updated snapshot and unlink layer 2.
         await tester.pumpWidget(buildCard());
@@ -159,7 +159,11 @@ void main() {
         await tester.pump();
         expect(links, '5');
 
-        // Switch back to Composite explicitly.
+        // Switch to Each and back to Composite explicitly.
+        await tester.tap(find.byKey(const ValueKey('group-apply-each')));
+        await tester.pump();
+        expect(applyIdx, 1.0);
+        await tester.pumpWidget(buildCard());
         await tester.tap(find.byKey(const ValueKey('group-apply-composite')));
         await tester.pump();
         expect(applyIdx, 0.0);

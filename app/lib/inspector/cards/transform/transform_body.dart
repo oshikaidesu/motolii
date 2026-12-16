@@ -196,19 +196,14 @@ class TransformBody extends StatelessWidget {
                   for (final id in scale)
                     field(
                       id,
-                      // Z scale (depth/thickness) stays independent even when X/Y are linked.
-                      onSet: linked && id != scaleZId
-                          ? (v) => _scaleLinked(
-                              doc,
-                              [
-                                for (final a in scale)
-                                  if (a != scaleZId) a,
-                              ],
-                              id,
-                              v,
-                              params,
-                            )
-                          : null,
+                      onSet: _scaleAxisOnSet(
+                        doc,
+                        linked,
+                        scale,
+                        id,
+                        scaleZId,
+                        params,
+                      ),
                     ),
                 ],
               ),
@@ -365,6 +360,28 @@ void Function(Canvas, Paint) _spaceGlyph(String word) => (c, st) {
       );
   }
 };
+
+/// Returns the proportional-scale callback for [id]: 3D solids (scale_z default > 0)
+/// link all three axes while flat layers keep Z extrusion depth independent of X/Y.
+ValueChanged<double>? _scaleAxisOnSet(
+  InspectorValues doc,
+  bool linked,
+  List<String> scale,
+  String id,
+  String scaleZId,
+  Map<String, Parameter> params,
+) {
+  if (!linked) return null;
+  final linkZ = (params[scaleZId]?.def ?? 0) > 0;
+  if (!linkZ && id == scaleZId) return null;
+  final axes = linkZ
+      ? scale
+      : [
+          for (final a in scale)
+            if (a != scaleZId) a,
+        ];
+  return (v) => _scaleLinked(doc, axes, id, v, params);
+}
 
 /// Scale's link: a closed chain while the sides scale together, a broken one while each is free.
 class _Link extends StatelessWidget {

@@ -67,6 +67,12 @@ final hostCards =
         body: (card) => RoomBody(card),
         fold: null,
       ),
+      'Lighting': (
+        drawn: RoomBody.drawn,
+        absorbs: const {},
+        body: (card) => RoomBody(card),
+        fold: null,
+      ),
       'Fill': (
         drawn: FillBody.drawn,
         absorbs: const {'Stroke'},

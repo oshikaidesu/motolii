@@ -253,13 +253,12 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
                   if (delta > math.pi) delta -= 2 * math.pi;
                   if (delta < -math.pi) delta += 2 * math.pi;
                   _lastRad = cur;
-                  _accumDeg = wrapEnvironmentDegrees(
-                    _accumDeg + delta * 180 / math.pi,
-                  );
+                  // Preserve cumulative degrees so multi-turn HDRI animations (e.g. 0° -> 720°) stay intact.
+                  _accumDeg += delta * 180 / math.pi;
                   final snapped = HardwareKeyboard.instance.isShiftPressed
                       ? (_accumDeg / 15).round() * 15.0
                       : _accumDeg.roundToDouble();
-                  doc.set(_rotId, wrapEnvironmentDegrees(snapped));
+                  doc.set(_rotId, snapped);
                 },
                 onPointerUp: (_) => _finish(cancel: false),
                 onPointerCancel: (_) => _finish(cancel: true),

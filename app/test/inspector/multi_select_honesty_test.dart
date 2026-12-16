@@ -120,20 +120,26 @@ void main() {
         'f012ab:stroke',
         'f012ab:stroke_width',
       ]);
+      final pathsWithDupOp = _card('Paths', ['round', 'a1b2c3:round', 'trim']);
 
       expect(isInstanceSpecificCard(transform), isFalse);
       expect(isInstanceSpecificCard(blur), isTrue);
       expect(isInstanceSpecificCard(extraStroke), isTrue);
+      expect(isInstanceSpecificCard(pathsWithDupOp), isFalse);
 
       final common = commonMultiSelectCards(
-        [transform, fill, text, blur, extraStroke],
+        [transform, fill, text, blur, extraStroke, pathsWithDupOp],
         [
-          {'Transform', 'Fill', 'Blur', 'Stroke'},
-          {'Transform', 'Fill'},
+          {'Transform', 'Fill', 'Blur', 'Stroke', 'Paths'},
+          {'Transform', 'Fill', 'Paths'},
         ],
       );
 
-      expect(common.map((c) => c.name).toList(), ['Transform', 'Fill']);
+      expect(common.map((c) => c.name).toList(), [
+        'Transform',
+        'Fill',
+        'Paths',
+      ]);
     });
   });
 

@@ -133,11 +133,8 @@ class _GroupBodyState extends State<GroupBody> {
         }
         final picking = doc.actions.pickingProp;
 
-        void setLinks(List<int> next, {bool ensureEach = false}) {
+        void setLinks(List<int> next) {
           doc.str(_linksId, formatGroupLinks(next));
-          if (ensureEach && applyIdx != 1) {
-            doc.set(_applyId, 1.0);
-          }
         }
 
         return Column(
@@ -185,7 +182,7 @@ class _GroupBodyState extends State<GroupBody> {
                 for (final c in available)
                   ContextMenuItem(
                     c.name,
-                    () => setLinks([...linkedIds, c.id], ensureEach: true),
+                    () => setLinks([...linkedIds, c.id]),
                     id: 'group-link-pick-${c.id}',
                   ),
               ],

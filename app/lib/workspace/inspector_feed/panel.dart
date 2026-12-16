@@ -103,9 +103,11 @@ bool isNumericOnlyInspectorDiff({
 
 final _instanceParamPrefix = RegExp(r'^[0-9a-f]{6}:');
 
-/// Whether any parameter on [card] carries an instance-specific `<6-hex>:` prefix.
+/// Whether every parameter on [card] carries an instance-specific `<6-hex>:` prefix
+/// (effect / extra-stroke cards). Cards mixing shared + prefixed ops (e.g. `Paths`) stay available.
 bool isInstanceSpecificCard(CardDeclaration card) =>
-    card.params.any((p) => _instanceParamPrefix.hasMatch(p.id));
+    card.params.isNotEmpty &&
+    card.params.every((p) => _instanceParamPrefix.hasMatch(p.id));
 
 /// Filters [leadCards] to cards shared by every selected peer layer, excluding
 /// instance-specific `<6-hex>:` effect cards whose parameter names cannot fan out.
@@ -165,7 +167,6 @@ Set<String> computeMixedKeys({
 typedef PinnedCardEntry = ({int layerId, String cardName});
 
 const inspectorPinnedCardsViewKey = 'inspector.pinnedCards';
-const inspectorUnpinnedDefaultsViewKey = 'inspector.unpinnedDefaultCards';
 const inspectorPickPropGroupViewKey = 'inspector.pickPropGroupId';
 
 /// Binds a 1-property Noise modulator row onto [groupLayerId] (preserving existing rows
@@ -232,9 +233,7 @@ void addNoiseModPropToGroup(
   ws.after(ticket, (_, _) => ws.reread());
 }
 
-/// Returns the active list of pinned cards for [ws], pruning deleted layers and applying
-/// the default-ON pin rule for a Group layer's `Group` card (and any group linking [selected])
-/// unless the user explicitly unpinned it.
+/// Returns the user's explicitly pinned cards for [ws], pruning deleted layers.
 List<PinnedCardEntry> resolvedPinnedCardsOf(
   WorkspaceController ws,
   Layer? selected,
@@ -243,36 +242,13 @@ List<PinnedCardEntry> resolvedPinnedCardsOf(
     inspectorPinnedCardsViewKey,
     const [],
   );
-  final unpinnedDefaults = ws.viewOf<Set<PinnedCardEntry>>(
-    inspectorUnpinnedDefaultsViewKey,
-    const {},
-  );
-  final out = <PinnedCardEntry>[
+  return [
     for (final p in raw)
       if (ws.project.byId.containsKey(p.layerId)) p,
   ];
-  void addDefaultGroup(int groupId) {
-    final def = (layerId: groupId, cardName: 'Group');
-    if (!unpinnedDefaults.contains(def) && !out.contains(def)) {
-      out.insert(0, def);
-    }
-  }
-
-  if (selected != null) {
-    if (selected.kind == LayerKind.group) {
-      addDefaultGroup(selected.id);
-    } else {
-      for (final g in linkingGroupsOf(ws.layers, selected.id)) {
-        addDefaultGroup(g.id);
-      }
-    }
-  }
-  return out;
 }
 
-/// Toggles pin ON/OFF for `(layerId, cardName)`.
-/// Keeps explicit user pins separate from transient default-ON `Group` cards so pinning
-/// one card never leaks unrelated groups into the permanent pin list.
+/// Toggles pin ON/OFF for `(layerId, cardName)` in the explicit user pin list.
 void togglePinnedCard(
   WorkspaceController ws,
   int layerId,
@@ -280,28 +256,10 @@ void togglePinnedCard(
   required Layer? selected,
 }) {
   final entry = (layerId: layerId, cardName: cardName);
-  final wasPinned = resolvedPinnedCardsOf(ws, selected).contains(entry);
-  final explicit = [
-    for (final p in ws.viewOf<List<PinnedCardEntry>>(
-      inspectorPinnedCardsViewKey,
-      const [],
-    ))
-      if (ws.project.byId.containsKey(p.layerId)) p,
-  ];
-  final unpinnedDefaults = {
-    ...ws.viewOf<Set<PinnedCardEntry>>(
-      inspectorUnpinnedDefaultsViewKey,
-      const {},
-    ),
-  };
-  if (wasPinned) {
-    explicit.remove(entry);
-    if (cardName == 'Group') unpinnedDefaults.add(entry);
-  } else {
-    if (!explicit.contains(entry)) explicit.add(entry);
-    unpinnedDefaults.remove(entry);
+  final explicit = resolvedPinnedCardsOf(ws, selected);
+  if (!explicit.remove(entry)) {
+    explicit.add(entry);
   }
-  ws.setView(inspectorUnpinnedDefaultsViewKey, unpinnedDefaults);
   ws.setView(inspectorPinnedCardsViewKey, explicit);
 }
 
@@ -374,13 +332,8 @@ class _InspectorPanelState extends State<InspectorPane> {
       inspectorPinnedCardsViewKey,
       const [],
     );
-    final unpinned = ws.viewOf<Set<PinnedCardEntry>>(
-      inspectorUnpinnedDefaultsViewKey,
-      const {},
-    );
     return (
       Object.hashAll(pinned),
-      Object.hashAllUnordered(unpinned),
       ws.view[inspectorPickPropGroupViewKey],
       ws.view[multiEditOpViewKey],
       ws.view[multiKindFilterViewKey],

@@ -249,15 +249,18 @@ class InspectorValues extends ChangeNotifier {
     keys[prop] = s;
     // Notify the field that draws this key mark.
     _watched[InspectorKey.keyed(prop)]?.value++;
-    // Keep X/Y scale keyframes synchronized while Constrain Proportions (transform.link) is active.
+    // Keep linked scale axes synchronized while Constrain Proportions (transform.link) is active.
     final scaleX = InspectorKey.value('scale_x');
     final scaleY = InspectorKey.value('scale_y');
-    if ((flags['transform.link'] ?? true) &&
-        (prop == scaleX || prop == scaleY)) {
-      final twin = prop == scaleX ? scaleY : scaleX;
-      if (numbers.containsKey(twin) && keys[twin] != s) {
-        keys[twin] = s;
-        _watched[InspectorKey.keyed(twin)]?.value++;
+    final scaleZ = InspectorKey.value('scale_z');
+    final linkZ = (numberDefaults[scaleZ] ?? 0) > 0;
+    final linkedAxes = linkZ ? [scaleX, scaleY, scaleZ] : [scaleX, scaleY];
+    if ((flags['transform.link'] ?? true) && linkedAxes.contains(prop)) {
+      for (final twin in linkedAxes) {
+        if (twin != prop && numbers.containsKey(twin) && keys[twin] != s) {
+          keys[twin] = s;
+          _watched[InspectorKey.keyed(twin)]?.value++;
+        }
       }
     }
     notifyListeners();
