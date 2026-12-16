@@ -15,6 +15,7 @@
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
+#include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "media/video/video_layer.h"
 #include "stage/effects/viewer_settings.h"
@@ -361,8 +362,7 @@ bool doc_own_fx(Doc& d, int layer) {
   return sh && sh->space == 2 &&
          (sh->solid || sh->shape ||
           (sh->drawn && sh->drawn->boxed.z > 0.f &&
-           doc_literal(d, layer, "scale_z", d.stage ? d.stage->now : 0.0, 1) !=
-               0.0));
+           doc_extruded(d, layer, d.stage ? d.stage->now : 0.0)));
 }
 
 std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {

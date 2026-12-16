@@ -72,12 +72,13 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
               wide = (float)doc_literal(d, layer, "scale_x", now, 1),
               through = z != 0.f ? told * wide / std::fabs(z) : 0.f;
   // Step bevel on stroked text uses one stair per stroke band.
-  const bool banded = doc_bevel(d, layer) == 5 && drawn.bands.w > 0.f;
+  const int bevelWay = doc_bevel(d, layer, now);
+  const bool banded = bevelWay == 5 && drawn.bands.w > 0.f;
   const float rawMost = banded ? drawn.bands[std::clamp((int)drawn.bands.w - 1, 0, 2)] : 1.f;
   const float most = rawMost > 1e-6f ? rawMost : 1.f;
   const float across = banded ? most * 2.f * drawn.boxed.x / (float)drawn.edgeW : told;
   const float4 cut{across, std::min(through, drawn.boxed.z),
-                   told > 0.f ? (float)doc_bevel(d, layer) : 0.f,
+                   told > 0.f ? (float)bevelWay : 0.f,
                    wide != 0.f ? std::fabs(z / wide) : 1.f};
   const float4 stairs =
       banded ? float4{drawn.bands.x / most, drawn.bands.y / most,

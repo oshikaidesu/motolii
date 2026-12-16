@@ -45,35 +45,37 @@ int doc_blend_way(const std::string& word) {
       "exclusion",  "hue",          "saturation",    "color",
       "luminosity", "linear_burn",  "linear_light",  "vivid_light",
       "pin_light",  "darker_color", "lighter_color", "subtract",
-      "divide"};
-  for (int i = 0; i < 21; ++i)
+      "divide",     "multiply",     "screen",        "add"};
+  for (int i = 0; i < 24; ++i)
     if (word == ways[i]) return i + 1;
   return 0;
 }
 
-int doc_blend_way_all(const std::string& word) {
-  if (const int w = doc_blend_way(word)) return w;
-  if (word == "multiply") return 22;
-  if (word == "screen") return 23;
-  if (word == "add") return 24;
-  return 0;
-}
+int doc_blend_way_all(const std::string& word) { return doc_blend_way(word); }
 
 float doc_blend_way_sample(Doc& d, int layer, double now) {
   const DocSample s = doc_sample(d, layer, "blend", EvalCtx{now}, 0.0);
   if (!s.is_word) return 0.f;
-  const bool dynamic = doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
   if (s.blending() && s.how != Transition::Step) {
-    const int kA = doc_blend_way_all(s.a_word);
-    const int kB = doc_blend_way_all(s.b_word);
+    const int kA = doc_blend_way(s.a_word);
+    const int kB = doc_blend_way(s.b_word);
     if (kA != kB) {
       const int uQ = std::clamp((int)std::lround(s.u * 255.0), 1, 254);
       return (float)(kA | (kB << 5) | (uQ << 10));
     }
-    return (float)(dynamic ? kA : doc_blend_way(s.a_word));
+    return (float)kA;
   }
-  return (float)(dynamic ? doc_blend_way_all(s.word())
-                         : doc_blend_way(s.word()));
+  const std::string& w = s.word();
+  if (w == "add" || w == "multiply" || w == "screen") {
+    const auto it = d.on_stage.shown.find(layer);
+    const DocShownLayer* sh =
+        it != d.on_stage.shown.end() ? &it->second : nullptr;
+    if (sh && sh->drawn && sh->drawn->inLight && sh->drawn->fx.wear.empty() &&
+        d.effects.layerFx.find(layer) == d.effects.layerFx.end() &&
+        doc_keys(d, layer, "blend") <= 1 && !doc_has_signals(d, layer))
+      return 0.f;
+  }
+  return (float)doc_blend_way(w);
 }
 
 void doc_material_instances(

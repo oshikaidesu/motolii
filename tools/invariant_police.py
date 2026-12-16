@@ -140,7 +140,7 @@ RATCHET_CEILINGS: dict[str, int] = {
     "forbidden_dart_flag_whitelist": 0,
     "forbidden_stage_h_unit_leak": 0,
     "forbidden_perspective_skia_filter": 0,
-    "zero_gate_doc_on": 8,
+    "zero_gate_doc_on": 5,
     "working_camera_leak": 3,
     "implicit_lighting_or_bevel": 20,
     "zero_threshold_branch": 17,

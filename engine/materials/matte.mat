@@ -22,7 +22,10 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 p = textureLod(materialParams_picture, getUV0(), 0.0);
-        float c = materialParams.strength * p.a * mix(1.0, dot(p.rgb, vec3(0.2126, 0.7152, 0.0722)), materialParams.byLight);
-        material.baseColor = vec4(c);
+        // `picture` is premultiplied (Canvas2D / FX / white_point), so dot(p.rgb, lumaW) already carries p.a.
+        // Keeping src.a = strength * p.a makes Filament's transparent blend match Dawn's group RGBA luma matte.
+        float luma = clamp(dot(p.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        float c = materialParams.strength * mix(p.a, luma, materialParams.byLight);
+        material.baseColor = vec4(vec3(c), materialParams.strength * p.a);
     }
 }

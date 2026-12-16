@@ -42,17 +42,10 @@ void for_fx_renderables(const Stage& s, const ThingFx& fx, Fn&& fn) {
     if (made.of == fx.sheet || (fx.solid && made.of == fx.solid)) fn(made.thing);
 }
 
-// Build layer FX; only add/multiply/screen blend natively in Filament when not animated.
+// All non-normal blend modes evaluate in sRGB via blend_way.glsl (`blendWay` uniform).
 ThingFx& layer_fx_built(Doc& d, int layer, bool shows) {
-  const std::string laid = doc_word(d, layer, "blend");
-  const bool blendMoves =
-      doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
-  const std::string native =
-      (!shows && !blendMoves && (laid == "add" || laid == "multiply" || laid == "screen"))
-          ? laid
-          : "";
   ThingFx& fx = d.effects.layerFx[layer];
-  return thing_fx_built(*d.stage, fx, native,
+  return thing_fx_built(*d.stage, fx, "",
                         !shows && doc_layer_stands(d, layer, fx), shows);
 }
 

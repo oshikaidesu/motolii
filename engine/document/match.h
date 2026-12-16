@@ -10,10 +10,12 @@ namespace motolii {
 
 struct Doc;
 
+// Returns true if a non-solid layer has non-zero extrusion depth (`scale_z`) at `now`.
+bool doc_extruded(Doc& d, int layer, double now);
 // Returns the bevel profile of a layer as its index in {angular, convex,
 // concave, ogee, step} plus one, or 0 for none. Only a layer with depth
-// (scale_z) can have a bevel.
-int doc_bevel(Doc& d, int layer);
+// (scale_z != 0 at `now`) can have a bevel.
+int doc_bevel(Doc& d, int layer, double now);
 // Returns the modification time of a p5.js sketch file at the last time it ran
 // as a whole 2D sketch. A layer made from the sketch is rebuilt when this value
 // changes. If the code does not run, the layer keeps its last working version

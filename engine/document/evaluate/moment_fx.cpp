@@ -489,7 +489,10 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const bool lit3d = sh && (sh->solid || sh->shape || (sh->drawn && sh->drawn->inLight));
     const bool wantPost =
         doc_number(d, layer, "post_process", d.stage->now, (sh && sh->space == 2) ? 0.0 : 1.0) > 0.5;
-    stage_param_float(e.look, "toneKeep", (wantPost && (e.ownGrading || !lit3d)) ? s.toneKeep : 0.f);
+    // 2.0 encodes a lit 3D foreground on a tone-mapped stage: normal blend stays HDR,
+    // while blend_way.glsl undoes/reapplies stage tone-mapping for both backdrop and source.
+    stage_param_float(e.look, "toneKeep",
+                      wantPost ? ((e.ownGrading || !lit3d) ? s.toneKeep : 2.f * s.toneKeep) : 0.f);
   }
 }
 

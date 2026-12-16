@@ -101,11 +101,24 @@ void look_material(LayerBuild& build) {
   const int layer = build.layer;
   const double units = build.units, at = build.s.now;
   Canvas2DFx& fx = build.fx;
-  fx.thick = doc_on(d, layer, "scale_z"), fx.lit = doc_lit(d, layer),
-  fx.bevel = doc_bevel(d, layer) > 0;
+  {
+    // Extrusion & bevel transitions rebuild via doc_deps_stale instead of every scale_z keyframe step.
+    DocBuildTrackPause pause(d.build_track);
+    fx.thick = doc_extruded(d, layer, at);
+    fx.bevel = doc_bevel(d, layer, at) > 0;
+  }
+  fx.lit = doc_lit(d, layer);
   fx.wear = doc_sheet_material(d, layer);
   // Sheet materials use lit flat.mat variants except glass, which refracts unlit.
   if (!fx.wear.empty() && fx.wear != "glass") fx.lit = true;
+  // PBR-lit sheets blend add/multiply/screen in hardware after lighting (flat_lit_*).
+  if (fx.lit && fx.wear.empty() &&
+      doc_keys(d, layer, "blend") <= 1 && !doc_has_signals(d, layer) &&
+      (build.laid == "add" || build.laid == "multiply" ||
+       build.laid == "screen")) {
+    build.lay = build.laid.c_str();
+    if (d.build_track.deps) d.build_track.deps->words["blend"] = build.laid;
+  }
   for (const std::string& entry : doc_stroke_list(d, layer)) {
     const std::string id = fx_entry_id(entry);
     if (id.empty()) continue;
@@ -315,9 +328,15 @@ bool doc_lit(Doc& d, int layer) {
   return false;
 }
 
-int doc_bevel(Doc& d, int layer) {
-  if (!doc_on(d, layer, "scale_z")) return 0;
-  const std::string way = doc_word(d, layer, "bevel");
+bool doc_extruded(Doc& d, int layer, double now) {
+  if (!doc_among("shape text image", doc_word_ref(d, layer, "kind").c_str()))
+    return false;
+  return doc_literal(d, layer, "scale_z", now, 0.0) != 0.0;
+}
+
+int doc_bevel(Doc& d, int layer, double now) {
+  if (!doc_extruded(d, layer, now)) return 0;
+  const std::string way = doc_word_at(d, layer, "bevel", now);
   static constexpr const char* kWays[] = {"angular", "convex", "concave",
                                           "ogee", "step"};
   for (int k = 0; k < 5; ++k)

@@ -15,7 +15,7 @@ material {
     ],
     requires : [ uv0 ],
     depthWrite : true,   // (as flat.mat: a 2D thing's sheet is told otherwise, document/evaluate/evaluate.h)
-    blending : ${BLENDING},   // (materials/build.sh builds it once for each way a sheet lies on what is behind, as flat.mat)
+    blending : ${BLENDING},   // (single transparent variant; all 24 blend modes run in sRGB via blend_way.glsl)
     shadingModel : unlit,
     transparentShadow : true,   // (it throws the shape it is after its effects, as an After Effects layer: its clear parts dithered, flat.mat's way)
     variantFilter : [ skinning, shadowReceiver, vsm ],
@@ -32,11 +32,10 @@ fragment {
         if (material.baseColor.a < 0.004) discard;   // (where nothing of it is left it is not there at all: it hides nothing behind it, as flat.mat)
         material.baseColor.rgb *= 1.0 + materialParams.glowing;
         material.baseColor *= matteLeft() * materialParams.opacity;   // (how clear it is after its effects, as effected.mat)
-        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)
-#if defined(LAY_multiply)
-        material.baseColor.rgb += 1.0 - material.baseColor.a;   // (where it is clear, what is behind is left as it is: times one, as flat.mat)
-#else
-        material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
-#endif
+        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) {
+            material.baseColor = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)
+        } else {
+            material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        }
     }
 }

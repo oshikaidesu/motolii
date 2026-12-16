@@ -127,12 +127,18 @@ void told_properties(Rebuild& rebuild) {
 }
 
 void told_blend_modes_alike(Rebuild& rebuild) {
-  // Blending modes handled in flat.mat need no rebuild when switched.
+  // Unlit layers run all blend modes in blend_way.glsl (zero rebuild on switch);
+  // PBR-lit sheets still use dedicated flat_lit_{add,multiply,screen} hardware variants.
   for (auto& [layer, of] : rebuild.told)
     if (const size_t at = of.find("blend="); at != std::string::npos) {
       const size_t end = of.find(' ', at);
       const size_t len = (end == std::string::npos ? of.size() : end) - at - 6;
-      if (doc_blend_way(of.substr(at + 6, len))) of.replace(at + 6, len, "*");
+      const std::string val = of.substr(at + 6, len);
+      const bool litHardware =
+          of.find(" lit") != std::string::npos &&
+          (val == "add" || val == "multiply" || val == "screen");
+      if (!litHardware && (val == "normal" || doc_blend_way(val)))
+        of.replace(at + 6, len, "*");
     }
 }
 
@@ -161,8 +167,8 @@ void told_effects(Rebuild& rebuild) {
     }
   for (auto& [layer, of] : rebuild.told) {
     if (doc_on(d, layer, "mosh")) of += " moshed=" + doc_mosh(d, layer);
-    if (doc_on(d, layer, "scale_z")) of += " deep";
-    if (doc_bevel(d, layer)) of += " bevel";
+    if (doc_extruded(d, layer, s.now)) of += " deep";
+    if (doc_bevel(d, layer, s.now)) of += " bevel";
     const std::string& kind = doc_word_ref(d, layer, "kind");
     const std::string& space = doc_word_ref(d, layer, "space");
     if (hasLight && doc_among("video text image shape", kind.c_str()) &&
@@ -204,9 +210,9 @@ void told_held_values(Rebuild& rebuild) {
 
 void match_describe_layers(Rebuild& rebuild) {
   told_properties(rebuild);
-  told_blend_modes_alike(rebuild);
   told_files_written(rebuild);
   told_effects(rebuild);
+  told_blend_modes_alike(rebuild);
   told_held_values(rebuild);
 }
 

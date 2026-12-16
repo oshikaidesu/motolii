@@ -224,6 +224,53 @@ double aviutl_ask_other(Doc& d, const std::vector<int>& laid, const double* box,
   return NAN;
 }
 
+bool is_overlay_layer(Doc& d, Stage& s, int layer) {
+  if (const ThingFx* fx = layer_fx_of(d, layer); fx && !fx->shell) {
+    for (const Mesh* m : {fx->sheet, fx->solid}) {
+      if (!m) continue;
+      for (size_t ridx : stage_renderables_for(s, m)) {
+        const Stage::Renderable& r = s.renderables[ridx];
+        if (!r.matte && stage_entity_layer_mask(s, r.thing) == 0x04)
+          return true;
+      }
+    }
+    return false;
+  }
+  const DocShownLayer* sh = shown_of(d, layer);
+  if (!sh) return false;
+  bool ov = false;
+  doc_entities(s, *sh, [&](utils::Entity e) {
+    if (!ov && stage_entity_layer_mask(s, e) == 0x04) ov = true;
+  });
+  return ov;
+}
+
+bool layer_reads_behind(Doc& d, Stage& s, int layer, bool includeBlendReads) {
+  const ThingFx* fx = layer_fx_of(d, layer);
+  return (fx && fx->st.readsBehind) ||
+         (includeBlendReads && doc_blend_way_sample(d, layer, s.now) > 0.5f) ||
+         doc_word(d, layer, "fill") == "behind" ||
+         doc_sheet_material(d, layer) == "glass";
+}
+
+// If any 0x04 overlay sits below a 0x01 backdrop reader, render overlays in Filament so
+// view_behind sees up-to-date 0x04 textures.
+void sync_overlay_backdrop_order(
+    Doc& d, Stage& s, const std::vector<std::pair<int, DocShownLayer*>>& laid,
+    bool includeBlendReads) {
+  if (!s.dawnOverlay) return;
+  bool seenOverlay = false;
+  for (const auto& [lid, _] : laid) {
+    if (is_overlay_layer(d, s, lid)) {
+      seenOverlay = true;
+    } else if (seenOverlay && layer_reads_behind(d, s, lid, includeBlendReads)) {
+      s.dawnOverlay = nullptr;
+      s.hasOverlay = true;
+      return;
+    }
+  }
+}
+
 }  // namespace
 
 PendingLayerPassStore& doc_pending_layer_passes() {
@@ -242,13 +289,10 @@ void doc_layers_read(Doc& d,
     pending.passes.clear();
     pending.doc = nullptr;
   }
+  sync_overlay_backdrop_order(d, s, laid, includeBlendReads);
   const auto reads = [&](int layer) {
-    const ThingFx* fx = layer_fx_of(d, layer);
-    return (fx && fx->st.readsBehind) ||
-           (includeBlendReads &&
-            doc_blend_way_sample(d, layer, s.now) > 0.5f) ||
-           doc_word(d, layer, "fill") == "behind" ||
-           doc_sheet_material(d, layer) == "glass";
+    return !(s.dawnOverlay && is_overlay_layer(d, s, layer)) &&
+           layer_reads_behind(d, s, layer, includeBlendReads);
   };
   for (auto r = d.effects.reads.begin(); r != d.effects.reads.end();) {
     if (d.on_stage.shown.count(r->first) && reads(r->first)) {

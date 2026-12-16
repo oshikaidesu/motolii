@@ -51,8 +51,10 @@ vec3 undoToneKeepLinear(vec3 x) {
     return max(rec2020ToSRGB * c, vec3(0.0));
 }
 
+// toneKeep encoding: 0 = ungraded view, 1 = tone-mapped view + unlit foreground,
+// 2 = tone-mapped view + lit 3D foreground (pass through for normal blend; undo/reapply in wayLaid).
 vec4 toneKeepPremul(vec4 premul, float on) {
-    if (on < 0.5 || premul.a <= 1e-4) return premul;
+    if (on < 0.5 || on > 1.5 || premul.a <= 1e-4) return premul;
     vec3 straight = premul.rgb / premul.a;
     return vec4(toneKeepLinear(straight) * premul.a, premul.a);
 }

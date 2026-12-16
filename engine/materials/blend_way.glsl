@@ -58,14 +58,18 @@ vec3 wayEval(int k, vec3 b, vec3 s) {
 // Laid on what is under by reading it: the way's colour where it is, as much of it as it is there. Where nothing is under,
 // as itself: the W3C's (1 - ab) Cs + ab B.
 // `blendWay` packs either a plain code (1..24) or two modes + 8-bit weight: kA | (kB << 5) | (uQ << 10).
-vec3 wayLaid(vec4 c) {
+vec4 wayLaid(vec4 c) {
     vec2 vp = getNormalizedViewportCoord().xy;
     vec4 below = textureLod(materialParams_backdrop, uvToRenderTargetUV(vp), 0.0);
     float ba = clamp(below.a, 0.0, 1.0);
+    bool stageTone = materialParams.toneKeep > 0.5;
+    bool litOver = materialParams.toneKeep > 1.5;
     vec3 belowLin = ba > 1e-4 ? below.rgb / ba : vec3(0.0);
-    if (materialParams.toneKeep > 0.5) belowLin = undoToneKeepLinear(belowLin);
+    if (stageTone) belowLin = undoToneKeepLinear(belowLin);
     vec3 under = toScreen(clamp(belowLin, 0.0, 1.0));
-    vec3 over = toScreen(c.rgb / c.a);
+    vec3 overLin = c.rgb / c.a;
+    if (litOver) overLin = undoToneKeepLinear(overLin);
+    vec3 over = toScreen(clamp(overLin, 0.0, 1.0));
     int packed = int(materialParams.blendWay + 0.5);
     int kA = packed & 31;
     int kB = (packed >> 5) & 31;
@@ -78,5 +82,25 @@ vec3 wayLaid(vec4 c) {
         res = mix(resA, resB, p);
     }
     vec3 mixed = mix(over, res, ba);
-    return toLight(mixed) * c.a;
+#if defined(LIT)
+    return vec4(toLight(mixed) * c.a, c.a);
+#else
+    // Complete W3C sRGB compositing and stage toneKeep before premultiplied hardware over
+    // (`srcRgb + (1 - srcA) * below.rgb`). Picking the smallest srcA in [c.a, 1] keeping
+    // srcRgb >= 0 matches exact targetPremul continuously across all ba in [0, 1].
+    float outA = c.a + ba * (1.0 - c.a);
+    vec3 outPremulSrgb = c.a * mixed + ba * (1.0 - c.a) * under;
+    vec3 outSrgb = outA > 1e-4 ? clamp(outPremulSrgb / outA, 0.0, 1.0) : vec3(0.0);
+    vec3 outLin = toLight(outSrgb);
+    if (stageTone) outLin = toneKeepLinear(outLin);
+    vec3 targetPremul = outLin * outA;
+    vec3 keepRatio = vec3(
+        below.r > 1e-4 ? targetPremul.r / below.r : 1.0,
+        below.g > 1e-4 ? targetPremul.g / below.g : 1.0,
+        below.b > 1e-4 ? targetPremul.b / below.b : 1.0);
+    float maxKeep = max(min(1.0 - c.a, min(keepRatio.r, min(keepRatio.g, keepRatio.b))), 0.0);
+    float srcA = 1.0 - maxKeep;
+    vec3 srcRgb = max(targetPremul - maxKeep * below.rgb, vec3(0.0));
+    return vec4(srcRgb, srcA);
+#endif
 }

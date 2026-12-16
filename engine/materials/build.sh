@@ -25,13 +25,10 @@ for f in effected effected_world effected_solid thick_glass far_side far_look bu
         echo "no WebGPU material: floor_lit_matte"; }   # (the same, cut by a matte: what the matte leaves out is not rendered, materials/matte.glsl)
     [ $f = solid_image ] && { $MATC -a webgpu -a metal -p desktop -TSHADE=unlit -TREFL=default -DFLAT -o out/filament_webgpu/solid_image_flat.filamat materials/solid_image.mat > out/filament_webgpu/solid_image_flat.log 2>&1 ||
         echo "no WebGPU material: solid_image_flat"; }   # (the same, unlit)
-    { [ $f = effected ] || [ $f = effected_world ]; } && for way in add multiply screen; do   # (a thing with effects of its own lies on what is behind as it says too, as flat's ways)
-        $MATC -a webgpu -a metal -p desktop -TBLENDING=$way -DLAY_$way -o out/filament_webgpu/${f}_$way.filamat materials/$f.mat > out/filament_webgpu/${f}_$way.log 2>&1 || echo "no WebGPU material: ${f}_$way"
-    done
-    [ $f = flat ] && for way in add multiply screen opaque; do   # (the ways a sheet lies on what is behind it: Filament's own blending; opaque: the colour behind everything, rendered before the solid things)
-        $MATC -a webgpu -a metal -p desktop -TBLENDING=$way -TSHADE=unlit -TREFL=default -DLAY_$way -o out/filament_webgpu/flat_$way.filamat materials/flat.mat > out/filament_webgpu/flat_$way.log 2>&1 || echo "no WebGPU material: flat_$way"
-    done
-    [ $f = flat ] && for way in transparent add multiply screen; do   # (the same in the lamps' light; a soft edge's shine goes with it, Filament's fade: transparent keeps a highlight whole)
+    # Unlit flat & effected sheets run all 24 blend modes in sRGB via blend_way.glsl;
+    # only opaque backdrop and PBR lit sheets (post-lighting hardware add/multiply/screen) keep dedicated variants.
+    [ $f = flat ] && { $MATC -a webgpu -a metal -p desktop -TBLENDING=opaque -TSHADE=unlit -TREFL=default -o out/filament_webgpu/flat_opaque.filamat materials/flat.mat > out/filament_webgpu/flat_opaque.log 2>&1 || echo "no WebGPU material: flat_opaque"; }
+    [ $f = flat ] && for way in transparent add multiply screen; do
         blend=$way; [ $way = transparent ] && blend=fade
         $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TSHADE=lit -TREFL=screenspace -DLIT -DLAY_$way -o out/filament_webgpu/flat_lit_$way.filamat materials/flat.mat > out/filament_webgpu/flat_lit_$way.log 2>&1 || echo "no WebGPU material: flat_lit_$way"
     done

@@ -171,6 +171,7 @@ Canvas2D* place_canvas(
     const Canvas2DFx& fx) {
   if (!s.dawn_device()) return nullptr;
   Canvas2D* d = new Canvas2D;
+  d->fx = fx;
   WGPUTexture built = nullptr;
   tvg::Paint* loose = nullptr;
   bool owned = false;

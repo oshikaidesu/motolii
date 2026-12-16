@@ -73,6 +73,7 @@ fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
     }
     case 10: { return abs(cb - cs); }
     case 11: { return cb + cs - 2.0 * cb * cs; }
+    case 12: { return min(cb + cs, 1.0); }
     case 13: { return max(cb - cs, 0.0); }
     default: { return cs; }
   }
@@ -127,7 +128,7 @@ fn blend_ch(cb: f32, cs: f32, mode: i32) -> f32 {
     s = s * mask;
   }
   let bm = i32(round(u.modes.x));
-  if (bm == 0 || bm == 12) { return s; }
+  if (bm == 0) { return s; }
   let cs = clamp(select(vec3f(0.0), s.rgb / max(s.a, 1e-5), s.a > 1e-5), vec3f(0.0), vec3f(1.0));
   let cb = clamp(select(vec3f(0.0), d.rgb / max(d.a, 1e-5), d.a > 1e-5), vec3f(0.0), vec3f(1.0));
   let b = vec3f(blend_ch(cb.r, cs.r, bm), blend_ch(cb.g, cs.g, bm), blend_ch(cb.b, cs.b, bm));
@@ -292,7 +293,7 @@ bool DawnCompositor::compose(DawnHost& host, const DawnComposePass& pass) {
     const uint32_t vcount = build_quad_mesh(layer, verts);
     if (vcount < 3) continue;
 
-    const bool advanced = layer.blend != DawnBlendMode::Normal && layer.blend != DawnBlendMode::Add;
+    const bool advanced = layer.blend != DawnBlendMode::Normal;
     WGPUTexture dst_backdrop = clear_tex_.get();
     if (advanced) {
       if (!ensure_scratch(host, w, h, target_fmt) ||
@@ -331,8 +332,7 @@ bool DawnCompositor::compose(DawnHost& host, const DawnComposePass& pass) {
     dopts.sampler_mode = layer.linearFilter ? 0 : 1;
     dopts.mesh_corners = verts; dopts.mesh_count = vcount;
     dopts.blend_override = (int)(advanced ? DawnBlend::Replace
-                                 : layer.blend == DawnBlendMode::Add ? DawnBlend::Add
-                                                                     : DawnBlend::AlphaOver);
+                                          : DawnBlend::AlphaOver);
     if (!layer_pass_->draw_ex(host, inputs, 4, pass.target, dopts)) return false;
   }
   return true;

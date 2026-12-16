@@ -635,6 +635,29 @@ TEST(InvariantPolice, SchemaSweep_KeyframedZeroMatchesStaticZero) {
           << " changed=" << diff.changedPixels;
     }
   }
+
+  // Animated scale_z (0.0 at t=0 -> 2.0 at t=1) must match static scale_z=0.0 at t=0.
+  {
+    SCOPED_TRACE("animated_scale_z_zero_matches_static_zero");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    const int shape = doc_add(d, "shape", "circle");
+    ASSERT_GT(shape, 0);
+    doc_say(d, shape, "space", "2.5d");
+    doc_say(d, shape, "fill", "3b82f6");
+    doc_say(d, shape, "stroke", "ef4444");
+    doc_set(d, shape, "stroke_width", 14.0);
+    doc_set(d, shape, "size", 0.8);
+    doc_set(d, shape, "scale_z", 0.0);
+    const auto fStatic = rig.Render(0.0);
+
+    ASSERT_TRUE(doc_key(d, shape, "scale_z", 0.0, 0.0));
+    ASSERT_TRUE(doc_key(d, shape, "scale_z", 1.0, 2.0));
+    const auto fAnimZero = rig.Render(0.0);
+    const FrameDiff diff = compare_frames(fStatic, fAnimZero);
+    EXPECT_LE(diff.maxAbs, 2)
+        << "Animated scale_z (0->2) at t=0 diverged from static 0! max=" << diff.maxAbs;
+  }
 }
 
 // ============================================================================
@@ -2429,6 +2452,51 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
          doc_say(d, df, "blend", "difference");
          doc_set(d, df, "x", 0.3);
        }},
+      {"below_3d_static_multiply_screen_add", false, 3.0, 6.0,
+       [](Doc& d) {
+         const int bg = doc_add(d, "shape", "rect");
+         doc_say(d, bg, "fill", "60a5fa");
+         doc_say(d, bg, "stroke", "");
+         doc_set(d, bg, "size", 1.4);
+         const int m = doc_add(d, "shape", "circle");
+         doc_say(d, m, "fill", "f97316");
+         doc_say(d, m, "stroke", "");
+         doc_say(d, m, "blend", "multiply");
+         doc_set(d, m, "size", 0.55);
+         doc_set(d, m, "x", -0.45);
+         const int sc = doc_add(d, "shape", "circle");
+         doc_say(d, sc, "fill", "a855f7");
+         doc_say(d, sc, "stroke", "");
+         doc_say(d, sc, "blend", "screen");
+         doc_set(d, sc, "size", 0.55);
+         doc_set(d, sc, "x", 0.0);
+         const int ad = doc_add(d, "shape", "circle");
+         doc_say(d, ad, "fill", "22c55e");
+         doc_say(d, ad, "stroke", "");
+         doc_say(d, ad, "blend", "add");
+         doc_set(d, ad, "opacity", 0.6);
+         doc_set(d, ad, "size", 0.55);
+         doc_set(d, ad, "x", 0.45);
+       }},
+      {"overlay_2d_semitransparent_luma_matte", true, 3.0, 6.0,
+       [](Doc& d) {
+         const int grp = doc_add(d, "shape", "null");
+         doc_say(d, grp, "space", "2d");
+         doc_say(d, grp, "group_mask", "mask");
+         const int fg = doc_add(d, "shape", "rect");
+         doc_set(d, fg, "parent", (double)grp);
+         doc_say(d, fg, "space", "2d");
+         doc_say(d, fg, "fill", "10b981");
+         doc_say(d, fg, "stroke", "");
+         doc_say(d, fg, "clip_matte", "luma");
+         doc_set(d, fg, "size", 1.1);
+         const int mask = doc_add(d, "shape", "circle");
+         doc_set(d, mask, "parent", (double)grp);
+         doc_say(d, mask, "space", "2d");
+         doc_say(d, mask, "fill", "ffffff80 ffffff80");
+         doc_say(d, mask, "stroke", "");
+         doc_set(d, mask, "size", 1.2);
+       }},
       {"below_3d_text_with_stroke_and_bg", false, 3.5, 4.0,
        [&](Doc& d) {
          ASSERT_FALSE(fontPath.empty()) << "Test font required for text parity";
@@ -2487,6 +2555,89 @@ TEST(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
     EXPECT_LT(meanAll, pc.maxMeanAll) << "Pure Dawn != Filament mean diff for " << pc.name;
     EXPECT_LT(meanInt, 2.0) << "Pure Dawn != Filament interior mean diff for " << pc.name;
     EXPECT_LT(p99Int, pc.maxP99Int) << "Pure Dawn != Filament interior p99 diff for " << pc.name;
+  }
+
+  // Filament matte.mat luma guard: premultiplied semi-transparent white (#ffffff80)
+  // must NOT double-apply alpha (a^2 * luma) — it must match both alpha-matte (#ffffff80)
+  // and opaque 50%-luma gray (#808080), and opaque black over white in a group luma matte
+  // must occlude the white beneath.
+  {
+    SCOPED_TRACE("filament_matte_luma_no_double_alpha_and_group_occlusion");
+    auto renderFilamentMatte = [&](const char* maskFill, const char* clipMatte) {
+      PoliceRig rig;
+      Doc& d = *rig.doc;
+      doc_say(d, 0, "behind", "colour");
+      doc_say(d, 0, "background", "1e293b");
+      doc_set(d, 0, "wide", 1920.0);
+      doc_set(d, 0, "high", 1080.0);
+      const int grp = doc_add(d, "shape", "null");
+      doc_say(d, grp, "group_mask", "mask");
+      const int fg = doc_add(d, "shape", "rect");
+      doc_set(d, fg, "parent", (double)grp);
+      doc_say(d, fg, "fill", "10b981");
+      doc_say(d, fg, "stroke", "");
+      doc_say(d, fg, "clip_matte", clipMatte);
+      doc_set(d, fg, "size", 1.1);
+      const int mask = doc_add(d, "shape", "circle");
+      doc_set(d, mask, "parent", (double)grp);
+      doc_say(d, mask, "fill", maskFill);
+      doc_say(d, mask, "stroke", "");
+      doc_set(d, mask, "size", 1.2);
+      const int cube = doc_add(d, "solid", "cube");
+      doc_say(d, cube, "space", "3d");
+      doc_set(d, cube, "size", 0.05);
+      doc_set(d, cube, "x", -2.6);
+      doc_set(d, cube, "y", -1.4);
+      return rig.Render(0.0);
+    };
+    const auto semiLuma = renderFilamentMatte("ffffff80 ffffff80", "luma");
+    const auto semiAlpha = renderFilamentMatte("ffffff80 ffffff80", "alpha");
+    const auto grayLuma = renderFilamentMatte("808080", "luma");
+    const auto dSemiVsAlpha = compare_frames(semiLuma, semiAlpha);
+    const auto dSemiVsGray = compare_frames(semiLuma, grayLuma);
+    EXPECT_LE(dSemiVsAlpha.maxAbs, 2)
+        << "matte.mat double-multiplied alpha on semi-transparent luma matte vs alpha matte! max="
+        << dSemiVsAlpha.maxAbs;
+    EXPECT_LE(dSemiVsGray.maxAbs, 2)
+        << "matte.mat semi-transparent white luma matte diverged from opaque #808080 luma matte! max="
+        << dSemiVsGray.maxAbs;
+
+    // Group luma matte: opaque black inner circle on top of opaque white outer circle
+    // must occlude the white at center (src.a = p.a = 1.0, not c = 0.0).
+    PoliceRig rigGrp;
+    Doc& dg = *rigGrp.doc;
+    doc_say(dg, 0, "behind", "colour");
+    doc_say(dg, 0, "background", "1e293b");
+    doc_set(dg, 0, "wide", 1920.0);
+    doc_set(dg, 0, "high", 1080.0);
+    const int grp = doc_add(dg, "shape", "null");
+    const int outer = doc_add(dg, "shape", "circle");
+    doc_set(dg, outer, "parent", (double)grp);
+    doc_say(dg, outer, "fill", "ffffff");
+    doc_say(dg, outer, "stroke", "");
+    doc_set(dg, outer, "size", 1.3);
+    const int inner = doc_add(dg, "shape", "circle");
+    doc_set(dg, inner, "parent", (double)grp);
+    doc_say(dg, inner, "fill", "000000");
+    doc_say(dg, inner, "stroke", "");
+    doc_set(dg, inner, "size", 0.5);
+    const int fg = doc_add(dg, "shape", "rect");
+    doc_say(dg, fg, "fill", "10b981");
+    doc_say(dg, fg, "stroke", "");
+    doc_say(dg, fg, "clip_matte", "luma");
+    doc_set(dg, fg, "size", 1.2);
+    doc_set(dg, fg, "clip", 1.0);
+    const int cube = doc_add(dg, "solid", "cube");
+    doc_say(dg, cube, "space", "3d");
+    doc_set(dg, cube, "size", 0.05);
+    doc_set(dg, cube, "x", -2.6);
+    doc_set(dg, cube, "y", -1.4);
+    const auto grpFrame = rigGrp.Render(0.0);
+    const size_t ck = ((size_t)(PoliceRig::kH / 2) * PoliceRig::kW + PoliceRig::kW / 2) * 4u;
+    // Center is under opaque black -> must show background #1e293b (30,41,59), not green (16,185,129).
+    EXPECT_LT((int)grpFrame[ck + 1], 70)
+        << "Group luma matte failed to occlude white with black top layer! centerG="
+        << (int)grpFrame[ck + 1];
   }
 
   // Continuity guard: opacity 0.992 -> 0.994 -> 0.996 in Filament must be smooth (no threshold pop).

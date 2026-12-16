@@ -123,7 +123,7 @@ void evaluate_layer_states(Evaluation& evaluation) {
         doc_element_now(d, layer, now) - doc_number(d, layer, "start", 0, 0);
     // Scale Z == 0 shuts the extruded box back to a flat sheet (deep.glsl).
     const bool open = found->second.drawn && found->second.drawn->boxed.z > 0.f &&
-                      doc_literal(d, layer, "scale_z", now, 1) != 0.0;
+                      doc_extruded(d, layer, now);
     const bool allow =
         isLight ? (!soloLight || solo_of(d, layer))
                 : ((!soloVisual || solo_of(d, layer)) && in_isolated(d, layer));
@@ -318,10 +318,6 @@ void doc_evaluate(Doc& d, double now) {
   evaluate_composition_layers(evaluation);
   prepare_dawn_compose(evaluation);
   evaluate_layers_read(evaluation, /*includeBlendReads=*/!s.dawnCompose);
-  if (!d.effects.reads.empty() && s.dawnOverlay) {
-    s.dawnOverlay = nullptr;
-    s.hasOverlay = true;
-  }
 }
 
 }  // namespace motolii

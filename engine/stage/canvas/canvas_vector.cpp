@@ -447,14 +447,10 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   const float logW = std::max(1.f, logH * std::max(wide, 1e-3f));
   v->logicalW = logW, v->logicalH = logH;
   const float strokeW = fx.hasEdge ? std::max(0.f, edge.w * logH) : 0.f;
-  const float insetCap = 0.5f * std::min(logW, logH);
-  const float in = fx.edgeAlign < 0 ? 0.f
-                   : fx.edgeAlign > 0
-                       ? std::min(strokeW, 0.25f * std::min(logW, logH))
-                       : 0.5f * std::min(strokeW, insetCap);
+  // Never inset the base path by build-time stroke width: update_sheet_bounds expands
+  // the quad for stroke overflow, keeping animated stroke_width history-independent.
   v->strokeScale = logH, v->openDefaultThick = 0.08f * logH;
-  v->livePrimaryW =
-      fx.edgeAlign == 0 && strokeW <= insetCap ? 2.f * in : strokeW;
+  v->livePrimaryW = strokeW;
   d->wideBy = std::max(wide, 1e-3f), d->strokeScale = logH;
   d->livePrimaryStroke = fx.hasEdge ? edge.w : 0.f;
   for (const Canvas2DFx::Rim& r : fx.rims) {
@@ -464,7 +460,7 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   tvg::Initializer::init(0);
   tvg::Shape* shape = tvg::Shape::gen();
   if (!v->isNull) d->shape = shape;
-  flat_path(d, shape, form, logW, logH, in, points, inner, round, 0.f);
+  flat_path(d, shape, form, logW, logH, 0.f, points, inner, round, 0.f);
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t nc = 0, np = 0;

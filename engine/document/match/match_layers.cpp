@@ -17,6 +17,7 @@
 #include "document/evaluate/material.h"
 #include "document/kinds.h"
 #include "document/marks.h"
+#include "document/match.h"
 #include "document/match/match_image.h"
 #include "document/match/match_light.h"
 #include "document/match/match_look.h"
@@ -206,15 +207,10 @@ void layer_words(LayerBuild& build) {
   build.traits = core::layer_traits_for(build.kind, build.shape, ext);
   if (!build.traits.hasBlend) return;
   build.laid = build.word("blend");
-  const bool blendMoves =
-      doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
-  // Layers with own offscreen FX, animated blend, or shader blend modes draw normal internally.
-  build.lay = doc_own_fx(d, layer) || blendMoves || build.laid.empty() ||
-                      build.laid == "normal" || doc_blend_way(build.laid)
-                  ? nullptr
-                  : build.laid.c_str();
-  if ((blendMoves || doc_blend_way(build.laid)) && d.build_track.deps)
-    d.build_track.deps->words.erase("blend");
+  // All non-normal blend modes run in sRGB shader space (blend_way.glsl / DawnCompositor),
+  // so layers never need a Filament material rebuild when `blend` changes.
+  build.lay = nullptr;
+  if (d.build_track.deps) d.build_track.deps->words.erase("blend");
 }
 
 void build_camera(LayerBuild& build) { build.made.camera = true; }
@@ -344,6 +340,10 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
 }  // namespace
 
 bool doc_deps_stale(Doc& d, int layer, const DocShownLayer& shown, double now) {
+  if (shown.drawn) {
+    if (doc_extruded(d, layer, now) != shown.drawn->fx.thick) return true;
+    if ((doc_bevel(d, layer, now) > 0) != shown.drawn->fx.bevel) return true;
+  }
   for (const auto& [name, was] : shown.deps.nums)
     if (std::fabs(doc_number(d, layer, name.c_str(), now, was) - was) > 1e-9)
       return true;

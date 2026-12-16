@@ -14,7 +14,7 @@ material {
     culling : none,
     doubleSided : true,
     transparentShadow : true,   // (it throws the shadow of what is drawn of it: Filament's own, dithered by how clear it is)
-    blending : ${BLENDING},   // (materials/build.sh builds it once for each way a sheet lies on what is behind: transparent, add, multiply, screen)
+    blending : ${BLENDING},   // (unlit uses transparent/opaque with sRGB blend_way.glsl; lit sheets keep fade/add/multiply/screen)
     depthWrite : true,
     parameters : [
         { type : sampler2d, name : matte0 }, { type : sampler2d, name : matte1 }, { type : sampler2d, name : matte2 }, { type : sampler2d, name : matte3 },
@@ -259,11 +259,17 @@ fragment {
             vec4 behind = textureLod(materialParams_backdrop, uvToRenderTargetUV(seen.xy / max(seen.w, 1e-6) * 0.5 + 0.5), 0.0);
             material.baseColor.rgb = (behind.a > 1e-4 ? behind.rgb / behind.a : vec3(0.0)) * material.baseColor.a;
         }
-        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);
-#if defined(LAY_multiply)
-        material.baseColor.rgb += 1.0 - material.baseColor.a;   // (where it is clear, what is behind is left as it is: times one)
+        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) {
+            material.baseColor = wayLaid(material.baseColor);
+        }
+#if defined(LIT) && defined(LAY_multiply)
+        else {
+            material.baseColor.rgb += 1.0 - material.baseColor.a;
+        }
 #elif !defined(LIT)
-        material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        else {
+            material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        }
 #endif
     }
 }

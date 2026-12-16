@@ -155,12 +155,10 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   const int h = 1024, w = std::max(2, (int)std::lround(1024.f * wide));
   Canvas2D* d = new Canvas2D;
   d->fx = fx, d->cutW = (float)w, d->sheetHigh = high, d->hollow = fx.hollow;
-  const float in = std::round(
-      0.5f * std::min(edge.w * (float)h, 0.5f * (float)std::min(w, h)));
-  d->edgeWide = 2.f * in;
+  d->edgeWide = edge.w * (float)h;
   d->outline = tvg::Shape::gen();
   // Negative fine subdivides curves only; straight lines stay whole.
-  flat_path(d, d->outline, form, w, h, in, points, inner, round,
+  flat_path(d, d->outline, form, w, h, 0.f, points, inner, round,
             -(float)h / 64.f);
   ++d->outlineRev;
   d->sheet = new Mesh;

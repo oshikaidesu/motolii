@@ -36,7 +36,7 @@ material {
     vertexDomainDeviceJittered : true,   // (Filament pads its picture to a multiple of 16 on the right and top and a camera's projection is told so; a device sheet is only with this: Renderer.cpp, surface_main.vs)
     depthWrite : false,
     depthCulling : false,
-    blending : ${BLENDING},   // (materials/build.sh builds it once for each way a sheet lies on what is behind, as flat.mat: transparent, add, multiply, screen)
+    blending : ${BLENDING},   // (single transparent variant; all 24 blend modes run in sRGB via blend_way.glsl)
     shadingModel : unlit,
     variantFilter : [ skinning, shadowReceiver, vsm ],
     culling: none
@@ -62,13 +62,14 @@ fragment {
         highp vec2 uv = saturate(variable_imageUV.st);
         uv.t = 1.0 - uv.t;
         material.baseColor = max(texture(materialParams_image, uv.st), 0.0);
+        if (material.baseColor.a < 0.004) discard;
         material.baseColor.rgb *= 1.0 + materialParams.glowing;   // (its glow after its effects: brighter than white, the stage's bloom takes it up, as flat.mat's)
         material.baseColor *= matteLeftAt(variable_worldAt.xyz / variable_worldAt.w) * materialParams.opacity;   // (cut where what clips it is not, its effects' picture and all; and how clear it is, after its effects as After Effects renders a layer: masks, effects, transform)
-        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)
-#if defined(LAY_multiply)
-        material.baseColor.rgb += 1.0 - material.baseColor.a;   // (where it is clear, what is behind is left as it is: times one, as flat.mat)
-#else
-        material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
-#endif
+        if (material.baseColor.a < 0.004) discard;
+        if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) {
+            material.baseColor = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)
+        } else {
+            material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        }
     }
 }

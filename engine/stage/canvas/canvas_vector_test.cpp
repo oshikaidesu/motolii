@@ -591,11 +591,11 @@ TEST(VectorContinuous, TwoDShapeParityArrowheadsRecolorAndHitTest) {
     EXPECT_FALSE(exact);  // center hole of ring
     ASSERT_TRUE(vector_hit_test(d, 0.37f, 0.f, 0.f, exact, dist2));
     EXPECT_TRUE(exact);   // solid ring band
-    // Outer edge of ring path is at r = 0.47 (inset by 0.03), primary stroke
-    // covers [0.47, 0.50], stacked outside rim covers [0.50, 0.55].
-    ASSERT_TRUE(vector_hit_test(d, 0.525f, 0.f, 0.f, exact, dist2));
+    // Outer edge of ring path is at r = 0.50 (no stroke-width inset), primary
+    // outside stroke covers [0.50, 0.53], stacked outside rim covers [0.53, 0.58].
+    ASSERT_TRUE(vector_hit_test(d, 0.55f, 0.f, 0.f, exact, dist2));
     EXPECT_TRUE(exact);   // inside stacked outside rim
-    ASSERT_TRUE(vector_hit_test(d, 0.57f, 0.f, 0.f, exact, dist2));
+    ASSERT_TRUE(vector_hit_test(d, 0.60f, 0.f, 0.f, exact, dist2));
     EXPECT_FALSE(exact);  // outside stacked outer rim
     ASSERT_TRUE(vector_hit_test(d, 0.49f, 0.49f, 0.f, exact, dist2));
     EXPECT_FALSE(exact);  // outside corner of bounding quad
