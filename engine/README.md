@@ -25,8 +25,8 @@ Run from `engine/` (one build at a time; `tools/build_lock.sh` serializes builds
 `CMakeLists.txt` enforces strict include visibility via per-module symlink views (`out/cmake/views/<module>/`) derived from `target_link_libraries` (`cmake --graphviz=out/modules.dot out/cmake`). A module may include only modules it links to:
 
 - **Layer 0 (leaf):** `base`, `gpu`, `shelf`, `community/{glsl,quickjs,absent_motion,subtitles,css}`
-- **Middle layers (1–7):** `community/*` adapters, `motion`, `media`, `stage/{render,effects,canvas,layer_effects}`
-- **Top layers (8–10):** `document` → `preview` → `entry`
+- **Middle layers (1–7):** `core`, `community/*` adapters, `motion`, `media`, `stage/{render,effects,canvas,layer_effects}`
+- **Top layers (8–10):** `document` → `preview` → `entry` (`materials/` holds Filament `.mat` shader sources built via `materials/build.sh`)
 
 ## Third-party & conventions
 

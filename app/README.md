@@ -29,7 +29,7 @@ Enforced static rules:
 
 ## Dependency direction
 
-Dependencies flow strictly downward toward `bridge/`. Folders may import themselves; `export` is allowed only in `lib/panel.dart`; never use `part`.
+Dependencies flow strictly downward toward `bridge/`. Folders may import themselves; never use `part`.
 
 | Folder (`lib/`) | May import |
 |---|---|
@@ -43,6 +43,7 @@ Dependencies flow strictly downward toward `bridge/`. Folders may import themsel
 | `workspace/shelf/` | `workspace/commands/` (never `inspector/`) |
 | `workspace/inspector_feed/` | `workspace/shelf/`, `inspector/` |
 | `workspace/{dock,code,stage,timeline,tool_panel,top_bar,window}/` | `workspace/inspector_feed/` (these 7 never import each other; share state via `WorkspaceController`) |
+| `workspace/agent/` | `workspace/code/`, `workspace/inspector_feed/` |
 | `workspace/*.dart` / `main.dart` | Top-level window wiring |
 
 ## Adding a panel & look rules

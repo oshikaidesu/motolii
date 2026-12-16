@@ -16,14 +16,14 @@
 git config core.hooksPath .githooks
 ```
 
-コードベースの全体像と起点シンボルは [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)（＋`codebase-memory-mcp`）、[`app/README.md`](../app/README.md)、[`engine/README.md`](../engine/README.md) を参照してください。
+コードベースの全体像と起点シンボルは [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)（＋`codebase-memory-mcp` や [DeepWiki](https://deepwiki.com/oshikaidesu/motolii) での動的探索）、[`app/README.md`](../app/README.md)、[`engine/README.md`](../engine/README.md) を参照してください。
 
 PR 前の確認（全スイートは [`docs/TESTING.md`](../docs/TESTING.md)）：
 
 ```bash
-cd app && dart format --output=none --set-exit-if-changed . && dart analyze lib && ../app/tool/test.sh --main
-python3 .githooks/path_check.py --all
-./engine/check_syntax.sh && engine/build.sh test   # engine/ 変更時
+./tools/gate.sh                                      # ast-grep・path_check・invariant_police・境界/複雑度ラチェット・jscpd・dart analyze
+cd app && dart format --output=none --set-exit-if-changed . && ../app/tool/test.sh --main
+./engine/check_syntax.sh && engine/build.sh test     # engine/ 変更時
 ```
 
 ## 設計原則とガイドライン
