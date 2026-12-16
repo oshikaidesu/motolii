@@ -4,6 +4,7 @@
 #include "community/script_runner/script_parameters.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -22,7 +23,6 @@
 #include "shelf/wgsl_attributes.h"
 #include "community/sites/site_adapter.h"
 #include "community/three/solid_three.h"
-#include "stage/effects/fx_runtime.h"
 
 namespace motolii {
 
@@ -176,10 +176,18 @@ void append_ae_expression_params(const std::string& js,
 
 }  // namespace
 
+namespace {
+std::atomic<ScriptExternalParamsFn> g_external_params_fn{nullptr};
+}  // namespace
+
+void set_script_external_params_fn(ScriptExternalParamsFn fn) {
+  g_external_params_fn.store(fn, std::memory_order_release);
+}
+
 std::vector<ScriptParameter> script_parameters(const std::string& file) {
-  if (const FxRuntimeProvider* rt = find_fx_runtime(file)) {
+  if (const auto fn = g_external_params_fn.load(std::memory_order_acquire)) {
     std::vector<ScriptParameter> params;
-    if (rt->parameters(file, params)) return params;
+    if (fn(file, params)) return params;
   }
   std::vector<ScriptParameter> parameters;
   const std::string src = read_text(file);

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "stage/effects/fx_runtime.h"
 #include "base/search_path.h"
 #include "shelf/shelf_folders.h"
 

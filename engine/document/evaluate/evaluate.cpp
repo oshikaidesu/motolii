@@ -329,4 +329,87 @@ void doc_evaluate(Doc& d, double now) {
   evaluate_layers_read(evaluation, /*includeBlendReads=*/!s.dawnCompose);
 }
 
+void doc_attach_stage(Doc& d, Stage& s) {
+  d.stage = &s;
+  Doc* dp = &d;
+  s.playing[dp] = [dp](double now) { doc_evaluate(*dp, now); };
+  // Causal roll-up for NEEDS_FEEDBACK effects so seeks match sequential playback.
+  s.causalRollup = [dp]() {
+    if (!dp || !dp->stage || dp->stage->rollingUp) return;
+    Stage& st = *dp->stage;
+    const double fps = screen_rate(st);
+    if (fps <= 0.0) return;
+    const int target_frame = (int)std::llround(std::max(0.0, st.now) * fps);
+    if (target_frame <= 0) return;
+
+    int min_start = target_frame;
+    bool need_rollup = false;
+    bool need_stage_viz = false;
+
+    auto inspect_stack = [&](const ScreenStack& stack, int layer_start,
+                             bool is_stage) {
+      for (const auto& plugin : stack.rack) {
+        if (!plugin) continue;
+        const FxCaps caps = plugin->caps();
+        if (!caps.needsFeedback) continue;
+        if (plugin->hasCachedFrame(st, target_frame)) continue;
+        const int last_f = plugin->lastFeedbackFrame(st);
+        if (last_f == target_frame - 1) continue;
+        int start_f = layer_start;
+        if (caps.feedbackWindow > 0)
+          start_f = std::max(layer_start, target_frame - caps.feedbackWindow);
+        if (last_f >= start_f && last_f < target_frame) start_f = last_f + 1;
+        if (start_f < target_frame) {
+          need_rollup = true;
+          min_start = std::min(min_start, start_f);
+          if (is_stage) need_stage_viz = true;
+        }
+      }
+    };
+
+    {
+      std::lock_guard<std::recursive_timed_mutex> hold(dp->lock);
+      for (const auto& [layer, e] : dp->effects.layerFx) {
+        if (e.st.rack.empty()) continue;
+        const double lstart = doc_number(*dp, layer, "start", 0, 0);
+        const double ldur = doc_lasts(*dp, layer);
+        if (!core::range_contains_sec(core::make_finite_range(lstart, ldur),
+                                      st.now))
+          continue;
+        if (doc_number(*dp, layer, "visible", 0, 1) <= 0.5) continue;
+        const int layer_start =
+            (int)std::llround(std::max(0.0, lstart) * fps);
+        inspect_stack(e.st, layer_start, false);
+      }
+      if (!dp->effects.screen.rack.empty()) {
+        inspect_stack(dp->effects.screen, 0, true);
+      }
+    }
+
+    if (!need_rollup || min_start >= target_frame) return;
+
+    // Cap interactive preview roll-up while keeping exports and exact mode unbounded.
+    int max_steps = 1800;
+    if (const char* env = std::getenv("MOTOLII_FEEDBACK_MAX_ROLLUP");
+        env && *env) {
+      char* end = nullptr;
+      const long v = std::strtol(env, &end, 10);
+      if (end != env && v > 0) max_steps = (int)v;
+    } else if (st.desk.w > 0 && !dp->solver.exact &&
+               !dp->video_export.writing) {
+      max_steps = 180;
+    }
+    if (target_frame - min_start > max_steps) {
+      min_start = target_frame - max_steps;
+    }
+
+    stage_render_causal_rollup(st, min_start, target_frame, fps,
+                               need_stage_viz);
+  };
+}
+
+void doc_detach_stage(Doc& d) {
+  if (d.stage) d.stage->causalRollup = nullptr;
+}
+
 }  // namespace motolii

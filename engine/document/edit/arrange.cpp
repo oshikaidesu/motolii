@@ -25,7 +25,6 @@
 #include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
-#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 
@@ -97,7 +96,7 @@ bool doc_value_by(Doc& d, int layer, const char* name, double add,
 }
 
 bool doc_align(Doc& d, const std::vector<int>& layers, const std::string& how) {
-  const double now = d.stage->now;
+  const double now = doc_stage_now(d);
   std::vector<std::array<double, 4>> boxes;
   for (const int t : layers) {
     std::array<double, 4> b{};
@@ -168,7 +167,7 @@ bool doc_align(Doc& d, const std::vector<int>& layers, const std::string& how) {
 }
 
 bool doc_fit(Doc& d, int layer, const std::string& how) {
-  const double now = d.stage->now;
+  const double now = doc_stage_now(d);
   double b[4];
   // Inside a larger undo step, first show what has been made so far, as the end
   // of a step does (doc_acted). This lets an image that is placed and fitted in
@@ -244,29 +243,29 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
   // shapes), taking about 600 of them at most.
   const Mesh* mesh = (shown.shape && !shown.shape->pos.empty())
                          ? shown.shape
-                     : (shown.drawn && shown.drawn->cut && shown.drawn->sheet &&
-                        !shown.drawn->sheet->pos.empty())
-                         ? shown.drawn->sheet
-                         : nullptr;
+                         : doc_shown_cut_sheet(d, layer);
   if (mesh) {
     const size_t step = std::max<size_t>(1, mesh->pos.size() / 600);
     for (size_t i = 0; i < mesh->pos.size(); i += step)
       p.push_back(doc_seen(
           d, (place * math::double4{math::double3(mesh->pos[i]), 1.0}).xyz));
-  } else if (math::float4 b; shown.drawn && shown.drawn->read_bent(b) &&
-                       shown.drawn->sheet && !shown.drawn->sheet->pos.empty()) {
-    float3 quad{0.f};
-    for (const float3& v : shown.drawn->sheet->pos) quad = max(quad, abs(v));
-    const float x0 = quad.x * (2.f * b.x - 1.f),
-                x1 = quad.x * (2.f * b.z - 1.f),
-                y0 = quad.y * (1.f - 2.f * b.w),
-                y1 = quad.y * (1.f - 2.f * b.y);
-    for (int corner = 0; corner < (deep > 0.f ? 8 : 4); ++corner)
-      p.push_back(
-          doc_seen(d, (place * math::double4{corner & 1 ? x1 : x0,
-                                             corner & 2 ? y1 : y0,
-                                             corner & 4 ? deep : -deep, 1.0})
-                          .xyz));
+  } else if (math::float4 b;
+             [&] {
+               float3 quad{0.f};
+               if (!doc_shown_bent_quad_bounds(d, layer, b, quad)) return false;
+               const float x0 = quad.x * (2.f * b.x - 1.f),
+                           x1 = quad.x * (2.f * b.z - 1.f),
+                           y0 = quad.y * (1.f - 2.f * b.w),
+                           y1 = quad.y * (1.f - 2.f * b.y);
+               for (int corner = 0; corner < (deep > 0.f ? 8 : 4); ++corner)
+                 p.push_back(
+                     doc_seen(d, (place * math::double4{
+                                              corner & 1 ? x1 : x0,
+                                              corner & 2 ? y1 : y0,
+                                              corner & 4 ? deep : -deep, 1.0})
+                                     .xyz));
+               return true;
+             }()) {
   } else
     for (int corner = 0; corner < (deep > 0.f ? 8 : 4); ++corner)
       p.push_back(

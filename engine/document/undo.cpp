@@ -22,9 +22,6 @@
 #include "document/match.h"
 #include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_cache.h"
-#include "stage/effects/screen_fx.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -114,7 +111,7 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
       break;
     }
     // Mesh shapes allocate their edge material only when stroke_width > 0.
-    if (shown->second.drawn && shown->second.drawn->cut &&
+    if (doc_shown_is_cut(d, layer) &&
         doc_prop_base(name_c) == "stroke_width") {
       const double ov = old_val ? sqlite3_value_double(old_val) : 0.0;
       const double nv = new_val ? sqlite3_value_double(new_val) : 0.0;
@@ -291,7 +288,7 @@ void doc_settle(Doc& d) {
 }
 
 void doc_close_file(Doc& d) {
-  if (d.stage) d.stage->causalRollup = nullptr;
+  doc_detach_stage(d);
   if (!d.file) return;
   if (d.act.write_ahead)
     sqlite3_exec(d.file, "pragma main.journal_mode = delete", nullptr, nullptr,
@@ -343,82 +340,7 @@ Doc* doc_open(Stage& s, const char* path) {
           "count(*) from layer) = 0 having max(layer) is not null",
           nullptr, nullptr, nullptr) != SQLITE_OK)
     return fail();
-  d->stage = &s;
-  s.playing[d] = [d](double now) { doc_evaluate(*d, now); };
-  // Causal roll-up for NEEDS_FEEDBACK effects so seeks match sequential playback.
-  s.causalRollup = [d]() {
-    if (!d || !d->stage || d->stage->rollingUp) return;
-    Stage& st = *d->stage;
-    const double fps = screen_rate(st);
-    if (fps <= 0.0) return;
-    const int target_frame = (int)std::llround(std::max(0.0, st.now) * fps);
-    if (target_frame <= 0) return;
-
-    int min_start = target_frame;
-    bool need_rollup = false;
-    bool need_stage_viz = false;
-
-    auto inspect_stack = [&](const ScreenStack& stack, int layer_start,
-                             bool is_stage) {
-      for (const auto& plugin : stack.rack) {
-        if (!plugin) continue;
-        const FxCaps caps = plugin->caps();
-        if (!caps.needsFeedback) continue;
-        if (plugin->hasCachedFrame(st, target_frame)) continue;
-        const int last_f = plugin->lastFeedbackFrame(st);
-        if (last_f == target_frame - 1) continue;
-        int start_f = layer_start;
-        if (caps.feedbackWindow > 0)
-          start_f = std::max(layer_start, target_frame - caps.feedbackWindow);
-        if (last_f >= start_f && last_f < target_frame)
-          start_f = last_f + 1;
-        if (start_f < target_frame) {
-          need_rollup = true;
-          min_start = std::min(min_start, start_f);
-          if (is_stage) need_stage_viz = true;
-        }
-      }
-    };
-
-    {
-      std::lock_guard<std::recursive_timed_mutex> hold(d->lock);
-      for (const auto& [layer, e] : d->effects.layerFx) {
-        if (e.st.rack.empty()) continue;
-        const double lstart = doc_number(*d, layer, "start", 0, 0);
-        const double ldur = doc_lasts(*d, layer);
-        if (!core::range_contains_sec(core::make_finite_range(lstart, ldur),
-                                      st.now))
-          continue;
-        if (doc_number(*d, layer, "visible", 0, 1) <= 0.5) continue;
-        const int layer_start =
-            (int)std::llround(std::max(0.0, lstart) * fps);
-        inspect_stack(e.st, layer_start, false);
-      }
-      if (!d->effects.screen.rack.empty()) {
-        inspect_stack(d->effects.screen, 0, true);
-      }
-    }
-
-    if (!need_rollup || min_start >= target_frame) return;
-
-    // Cap interactive preview roll-up while keeping exports and exact mode unbounded.
-    int max_steps = 1800;
-    if (const char* env = std::getenv("MOTOLII_FEEDBACK_MAX_ROLLUP");
-        env && *env) {
-      char* end = nullptr;
-      const long v = std::strtol(env, &end, 10);
-      if (end != env && v > 0) max_steps = (int)v;
-    } else if (st.desk.w > 0 && !d->solver.exact &&
-               !d->video_export.writing) {
-      max_steps = 180;
-    }
-    if (target_frame - min_start > max_steps) {
-      min_start = target_frame - max_steps;
-    }
-
-    stage_render_causal_rollup(st, min_start, target_frame, fps,
-                               need_stage_viz);
-  };
+  doc_attach_stage(*d, s);
   if (path && *path && strcmp(path, ":memory:") != 0) {
     std::error_code ec;
     const auto abs = std::filesystem::absolute(path, ec);
@@ -486,7 +408,7 @@ bool doc_acted(Doc& d) {
       std::vector<int> fast_layers;
       if (changeset_is_eval_only(d, size, changed, fast_layers)) {
         for (const int t : fast_layers) doc_forget_keys(d, t);
-        doc_evaluate(d, d.stage->now);
+        doc_evaluate(d, doc_stage_now(d));
         fast_eval = true;
       } else {
         doc_forget(d);
@@ -656,7 +578,7 @@ bool doc_undo_step(Doc& d, bool back) {
     return d.error = "the step does not fit the document as it is", false;
   if (fast) {
     for (const int t : fast_layers) doc_forget_keys(d, t);
-    doc_evaluate(d, d.stage->now);
+    doc_evaluate(d, doc_stage_now(d));
     return true;
   }
   doc_forget(d);

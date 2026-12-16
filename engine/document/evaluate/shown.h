@@ -13,6 +13,7 @@
 namespace motolii {
 
 struct Doc;
+struct Mesh;
 struct Stage;
 
 filament::math::double2 doc_stage_size(Doc& d);
@@ -40,6 +41,16 @@ bool doc_text_glyphs(Doc& d, int layer, double now, std::vector<double>& quads,
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is);
 int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
                 int room);
+double doc_stage_now(const Doc& d);
+bool doc_shown_is_cut(const Doc& d, int layer);
+bool doc_stage_film_model(const Doc& d, filament::math::mat4& out,
+                          double& stageBack);
+std::string doc_shown_solid_moves(const Doc& d, int layer);
+std::string doc_shown_drawn_markers(const Doc& d, int layer);
+const Mesh* doc_shown_cut_sheet(const Doc& d, int layer);
+bool doc_shown_bent_quad_bounds(const Doc& d, int layer,
+                                filament::math::float4& bounds,
+                                filament::math::float3& quadHalf);
 
 }  // namespace motolii
 

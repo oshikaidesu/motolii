@@ -224,6 +224,8 @@ inline bool doc_is_making(const std::string& name) {
 }
 
 bool doc_needs_match_for(Doc& d, int layer, const std::string& name);
+void doc_attach_stage(Doc& d, Stage& s);
+void doc_detach_stage(Doc& d);
 
 struct EvaluatedLayer {
   int layer;

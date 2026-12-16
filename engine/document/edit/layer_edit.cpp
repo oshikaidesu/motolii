@@ -39,7 +39,6 @@
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
 #include "media/video/video_layer.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -370,8 +369,8 @@ int doc_add(Doc& d, const char* kind, const char* file) {
           ? "shape"
           : "file";
   if (ok) ok = doc_write_word(d, layer, fileProp, file);
-  if (ok && d.stage && d.stage->now > 0.0)
-    ok = doc_write_number(d, layer, "start", d.stage->now);
+  if (ok && doc_stage_now(d) > 0.0)
+    ok = doc_write_number(d, layer, "start", doc_stage_now(d));
   // A new text comes with a word to read, at a size that fits a stage, in the
   // gray that AbsentMotion's addText fills one with: TextActions.kt 0xFF7F7F7F.
   if (ok && !strcmp(kind, "text")) {
@@ -424,19 +423,20 @@ namespace {
 // Returns true if handled (writes result into `handledOk`).
 bool try_say_space_converted(Doc& d, int layer, const char* word,
                              bool& handledOk) {
-  if (!word || layer <= 0 || !d.stage || !d.stage->film ||
+  namespace math = filament::math;
+  math::mat4 filmModel;
+  double stageBack = 0.0;
+  if (!word || layer <= 0 || !doc_stage_film_model(d, filmModel, stageBack) ||
       !doc_knows(d, layer, "space", nullptr, word))
     return false;
   const bool was2d = doc_literal_word(d, layer, "space") == "2d";
   const bool next2d = !strcmp(word, "2d");
   if (was2d == next2d) return false;
-  namespace math = filament::math;
-  const double now = d.stage->now;
+  const double now = doc_stage_now(d);
   const int cam = doc_active_camera(d, now);
   const DocViewCamera seen = doc_view_camera_of(d, cam, now);
   const bool ortho = seen.ortho;
   const double rigScale = doc_camera_rig_scale(d, cam, seen, false);
-  const math::mat4 filmModel = stage_cam_model(d.stage->film);
   const math::mat4 above = doc_above(d, layer, now);
   const math::mat4 aboveInv = inverse(above);
   const double x = doc_number(d, layer, "x", now, 0);
@@ -454,7 +454,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
     const math::double3 camLocal =
         (inverse(filmModel) * math::double4{worldPos, 1.0}).xyz;
     if (camLocal.z < -1e-4 && rigScale > 1e-6) {
-      const double ratio = (ortho ? 1.0 : -kStageBack / camLocal.z) / rigScale;
+      const double ratio = (ortho ? 1.0 : -stageBack / camLocal.z) / rigScale;
       const math::double3 local =
           (aboveInv * math::double4{camLocal.x * ratio, camLocal.y * ratio, 0.0,
                                     1.0})
@@ -468,7 +468,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
     const math::double3 screenPt = (above * math::double4{x, y, 0.0, 1.0}).xyz;
     const double ratio = rigScale * (ortho ? 1.0 : seen.far);
     const math::double3 camLocal{screenPt.x * ratio, screenPt.y * ratio,
-                                 -kStageBack * seen.far};
+                                 -stageBack * seen.far};
     const math::double3 local =
         (aboveInv * (filmModel * math::double4{camLocal, 1.0})).xyz;
     nx = local.x, ny = local.y, nz = local.z;
@@ -526,7 +526,7 @@ bool try_say_group_apply_each(Doc& d, int layer, const char* word,
       !doc_knows(d, layer, "group_apply", nullptr, word) ||
       doc_literal_word(d, layer, "group_apply") == "each")
     return false;
-  const double now = d.stage ? d.stage->now : 0.0;
+  const double now = doc_stage_now(d);
   const double deltas[3] = {doc_number(d, layer, "x", now, 0.0),
                             doc_number(d, layer, "y", now, 0.0),
                             doc_number(d, layer, "z", now, 0.0)};
@@ -566,7 +566,7 @@ bool say_known_word(Doc& d, int layer, const char* name, const char* word) {
   const bool keyable = doc_knows(d, layer, name, nullptr, word, true);
   d.error = prevErr;
   if (keyable && (doc_keys(d, layer, name) > 0 || d.keying.on)) {
-    const double at = d.stage ? d.stage->now : 0.0;
+    const double at = doc_stage_now(d);
     if (doc_keys(d, layer, name) > 0 || at <= d.keying.from) {
       const char* easing = doc_keys(d, layer, name, at) > 0 ? nullptr : "step";
       return doc_key_word(d, layer, name, at, word, easing);
@@ -605,8 +605,8 @@ bool say_effect_color_hex(Doc& d, int layer, const char* name,
     return d.error = why, false;
   doc_act(d);
   for (int i = 0; i < 3; ++i)
-    doc_put(d, layer, (base + "_" + "xyz"[i]).c_str(),
-            d.stage ? d.stage->now : 0.0, rgba[i]);
+    doc_put(d, layer, (base + "_" + "xyz"[i]).c_str(), doc_stage_now(d),
+            rgba[i]);
   return doc_acted(d);
 }
 

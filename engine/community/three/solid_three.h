@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "stage/effects/fx_runtime.h"
-
 namespace motolii {
+
+struct SolidMesh;
 
 // Returns true if the file is a shape script: a .js file containing
 // `export function solid`.

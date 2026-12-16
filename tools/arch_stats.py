@@ -443,11 +443,13 @@ def count_layer_boundary_edges(
     inc_rx = re.compile(r'^\s*#include\s+"([a-zA-Z0-9_]+)/', re.M)
     stage_to_comm = 0
     doc_to_stage = 0
+    script_runner_to_stage = 0
     for p in cpp_prod:
         if len(p.parts) < 3:
             continue
         src = p.parts[1]
-        if src not in {"stage", "document"}:
+        is_script_runner = src == "community" and len(p.parts) >= 4 and p.parts[2] == "script_runner"
+        if src not in {"stage", "document"} and not is_script_runner:
             continue
         for m in inc_rx.finditer(p.read_text(errors="ignore")):
             dst = m.group(1)
@@ -455,16 +457,28 @@ def count_layer_boundary_edges(
                 stage_to_comm += 1
             elif src == "document" and dst == "stage":
                 doc_to_stage += 1
+            elif is_script_runner and dst == "stage":
+                script_runner_to_stage += 1
 
     dart_rx = re.compile(
         r"""^\s*import\s+['"](?:package:motolii/)?([^'"]+)['"]""", re.M
     )
     widgets_to_ws = 0
+    widgets_to_storage = 0
     for p in iter_files("app/lib/widgets", {".dart"}):
         for m in dart_rx.finditer(p.read_text(errors="ignore")):
             imp = m.group(1)
             if imp.startswith("workspace/") or "/workspace/" in imp:
                 widgets_to_ws += 1
+            if imp.startswith("storage/") or "/storage/" in imp:
+                widgets_to_storage += 1
+
+    inspector_to_storage = 0
+    for p in iter_files("app/lib/inspector", {".dart"}):
+        for m in dart_rx.finditer(p.read_text(errors="ignore")):
+            imp = m.group(1)
+            if imp.startswith("storage/") or "/storage/" in imp:
+                inspector_to_storage += 1
 
     bridge_to_high_storage = 0
     for p in iter_files("app/lib/bridge", {".dart"}):
@@ -477,8 +491,11 @@ def count_layer_boundary_edges(
 
     return {
         "widgets_to_workspace_imports": widgets_to_ws,
+        "widgets_to_storage_imports": widgets_to_storage,
+        "inspector_to_storage_imports": inspector_to_storage,
         "bridge_to_high_storage_imports": bridge_to_high_storage,
         "stage_to_community_includes": stage_to_comm,
+        "script_runner_to_stage_includes": script_runner_to_stage,
         "document_to_stage_includes": doc_to_stage,
     }
 

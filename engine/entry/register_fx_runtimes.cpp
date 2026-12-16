@@ -6,6 +6,7 @@
 
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/aviutl/aviutl.h"
+#include "community/script_runner/script_parameters.h"
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
 #include "community/worker/worker_fx.h"
@@ -31,6 +32,11 @@ namespace {
 struct BuiltinFxRuntimesAutoInit {
   BuiltinFxRuntimesAutoInit() {
     set_fx_runtime_lazy_init(&register_builtin_fx_runtimes);
+    set_script_external_params_fn(
+        [](const std::string& file, std::vector<ScriptParameter>& out) {
+          const FxRuntimeProvider* rt = find_fx_runtime(file);
+          return rt && rt->parameters(file, out);
+        });
   }
 } g_builtin_fx_runtimes_auto_init;
 

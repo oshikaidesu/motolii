@@ -18,6 +18,7 @@
 #include "document/evaluate/value_at.h"
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_vector.h"
+#include "stage/render/gltf_model.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -648,6 +649,61 @@ bool doc_text_glyphs(Doc& d, int layer, double now, std::vector<double>& quads,
 
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {
   return doc_value(d, layer, name, at, is) ? 1 : 0;
+}
+
+double doc_stage_now(const Doc& d) { return d.stage ? d.stage->now : 0.0; }
+
+bool doc_shown_is_cut(const Doc& d, int layer) {
+  const auto it = d.on_stage.shown.find(layer);
+  return it != d.on_stage.shown.end() && it->second.drawn &&
+         it->second.drawn->cut;
+}
+
+bool doc_stage_film_model(const Doc& d, filament::math::mat4& out,
+                          double& stageBack) {
+  if (!d.stage || !d.stage->film) return false;
+  out = stage_cam_model(d.stage->film);
+  stageBack = kStageBack;
+  return true;
+}
+
+std::string doc_shown_solid_moves(const Doc& d, int layer) {
+  std::string all;
+  if (const auto t = d.on_stage.shown.find(layer);
+      t != d.on_stage.shown.end() && t->second.solid)
+    for (const std::string& m : t->second.solid->moves)
+      all += (all.empty() ? "" : " ") + m;
+  return all;
+}
+
+std::string doc_shown_drawn_markers(const Doc& d, int layer) {
+  std::string all = "all";
+  if (const auto t = d.on_stage.shown.find(layer);
+      t != d.on_stage.shown.end() && t->second.drawn)
+    for (const std::string& m : t->second.drawn->markers) all += " " + m;
+  return all;
+}
+
+const Mesh* doc_shown_cut_sheet(const Doc& d, int layer) {
+  const auto t = d.on_stage.shown.find(layer);
+  if (t == d.on_stage.shown.end() || !t->second.drawn || !t->second.drawn->cut)
+    return nullptr;
+  const Mesh* sheet = t->second.drawn->sheet;
+  return (sheet && !sheet->pos.empty()) ? sheet : nullptr;
+}
+
+bool doc_shown_bent_quad_bounds(const Doc& d, int layer,
+                                filament::math::float4& bounds,
+                                filament::math::float3& quadHalf) {
+  const auto t = d.on_stage.shown.find(layer);
+  if (t == d.on_stage.shown.end() || !t->second.drawn) return false;
+  if (!t->second.drawn->read_bent(bounds)) return false;
+  const Mesh* sheet = t->second.drawn->sheet;
+  if (!sheet || sheet->pos.empty()) return false;
+  float3 quad{0.f};
+  for (const float3& v : sheet->pos) quad = max(quad, abs(v));
+  quadHalf = quad;
+  return true;
 }
 
 }  // namespace motolii

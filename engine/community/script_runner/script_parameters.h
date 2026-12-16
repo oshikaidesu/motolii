@@ -16,6 +16,12 @@ namespace motolii {
 // three.js scene from the net has one parameter (which part of it the layer
 // is), and leva's object form is turned into header lines first. Everything
 // else is read by script_header_parameters in community/quickjs/script.h.
+// Optional hook registered by stage/entry so script_parameters can query
+// external FX runtimes without introducing a community -> stage cycle.
+using ScriptExternalParamsFn = bool (*)(const std::string& file,
+                                        std::vector<ScriptParameter>& out);
+void set_script_external_params_fn(ScriptExternalParamsFn fn);
+
 std::vector<ScriptParameter> script_parameters(const std::string& file);
 
 }  // namespace motolii

@@ -32,10 +32,7 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_cache.h"
 #include "stage/layer_effects/fx_kind.h"
-#include "stage/layer_effects/layer_fx.h"
-#include "stage/render/gltf_model.h"
 
 namespace motolii {
 
@@ -76,21 +73,10 @@ std::string doc_words_impl(Doc& d, int layer, const char* name, int depth) {
   if (const DocValue* v = doc_script_value(d, layer, name))
     return v->words ? v->words : "";
   const std::string kind = doc_word(d, layer, "kind");
-  if (!strcmp(name, "animation") && kind == "solid") {
-    std::string all;
-    if (const auto t = d.on_stage.shown.find(layer);
-        t != d.on_stage.shown.end() && t->second.solid)
-      for (const std::string& m : t->second.solid->moves)
-        all += (all.empty() ? "" : " ") + m;
-    return all;
-  }
-  if (!strcmp(name, "marker") && kind == "image") {
-    std::string all = "all";
-    if (const auto t = d.on_stage.shown.find(layer);
-        t != d.on_stage.shown.end() && t->second.drawn)
-      for (const std::string& m : t->second.drawn->markers) all += " " + m;
-    return all;
-  }
+  if (!strcmp(name, "animation") && kind == "solid")
+    return doc_shown_solid_moves(d, layer);
+  if (!strcmp(name, "marker") && kind == "image")
+    return doc_shown_drawn_markers(d, layer);
   for (const DocValue& one : doc_values)
     if (!strcmp(one.name, name) && doc_among(one.kinds, kind))
       return one.words ? one.words : "";
