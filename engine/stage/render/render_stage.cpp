@@ -609,7 +609,8 @@ Texture* white_point(Stage& s) {
 }
 
 std::string flat_laid(const char* lay, bool lit, const std::string& wear) {
-  if (!wear.empty()) return "flat_" + wear + ".filamat";
+  // Glass sheets run inline in flat.filamat (wearGlass.x > 0.5).
+  if (!wear.empty() && wear != "glass") return "flat_" + wear + ".filamat";
   if (lit)
     return std::string("flat_lit_") + (lay ? lay : "transparent") + ".filamat";
   return lay ? std::string("flat_") + lay + ".filamat" : "flat.filamat";

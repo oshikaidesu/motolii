@@ -11,31 +11,34 @@ mkdir -p out/filament_webgpu/out
 [ -f out/small_studio/small_studio_ibl.ktx ] && [ -f out/lightroom/lightroom_ibl.ktx ] || (cd $SRC/out/wgpu && ninja cmgen > /dev/null)
 [ -f out/small_studio/small_studio_ibl.ktx ] || $SRC/out/wgpu/tools/cmgen/cmgen -q -x out/small_studio --format=ktx --size=512 $SRC/third_party/environments/studio_small_02_2k.hdr
 [ -f out/lightroom/lightroom_ibl.ktx ] || $SRC/out/wgpu/tools/cmgen/cmgen -q -x out/lightroom --format=ktx --size=512 $SRC/third_party/environments/lightroom_14b.hdr
-for d in lightroom small_studio graffiti_shelter_2k studio_small_02_2k venetian_crossroads_2k parking_garage_2k pillars_2k; do [ -d out/$d ] && ln -sfn ../../$d out/filament_webgpu/out/$d 2> /dev/null; done; true
-for f in effected effected_world effected_solid thick_glass far_side far_look bubble own_glass flat backdrop blade matte floor_lit solid_cloth solid_subsurface shadow_catcher holdout points solid_image sketch; do
+for d in lightroom small_studio graffiti_shelter_2k venetian_crossroads_2k parking_garage_2k pillars_2k; do [ -d out/$d ] && ln -sfn ../../$d out/filament_webgpu/out/$d 2> /dev/null; done; true
+# WebGPU-only backend (Engine::Backend::WEBGPU); omit unused -a metal payload.
+for f in effected effected_world effected_solid thick_glass far_side far_look own_glass flat backdrop blade matte floor_lit solid_cloth solid_subsurface shadow_catcher holdout points solid_image sketch; do
     [ -f materials/$f.mat ] || continue
     [ out/filament_webgpu/$f.filamat -nt materials/$f.mat ] && [ out/filament_webgpu/$f.filamat -nt materials/studio.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/spectrum.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/matte.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/blend_way.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep_vertex.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/tone_keep.glsl ] && continue
     shade=lit; { [ $f = flat ] || [ $f = backdrop ]; } && shade=unlit
     refl=default; [ $shade = lit ] && refl=screenspace
     blend=transparent; [ $f = backdrop ] && blend=opaque
-    $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
-        $MATC -g -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+    $MATC -a webgpu -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+        $MATC -g -a webgpu -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
         echo "no WebGPU material: $f (out/filament_webgpu/$f.log)"
-    [ $f = floor_lit ] && { $MATC -a webgpu -a metal -p desktop -TBLENDING=transparent -TCUT=masked -o out/filament_webgpu/floor_lit_matte.filamat materials/floor_lit.mat > out/filament_webgpu/floor_lit_matte.log 2>&1 ||
+    [ $f = floor_lit ] && { $MATC -a webgpu -p desktop -TBLENDING=transparent -TCUT=masked -o out/filament_webgpu/floor_lit_matte.filamat materials/floor_lit.mat > out/filament_webgpu/floor_lit_matte.log 2>&1 ||
         echo "no WebGPU material: floor_lit_matte"; }   # (the same, cut by a matte: what the matte leaves out is not rendered, materials/matte.glsl)
-    [ $f = solid_image ] && { $MATC -a webgpu -a metal -p desktop -TSHADE=unlit -TREFL=default -DFLAT -o out/filament_webgpu/solid_image_flat.filamat materials/solid_image.mat > out/filament_webgpu/solid_image_flat.log 2>&1 ||
+    [ $f = solid_image ] && { $MATC -a webgpu -p desktop -TSHADE=unlit -TREFL=default -DFLAT -o out/filament_webgpu/solid_image_flat.filamat materials/solid_image.mat > out/filament_webgpu/solid_image_flat.log 2>&1 ||
         echo "no WebGPU material: solid_image_flat"; }   # (the same, unlit)
-    # Unlit flat & effected sheets run all 24 blend modes in sRGB via blend_way.glsl;
+    # Unlit flat & effected sheets run all 24 blend modes in sRGB via blend_way.glsl (and glass inline);
     # only opaque backdrop and PBR lit sheets (post-lighting hardware add/multiply/screen) keep dedicated variants.
-    [ $f = flat ] && { $MATC -a webgpu -a metal -p desktop -TBLENDING=opaque -TSHADE=unlit -TREFL=default -o out/filament_webgpu/flat_opaque.filamat materials/flat.mat > out/filament_webgpu/flat_opaque.log 2>&1 || echo "no WebGPU material: flat_opaque"; }
+    [ $f = flat ] && { $MATC -a webgpu -p desktop -TBLENDING=opaque -TSHADE=unlit -TREFL=default -o out/filament_webgpu/flat_opaque.filamat materials/flat.mat > out/filament_webgpu/flat_opaque.log 2>&1 || echo "no WebGPU material: flat_opaque"; }
     [ $f = flat ] && for way in transparent add multiply screen; do
         blend=$way; [ $way = transparent ] && blend=fade
-        $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TSHADE=lit -TREFL=screenspace -DLIT -DLAY_$way -o out/filament_webgpu/flat_lit_$way.filamat materials/flat.mat > out/filament_webgpu/flat_lit_$way.log 2>&1 || echo "no WebGPU material: flat_lit_$way"
+        $MATC -a webgpu -p desktop -TBLENDING=$blend -TSHADE=lit -TREFL=screenspace -DLIT -DLAY_$way -o out/filament_webgpu/flat_lit_$way.filamat materials/flat.mat > out/filament_webgpu/flat_lit_$way.log 2>&1 || echo "no WebGPU material: flat_lit_$way"
     done
-    [ $f = flat ] && for wear in wear:lit:WEAR:fade cloth:cloth:CLOTH:fade subsurface:subsurface:SUBSURFACE:fade lacquer:lit:LACQUER:fade bubble:lit:BUBBLE:transparent glass:unlit:GLASS:transparent; do   # (a material a flat thing wears, its image its colour: document/evaluate/material.h doc_material, stage/render/render_stage.h flat_laid)
+    [ $f = flat ] && for wear in wear:lit:WEAR:fade cloth:cloth:CLOTH:fade subsurface:subsurface:SUBSURFACE:fade bubble:lit:BUBBLE:transparent; do
         parts=(${(s.:.)wear})
-        lit=-DLIT; refl=screenspace; [ $parts[2] = unlit ] && { lit=; refl=default; }
-        $MATC -a webgpu -a metal -p desktop -TBLENDING=$parts[4] -TSHADE=$parts[2] -TREFL=$refl $lit -D$parts[3] -o out/filament_webgpu/flat_$parts[1].filamat materials/flat.mat > out/filament_webgpu/flat_$parts[1].log 2>&1 || echo "no WebGPU material: flat_$parts[1] (out/filament_webgpu/flat_$parts[1].log)"
+        $MATC -a webgpu -p desktop -TBLENDING=$parts[4] -TSHADE=$parts[2] -TREFL=screenspace -DLIT -D$parts[3] -o out/filament_webgpu/flat_$parts[1].filamat materials/flat.mat > out/filament_webgpu/flat_$parts[1].log 2>&1 || echo "no WebGPU material: flat_$parts[1] (out/filament_webgpu/flat_$parts[1].log)"
     done
-    [ $f = bubble ] && { $MATC -a webgpu -a metal -p desktop -DWORN -o out/filament_webgpu/bubble_worn.filamat materials/bubble.mat > out/filament_webgpu/bubble_worn.log 2>&1 || echo "no WebGPU material: bubble_worn"; }   # (a thing wearing Bubble: stage/render/render_layers.h solid_wear)
-done; true   # (the loop's last test is false for every material but bubble, and would be this script's own status)
+done
+if [ -f materials/bubble.mat ] && { [ ! -f out/filament_webgpu/bubble_worn.filamat ] || [ materials/bubble.mat -nt out/filament_webgpu/bubble_worn.filamat ]; }; then
+    $MATC -a webgpu -p desktop -o out/filament_webgpu/bubble_worn.filamat materials/bubble.mat > out/filament_webgpu/bubble_worn.log 2>&1 || echo "no WebGPU material: bubble_worn"
+fi
+true

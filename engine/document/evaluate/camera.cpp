@@ -120,6 +120,12 @@ double env_number_on(Doc& d, int envLayer, const char* name, double now,
              : doc_number(d, 0, name, now, def);
 }
 
+std::string canonical_room_name(const std::string& raw) {
+  if (raw.empty()) return "lightroom";
+  if (raw == "studio_small_02_2k") return "small_studio";
+  return raw;
+}
+
 DocKeys resolved_target_keys(Doc& d, int camera) {
   DocKeys k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return k;
@@ -559,8 +565,7 @@ void doc_look(Doc& d) {
     return p.generic_string();
   };
   const std::string hdrFile = resolveFile(envWord("hdr_file"));
-  std::string which = envWord("room");
-  if (which.empty()) which = "lightroom";
+  const std::string which = canonical_room_name(envWord("room"));
   const std::string roomKey =
       hdrFile.empty() ? which
                       : "hdr:" + hdrFile + "@" +

@@ -7,7 +7,7 @@ material {
     depthWrite : true,
     depthCulling : true,
     doubleSided : true,
-    variantFilter : [ shadowReceiver ]
+    variantFilter : [ shadowReceiver, vsm, stereo ]
 }
 
 fragment {

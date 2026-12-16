@@ -1,6 +1,7 @@
 material {
     name : solid_subsurface,
     shadingModel : subsurface,   // (Filament's subsurface: light goes in and comes out softened and in the colour, as in skin, wax or jade)
+    variantFilter : [ vsm, stereo ],
     parameters : [
         { type : float4, name : color },
         { type : float, name : roughness },

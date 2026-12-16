@@ -5,7 +5,7 @@
 material {
     name : flat,
     shadingModel : ${SHADE},
-    variantFilter : [ skinning ],
+    variantFilter : [ skinning, vsm, stereo ],
     specularAntiAliasing : true,
     reflections : ${REFL},
     requires : [ uv0, tangents ],
@@ -155,7 +155,7 @@ fragment {
 #if defined(LIT)
         material.normal = deepEdge >= 0.0 ? transpose(shading_tangentToWorld) * shading_geometricNormal : vec3(0.0, 0.0, 1.0);
 #endif
-#if defined(LACQUER) || defined(WEAR)
+#if defined(WEAR)
         // the coat's own face turned to the eye: Filament's coat takes the sheet's face as it lies, away from the eye
         // on a sheet, and its coat then hides all under it (Fc of a grazing look: black at a coat of 1)
         material.clearCoatNormal = transpose(shading_tangentToWorld) * (dot(shading_geometricNormal, shading_view) < 0.0 ? -shading_geometricNormal : shading_geometricNormal);
@@ -212,9 +212,6 @@ fragment {
         material.metallic = surface.x, material.roughness = surface.y, material.reflectance = surface.z;
         material.thickness = materialParams.wearGlass.y;
         material.subsurfaceColor = material.baseColor.rgb;
-#elif defined(LACQUER)   // (as blade.mat: lacquer, a hard clear coat over its colour)
-        material.metallic = surface.x, material.roughness = 0.22, material.reflectance = 0.6;
-        material.clearCoat = 1.0, material.clearCoatRoughness = 0.04;
 #elif defined(BUBBLE)   // (as bubble.mat: nearly nothing where it faces the eye, a bright rim where it turns away)
         {
             float rim = 1.0 - abs(dot(getWorldNormalVector(), getWorldViewVector()));
@@ -231,28 +228,26 @@ fragment {
         material.anisotropy = materialParams.wear.w;
 #endif
 #endif
-#elif defined(GLASS)   // (glass, as thick_glass.mat is: unlit, what is behind it read from the picture of the stage without it
-        // (doc_things_read) and bent by its face, each colour by its own index, tinted by its own colour; its shape its picture's)
-        {
+#else
+        if (materialParams.wearGlass.x > 0.5) {   // (glass, as thick_glass.mat: unlit refraction over backdrop)
             float shape = material.baseColor.a;
             vec3 tint = shape > 1e-4 ? material.baseColor.rgb / shape : vec3(1.0);
             vec4 g = materialParams.wearGlass;   // (ior, unused, how far its colours part, how much its face swims)
             vec2 lean = 0.06 * g.w * vec2(sin(6.2832 * (8.0 * uv.x + uv.y)), sin(6.2832 * (5.0 * uv.x - 2.0 * uv.y) + 2.0));   // (its face not quite even: own_glass.mat's lean)
             highp vec4 seen = materialParams.behindEye * vec4(getUserWorldPosition(), 1.0);
             highp vec2 at = seen.xy / max(seen.w, 1e-6) * 0.5 + 0.5;
-            // (red, green, blue each bent by its own index, further apart as its colours part: drei's MeshTransmissionMaterial's way)
             float ior = max(g.x, 1.0), part = 0.25 * g.z;
             vec4 r = textureLod(materialParams_backdrop, uvToRenderTargetUV(at + lean * (1.0 - 1.0 / (ior * (1.0 - part)))), 0.0);
             vec4 gr = textureLod(materialParams_backdrop, uvToRenderTargetUV(at + lean * (1.0 - 1.0 / ior)), 0.0);
             vec4 b = textureLod(materialParams_backdrop, uvToRenderTargetUV(at + lean * (1.0 - 1.0 / (ior * (1.0 + part)))), 0.0);
             vec3 through = vec3(r.a > 1e-4 ? r.r / r.a : 0.0, gr.a > 1e-4 ? gr.g / gr.a : 0.0, b.a > 1e-4 ? b.b / b.a : 0.0);
             float l = dot(through, vec3(0.2126, 0.7152, 0.0722));
-            through = max(mix(vec3(l), through, materialParams.wear.x), vec3(0.0));   // (how vivid what is seen through it is: thick_glass's vivid)
-            through *= pow(tint, vec3(0.25 * materialParams.wearDark));   // (its colour, deeper as dark says: 4, its colour itself)
+            through = max(mix(vec3(l), through, materialParams.wear.x), vec3(0.0));
+            through *= pow(tint, vec3(0.25 * materialParams.wearDark));
             material.baseColor = vec4(through * shape, shape);
+        } else {
+            material.baseColor.rgb *= 1.0 + materialParams.glowing;   // (a neon: its own colour, brighter than white)
         }
-#else
-        material.baseColor.rgb *= 1.0 + materialParams.glowing;   // (a neon: its own colour, brighter than white)
 #endif
         if (materialParams.behind > 0.5 && material.baseColor.a > 1e-4) {   // (its fill what is behind it, where it is: a copy of the background in its shape)
             highp vec4 seen = materialParams.behindEye * vec4(getUserWorldPosition(), 1.0);

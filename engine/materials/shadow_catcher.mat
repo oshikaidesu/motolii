@@ -2,6 +2,7 @@
 material {
     name : shadow_catcher,
     shadingModel : unlit,
+    variantFilter : [ vsm, stereo ],
     blending : transparent,
     shadowMultiplier : true,
     depthWrite : false,

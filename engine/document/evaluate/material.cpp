@@ -32,10 +32,10 @@ std::string doc_sheet_material(Doc& d, int layer) {
   if (!doc_among("video image text shape", doc_word(d, layer, "kind")))
     return "";
   const std::string m = doc_material(d, layer);
-  return m == "lit"                                        ? "wear"
-         : m == "glass" || m == "filament_glass"           ? "glass"
-         : doc_among("cloth subsurface lacquer bubble", m) ? m
-                                                           : "";
+  return m == "lit" || m == "lacquer"            ? "wear"
+         : m == "glass" || m == "filament_glass" ? "glass"
+         : doc_among("cloth subsurface bubble", m) ? m
+                                                   : "";
 }
 
 int doc_blend_way(const std::string& word) {

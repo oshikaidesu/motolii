@@ -25,7 +25,6 @@
       "vorbis",
       "opus",
       "videoparsersbad",
-      "spectrum",
       "midi",
       "equalizer",
       "videorate"
@@ -69,9 +68,7 @@
   ],
   "ibl_rooms": [
     "small_studio",
-    "studio",
     "lightroom",
-    "studio_small_02_2k",
     "graffiti_shelter_2k",
     "parking_garage_2k",
     "pillars_2k",
@@ -79,10 +76,12 @@
   ],
   "runtime_files": [
     "engine/third_party/js/p5/p5.min.js",
+    "engine/third_party/js/p5/addons/p5.sound.min.js",
     "engine/third_party/anime/anime.umd.min.js",
     "engine/third_party/midi_roll/PianoRollSvg.js"
   ],
   "runtime_dirs": [
+    "engine/third_party/js/p5/stand",
     "engine/third_party/wordnet_ja",
     "engine/third_party/noto_sans_jp"
   ],

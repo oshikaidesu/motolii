@@ -18,7 +18,7 @@ material {
     blending : ${BLENDING},   // (single transparent variant; all 24 blend modes run in sRGB via blend_way.glsl)
     shadingModel : unlit,
     transparentShadow : true,   // (it throws the shape it is after its effects, as an After Effects layer: its clear parts dithered, flat.mat's way)
-    variantFilter : [ skinning, shadowReceiver, vsm ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo ],
     culling : none
 }
 

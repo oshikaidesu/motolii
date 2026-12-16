@@ -1,6 +1,7 @@
 material {
     name : floor_lit,
     shadingModel : lit,
+    variantFilter : [ vsm, stereo ],
     blending : ${CUT},   // (opaque; masked when it is cut by a matte, floor_lit_matte, which the kit builds from this)
     specularAntiAliasing : true,
     reflections : screenspace,   // (what is near mirrored in it, when the stage asks for reflections: Filament's SSR)

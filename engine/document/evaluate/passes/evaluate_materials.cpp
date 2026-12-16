@@ -98,9 +98,12 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
 void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   if (t.drawn && t.drawn->inLight) {
+    const bool lacquer = doc_material(d, layer) == "lacquer";
     const float3 surface{(float)doc_number(d, layer, "metallic", now, 0.0),
-                         (float)doc_number(d, layer, "roughness", now, 0.35),
-                         (float)doc_number(d, layer, "reflectance", now, 0.5)};
+                         lacquer ? 0.22f
+                                 : (float)doc_number(d, layer, "roughness", now, 0.35),
+                         lacquer ? 0.6f
+                                 : (float)doc_number(d, layer, "reflectance", now, 0.5)};
     for_drawn_looks(d, *t.drawn, /*includeEdge=*/true, [&](MaterialInstance* mi) {
       stage_param_float3(mi, "surface", surface);
     });
@@ -177,13 +180,19 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
   const auto at = [&](const char* name, double usual) {
     return (float)doc_number(d, layer, name, now, usual);
   };
+  const bool lacquer = doc_material(d, layer) == "lacquer";
   const float vivid = at("vivid", 1.3);
-  const float4 coat{material == "glass" ? vivid : at("clear_coat", 0),
-                    at("clear_coat_roughness", 0), at("sheen", 0), at("anisotropy", 0)};
-  const float4 glass{at("ior", 1.5), at("thickness", 0.5),
+  const float4 coat{lacquer ? 1.f : (material == "glass" ? vivid : at("clear_coat", 0)),
+                    lacquer ? 0.04f : at("clear_coat_roughness", 0),
+                    lacquer ? 0.f : at("sheen", 0),
+                    lacquer ? 0.f : at("anisotropy", 0)};
+  const float4 glass{material == "glass" ? at("ior", 1.5) : 0.f,
+                     at("thickness", 0.5),
                      at("dispersion", 0.1), at("swim", 0.5)};
   const float dark = material == "bubble" ? vivid : at("dark", 4);
-  const float3 surface{at("metallic", 0.0), at("roughness", 0.35), at("reflectance", 0.5)};
+  const float3 surface{at("metallic", 0.0),
+                       lacquer ? 0.22f : at("roughness", 0.35),
+                       lacquer ? 0.6f : at("reflectance", 0.5)};
   doc_entities(s, t, [&](utils::Entity e) {
     stage_entity_for_each_material(s, e, [&](MaterialInstance* look) {
       if (!stage_mi_has_param(look, "wearGlass")) return;

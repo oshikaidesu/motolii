@@ -15,7 +15,7 @@ material {
     blending : masked,
     shadingModel : unlit,
     doubleSided : true,
-    variantFilter : [ shadowReceiver ]
+    variantFilter : [ shadowReceiver, vsm, stereo ]
 }
 
 fragment {

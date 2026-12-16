@@ -1,6 +1,7 @@
 material {
     name : solid_cloth,
     shadingModel : cloth,   // (Filament's cloth: no sharp highlight, a soft sheen at the rim, light passing through the weave)
+    variantFilter : [ vsm, stereo ],
     parameters : [
         { type : float4, name : color },
         { type : float, name : roughness },

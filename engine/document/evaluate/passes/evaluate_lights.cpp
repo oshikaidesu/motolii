@@ -94,9 +94,11 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
     }
     if (it != d.look.hdrRooms.end()) ibl = it->second.light;
   } else {
-    const std::string ktx = "out/" + rawRoom + "/" + rawRoom + "_ibl.ktx";
+    const std::string roomName =
+        rawRoom == "studio_small_02_2k" ? "small_studio" : rawRoom;
+    const std::string ktx = "out/" + roomName + "/" + roomName + "_ibl.ktx";
     const std::string cacheKey =
-        "layer:" + std::to_string(layer) + ":room:" + rawRoom;
+        "layer:" + std::to_string(layer) + ":room:" + roomName;
     ibl = room_light(s, ktx.c_str(), baseLight, cacheKey.c_str());
   }
   if (ibl) {

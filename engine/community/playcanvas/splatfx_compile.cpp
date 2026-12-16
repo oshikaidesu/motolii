@@ -26,7 +26,7 @@ namespace {
 
 struct SplatConfig : matp::Config {
   SplatConfig() {
-    mTargetApi = TargetApi::WEBGPU | TargetApi::METAL;
+    mTargetApi = TargetApi::WEBGPU;
     mPlatform = Platform::DESKTOP;
   }
   Output* getOutput() const noexcept override { return nullptr; }

@@ -3,7 +3,7 @@
 material {
     name : backdrop,
     shadingModel : unlit,
-    variantFilter : [ skinning, shadowReceiver, vsm, fog ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, stereo ],
     requires : [ uv0 ],
     culling : none,
     doubleSided : true,

@@ -38,7 +38,7 @@ material {
     depthCulling : false,
     blending : ${BLENDING},   // (single transparent variant; all 24 blend modes run in sRGB via blend_way.glsl)
     shadingModel : unlit,
-    variantFilter : [ skinning, shadowReceiver, vsm ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo ],
     culling: none
 }
 

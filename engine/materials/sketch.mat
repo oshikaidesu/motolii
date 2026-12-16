@@ -17,7 +17,7 @@ material {
         color
     ],
     shadingModel : lit,
-    variantFilter : [ skinning ],
+    variantFilter : [ skinning, vsm, stereo ],
     blending : transparent,
     culling : none,
     postLightingBlending : opaque,

@@ -7,7 +7,7 @@
 material {
     name : far_side,
     shadingModel : unlit,
-    variantFilter : [ skinning, shadowReceiver, vsm, fog ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, stereo ],
     blending : opaque,
     requires : [ tangents ],
     variables : [ facing ]
