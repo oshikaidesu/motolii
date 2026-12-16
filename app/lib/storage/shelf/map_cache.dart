@@ -1,7 +1,7 @@
 // Where a shelf's map is kept between sessions: its positions as JSON, one file for each shelf.
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show fileKeep;
 
 /// Where the maps are cached between sessions. A test points it elsewhere with [shelfMapsAt], so the user's own

@@ -9,7 +9,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/disk.dart';

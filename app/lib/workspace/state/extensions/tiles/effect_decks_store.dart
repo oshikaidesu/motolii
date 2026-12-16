@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' show sha256;
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
-import 'package:motolii/storage/io/host_platform.dart' show homeFolder;
+import 'package:motolii/base/host_platform.dart' show homeFolder;
 import 'package:motolii/storage/io/disk.dart' show parentFolderOf, readText;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/storage/io/unique_name.dart' show firstFree;

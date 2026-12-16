@@ -5,7 +5,7 @@ import 'dart:developer' show log;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/io/json_file.dart'
     show backupCorruptFile, fileKeep;
 

@@ -1,5 +1,5 @@
 // The fonts used lately, kept in a file of the user's own: read when the Fonts shelf starts, written each time a font is used.
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 
 import 'dart:convert';
 import 'dart:io';

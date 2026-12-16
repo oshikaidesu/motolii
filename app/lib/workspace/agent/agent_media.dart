@@ -11,7 +11,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/storage/agent/agent_files.dart' show fileImageProvider;
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// One visual item shown in the composer, user bubble, tool card, or live strip.

@@ -1,6 +1,5 @@
 // A file or folder as the Media shelf shows it, and the words the shelf uses for the kinds of media.
-import 'package:motolii/storage/io/host_platform.dart'
-    show isRooted, hostIsWindows;
+import 'package:motolii/base/host_platform.dart' show isRooted, hostIsWindows;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';

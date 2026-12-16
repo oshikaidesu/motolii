@@ -12,8 +12,19 @@ import 'package:motolii/bridge/engine_paths.dart';
 import 'package:motolii/bridge/worker_status.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/io/disk.dart' show readBytesAsync;
 import 'package:motolii/storage/io/window_shade.dart';
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
+import 'package:motolii/storage/media/script_files.dart'
+    show relativeImageProvider;
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/widgets/custom_ui/panel_style.dart'
+    show bindRelativePanelImageLoader;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHintsController;
+import 'package:motolii/widgets/painting/font_files.dart'
+    show bindFontFileReader;
 import 'package:motolii/workspace/workspace.dart';
 
 void main() {
@@ -43,7 +54,14 @@ void main() {
     log('$error', name: 'platform', error: error, stackTrace: stack);
     return false; // Let the platform also handle it (crash reporter etc.).
   };
+  ColorTheme.bindSettings(get: WindowFile.get, set: WindowFile.set);
   ColorTheme.setSkinRoots(shelves: motoliiShelves, own: motoliiOwn);
+  ActionHintsController.bindLanguage(
+    resolve: GuideTranslator.targetLanguage,
+    revision: WindowFile.languageRevision,
+  );
+  bindRelativePanelImageLoader(relativeImageProvider);
+  bindFontFileReader(readBytesAsync);
   ExternalWorkers.syncSavedOverrides((id) => WindowFile.get('WorkerPath_$id'));
   runZonedGuarded(
     () {

@@ -2,7 +2,7 @@
 // 詳細: docs/design/release_and_delta_updates.md
 import 'dart:convert';
 
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/host_platform.dart'
     show hostIsMacOS, hostIsWindows, userCacheFolder;
 import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
 import 'package:motolii/storage/io/disk.dart' show parentFolderOf;

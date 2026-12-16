@@ -5,7 +5,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show readBytesOrNullAsync;
 
 import 'dart:ui' as ui;

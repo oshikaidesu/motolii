@@ -2,7 +2,7 @@
 // A folder tree (locations, then folders only) sits beside or above the open folder's contents, shown as thumbnails or a list.
 // Wide: tree | contents. Narrow: the tree band (its height set by dragging) over the contents.
 import 'package:motolii/storage/io/disk.dart' show existsFolder;
-import 'package:motolii/storage/io/host_platform.dart' show isRooted;
+import 'package:motolii/base/host_platform.dart' show isRooted;
 import 'package:motolii/storage/io/pasteboard_files.dart'
     show DroppedPayload, addDropInterceptor, removeDropInterceptor;
 import 'package:motolii/storage/io/open_in_host.dart';

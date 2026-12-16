@@ -6,8 +6,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
-import 'package:motolii/storage/io/host_platform.dart'
-    show hostIsWindows, slashed;
+import 'package:motolii/base/host_platform.dart' show hostIsWindows, slashed;
 import 'package:motolii/storage/io/json_file.dart' show fileKeep;
 import 'package:motolii/storage/project/panel_presets_file.dart'
     show invalidatePanelPresetsCache, mergePanelPresets, readPanelPresets;

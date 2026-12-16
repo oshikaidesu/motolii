@@ -1,6 +1,6 @@
 // A project as the home screen lists it, and what is said or done about one: the facts and sizes as text, the day it is filed under,
 // copying it, and moving it to the Trash. None of it draws.
-import 'package:motolii/storage/io/host_platform.dart' show hostIsWindows;
+import 'package:motolii/base/host_platform.dart' show hostIsWindows;
 
 import 'dart:math' as math;
 

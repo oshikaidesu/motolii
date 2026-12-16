@@ -26,7 +26,7 @@ import 'package:motolii/inspector/signal_pipes.dart'
         parseSignalLines,
         upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;

@@ -6,7 +6,7 @@ import 'dart:convert' show utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:motolii/storage/io/host_platform.dart' show slashed;
+import 'package:motolii/base/host_platform.dart' show slashed;
 import 'package:motolii/storage/io/json_file.dart'
     show fileJson, fileKeep, fileList;
 

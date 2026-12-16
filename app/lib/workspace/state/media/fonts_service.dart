@@ -11,7 +11,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart';
 import 'package:motolii/storage/io/disk.dart'
     show entriesKept, modifiedMicrosOf;
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/host_platform.dart'
     show homeFolder, windowsFontFolders;
 import 'package:motolii/storage/media/picture_files.dart'
     show featuresKept, keepFeatures;

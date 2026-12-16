@@ -8,7 +8,7 @@ import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show fileKeep;
 import 'package:motolii/storage/io/safe_http.dart' show fetchBoundedBytes;
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;

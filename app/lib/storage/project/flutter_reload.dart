@@ -6,7 +6,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart'
     show ensurePrivateDir, fileKeep;
 

@@ -3,7 +3,7 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/io/disk.dart' show existsFolder;
 import 'package:motolii/storage/io/disk.dart' show entriesKept;
 import 'package:motolii/storage/shelf/shelf_disk.dart'

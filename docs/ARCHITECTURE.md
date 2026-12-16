@@ -32,7 +32,8 @@ Before writing a new control, overlay, gesture handler, card, or disk helper, lo
 | **Glyphs & painters** | `app/lib/widgets/painting/` | `app_glyphs.dart`, `glyphs.dart`, `paint_helpers.dart` |
 | **Skinnable forms & JS Custom UI** | `app/lib/widgets/forms/`, `app/lib/widgets/custom_ui/` | `forms.dart`, `panel_renderer.dart`, `error_banner.dart` |
 | **Inspector core, reusable controls & cards** | `app/lib/inspector/`, `controls/`, `cards/` | `values_card.dart`, `inspector_number_field.dart`, `controls/chooser.dart`, `noise_modulator.dart`, `parameter_grid.dart` |
-| **Disk, OS, project, media & shelf storage** | `app/lib/storage/{io,project,media,fonts,shelf,agent}/` | `io/disk.dart`, `io/bounded_map.dart`, `io/open_in_host.dart`, `io/json_file.dart`, `project/project_files.dart`, `media/picture_files.dart` |
+| **App base utilities (pure Dart & host OS)** | `app/lib/base/` | `bounded_map.dart`, `host_platform.dart` |
+| **Disk, project, media & shelf storage** | `app/lib/storage/{io,project,media,fonts,shelf,agent}/` | `io/disk.dart`, `io/open_in_host.dart`, `io/json_file.dart`, `project/project_files.dart`, `media/picture_files.dart` |
 | **C++ engine shared base utilities** | `engine/base/` | `worker_proc.h`, `subprocess.h`, `color.h`, `hash.h`, `text_util.h`, `file_read.h`, `json.h`, `search_path.h` |
 
 ## Code Graph entry map

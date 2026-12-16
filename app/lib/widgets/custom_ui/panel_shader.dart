@@ -10,7 +10,7 @@ import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';

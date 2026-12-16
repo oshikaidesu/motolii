@@ -3,7 +3,7 @@
 // so a glance says what is being rendered); under it the file name, chosen format tabs and the destination folder;
 // then two ChipGroups for the picture (resolution, rate, quality) and options (motion blur, background); a summary
 // line (work area, frame count, rough size) and the Cancel / Render buttons. See [RenderButton] class comment.
-import 'package:motolii/storage/io/host_platform.dart' show isRooted;
+import 'package:motolii/base/host_platform.dart' show isRooted;
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/widgets/overlays/modal_card.dart';
 

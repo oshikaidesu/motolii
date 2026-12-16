@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
 import 'package:motolii/storage/io/disk.dart' show existsFile, readText;
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/host_platform.dart'
     show hostIsLinux, hostIsWindows, slashed, systemFontFolders;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or

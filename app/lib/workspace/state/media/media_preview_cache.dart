@@ -9,9 +9,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, pathSeparator;
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show existsFile, existsFolder;
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/host_platform.dart'
     show resolveProgramPath, userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show

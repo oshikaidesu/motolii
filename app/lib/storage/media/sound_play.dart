@@ -3,7 +3,7 @@
 import 'dart:async' show unawaited;
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart' show resolveProgramPath;
+import 'package:motolii/base/host_platform.dart' show resolveProgramPath;
 
 class SoundPlay {
   SoundPlay._(this._process) {

@@ -5,11 +5,17 @@ import 'dart:typed_data';
 import 'package:flutter/painting.dart' show ImageProvider, MemoryImage;
 import 'package:flutter/widgets.dart' show BuildContext;
 
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
-import 'package:motolii/storage/media/script_files.dart'
-    show maxRelativeFileBytes, relativeImageProvider;
+
+const int _maxDataImageBytes = 16 * 1024 * 1024;
+ImageProvider? Function(String baseFile, String src)? _relativeImageLoader;
+
+/// Binds the storage-layer safe relative image resolver (called once at app startup).
+void bindRelativePanelImageLoader(
+  ImageProvider? Function(String baseFile, String src) loader,
+) => _relativeImageLoader = loader;
 
 /// Active custom-UI theme, stripped to neutral defaults when `ColorTheme.customCardSkins` is off.
 PanelThemeData effectivePanelTheme(BuildContext context) =>
@@ -23,7 +29,7 @@ PanelStyle? effectivePanelStyle(PanelStyle? style) =>
 
 const int _maxDataImageCacheEntries = 64;
 // Base64 expands bytes by 4/3; reject oversized data URIs before decoding.
-const int _maxDataImageBase64Chars = ((maxRelativeFileBytes + 2) ~/ 3) * 4 + 64;
+const int _maxDataImageBase64Chars = ((_maxDataImageBytes + 2) ~/ 3) * 4 + 64;
 
 final _dataImageBytesCache = <String, Uint8List>{};
 final _dataImageProviderCache = <String, MemoryImage>{};
@@ -45,7 +51,7 @@ Uint8List? _decodeDataImageUri(String trimmed) {
   if (payload.length > _maxDataImageBase64Chars) return null;
   try {
     final bytes = base64Decode(payload);
-    if (bytes.length > maxRelativeFileBytes) return null;
+    if (bytes.length > _maxDataImageBytes) return null;
     putBounded(
       _dataImageBytesCache,
       trimmed,
@@ -88,5 +94,5 @@ ImageProvider? resolvePanelImageProvider(String src, String baseFile) {
     );
     return provider;
   }
-  return relativeImageProvider(baseFile, trimmed);
+  return _relativeImageLoader?.call(baseFile, trimmed);
 }

@@ -12,7 +12,7 @@ import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;

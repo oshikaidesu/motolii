@@ -6,7 +6,7 @@ import 'package:flutter/painting.dart' show HSVColor;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/hex_color.dart' show hexOfColor;
-import 'package:motolii/storage/io/host_platform.dart' show hostIsWindows;
+import 'package:motolii/base/host_platform.dart' show hostIsWindows;
 
 /// The inks and the fonts a new layer is given. They are saved with the document but are not undo steps.
 class DrawingInks {

@@ -12,6 +12,7 @@ rule:
 files:
   - lib/**
 ignores:
+  - lib/base/host_platform.dart
   - lib/bridge/**
   - lib/main.dart
   - lib/storage/**

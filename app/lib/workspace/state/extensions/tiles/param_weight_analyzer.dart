@@ -9,7 +9,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readBytes;
 

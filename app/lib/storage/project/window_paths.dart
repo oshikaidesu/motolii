@@ -3,7 +3,7 @@
 import 'dart:io';
 
 import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show ensurePrivateDir;
 import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 

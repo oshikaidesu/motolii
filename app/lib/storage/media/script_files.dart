@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/bounded_map.dart' show putBounded;
+import 'package:motolii/base/host_platform.dart'
     show hostIsWindows, isRooted, slashed;
 
 /// Maximum byte size accepted for panel-relative asset reads (16 MiB).

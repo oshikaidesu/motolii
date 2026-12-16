@@ -12,8 +12,8 @@ import 'package:ffi/ffi.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show ensurePrivateDir;
 import 'package:motolii/storage/io/disk.dart' show pruneCacheEntries;
 

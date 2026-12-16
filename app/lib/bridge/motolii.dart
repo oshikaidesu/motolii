@@ -1,7 +1,6 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
-import 'package:motolii/storage/io/host_platform.dart'
-    show slashed, userCacheFolder;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
+import 'package:motolii/base/host_platform.dart' show slashed, userCacheFolder;
 
 import 'dart:async';
 import 'dart:convert' show jsonDecode;

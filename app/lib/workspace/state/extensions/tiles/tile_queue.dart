@@ -9,7 +9,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/disk.dart' show existsFile, makeTempFolder;
 import 'package:motolii/storage/io/hash.dart' show fnv1a64;
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;

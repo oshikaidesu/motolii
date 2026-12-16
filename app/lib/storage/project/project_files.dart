@@ -2,7 +2,7 @@
 // instead of dart:io.
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart' show homeFolder, slashed;
+import 'package:motolii/base/host_platform.dart' show homeFolder, slashed;
 
 typedef ProjectFile = ({String path, DateTime modified, int size});
 

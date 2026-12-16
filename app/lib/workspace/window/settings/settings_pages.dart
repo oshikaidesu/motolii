@@ -5,7 +5,7 @@ import 'package:motolii/skin/layer_colors.dart' show labelColor;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/io/open_in_host.dart' show openFolderInHost;
 import 'package:motolii/storage/media/guide_translator.dart'
     show supportedAppLanguages;

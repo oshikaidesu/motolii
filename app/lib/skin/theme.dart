@@ -7,15 +7,11 @@ import 'dart:typed_data' show ByteData;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/disk.dart' show readBytesAsync;
-import 'package:motolii/storage/io/host_platform.dart'
-    show homeFolder, isRooted;
-import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
-import 'package:motolii/storage/project/skin_files.dart';
-import 'package:motolii/storage/io/disk.dart' show readTextNow;
-import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/base/host_platform.dart' show homeFolder, isRooted;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/storage/io/disk.dart'
+    show existsFile, parentFolderOf, readBytesAsync, readTextNow;
+import 'package:motolii/storage/project/skin_files.dart';
 
 /// The colour roles and number/word roles read from the current skin's theme file.
 abstract final class ColorTheme {
@@ -70,7 +66,21 @@ abstract final class ColorTheme {
       skinFoldersByName(shelves: _skinsShelves, own: _skinsOwn).keys.toList()
         ..sort();
 
-  static String? get skin => switch (WindowFile.get('Skin')) {
+  static String? Function(String key) _getSetting = (_) => null;
+  static void Function(String key, String? value) _setSetting = (_, _) {};
+
+  /// Binds persisted skin/card-skin preferences (called once at startup).
+  static void bindSettings({
+    required String? Function(String key) get,
+    required void Function(String key, String? value) set,
+  }) {
+    _getSetting = get;
+    _setSetting = set;
+    customCardSkins.value =
+        (_getSetting('CustomCardSkins') ?? 'true') != 'false';
+  }
+
+  static String? get skin => switch (_getSetting('Skin')) {
     final s? when s.isNotEmpty => s,
     _ => null,
   };
@@ -83,20 +93,18 @@ abstract final class ColorTheme {
 
   /// Switches to the skin [name], or to the built-in look when null.
   static void wear(String? name) {
-    WindowFile.set('Skin', name);
+    _setSetting('Skin', name);
     if (_changed case final c?) watch(c);
     _changed?.call();
   }
 
   /// When false, `.ui.js` cards strip custom VST faceplates (`surface` / `style`)
   /// and fall back to Motolii's uniform skin while keeping all controls functional.
-  static final ValueNotifier<bool> customCardSkins = ValueNotifier<bool>(
-    (WindowFile.get('CustomCardSkins') ?? 'true') != 'false',
-  );
+  static final ValueNotifier<bool> customCardSkins = ValueNotifier<bool>(true);
 
   static void setCustomCardSkins(bool enabled) {
     customCardSkins.value = enabled;
-    WindowFile.set('CustomCardSkins', '$enabled');
+    _setSetting('CustomCardSkins', '$enabled');
   }
 
   static void Function()? _changed;

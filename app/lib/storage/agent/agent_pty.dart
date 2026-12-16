@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_pty2/flutter_pty2.dart';
 
-import 'package:motolii/storage/io/host_platform.dart'
+import 'package:motolii/base/host_platform.dart'
     show posixFallbackPathDirs, resolveProgramPath;
 
 final _validEnvKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');

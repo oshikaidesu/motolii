@@ -1,6 +1,5 @@
 // Where the Media shelf's tree starts, the path from there to a folder, and opening a folder or a file.
-import 'package:motolii/storage/io/host_platform.dart'
-    show homeFolder, isRooted;
+import 'package:motolii/base/host_platform.dart' show homeFolder, isRooted;
 import 'package:motolii/widgets/primitives/picks.dart' show pickOnClick;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';

@@ -8,7 +8,7 @@ import 'package:crypto/crypto.dart' show sha1;
 import 'package:flutter/painting.dart'
     show FileImage, ImageProvider, ResizeImage;
 
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart' show fileKeep;
 
 /// The image in [path], shrunk to [cacheWidth] wide when given.

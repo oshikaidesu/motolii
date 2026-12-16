@@ -14,7 +14,7 @@ import 'package:motolii/storage/agent/agent_files.dart'
         resolveAgentWorkspacePath,
         tryFileUriToPath,
         writeAgentTextFile;
-import 'package:motolii/storage/io/host_platform.dart' show isRooted, slashed;
+import 'package:motolii/base/host_platform.dart' show isRooted, slashed;
 import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
 import 'package:motolii/workspace/agent/agent_login_terminal.dart'
     show extractSignInUrl;

@@ -2,7 +2,7 @@
 // (Apple Human Interface Guidelines, Selecting: a click replaces the selection; Command-click adds or removes one; Shift-click takes a range.)
 // Every place that picks things by clicking (layers, keys, files, projects, fields) calls [pickOnClick] with the keys from [clickKeys].
 import 'package:flutter/services.dart' show HardwareKeyboard;
-import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 
 /// The selection after a click on [id].
 /// [now] is what is picked, in the order it was picked. [lead] is the item the last plain or added click was on; a range starts from it.

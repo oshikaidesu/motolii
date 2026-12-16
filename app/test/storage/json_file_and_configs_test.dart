@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/io/free_space.dart';
-import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/base/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart';
 import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 import 'package:motolii/storage/project/panel_presets_file.dart';

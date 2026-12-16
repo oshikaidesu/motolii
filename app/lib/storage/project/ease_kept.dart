@@ -1,5 +1,5 @@
 // The easings the user saved on the Ease tool's shelf: one name string each, in ~/.motolii/ease_kept.json.
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 
 import 'dart:convert';
 import 'dart:io';

@@ -167,6 +167,7 @@ void main() {
       ..writeAsBytesSync(List<int>.filled(64, 1));
 
     expect(okPng.existsSync(), isTrue);
+    bindRelativePanelImageLoader(relativeImageProvider);
     final p1 = relativeImageProvider(baseFile.path, 'assets/icon.png');
     final p2 = relativeImageProvider(baseFile.path, 'assets/icon.png');
     expect(p1, isA<FileImage>());

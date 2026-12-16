@@ -3,8 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart'
-    show hostIsWindows, slashed;
+import 'package:motolii/base/host_platform.dart' show hostIsWindows, slashed;
 
 /// Watches a single script file on disk and invokes [onChanged] (debounced) when
 /// it is saved or atomically replaced by an editor. Safe no-op when [path] does

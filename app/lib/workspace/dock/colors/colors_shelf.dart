@@ -8,7 +8,7 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart'
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart'

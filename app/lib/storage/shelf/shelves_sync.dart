@@ -5,8 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:motolii/storage/io/host_platform.dart'
-    show hostIsWindows, slashed;
+import 'package:motolii/base/host_platform.dart' show hostIsWindows, slashed;
 import 'package:motolii/storage/io/safe_http.dart'
     show fetchBoundedBytes, fetchBoundedText;
 

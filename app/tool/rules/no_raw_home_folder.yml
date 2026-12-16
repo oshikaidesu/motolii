@@ -11,7 +11,7 @@ rule:
 files:
   - lib/**
 ignores:
-  - lib/storage/io/host_platform.dart
+  - lib/base/host_platform.dart
   # Legitimate nullable checks where fallback to temp dir would be wrong.
   - lib/storage/io/open_in_host.dart
   - lib/workspace/dock/media/folder_navigation.dart

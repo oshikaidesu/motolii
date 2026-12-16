@@ -31,7 +31,7 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
         vismPackDir;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 
 const _shelfRoots = {'effects', 'expressions', 'create', 'shelves'};
 final _eachDecl = RegExp(r'\bfunction\s+each\b');

@@ -3,7 +3,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:motolii/storage/io/host_platform.dart' show slashed;
+import 'package:motolii/base/host_platform.dart' show slashed;
 
 /// When [path] was last changed, or null when there is no such file.
 DateTime? modifiedOf(String path) {

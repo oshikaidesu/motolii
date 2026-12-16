@@ -14,7 +14,7 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfCopyImages;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/base/bounded_map.dart' show putBounded;
 
 // Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism bundle/pack.
 final _code = RegExp(

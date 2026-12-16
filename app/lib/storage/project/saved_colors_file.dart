@@ -2,7 +2,7 @@
 // Panels import this instead of dart:io.
 import 'dart:io';
 
-import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/base/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/io/json_file.dart' show fileJson, fileKeep;
 
 File _saved = File('$userHomeFolder/.motolii/colors.json');

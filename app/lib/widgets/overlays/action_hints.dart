@@ -4,10 +4,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
-import 'package:motolii/storage/media/guide_translator.dart'
-    show GuideTranslator;
-import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 
 /// Standardized input glyph / keycap shown beside a hint verb in [ActionHintBar].
 enum HintInput {
@@ -986,7 +983,8 @@ class PaneSummary {
 
   /// Resolves the localized 1-line summary for [lang].
   String resolve([String? lang]) {
-    final code = (lang ?? GuideTranslator.targetLanguage()).toLowerCase();
+    final code = (lang ?? ActionHintsController._languageResolver())
+        .toLowerCase();
     final map = localized;
     if (map != null && map.isNotEmpty) {
       final exact = map[code] ?? map['en'] ?? map.values.first;
@@ -1091,9 +1089,10 @@ class ActionHint {
   /// Optional inline `{ 'en': '...', 'ja': '...' }` overrides (also used by Vism JSON).
   final Map<String, String>? localized;
 
-  /// Resolves the display label for [lang] (defaults to [GuideTranslator.targetLanguage]).
+  /// Resolves the display label for [lang] (defaults to the bound app language).
   String resolve([String? lang]) {
-    final code = (lang ?? GuideTranslator.targetLanguage()).toLowerCase();
+    final code = (lang ?? ActionHintsController._languageResolver())
+        .toLowerCase();
     final map = localized;
     if (map != null && map.isNotEmpty) {
       final exact = map[code] ?? map['en'] ?? map.values.first;
@@ -1194,12 +1193,27 @@ class ActionHint {
 /// Global lightweight stack of active hover/context hints fed into [ActionHintBar].
 /// Nested [HintRegion]s automatically resolve to the innermost hovered widget.
 class ActionHintsController extends ChangeNotifier {
+  static String Function() _languageResolver = () => 'en';
+  static Listenable? _languageRevision;
+
+  /// Binds the app-wide language resolver and revision notifier (called once at startup).
+  static void bindLanguage({
+    required String Function() resolve,
+    required Listenable revision,
+  }) {
+    _languageRevision?.removeListener(instance._onLanguageChanged);
+    _languageResolver = resolve;
+    _languageRevision = revision;
+    revision.addListener(instance._onLanguageChanged);
+    instance._onLanguageChanged();
+  }
+
   ActionHintsController._({bool listenSettings = true, String? initialLanguage})
     : _language = ValueNotifier<String>(
-        initialLanguage ?? GuideTranslator.targetLanguage(),
+        initialLanguage ?? _languageResolver(),
       ) {
     if (listenSettings) {
-      WindowFile.languageRevision.addListener(_onLanguageChanged);
+      _languageRevision?.addListener(_onLanguageChanged);
     }
   }
 
@@ -1258,14 +1272,14 @@ class ActionHintsController extends ChangeNotifier {
   bool get hasHoverOverride => _stack.isNotEmpty;
 
   void _onLanguageChanged() {
-    final next = GuideTranslator.targetLanguage();
+    final next = _languageResolver();
     if (_language.value != next) {
       _language.value = next;
     }
     _notify();
   }
 
-  /// Refreshes the cached language (useful in tests after overriding `GuideTranslator.targetLocaleOverride`).
+  /// Refreshes the cached language after the bound language source changes.
   void syncLanguage() => _onLanguageChanged();
 
   /// Sets the fallback baseline hints shown when no specific [HintRegion] is hovered.

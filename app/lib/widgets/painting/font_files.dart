@@ -4,7 +4,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:flutter/services.dart' show FontLoader;
-import 'package:motolii/storage/io/disk.dart';
+
+Future<Uint8List> Function(String path)? _fontByteReader;
+
+/// Binds the storage-layer async file reader for external font files (called once at startup).
+void bindFontFileReader(Future<Uint8List> Function(String path) reader) =>
+    _fontByteReader = reader;
 
 /// Font files currently loading, queued, failed, or loaded into Flutter's registry.
 final _loading = <String>{};
@@ -40,7 +45,10 @@ void _pumpFontQueue() {
 
 Future<void> _loadOneFont(String path) async {
   try {
-    final bytes = await readBytesAsync(path);
+    final reader = _fontByteReader;
+    final bytes = await (reader != null
+        ? reader(path)
+        : Future<Uint8List>.error(StateError('Font file reader not bound')));
     await (FontLoader(
       path,
     )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
@@ -133,9 +141,11 @@ final _axes = <String, Future<List<FontAxis>>>{};
 /// HIDDEN_AXIS, 0x0001, is one the specification says not to show) and name (count at 2, stringOffset at 4, records
 /// of 12 bytes from 6: platformID, encodingID, languageID, nameID, length, offset). An axis without a name keeps its
 /// tag.
-Future<List<FontAxis>> fontFileAxes(String path) =>
-    _axes[path] ??= readBytesAsync(path)
-        .then(_readAxes, onError: (Object _) => const <FontAxis>[]);
+Future<List<FontAxis>> fontFileAxes(String path) => _axes[path] ??=
+    (_fontByteReader?.call(path) ?? Future<Uint8List>.value(Uint8List(0))).then(
+      _readAxes,
+      onError: (Object _) => const <FontAxis>[],
+    );
 
 List<FontAxis> _readAxes(Uint8List bytes) {
   try {
