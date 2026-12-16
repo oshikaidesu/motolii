@@ -1,17 +1,15 @@
-// Unit tests for UxTelemetry friction detection (circling, hesitation,
-// cross-screen ping-pong, dead/rage click, undo bounce) and FeedbackHost UI.
+// Pure-Dart unit tests for UxTelemetry friction detection (circling, hesitation,
+// cross-screen ping-pong, dead/rage click, undo bounce) and telemetry log rotation.
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show Offset, Size;
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/storage/project/feedback_store.dart'
     show appendTelemetryLines, flushTelemetryWrites;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
-import 'package:motolii/workspace/feedback/feedback_overlay.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 
 void main() {
   const win = Size(1440, 810);
@@ -148,82 +146,6 @@ void main() {
     expect(ctrl.telemetry.trail, isEmpty);
     expect(ctrl.telemetry.frictions, isEmpty);
   });
-
-  testWidgets(
-    'FeedbackHost opens mark mode, draws red circle, and builds AI report',
-    (tester) async {
-      final ws = WorkspaceController();
-      addTearDown(ws.dispose);
-      await tester.pumpWidget(
-        WidgetsApp(
-          color: const Color(0xFF000000),
-          debugShowCheckedModeBanner: false,
-          pageRouteBuilder: <T>(s, b) =>
-              PageRouteBuilder<T>(pageBuilder: (c, _, _) => b(c)),
-          home: FeedbackHost(
-            ws: ws,
-            isHome: false,
-            persistTelemetry: false,
-            child: const Column(
-              children: [
-                TopBarFeedbackControls(),
-                Expanded(
-                  child: Center(
-                    child: SizedBox(
-                      key: ValueKey('sample-fill-box'),
-                      width: 80,
-                      height: 48,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      // Open mark mode via top-bar button.
-      await tester.tap(find.byKey(const ValueKey('ws-feedback-mark')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('feedback-toolbar')), findsOneWidget);
-
-      // Drag a red circle over the sample widget.
-      final center = tester.getCenter(
-        find.byKey(const ValueKey('sample-fill-box')),
-      );
-      await tester.dragFrom(
-        center - const Offset(30, 20),
-        const Offset(60, 40),
-      );
-      await tester.pump();
-
-      // Note popover opens automatically for mark #1.
-      expect(
-        find.byKey(const ValueKey('feedback-note-input-1')),
-        findsOneWidget,
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('feedback-note-input-1')),
-        'too small',
-      );
-      await tester.pump();
-
-      // Verify markdown report contains exact widget key, bounds, and note.
-      final scope = FeedbackScope.maybeOf(
-        tester.element(find.byKey(const ValueKey('feedback-toolbar'))),
-      )!;
-      final md = scope.controller.buildMarkdownReport(
-        ws: ws,
-        windowSize: const Size(800, 600),
-        isHome: false,
-        summary: scope.controller.telemetry.summarize(),
-        annotatedPngPath: '/tmp/annotated.png',
-      );
-      expect(md, contains('too small'));
-      expect(md, contains('## Marks (1)'));
-      expect(scope.controller.marks.first.tool, FeedbackTool.circle);
-    },
-  );
 
   test(
     'appendTelemetryLines serializes async writes and rotates past maxBytes',

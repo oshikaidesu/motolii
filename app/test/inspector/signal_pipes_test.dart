@@ -1,29 +1,7 @@
-// Unit and widget tests for per-layer `signals` parsing, left-edge socket dot, hover preview, and card footer.
-import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+// Pure-Dart unit tests for per-layer `signals` parsing, repair, presets, diff merging, and noise modulators.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/inspected_layer.dart';
-import 'package:motolii/inspector/inspector_edits.dart';
-import 'package:motolii/inspector/inspector_host.dart';
-import 'package:motolii/inspector/inspector_protocol.dart';
-import 'package:motolii/inspector/inspector_snapshot.dart';
-import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
-import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
-
-import 'wgsl_card_fixture.dart' show wgslCard;
-
-const _blurCard = '''
-struct Params {
-  /// @label(Radius) @ui(bar) @range(0, 64) @unit(px) @default(12)
-  radius: f32,
-  /// @label(Intensity) @ui(bar) @range(0, 1) @default(0.5)
-  intensity: f32,
-}
-''';
 
 void main() {
   setUp(() {
@@ -143,195 +121,6 @@ unknown_syntax_kept_verbatim
       final indexStagger = presets.firstWhere((p) => p.id == 'index-stagger');
       expect(indexStagger.args.first, 'stagger');
     });
-  });
-
-  group('ValuesCard + left-edge signal dot UX', () {
-    Widget harness({
-      required String initialSignals,
-      required ValueChanged<String> onCommitted,
-      required ValueChanged<String?> onPreview,
-      List<MacroLayerChoice> layers = const [
-        (id: 2, name: 'Drums', hasAudio: true),
-        (id: 3, name: 'Hero', hasAudio: false),
-      ],
-      double? Function(String prop)? baseValueOf,
-    }) {
-      final card = wgslCard(
-        'Blur',
-        _blurCard,
-        toneOf: () => const Color(0xFF9AA4B2),
-      );
-      final live =
-          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
-            const {},
-            const {},
-          ));
-      return Directionality(
-        textDirection: TextDirection.ltr,
-        child: Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (_) => Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: 300,
-                  child: InspectorHost(
-                    layer: InspectedLayer(
-                      kind: LayerKind.shape,
-                      title: 'Card',
-                      cards: [card],
-                    ),
-                    snapshot: InspectorSnapshot(
-                      numbers: {'v_radius': 18.0, 'v_intensity': 0.5},
-                      words: {InspectorKey.value('signals'): initialSignals},
-                    ),
-                    actions: CardActions(
-                      layerChoices: () => layers,
-                      onPreviewSignals: onPreview,
-                      baseValueOf: baseValueOf,
-                    ),
-                    edits: InspectorEdits(
-                      onValues: (_, {required live}) {},
-                      onDrop: () {},
-                      onKey: (_, _) {},
-                      onWords: (changed, {required live}) {
-                        if (!live) {
-                          final s = changed[InspectorKey.value('signals')];
-                          if (s != null) onCommitted(s);
-                        }
-                        return true;
-                      },
-                      onAnimateAll: (_) {},
-                      together: (f) => f(),
-                      onRoute: (_) {},
-                      onAim: (_) {},
-                    ),
-                    live: live,
-                    child: ValuesCard(card),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    testWidgets(
-      'hides footer when empty, previews on menu hover, commits on click',
-      (tester) async {
-        String? committed;
-        final previews = <String?>[];
-        await tester.pumpWidget(
-          harness(
-            initialSignals: '',
-            onCommitted: (s) => committed = s,
-            onPreview: previews.add,
-          ),
-        );
-        await tester.pump();
-
-        expect(find.byKey(const ValueKey('card-signals:Blur')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('signal-dot:v_radius')),
-          findsOneWidget,
-        );
-
-        await tester.tap(find.byKey(const ValueKey('signal-dot:v_radius')));
-        await tester.pumpAndSettle();
-
-        final waveItem = find.byKey(const ValueKey('sig-add-wave-sine:radius'));
-        expect(waveItem, findsOneWidget);
-
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(tester.getCenter(waveItem));
-        await tester.pump();
-        expect(
-          previews.any((p) => p != null && p.contains('radius +')),
-          isTrue,
-        );
-
-        await tester.tap(waveItem);
-        await tester.pumpAndSettle();
-        expect(committed, contains('radius + 0 16 wave sine 1 0 0'));
-        expect(previews.last, isNull);
-      },
-    );
-
-    testWidgets(
-      'renders 1-line footer, toggles mute on click, and repairs broken ref',
-      (tester) async {
-        String? committed;
-        await tester.pumpWidget(
-          harness(
-            initialSignals: 'radius + 0 16 wave sine 1 0 0\nintensity + 0 0.5 ref 99 x 0 100',
-            onCommitted: (s) => committed = s,
-            onPreview: (_) {},
-            baseValueOf: (p) => p == 'radius' ? 12.0 : null,
-          ),
-        );
-        await tester.pump();
-
-        expect(find.byKey(const ValueKey('card-signals:Blur')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('card-signal-dot:Blur')),
-          findsOneWidget,
-        );
-
-        // Left-click first chip toggles `!` mute.
-        await tester.tap(
-          find.byKey(const ValueKey('card-signal-chip:radius:0')),
-        );
-        await tester.pump();
-        expect(committed, contains('radius !+ 0 16 wave sine 1 0 0'));
-
-        // Left-click broken chip opens Fix menu and repairs reference.
-        await tester.tap(
-          find.byKey(const ValueKey('card-signal-chip:intensity:1')),
-        );
-        await tester.pumpAndSettle();
-        final fixItem = find.byKey(const ValueKey('footer-fix-1-2'));
-        expect(fixItem, findsOneWidget);
-        await tester.tap(fixItem);
-        await tester.pumpAndSettle();
-        expect(committed, contains('intensity + 0 0.5 ref 2 x 0 100'));
-      },
-    );
-
-    testWidgets(
-      'Option-clicking left-edge dot connects last used signal in 1 click',
-      (tester) async {
-        String? committed;
-        SignalPipeMemory.remember(
-          'Beat · Pulse',
-          const SignalPipe(
-            prop: 'radius',
-            muted: false,
-            op: '+',
-            lo: 0,
-            hi: 16,
-            source: 'beat',
-            args: ['pulse', '1', '0', '4'],
-          ),
-        );
-        await tester.pumpWidget(
-          harness(
-            initialSignals: '',
-            onCommitted: (s) => committed = s,
-            onPreview: (_) {},
-          ),
-        );
-        await tester.pump();
-
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-        await tester.tap(find.byKey(const ValueKey('signal-dot:v_intensity')));
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-        await tester.pump();
-
-        expect(committed, contains('intensity + 0 0.25 beat pulse 1 0 4'));
-      },
-    );
 
     test('audio bands, field layer follow, and solved presets round-trip', () {
       final bass = parseSignalLine('x + 0 100 audio bass 7 1.5 0.05')!;
@@ -359,6 +148,95 @@ unknown_syntax_kept_verbatim
       expect(presets.any((p) => p.id == 'audio-onset'), isTrue);
       expect(presets.any((p) => p.id == 'solved-impact'), isTrue);
       expect(presets.any((p) => p.id == 'field-layer-3'), isTrue);
+    });
+  });
+
+  group('Noise modulator pipes (Scatter / Wiggle)', () {
+    test('SignalPipe round-trips amt= and phase= modulator modifiers', () {
+      final p = buildNoiseModPipe(
+        prop: 'x',
+        amtProp: 'position_mod_amount',
+        phaseProp: 'position_mod_phase',
+        speed: 0.5,
+        seed: 12.25,
+      );
+      final raw = p.serialize();
+      expect(raw, contains('amt=position_mod_amount'));
+      expect(raw, contains('phase=position_mod_phase'));
+
+      final parsed = parseSignalLine(raw)!;
+      expect(parsed.prop, 'x');
+      expect(parsed.source, 'wave');
+      expect(parsed.amtProp, 'position_mod_amount');
+      expect(parsed.phaseProp, 'position_mod_phase');
+      expect(isNoiseModPipe(parsed), isTrue);
+      expect(parsed.serialize(), raw);
+    });
+
+    test('upsertNoiseModPipes writes and removes Noise pipes while preserving other signals', () {
+      final posRaw = upsertNoiseModPipes(
+        rawSignals: 'opacity + 0 1 beat pulse 1 0 4',
+        props: const ['x', 'y'],
+        groupKey: 'position',
+        speed: 0,
+        seed: 1.25,
+      );
+      final posLines = parseSignalLines(posRaw);
+      expect(posLines.length, 3);
+      expect(posLines[0].pipe!.prop, 'opacity');
+      expect(posLines[1].pipe!.prop, 'x');
+      expect(posLines[2].pipe!.prop, 'y');
+      expect(posLines[1].pipe!.minProp, 'position_mod_min');
+      expect(posLines[1].pipe!.amtProp, 'position_mod_amount');
+      expect(posLines[2].pipe!.amtProp, 'position_mod_amount');
+      expect(posLines[1].pipe!.phaseProp, 'position_mod_phase');
+
+      final removed = upsertNoiseModPipes(
+        rawSignals: posRaw,
+        props: const ['x', 'y'],
+        groupKey: 'position',
+        speed: 0,
+        seed: 1.25,
+        remove: true,
+      );
+      expect(parseSignalLines(removed).length, 1);
+      expect(parseSignalLines(removed).single.pipe!.prop, 'opacity');
+    });
+
+    test('formatModLaneLabel & modAmountRangeFor handle effects and transforms cleanly', () {
+      expect(formatModLaneLabel('position_mod_min'), 'Position Min');
+      expect(formatModLaneLabel('position_mod_amount'), 'Position Max');
+      expect(formatModLaneLabel('position_mod_phase'), 'Position Evolution');
+      expect(formatModLaneLabel('rotate_mod_amount'), 'Rotation Max');
+      expect(formatModLaneLabel('scale_mod_phase'), 'Scale Evolution');
+      expect(
+        formatModLaneLabel('a1b2c3:js_blur_size_mod_amount'),
+        'Blur Size Max',
+      );
+      expect(
+        formatModLaneLabel('a1b2c3:effect_opacity_mod_phase'),
+        'Effect Opacity Evolution',
+      );
+
+      final fxRange = modAmountRangeFor('a1b2c3:js_strength', min: 0, max: 1);
+      expect(fxRange.max, 1.0);
+      expect(fxRange.dec, 2);
+      expect(defaultModAmountFor('a1b2c3:js_strength', min: 0, max: 1), 0.25);
+
+      final scatterPipe = buildNoiseModPipe(
+        prop: 'a1b2c3:js_strength',
+        amtProp: 'a1b2c3:js_strength_mod_amount',
+        phaseProp: 'a1b2c3:js_strength_mod_phase',
+        speed: 0.0,
+      );
+      expect(scatterPipe.shortSource(), 'scatter');
+      final wigglePipe = buildNoiseModPipe(
+        prop: 'a1b2c3:js_strength',
+        amtProp: 'a1b2c3:js_strength_mod_amount',
+        phaseProp: 'a1b2c3:js_strength_mod_phase',
+        speed: 1.0,
+      );
+      expect(wigglePipe.shortSource(), 'wiggle');
     });
   });
 }

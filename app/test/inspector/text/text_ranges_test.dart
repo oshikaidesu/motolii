@@ -472,5 +472,29 @@ void main() {
       // Zero-width match is safely ignored.
       expect(regexMatchRunes('abc', r'/\b/'), isEmpty);
     });
+
+    test('prolonged sound mark ー inherits hiragana/katakana from preceding kana (Rust parity)', () {
+      bool matchAt(String s, int i, String cls) =>
+          charMatchesClassAt(s.runes.toList(), i, cls);
+
+      expect(matchAt('あー', 1, 'hiragana'), isTrue);
+      expect(matchAt('あー', 1, 'katakana'), isFalse);
+      expect(matchAt('あー', 1, 'punct'), isFalse);
+      for (var i = 2; i <= 4; i++) {
+        expect(matchAt('ふぁーーー', i, 'hiragana'), isTrue);
+        expect(matchAt('ふぁーーー', i, 'katakana'), isFalse);
+      }
+      expect(matchAt('アー', 1, 'katakana'), isTrue);
+      expect(matchAt('アー', 1, 'hiragana'), isFalse);
+      expect(matchAt('コーヒー', 1, 'katakana'), isTrue);
+      expect(matchAt('コーヒー', 3, 'katakana'), isTrue);
+      expect(matchAt('ー', 0, 'punct'), isTrue);
+      expect(matchAt('ー', 0, 'katakana'), isFalse);
+      expect(matchAt('漢字ー', 2, 'punct'), isTrue);
+      expect(matchAt('漢字ー', 2, 'katakana'), isFalse);
+
+      final hiraIds = detectedCharClasses('あーいーーー', '').map((c) => c.id);
+      expect(hiraIds, isNot(contains('katakana')));
+    });
   });
 }

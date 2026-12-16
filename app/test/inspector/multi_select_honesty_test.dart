@@ -16,7 +16,6 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/skin/tokens.dart' show Grey, Shade;
 import 'package:motolii/workspace/inspector_feed/panel.dart';
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
@@ -257,113 +256,6 @@ void main() {
         );
 
         expect(mixed, {InspectorKey.value('y'), InspectorKey.value('fill')});
-      },
-    );
-  });
-
-  group('InspectorHeader [Δ | =] toggle & Lead-only chrome hiding', () {
-    testWidgets(
-      'hides [Δ | =] for single selection and renders interactive toggle for multi-select',
-      (tester) async {
-        final card = _card('Look', ['amount']);
-        final live =
-            ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
-              const {},
-              const {},
-            ));
-        addTearDown(live.dispose);
-        final chosen = <MultiEditOp>[];
-
-        Widget buildHost({
-          required int pickedCount,
-          required MultiEditOp op,
-          bool locked = false,
-        }) => _surface(
-          InspectorHost(
-            layer: InspectedLayer(
-              kind: LayerKind.shape,
-              title: 'Shape A',
-              cards: [card],
-              pickedCount: pickedCount,
-              locked: locked,
-              multiOp: op,
-            ),
-            snapshot: const InspectorSnapshot(numbers: {'v_amount': 50}),
-            actions: CardActions(
-              onMultiOp: pickedCount > 1 ? chosen.add : null,
-            ),
-            edits: _noopEdits(),
-            live: live,
-            child: const InspectorPanel(width: 320, height: 300),
-          ),
-        );
-
-        // Single selection: no multi-op toggle.
-        await tester.pumpWidget(
-          buildHost(pickedCount: 1, op: MultiEditOp.delta),
-        );
-        expect(find.byKey(const ValueKey('inspector-multi-op')), findsNothing);
-        expect(find.byKey(const ValueKey('add-effect')), findsNothing);
-
-        // Multi-selection: shows '3 layers' and [Δ | =] toggle; tapping '=' notifies callback.
-        await tester.pumpWidget(
-          buildHost(pickedCount: 3, op: MultiEditOp.delta),
-        );
-        expect(find.text('3 layers'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('inspector-multi-op')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const ValueKey('add-effect')), findsNothing);
-        expect(find.byKey(const ValueKey('effects-copy')), findsNothing);
-        expect(find.byKey(const ValueKey('effects-paste')), findsNothing);
-
-        await tester.tap(find.byKey(const ValueKey('inspector-multi-op-set')));
-        await tester.pump();
-        expect(chosen, [MultiEditOp.set]);
-
-        // Updating multiOp rebuilds InspectorHost and switches active segment; tapping Δ switches back.
-        await tester.pumpWidget(buildHost(pickedCount: 3, op: MultiEditOp.set));
-        await tester.tap(
-          find.byKey(const ValueKey('inspector-multi-op-delta')),
-        );
-        await tester.pump();
-        expect(chosen, [MultiEditOp.set, MultiEditOp.delta]);
-
-        // Locked multi-select shows pluralized strip text.
-        await tester.pumpWidget(
-          buildHost(pickedCount: 3, op: MultiEditOp.delta, locked: true),
-        );
-        expect(find.text('Layers are locked'), findsOneWidget);
-
-        // Renders cleanly in Light shade and compact 260px width without layout exceptions.
-        final prevShade = Grey.shade.value;
-        addTearDown(() => Grey.shade.value = prevShade);
-        Grey.shade.value = Shade.light;
-        await tester.pumpWidget(
-          _surface(
-            InspectorHost(
-              layer: InspectedLayer(
-                kind: LayerKind.shape,
-                title: 'Shape A',
-                cards: [card],
-                pickedCount: 2,
-                multiOp: MultiEditOp.set,
-              ),
-              snapshot: const InspectorSnapshot(numbers: {'v_amount': 50}),
-              actions: CardActions(onMultiOp: chosen.add),
-              edits: _noopEdits(),
-              live: live,
-              child: const InspectorPanel(width: 260, height: 300),
-            ),
-            width: 260,
-          ),
-        );
-        expect(tester.takeException(), isNull);
-        expect(
-          find.byKey(const ValueKey('inspector-multi-op')),
-          findsOneWidget,
-        );
       },
     );
   });

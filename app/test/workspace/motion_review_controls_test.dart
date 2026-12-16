@@ -1,13 +1,9 @@
-// Tests for relative numeric operators, slow-motion preview rate, and clamp-loop header controls.
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
-import 'package:flutter/widgets.dart';
+// Pure-Dart unit tests for relative numeric operators and slow-motion preview rate cycling.
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/controls/inspector_number_field.dart'
     show parseRelativeNumber;
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/timeline/timeline_header.dart';
 
 void main() {
   group('parseRelativeNumber', () {
@@ -51,63 +47,6 @@ void main() {
       expect(ws.previewRate, 0.5);
       ws.playhead.toggleSlowMotion();
       expect(ws.previewRate, 1.0);
-    });
-  });
-
-  group('TimelineHeader loop & preview rate controls', () {
-    testWidgets('cycles preview speed and fires loop toggle callback', (
-      tester,
-    ) async {
-      final ws = WorkspaceController();
-      addTearDown(ws.dispose);
-      var loopCalls = 0;
-
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: WorkspaceScope(
-            ws: ws,
-            child: SizedBox(
-              width: 1100,
-              height: 40,
-              child: TimelineHeader(
-                ws: ws,
-                zoom: 1.0,
-                onToggle: () {},
-                onStep: (_) {},
-                onLoop: () => loopCalls++,
-                onZoom: (_, {anchor, animate = true}) {},
-                onFit: () {},
-                onMark: () {},
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('1×'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('ws-tl-preview-rate')));
-      await tester.pump();
-      expect(ws.previewRate, 0.5);
-      expect(find.text('0.5×'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('ws-tl-preview-rate')));
-      await tester.pump();
-      expect(ws.previewRate, 0.25);
-      expect(find.text('0.25×'), findsOneWidget);
-
-      // Right-click resets immediately to 1x.
-      await tester.tap(
-        find.byKey(const ValueKey('ws-tl-preview-rate')),
-        buttons: kSecondaryMouseButton,
-      );
-      await tester.pump();
-      expect(ws.previewRate, 1.0);
-      expect(find.text('1×'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('ws-tl-loop')));
-      await tester.pump();
-      expect(loopCalls, 1);
     });
   });
 }

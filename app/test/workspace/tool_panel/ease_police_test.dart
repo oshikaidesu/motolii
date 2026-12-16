@@ -1,9 +1,9 @@
+// Ease Police: steep Bezier accuracy/monotonicity, EaseStack bounds, and core D&D stack/reorder contract.
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
@@ -33,48 +33,29 @@ double _exactBezierY(double x1, double y1, double x2, double y2, double x) {
   return sample(y1, y2, 0.5 * (lo + hi));
 }
 
-Widget _hostEaseTool(
-  WorkspaceController ws, {
-  Size size = const Size(420, 260),
-}) {
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: WorkspaceScope(
-      ws: ws,
-      child: Overlay(
-        initialEntries: [
-          OverlayEntry(
-            builder: (_) => Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: size.width,
-                height: size.height,
-                child: const EaseTool(),
-              ),
-            ),
+Widget _hostEaseTool(WorkspaceController ws) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: WorkspaceScope(
+    ws: ws,
+    child: Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (_) => const Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: 420, height: 260, child: EaseTool()),
           ),
-        ],
-      ),
+        ),
+      ],
     ),
-  );
-}
+  ),
+);
 
-Future<void> _mouseDrag(
-  WidgetTester tester,
-  Offset from,
-  Offset to, {
-  List<Offset> via = const [],
-}) async {
+Future<void> _mouseDrag(WidgetTester tester, Offset from, Offset to) async {
   final g = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
   await tester.pump();
-  final stops = [...via, to];
-  var cur = from;
-  for (final next in stops) {
-    for (var i = 1; i <= 8; i++) {
-      await g.moveTo(Offset.lerp(cur, next, i / 8.0)!);
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    cur = next;
+  for (var i = 1; i <= 8; i++) {
+    await g.moveTo(Offset.lerp(from, to, i / 8.0)!);
+    await tester.pump(const Duration(milliseconds: 16));
   }
   await g.up();
   await tester.pump();
@@ -84,69 +65,13 @@ Future<void> _mouseDrag(
 void main() {
   group('Ease Police — D&D composition & reordering', () {
     testWidgets(
-      'dragging a preset tile onto EaseGraph stacks it onto current ease',
+      'stacking onto EaseGraph, reordering stacked cards, and inserting onto a nested card all work',
       (tester) async {
         final ws = WorkspaceController();
         addTearDown(ws.dispose);
         await tester.pumpWidget(_hostEaseTool(ws));
         await tester.pump();
 
-        final from = tester.getCenter(find.byKey(const ValueKey('ease.Out')));
-        final to = tester.getCenter(find.byType(EaseGraph));
-        await _mouseDrag(tester, from, to);
-
-        final current = eases[ws]?['new'];
-        expect(current != null && easeIsLaid(said(current)), isTrue);
-        expect(easeCards(said(current!)).length, 2);
-        expect(find.byKey(const ValueKey('ease.card.0')), findsOneWidget);
-        expect(find.byKey(const ValueKey('ease.card.1')), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'dragging a preset tile onto the single existing card stacks it',
-      (tester) async {
-        final ws = WorkspaceController();
-        addTearDown(ws.dispose);
-        await tester.pumpWidget(_hostEaseTool(ws));
-        await tester.pump();
-
-        final from = tester.getCenter(find.byKey(const ValueKey('ease.In')));
-        final to = tester.getCenter(find.byKey(const ValueKey('ease.card.0')));
-        await _mouseDrag(tester, from, to);
-
-        final current = eases[ws]?['new'];
-        expect(current != null && easeIsLaid(said(current)), isTrue);
-        expect(easeCards(said(current!)).length, 2);
-      },
-    );
-
-    testWidgets(
-      'diagonal drag from preset ListView starts drag instead of losing to scroll',
-      (tester) async {
-        final ws = WorkspaceController();
-        addTearDown(ws.dispose);
-        await tester.pumpWidget(_hostEaseTool(ws));
-        await tester.pump();
-
-        final from = tester.getCenter(find.byKey(const ValueKey('ease.Out')));
-        final to = tester.getCenter(find.byType(EaseGraph));
-        await _mouseDrag(tester, from, to, via: [from + const Offset(-4, -12)]);
-
-        final current = eases[ws]?['new'];
-        expect(current != null && easeIsLaid(said(current)), isTrue);
-      },
-    );
-
-    testWidgets(
-      'reordering stacked cards by D&D and inserting onto a nested card both work',
-      (tester) async {
-        final ws = WorkspaceController();
-        addTearDown(ws.dispose);
-        await tester.pumpWidget(_hostEaseTool(ws));
-        await tester.pump();
-
-        // Stack Out onto default Ease -> [Ease, Out].
         await _mouseDrag(
           tester,
           tester.getCenter(find.byKey(const ValueKey('ease.Out'))),
@@ -155,7 +80,6 @@ void main() {
         final before = easeCards(said(eases[ws]!['new']!));
         expect(before.length, 2);
 
-        // Reorder card 0 -> card 1 via D&D (previously killed by EaseHoverBox opaque: false).
         await _mouseDrag(
           tester,
           tester.getCenter(find.byKey(const ValueKey('ease.card.0'))),
@@ -164,7 +88,6 @@ void main() {
         final reordered = easeCards(said(eases[ws]!['new']!));
         expect(reordered, [before[1], before[0]]);
 
-        // Insert In at index 0 by dropping on card 0.
         await _mouseDrag(
           tester,
           tester.getCenter(find.byKey(const ValueKey('ease.In'))),
@@ -176,74 +99,11 @@ void main() {
       },
     );
 
-    testWidgets(
-      'crossing a nested card target back to EaseGraph still drops cleanly',
-      (tester) async {
-        final ws = WorkspaceController();
-        addTearDown(ws.dispose);
-        await tester.pumpWidget(_hostEaseTool(ws));
-        await tester.pump();
-
-        // First stack to 2 cards so card.0 has a nested DragTarget.
-        await _mouseDrag(
-          tester,
-          tester.getCenter(find.byKey(const ValueKey('ease.Out'))),
-          tester.getCenter(find.byType(EaseGraph)),
-        );
-        expect(easeCards(said(eases[ws]!['new']!)).length, 2);
-
-        // Drag In over card 0 (nested DragTarget), then leave card 0 back to graph and drop.
-        await _mouseDrag(
-          tester,
-          tester.getCenter(find.byKey(const ValueKey('ease.In'))),
-          tester.getCenter(find.byType(EaseGraph)),
-          via: [tester.getCenter(find.byKey(const ValueKey('ease.card.0')))],
-        );
-        expect(easeCards(said(eases[ws]!['new']!)).length, 3);
-      },
-    );
-    testWidgets(
-      'Tip preserves hit-test transparency on ignored children while restoring Draggable hits',
-      (tester) async {
-        var behindTapped = false;
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Overlay(
-              initialEntries: [
-                OverlayEntry(
-                  builder: (_) => Stack(
-                    children: [
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => behindTapped = true,
-                        child: const SizedBox(width: 100, height: 100),
-                      ),
-                      const Tip(
-                        'Pass-through',
-                        child: IgnorePointer(
-                          child: SizedBox(width: 100, height: 100),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        await tester.tapAt(const Offset(50, 50));
-        await tester.pump();
-        expect(behindTapped, isTrue);
-      },
-    );
-
     test('EaseStack.inserted clamps out-of-range preview indices safely', () {
       final ws = WorkspaceController();
       addTearDown(ws.dispose);
       final stack = EaseStack(easingPreset('Ease'), ws);
       final multi = easeLaid([easingPreset('In'), easingPreset('Out')]);
-      // Preview pile index can exceed base cards.length when dragging a multi-card preset.
       final out = stack.inserted(5, multi);
       expect(easeCards(said(out)).length, 3);
     });

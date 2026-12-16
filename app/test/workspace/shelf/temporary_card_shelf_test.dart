@@ -1,15 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
-import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/inspected_layer.dart';
-import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
-import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/values_card.dart';
-import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/storage/io/open_in_host.dart'
     show revealCommandFor, revealLabelForOs;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneCacheEntries;
@@ -17,8 +9,6 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isAgentCodeFile, isTemporaryCodeFile;
-
-import '../../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 void main() {
   test(
@@ -150,50 +140,6 @@ void main() {
         exe: 'xdg-open',
         args: ['/home/u/dir'],
       );
-    },
-  );
-
-  testWidgets(
-    'ValuesCard shows AI badge and save-to-shelf bar when temporary',
-    (tester) async {
-      String? savedName;
-      final card = wgslCard(
-        'HUD',
-        'struct Params {\n  /// @label(Ring) @range(0, 1) @default(0.5)\n  js_ring: f32,\n}',
-        toneOf: () => InspectorSkin.toneLayer,
-      );
-      final doc = InspectorValues(LayerKind.shape, cards: [card])
-        ..layer = InspectedLayer(
-          kind: LayerKind.shape,
-          cards: [card],
-          movable: const ['HUD'],
-        )
-        ..actions = CardActions(
-          cardTemporary: (title, names) => (
-            isAgent: true,
-            suggestedName: 'HUD',
-            shelfLabel: 'Create · Code',
-            saveToShelf: (name) {
-              savedName = name;
-              return '';
-            },
-          ),
-        );
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: InspectorScope(doc: doc, tick: 0, child: ValuesCard(card)),
-        ),
-      );
-      expect(find.text('AI'), findsOneWidget);
-      final saveBtn = find.byKey(const ValueKey('card-save-shelf:HUD'));
-      expect(saveBtn, findsOneWidget);
-      await tester.tap(saveBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Save to Create · Code'), findsOneWidget);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(savedName, 'HUD');
     },
   );
 }

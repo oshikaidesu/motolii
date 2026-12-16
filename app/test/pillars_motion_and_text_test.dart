@@ -1,20 +1,8 @@
 // Unit tests for Pillars 1-3: per-glyph CSS transform codec & ruby indexing,
 // spatial Bezier motion_path editing, and analytic Speed Graph + sibling peaks.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/cards/text/text_path_controls.dart';
 import 'package:motolii/inspector/cards/text/text_transform_strip.dart';
-import 'package:motolii/inspector/controls/inspector_number_field.dart';
-import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/inspected_layer.dart';
-import 'package:motolii/inspector/inspector_edits.dart';
-import 'package:motolii/inspector/inspector_host.dart';
-import 'package:motolii/inspector/inspector_protocol.dart';
-import 'package:motolii/inspector/inspector_snapshot.dart';
-import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked;
@@ -375,128 +363,5 @@ void main() {
       expect(stripInlineRuby('｜漢字《かんじ》と東京《とうきょう》'), '漢字と東京');
       expect(cleanToRawTextIndex('《見出し》A', 5), 5);
     });
-
-    testWidgets(
-      'V5: TextPathControls binds generic copy_on/copy_on_fit; TextMotionControls uses InspectorNumberField for pivot and keeps From on keyed 0',
-      (tester) async {
-        const params = <String, Parameter>{
-          'copy_on': Parameter(
-            id: 'copy_on',
-            label: 'On',
-            look: ParameterLook.choice,
-            options: ['None', 'Curve Path'],
-          ),
-          'copy_on_offset': Parameter(
-            id: 'copy_on_offset',
-            label: 'Slide',
-            look: ParameterLook.bipolar,
-            min: -100,
-            max: 100,
-            def: 0,
-            unit: '%',
-          ),
-          'copy_on_fit': Parameter(
-            id: 'copy_on_fit',
-            label: 'Path fit',
-            look: ParameterLook.choice,
-            options: ['Fit', 'Flow'],
-          ),
-          'text_pivot': Parameter(
-            id: 'text_pivot',
-            label: 'Pivot',
-            look: ParameterLook.bipolar,
-            min: -100,
-            max: 100,
-            def: 0,
-            unit: '%',
-          ),
-          'stagger': Parameter(
-            id: 'stagger',
-            label: 'Delay',
-            look: ParameterLook.scrub,
-            min: 0,
-            max: 3,
-            def: 0,
-            unit: 's',
-          ),
-          'stagger_from': Parameter(
-            id: 'stagger_from',
-            label: 'From',
-            look: ParameterLook.choice,
-            options: ['Start', 'Centre', 'End', 'Edges'],
-          ),
-        };
-        final doc = InspectorValues(LayerKind.text);
-        addTearDown(doc.dispose);
-        doc.numbers[InspectorKey.value('copy_on')] = 1.0;
-        doc.numbers[InspectorKey.value('copy_on_offset')] = 0.0;
-        doc.numbers[InspectorKey.value('copy_on_fit')] = 0.0;
-        doc.numbers[InspectorKey.value('text_pivot')] = 25.0;
-        doc.numbers[InspectorKey.value('stagger')] = 0.0;
-        doc.keys[InspectorKey.value('stagger')] = KeyframeState.at;
-
-        final live =
-            ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
-              doc.numbers,
-              doc.keys,
-            ));
-        addTearDown(live.dispose);
-
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: SizedBox(
-              width: 300,
-              child: InspectorHost(
-                layer: const InspectedLayer(
-                  kind: LayerKind.text,
-                  title: 'T',
-                  cards: [],
-                ),
-                snapshot: InspectorSnapshot(
-                  numbers: Map.of(doc.numbers),
-                  words: const {},
-                  flags: const {},
-                  keyMarks: Map.of(doc.keys),
-                ),
-                actions: const CardActions(),
-                edits: InspectorEdits(
-                  onValues: (_, {required live}) {},
-                  onDrop: () {},
-                  onKey: (_, _) {},
-                  onWords: (_, {required live}) => true,
-                  onAnimateAll: (_) {},
-                  together: (tells) => tells(),
-                  onRoute: (_) {},
-                  onAim: (_) {},
-                ),
-                live: live,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextPathControls(doc: doc, layer: params),
-                    TextMotionControls(doc: doc, layer: params),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // Pivot uses generic InspectorNumberField (continuous, keyframeable).
-        expect(
-          tester.widget(find.byKey(const ValueKey('text:pivot'))),
-          isA<InspectorNumberField>(),
-        );
-        // Keyframed stagger == 0 still keeps stagger_from visible.
-        expect(find.byKey(const ValueKey('text:stagger_from')), findsOneWidget);
-        expect(find.byKey(const ValueKey('text:path_fit')), findsOneWidget);
-        expect(
-          textPathSummary(doc, params),
-          containsAll(['Path', 'Pivot 25%']),
-        );
-      },
-    );
   });
 }

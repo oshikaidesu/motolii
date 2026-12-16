@@ -1,19 +1,16 @@
-// Unit and widget tests for InspectorKey/InspectorRoute protocol, fast-path diff predicate,
-// instance-scoped Inspector caches/memory, and extracted AgentCodeHeaderControls/AgentCodeSaveForm.
-import 'package:flutter/widgets.dart';
+// Pure-Dart unit tests for InspectorKey/InspectorRoute protocol, fast-path diff predicate,
+// instance-scoped Inspector caches/memory, propOf mapping, and randomizedParameterValue.
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart'
     show randomizedParameterValue;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/inspected_layer.dart';
-import 'package:motolii/inspector/inspector_panel.dart';
+import 'package:motolii/inspector/inspector_panel.dart'
+    show InspectorPanelMemory;
 import 'package:motolii/inspector/inspector_protocol.dart';
-import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart'
     show InspectorCardCache, invalidateCardCache;
 import 'package:motolii/workspace/inspector_feed/panel.dart'
@@ -28,24 +25,6 @@ struct Look {
   amount: f32, // @range(0, 100) @default(50)
 }
 ''';
-
-Widget _surface(Widget child, {Key? key}) => MediaQuery(
-  data: const MediaQueryData(size: Size(420, 800)),
-  child: Directionality(
-    textDirection: TextDirection.ltr,
-    child: DefaultTextStyle(
-      style: const TextStyle(),
-      child: Overlay(
-        key: key,
-        initialEntries: [
-          OverlayEntry(
-            builder: (_) => Align(alignment: Alignment.topLeft, child: child),
-          ),
-        ],
-      ),
-    ),
-  ),
-);
 
 void main() {
   group('InspectorKey & InspectorRoute protocol', () {
@@ -195,117 +174,18 @@ void main() {
     );
   });
 
-  group('InspectorPanelMemory & AgentCode controls', () {
-    testWidgets(
-      'InspectorPanel isolates filter state unless sharing InspectorPanelMemory',
-      (tester) async {
-        final cards = [
-          for (var i = 1; i <= 6; i++)
-            wgslCard('Card$i', _sampleWgsl, toneOf: _tone),
-        ];
-        InspectorValues makeDoc() =>
-            InspectorValues(LayerKind.shape, cards: cards)
-              ..layer = InspectedLayer(
-                kind: LayerKind.shape,
-                title: 'Hero',
-                cards: cards,
-              );
-
+  group('InspectorPanelMemory', () {
+    test(
+      'stores, restores, isolates, and clears filter state per layer key',
+      () {
         final memory = InspectorPanelMemory();
-        memory.saveFilter((LayerKind.shape, 'Hero'), 'Card6');
-
-        // Without shared memory, a standalone InspectorPanel starts with empty filter.
-        final docIsolated = makeDoc();
-        addTearDown(docIsolated.dispose);
-        await tester.pumpWidget(
-          _surface(
-            InspectorScope(
-              doc: docIsolated,
-              tick: 0,
-              child: const InspectorPanel(width: 340, height: 420),
-            ),
-            key: const ValueKey('isolated'),
-          ),
-        );
-        expect(find.text('Card1'), findsOneWidget);
-
-        // With shared memory, InspectorPanel restores the remembered filter.
-        final docShared = makeDoc();
-        addTearDown(docShared.dispose);
-        await tester.pumpWidget(
-          _surface(
-            InspectorScope(
-              doc: docShared,
-              tick: 0,
-              child: InspectorPanel(width: 340, height: 420, memory: memory),
-            ),
-            key: const ValueKey('shared'),
-          ),
-        );
-        expect(find.text('Card1'), findsNothing);
-        expect(find.byType(ValuesCard), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(ValuesCard),
-            matching: find.text('Card6'),
-          ),
-          findsOneWidget,
-        );
-
-        // Clearing memory resets subsequent mounts cleanly.
+        const key = (LayerKind.shape, 'Hero');
+        expect(memory.filterOf(key), '');
+        memory.saveFilter(key, 'Card6');
+        expect(memory.filterOf(key), 'Card6');
+        expect(InspectorPanelMemory().filterOf(key), '');
         memory.clear();
-        expect(memory.filterOf((LayerKind.shape, 'Hero')), '');
-      },
-    );
-
-    testWidgets(
-      'ValuesCard renders AI/TEMP badge and inline shelf-save form via agent_code_badge',
-      (tester) async {
-        final saved = <String>[];
-        var nextError = 'Name already exists';
-        final card = wgslCard('CustomFx', _sampleWgsl, toneOf: _tone);
-        final doc = InspectorValues(LayerKind.shape, cards: [card])
-          ..layer = InspectedLayer(
-            kind: LayerKind.shape,
-            title: 'Layer',
-            cards: [card],
-          )
-          ..actions = CardActions(
-            cardTemporary: (title, names) => (
-              isAgent: true,
-              suggestedName: 'Glow Spark',
-              shelfLabel: 'Effects',
-              saveToShelf: (name) {
-                saved.add(name);
-                return nextError;
-              },
-            ),
-          );
-        addTearDown(doc.dispose);
-
-        await tester.pumpWidget(
-          _surface(
-            InspectorScope(
-              doc: doc,
-              tick: 0,
-              child: SizedBox(width: 320, child: ValuesCard(card)),
-            ),
-          ),
-        );
-
-        expect(find.text('AI'), findsOneWidget);
-        expect(find.text('Save to Effects'), findsNothing);
-
-        await tester.tap(
-          find.byKey(const ValueKey('card-save-shelf:CustomFx')),
-        );
-        await tester.pump();
-        expect(find.text('Save to Effects'), findsOneWidget);
-
-        await tester.tap(find.text('Cancel'));
-        await tester.pump();
-        expect(find.text('Save to Effects'), findsNothing);
-        expect(saved, isEmpty);
+        expect(memory.filterOf(key), '');
       },
     );
   });

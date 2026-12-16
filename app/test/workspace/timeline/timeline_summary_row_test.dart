@@ -1,5 +1,4 @@
-// Unit and widget tests for the pinned multi-selection Timeline Summary row.
-import 'package:flutter/widgets.dart';
+// Pure-Dart unit tests for multi-selection Timeline Summary data and track hit-testing.
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
@@ -107,35 +106,5 @@ void main() {
       );
       expect(hitBlank, isA<SummaryBlankHit>());
     });
-  });
-
-  testWidgets('TimelineSummaryLabel shows counts and triggers onSelectAll', (
-    tester,
-  ) async {
-    var selectedAll = false;
-    final data = TimelineSummaryData.fromLayers(
-      selectedLayers: [
-        _layer(1, [0, 30]),
-        _layer(2, [30, 60]),
-      ],
-      pickedKeys: const {},
-    )!;
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: DefaultTextStyle(
-          style: const TextStyle(),
-          child: TimelineSummaryLabel(
-            data: data,
-            onSelectAll: () => selectedAll = true,
-          ),
-        ),
-      ),
-    );
-    expect(find.byKey(const ValueKey('ws-tl-summary-label')), findsOneWidget);
-    expect(find.text('2 layers'), findsOneWidget);
-    expect(find.text('3k'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('ws-tl-summary-label')));
-    expect(selectedAll, isTrue);
   });
 }

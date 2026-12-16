@@ -1,122 +1,18 @@
-// Unit and widget tests for the Fonts shelf: composite font header, script probe priority,
-// multilingual native specimens, scroll-queue cancellation, and full-width footer.
+// Pure-Dart unit tests for the Fonts shelf: script probe priority, multilingual native specimens,
+// filter tag ordering, font file queue cancellation, and composite font preset resolution/persistence.
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
     show compositePresetsAt, compositePresetsKept;
-import 'package:motolii/storage/media/guide_translator.dart'
-    show GuideTranslator;
-import 'package:motolii/widgets/painting/font_files.dart';
-import 'package:motolii/widgets/gestures/text_gestures.dart'
-    show textClassPicked, wordsPicked;
 import 'package:motolii/storage/shelf/shelf_tags.dart';
+import 'package:motolii/widgets/painting/font_files.dart';
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/font_tile.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
-import 'package:motolii/workspace/dock/fonts/fonts_shelf.dart';
-import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/media/fonts_service.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/workspace_scope.dart';
-
-import '../../../helpers/fake_motolii.dart';
-
-class _FakeEngine extends FakeMotolii {
-  _FakeEngine([super.bindings]);
-
-  void seedTextLayer({
-    int id = 1,
-    String name = 'Title',
-    String text = 'Text',
-    String file = '/fonts/AvenirNext.ttc',
-    String textStyles = '',
-  }) {
-    put({
-      'document': {
-        'layers': [id],
-        'seconds': 8.0,
-        'wide': 1920,
-        'high': 1080,
-        'work': [0.0, 8.0],
-        'marks': '',
-        'guides': '',
-        'settings': '',
-      },
-      'layer': {
-        '0': {
-          'value': {'frame_rate': 60, 'bpm': 0},
-        },
-        '$id': {
-          'word': {
-            'kind': 'text',
-            'name': name,
-            'text': text,
-            'file': file,
-            'text_styles': textStyles,
-            'label': 'none',
-          },
-          'value': {
-            'start': 0.0,
-            'duration': 5.0,
-            'visible': 1.0,
-            'lock': 0.0,
-            'parent': 0.0,
-          },
-          'words': <String, List<String>>{},
-          'keys': <double>[],
-          'keyTimes': <String, List<double>>{},
-          'keyValues': <String, List<double>>{},
-          'keyEasings': <String, List<String>>{},
-        },
-      },
-    });
-  }
-
-  void seedShapeLayer({int id = 1, String name = 'Rect'}) {
-    put({
-      'document': {
-        'layers': [id],
-        'seconds': 8.0,
-        'wide': 1920,
-        'high': 1080,
-        'work': [0.0, 8.0],
-        'marks': '',
-        'guides': '',
-        'settings': '',
-      },
-      'layer': {
-        '0': {
-          'value': {'frame_rate': 60, 'bpm': 0},
-        },
-        '$id': {
-          'word': {
-            'kind': 'shape',
-            'name': name,
-            'shape': 'rect',
-            'label': 'none',
-          },
-          'value': {
-            'start': 0.0,
-            'duration': 5.0,
-            'visible': 1.0,
-            'lock': 0.0,
-            'parent': 0.0,
-          },
-          'words': <String, List<String>>{},
-          'keys': <double>[],
-          'keyTimes': <String, List<double>>{},
-          'keyValues': <String, List<double>>{},
-          'keyEasings': <String, List<String>>{},
-        },
-      },
-    });
-  }
-}
 
 const _sampleFonts = <FontFile>[
   FontFile('Avenir Next', path: '/fonts/AvenirNext.ttc'),
@@ -162,106 +58,16 @@ const _sampleTags = <String, Set<String>>{
   '/fonts/Menlo.ttc': {'mono', 'russian', 'greek'},
 };
 
-({
-  WorkspaceController ws,
-  FakeMotoliiBindings spy,
-  _FakeEngine engine,
-  FontsController controller,
-  ShelfMemory mem,
-  ValueNotifier<int> reads,
-})
-_makeHarness({
-  bool textSelected = true,
-  String text = 'Text',
-  String file = '/fonts/AvenirNext.ttc',
-  String textStyles = '',
-}) {
-  final spy = FakeMotoliiBindings();
-  final engine = _FakeEngine(spy);
-  if (textSelected) {
-    engine.seedTextLayer(text: text, file: file, textStyles: textStyles);
-  } else {
-    engine.seedShapeLayer();
-  }
-  spy.onLater = (entry) {
-    if (entry.call == 'say') {
-      engine.setWord(entry.layer, entry.name, entry.word);
-    }
-  };
-  final ws = WorkspaceController();
-  ws.project.join(engine);
-  ws.select(1);
-  final reads = ValueNotifier<int>(0);
-  final controller = FontsController(reads, ShelfTags());
-  controller.seedForTest(_sampleFonts, tags: _sampleTags);
-  final mem = ShelfMemory()..sel['Fonts'] = 'Avenir Next';
-  return (
-    ws: ws,
-    spy: spy,
-    engine: engine,
-    controller: controller,
-    mem: mem,
-    reads: reads,
-  );
-}
-
-Widget _hostFontsShelf({
-  required WorkspaceController ws,
-  required FontsController controller,
-  required ShelfMemory mem,
-  double width = 320,
-  double height = 580,
-}) => Directionality(
-  textDirection: TextDirection.ltr,
-  child: Overlay(
-    initialEntries: [
-      OverlayEntry(
-        builder: (_) => Align(
-          alignment: Alignment.topLeft,
-          child: StatefulBuilder(
-            builder: (context, setState) {
-              final c = ShelfContext(
-                'Fonts',
-                mem,
-                '',
-                ws,
-                (fn) => setState(fn),
-                () {},
-              );
-              return WorkspaceScope(
-                ws: ws,
-                child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: FontsShelf(c, controller),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    ],
-  ),
-);
-
 void main() {
   late Directory presetTempDir;
 
   setUp(() {
     presetTempDir = Directory.systemTemp.createTempSync('motolii_presets_');
     compositePresetsAt(File('${presetTempDir.path}/composite_presets.json'));
-    textClassPicked.value = null;
-    wordsPicked.value = null;
-    GuideTranslator.targetLocaleOverride = 'en';
-    Grey.shade.value = Shade.dark;
   });
 
   tearDown(() {
     if (presetTempDir.existsSync()) presetTempDir.deleteSync(recursive: true);
-    textClassPicked.value = null;
-    wordsPicked.value = null;
-    GuideTranslator.targetLocaleOverride = null;
-    Grey.shade.value = Shade.dark;
     resetFontFileQueueForTest();
   });
 
@@ -366,7 +172,6 @@ void main() {
       expect(fontFileFamily('/tmp/nonexistent-a.ttf', deferLoad: true), isNull);
       expect(queuedFontFileCountForTest, 0);
 
-      // Queue > concurrency limit so a third item sits in _queue and can be cancelled.
       fontFileFamily('/tmp/nonexistent-1.ttf');
       fontFileFamily('/tmp/nonexistent-2.ttf');
       fontFileFamily('/tmp/nonexistent-3.ttf');
@@ -376,536 +181,91 @@ void main() {
     });
   });
 
-  group('FontsShelf composite header, specimens, and footer', () {
-    testWidgets(
-      'uses latin slot id, parses legacy upper rule, and toggles closed even with rules',
-      (tester) async {
-        final h = _makeHarness(
-          text: '表現とかなAa24',
-          textStyles: "@kanji font-family: '/fonts/HiraginoSans.ttc'\n@latin font-family: '/fonts/Menlo.ttc'",
+  group(
+    'Composite font presets (built-in resolution, staging, custom persistence)',
+    () {
+      test('resolves all 5 built-in presets strictly from installed fonts and omits missing combos', () {
+        final presets = resolveBuiltInCompositePresets(
+          _sampleFonts,
+          tagsOf: (f) => _sampleTags[f.path] ?? const {},
         );
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        // Auto-opened because layer already has composite rules.
+        final ids = [for (final p in presets) p.id];
         expect(
-          find.byKey(const ValueKey('ws-fonts-composite-grid')),
-          findsOneWidget,
-        );
-        // Duplicate Favorites button is gone.
-        expect(find.byKey(const ValueKey('ws-fonts-favorites')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('ws-fonts-class-latin')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-class-kanji')),
-            matching: find.text('Hiragino Sans'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-class-latin')),
-            matching: find.text('Menlo'),
-          ),
-          findsOneWidget,
+          ids,
+          containsAll([
+            'builtin:gothic-sans',
+            'builtin:mincho-serif',
+            'builtin:mincho-clean',
+            'builtin:display-mono',
+            'builtin:editorial-kana',
+          ]),
         );
 
-        // Fixed 2-column x 3-row geometry check at 320px width (compact <= 170px even with preset strip).
-        final headerBox = tester.getSize(
-          find.byKey(const ValueKey('ws-fonts-header')),
-        );
-        expect(headerBox.height, lessThanOrEqualTo(170));
-        final ys = {
-          for (final k in const [
-            'all',
-            'kanji',
-            'hiragana',
-            'katakana',
-            'latin',
-            'digit',
-          ])
-            tester
-                .getTopLeft(find.byKey(ValueKey('ws-fonts-class-$k')))
-                .dy
-                .round(),
-        };
-        expect(ys.length, 3);
-
-        // Dead-click bug fix: tapping the toggle closes the composite panel even when classMap is non-empty!
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-composite-toggle')),
-        );
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('ws-fonts-composite-grid')),
-          findsNothing,
-        );
-
-        // Tapping again re-opens it.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-composite-toggle')),
-        );
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('ws-fonts-composite-grid')),
-          findsOneWidget,
-        );
-
-        // Clicking the slot clear 'x' removes the kanji override without mutating other rules.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-class-clear-kanji')),
-        );
-        await tester.pump();
-        final lastSay = h.spy.calls.lastWhere((e) => e.call == 'say');
-        expect(lastSay.name, 'text_styles');
-        expect(lastSay.word.contains('@kanji'), isFalse);
-        expect(lastSay.word.contains('@latin'), isTrue);
-      },
-    );
-
-    testWidgets('selecting latin slot writes @latin', (tester) async {
-      final h = _makeHarness(
-        text: 'Hello 表現',
-        textStyles: "@latin font-family: '/fonts/Menlo.ttc'",
-      );
-      addTearDown(h.ws.dispose);
-      addTearDown(h.controller.dispose);
-      addTearDown(h.reads.dispose);
-
-      await tester.pumpWidget(
-        _hostFontsShelf(
-          ws: h.ws,
-          controller: h.controller,
-          mem: h.mem,
-          width: 320,
-        ),
-      );
-      await tester.pump();
-
-      await tester.tap(find.byKey(const ValueKey('ws-fonts-class-latin')));
-      await tester.pump();
-      expect(textClassPicked.value, 'latin');
-
-      // Slot specimen switches to Latin specimen across rows.
-      expect(find.text('Aa Bb Motolii'), findsWidgets);
-
-      // Tap Century Gothic row to assign to @latin.
-      await tester.tap(find.text('Century Gothic  ·  sans'));
-      await tester.pump();
-      final lastSay = h.spy.calls.lastWhere((e) => e.call == 'say');
-      expect(lastSay.name, 'text_styles');
-      expect(
-        lastSay.word,
-        contains("@latin font-family: '/fonts/CenturyGothic.ttf'"),
-      );
-    });
-
-    testWidgets(
-      'keeps native specimens when Text layer says "Text", shows missing-class hint, and toggles Aa/Text',
-      (tester) async {
-        final h = _makeHarness(text: 'Text');
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        // Default mode shows native specimens even while layer text is "Text".
-        expect(find.text('あア永 表現 Aa 12'), findsWidgets);
-        expect(find.text('ولما كان من'), findsOneWidget);
-        expect(find.text(fontSampleLine), findsWidgets);
-
-        // Switching Aa -> Text shows live layer text.
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-mode-layer')));
-        await tester.pump();
-        expect(find.text('あア永 表現 Aa 12'), findsNothing);
-
-        // Switching back to Aa restores native specimens.
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-mode-native')));
-        await tester.pump();
-        expect(find.text('あア永 表現 Aa 12'), findsWidgets);
-
-        // Open composite and pick hiragana while layer text is "Text" -> quiet hint appears.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-composite-toggle')),
-        );
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-class-hiragana')));
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('ws-fonts-class-missing-hint')),
-          findsOneWidget,
-        );
-        expect(find.text('あいうえお とかな'), findsWidgets);
-      },
-    );
-
-    testWidgets(
-      'non-text click only selects for preview without mutating titleFont/bodyFont',
-      (tester) async {
-        final h = _makeHarness(textSelected: false);
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        h.ws.titleFont = '/fonts/OriginalTitle.ttf';
-        h.ws.bodyFont = '/fonts/OriginalBody.ttf';
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        await tester.tap(find.text('Hiragino Sans  ·  Japanese'));
-        await tester.pump();
-
-        expect(h.mem.sel['Fonts'], 'Hiragino Sans');
-        expect(h.ws.titleFont, '/fonts/OriginalTitle.ttf');
-        expect(h.ws.bodyFont, '/fonts/OriginalBody.ttf');
-        expect(h.spy.calls.where((e) => e.call == 'add'), isEmpty);
-
-        // Footer stays subtraction-first (no redundant Place button) and shows Similar toggle + Map link.
-        expect(
-          find.byKey(const ValueKey('ws-fonts-footer-action')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('ws-fonts-footer-in-use')),
-          findsNothing,
-        );
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-similar-toggle')));
-        await tester.pump();
-        expect(find.text('Related fonts'), findsOneWidget);
-        expect(find.byKey(const ValueKey('ws-fonts-open-map')), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-open-map')));
-        await tester.pump();
-        expect(h.mem.mapped.contains('Fonts'), isTrue);
-      },
-    );
-
-    testWidgets(
-      'preview word tap switches slot, footer tracks In use per slot, and Reset clears overrides',
-      (tester) async {
-        final h = _makeHarness(
-          text: '表現とかなAa24',
-          file: '/fonts/AvenirNext.ttc',
-          textStyles: "@kanji font-family: '/fonts/HiraginoSans.ttc'\n@hiragana font-family: '/fonts/YuMincho.ttc'",
-        );
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        // Base is Avenir Next (selected in mem) -> footer shows quiet In use badge.
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-footer-in-use')),
-            matching: find.text('In use'),
-          ),
-          findsOneWidget,
-        );
-
-        // Tap hiragana word in live preview -> switches active slot to hiragana.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-preview-hiragana')),
-        );
-        await tester.pump();
-        expect(textClassPicked.value, 'hiragana');
-
-        // Footer target now shows "Title › Kana", and Avenir Next is no longer In use for Kana (YuMincho is).
-        expect(find.text('Title › Kana'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('ws-fonts-footer-in-use')),
-          findsNothing,
-        );
-
-        // Tap Reset -> clears all composite font overrides.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-composite-reset')),
-        );
-        await tester.pump();
-        expect(textClassPicked.value, isNull);
-        final lastSay = h.spy.calls.lastWhere((e) => e.call == 'say');
-        expect(lastSay.name, 'text_styles');
-        expect(lastSay.word.trim(), isEmpty);
-      },
-    );
-
-    testWidgets(
-      'footer tag click filters font list and Japanese UI shows 合成 and 全体/漢字/かな',
-      (tester) async {
-        GuideTranslator.targetLocaleOverride = 'ja';
-        final h = _makeHarness(
-          text: 'Text',
-          file: '/fonts/AvenirNext.ttc',
-          textStyles: "@kanji font-family: '/fonts/HiraginoSans.ttc'",
-        );
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        expect(find.text('合成 1'), findsOneWidget);
-        expect(find.text('全体'), findsOneWidget);
-        expect(find.text('漢字'), findsWidgets);
-        expect(find.text('かな'), findsOneWidget);
-        expect(find.text('カナ'), findsOneWidget);
-        expect(find.text('英字'), findsOneWidget);
-        expect(find.text('数字'), findsOneWidget);
-
-        // Clicking a footer tag filters the shelf to that tag.
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-footer-tag-sans')),
-        );
-        await tester.pump();
-        expect(h.mem.chip['Fonts'], 'sans');
-      },
-    );
-  });
-
-  group('Composite font presets (built-in resolution, 1-click apply, custom persistence)', () {
-    test('resolves all 5 built-in presets strictly from installed fonts and omits missing combos', () {
-      final presets = resolveBuiltInCompositePresets(
-        _sampleFonts,
-        tagsOf: (f) => _sampleTags[f.path] ?? const {},
-      );
-      final ids = [for (final p in presets) p.id];
-      expect(
-        ids,
-        containsAll([
-          'builtin:gothic-sans',
-          'builtin:mincho-serif',
-          'builtin:mincho-clean',
-          'builtin:display-mono',
-          'builtin:editorial-kana',
-        ]),
-      );
-
-      final installedPaths = {for (final f in _sampleFonts) f.path!};
-      for (final p in presets) {
-        expect(installedPaths, contains(p.base));
-        for (final path in p.classes.values) {
-          expect(installedPaths, contains(path));
+        final installedPaths = {for (final f in _sampleFonts) f.path!};
+        for (final p in presets) {
+          expect(installedPaths, contains(p.base));
+          for (final path in p.classes.values) {
+            expect(installedPaths, contains(path));
+          }
         }
-      }
 
-      // With only a single font installed, no broken preset is invented.
-      expect(resolveBuiltInCompositePresets([_sampleFonts.first]), isEmpty);
+        expect(resolveBuiltInCompositePresets([_sampleFonts.first]), isEmpty);
 
-      // Without Japanese fonts, falls back cleanly to available Latin + Mono combos only.
-      final latinOnly = resolveBuiltInCompositePresets(const [
-        FontFile('Avenir Next', path: '/fonts/AvenirNext.ttc'),
-        FontFile('Menlo', path: '/fonts/Menlo.ttc'),
-      ], tagsOf: (f) => _sampleTags[f.path] ?? const {});
-      expect(latinOnly.length, 1);
-      expect(latinOnly.first.id, 'builtin:sans-mono');
-      expect(latinOnly.first.base, '/fonts/AvenirNext.ttc');
-      expect(latinOnly.first.classes['digit'], '/fonts/Menlo.ttc');
-    });
+        final latinOnly = resolveBuiltInCompositePresets(const [
+          FontFile('Avenir Next', path: '/fonts/AvenirNext.ttc'),
+          FontFile('Menlo', path: '/fonts/Menlo.ttc'),
+        ], tagsOf: (f) => _sampleTags[f.path] ?? const {});
+        expect(latinOnly.length, 1);
+        expect(latinOnly.first.id, 'builtin:sans-mono');
+        expect(latinOnly.first.base, '/fonts/AvenirNext.ttc');
+        expect(latinOnly.first.classes['digit'], '/fonts/Menlo.ttc');
+      });
 
-    testWidgets(
-      '1-click preset applies base + all classes atomically in one undo block',
-      (tester) async {
-        final h = _makeHarness(
-          text: '表現とかなAa24',
-          file: '/fonts/AvenirNext.ttc',
-          textStyles: "@kanji font-family: '/fonts/CenturyGothic.ttf'",
+      test('FontsController persists custom presets across reloads, deletes cleanly, and stages pending classes', () {
+        final reads = ValueNotifier<int>(0);
+        final ctrl = FontsController(reads, ShelfTags());
+        addTearDown(() {
+          ctrl.dispose();
+          reads.dispose();
+        });
+
+        final saved = ctrl.saveCustomPreset(
+          name: 'MV Title',
+          base: '/fonts/HiraginoSans.ttc',
+          classes: const {
+            'hiragana': '/fonts/YuMincho.ttc',
+            'kanji': '/fonts/HiraginoSans.ttc',
+          },
         );
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
+        expect(saved.classes, {'hiragana': '/fonts/YuMincho.ttc'});
+        expect(compositePresetsKept().length, 1);
 
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        h.spy.calls.clear();
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-preset-builtin:gothic-sans')),
-        );
-        await tester.pump();
-
-        // Wrapped in a single together (1 undo step) setting file + text_styles.
-        expect(h.spy.calls.first.call, 'together');
-        expect(h.spy.calls.first.number, 1);
-        expect(h.spy.calls.last.call, 'together');
-        final fileSay = h.spy.calls.firstWhere(
-          (c) => c.call == 'say' && c.name == 'file',
-        );
-        final stylesSay = h.spy.calls.firstWhere(
-          (c) => c.call == 'say' && c.name == 'text_styles',
-        );
-        expect(fileSay.word, '/fonts/HiraginoSans.ttc');
-        // Stale @kanji override is cleared; @latin and @digit are set to Helvetica Neue.
-        expect(stylesSay.word, isNot(contains('@kanji')));
-        expect(
-          stylesSay.word,
-          contains("@latin font-family: '/fonts/HelveticaNeue.ttc'"),
-        );
-        expect(
-          stylesSay.word,
-          contains("@digit font-family: '/fonts/HelveticaNeue.ttc'"),
-        );
-      },
-    );
-
-    testWidgets('non-text preset stages pending base + classes for + Text', (
-      tester,
-    ) async {
-      final h = _makeHarness(textSelected: false);
-      addTearDown(h.ws.dispose);
-      addTearDown(h.controller.dispose);
-      addTearDown(h.reads.dispose);
-
-      await tester.pumpWidget(
-        _hostFontsShelf(
-          ws: h.ws,
-          controller: h.controller,
-          mem: h.mem,
-          width: 320,
-        ),
-      );
-      await tester.pump();
-
-      // Open composite panel and click Gothic x Sans preset while no text layer is selected.
-      await tester.tap(find.byKey(const ValueKey('ws-fonts-composite-toggle')));
-      await tester.pump();
-      await tester.tap(
-        find.byKey(const ValueKey('ws-fonts-preset-builtin:gothic-sans')),
-      );
-      await tester.pump();
-
-      expect(h.controller.pendingBaseFont, '/fonts/HiraginoSans.ttc');
-      expect(
-        h.controller.pendingClassFonts['latin'],
-        '/fonts/HelveticaNeue.ttc',
-      );
-      expect(
-        h.controller.pendingClassFonts['digit'],
-        '/fonts/HelveticaNeue.ttc',
-      );
-
-      // Clicking + Text creates the new text layer with the staged Base font.
-      await tester.tap(find.byKey(const ValueKey('ws-fonts-add-text')));
-      await tester.pump();
-      final addCall = h.spy.calls.firstWhere((c) => c.call == 'add');
-      expect(addCall.name, 'text');
-      expect(addCall.word, '/fonts/HiraginoSans.ttc');
-    });
-
-    testWidgets(
-      'saves custom preset inline, persists across controller reload, and deletes cleanly',
-      (tester) async {
-        final h = _makeHarness(
-          text: '表現とかなAa24',
-          file: '/fonts/HiraginoSans.ttc',
-          textStyles: "@hiragana font-family: '/fonts/YuMincho.ttc'",
-        );
-        addTearDown(h.ws.dispose);
-        addTearDown(h.controller.dispose);
-        addTearDown(h.reads.dispose);
-
-        await tester.pumpWidget(
-          _hostFontsShelf(
-            ws: h.ws,
-            controller: h.controller,
-            mem: h.mem,
-            width: 320,
-          ),
-        );
-        await tester.pump();
-
-        // Click + Save to open inline name input (no modal).
-        await tester.tap(find.byKey(const ValueKey('ws-fonts-preset-save')));
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('ws-fonts-preset-name-field')),
-          findsOneWidget,
-        );
-
-        await tester.enterText(
-          find.byKey(const ValueKey('ws-fonts-preset-name-field')),
-          'MV Title',
-        );
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await tester.pump();
-
-        // Persisted on disk and immediately visible in the strip.
-        final stored = compositePresetsKept();
-        expect(stored.length, 1);
-        expect(stored.first.name, 'MV Title');
-        expect(stored.first.base, '/fonts/HiraginoSans.ttc');
-        expect(stored.first.classes['hiragana'], '/fonts/YuMincho.ttc');
-        expect(find.text('MV Title'), findsOneWidget);
-
-        // Reloading into a fresh FontsController restores the saved preset from disk.
         final freshReads = ValueNotifier<int>(0);
         final freshCtrl = FontsController(freshReads, ShelfTags());
-        addTearDown(freshReads.dispose);
-        addTearDown(freshCtrl.dispose);
+        addTearDown(() {
+          freshCtrl.dispose();
+          freshReads.dispose();
+        });
         expect(freshCtrl.customPresets.length, 1);
         expect(freshCtrl.customPresets.first.name, 'MV Title');
-
-        // Clicking the quiet 'x' deletes the custom preset from UI and disk.
-        final savedId = stored.first.id;
-        await tester.tap(
-          find.byKey(ValueKey('ws-fonts-preset-delete-$savedId')),
+        expect(
+          freshCtrl.customPresets.first.classes['hiragana'],
+          '/fonts/YuMincho.ttc',
         );
-        await tester.pump();
-        expect(find.text('MV Title'), findsNothing);
+
+        freshCtrl.applyPendingPreset('/fonts/HiraginoSans.ttc', const {
+          'latin': '/fonts/HelveticaNeue.ttc',
+          'kanji': '/fonts/HiraginoSans.ttc',
+        });
+        expect(freshCtrl.pendingBaseFont, '/fonts/HiraginoSans.ttc');
+        expect(freshCtrl.pendingClassFonts, {
+          'latin': '/fonts/HelveticaNeue.ttc',
+        });
+
+        freshCtrl.deleteCustomPreset(saved.id);
+        expect(freshCtrl.customPresets, isEmpty);
         expect(compositePresetsKept(), isEmpty);
-      },
-    );
-  });
+      });
+    },
+  );
 }

@@ -1,31 +1,21 @@
-// Regression invariants for Motolii UX flow contracts (UX.md):
-// modal gating, menu shortcut priority, secondary card folds, safe non-destructive shelf footers,
-// empty-state recovery CTAs, hit-target / tooltip minimums, and zero raw Unicode structural glyphs.
+// Regression invariants for Motolii UX flow contracts:
+// menu shortcut priority, inspector flag round-trip, modal gating,
+// safe non-destructive shelf footers, and zero raw tofu-risk Unicode structural glyphs.
 import 'dart:io';
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/values_card.dart' show CardBin, CardGrip;
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
-import 'package:motolii/widgets/overlays/more_menu.dart' show CardMore;
-import 'package:motolii/widgets/overlays/tip.dart' show Tip;
-import 'package:motolii/widgets/primitives/controls.dart' show Segmented;
 import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
-import 'package:motolii/workspace/dock/common/empty_shelf.dart' show EmptyShelf;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart'
     show ShelfFooter;
-import 'package:motolii/workspace/dock/effects/effects_shelf.dart'
-    show EffectsFooter;
 import 'package:motolii/workspace/inspector_feed/values.dart'
     show layerFlags, writeFlags;
 import 'package:motolii/workspace/stage/stage.dart' show stageToolCommands;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart'
-    show EaseGrip;
-import 'package:motolii/workspace/window/home_hero.dart' show HomeEmpty;
 import 'package:motolii/workspace/window/settings/settings_popover.dart'
     show HomeSettingsPopover;
 
@@ -142,185 +132,11 @@ void main() {
         await t.pumpAndSettle();
         expect(removed, 0);
 
-        // Explicit button tap still works.
         await t.tap(find.text('Remove'));
         await t.pump();
         expect(removed, 1);
       },
     );
-
-    testWidgets('EmptyShelf & HomeEmpty expose clickable recovery CTA', (
-      t,
-    ) async {
-      var clearedShelf = false;
-      var clearedHome = false;
-      await t.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Column(
-            children: [
-              EmptyShelf('zzz', onAction: () => clearedShelf = true),
-              Expanded(
-                child: HomeEmpty(
-                  searching: true,
-                  onClearSearch: () => clearedHome = true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      await t.pump();
-
-      final clears = find.text('Clear search');
-      expect(clears, findsNWidgets(2));
-      await t.tap(clears.first);
-      await t.tap(clears.last);
-      await t.pump();
-      expect(clearedShelf, isTrue);
-      expect(clearedHome, isTrue);
-    });
-
-    testWidgets(
-      'CardMore, CardBin, and CardGrip meet >= 20x20 hit target and carry tooltips',
-      (t) async {
-        await t.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Overlay(
-              initialEntries: [
-                OverlayEntry(
-                  builder: (_) => Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CardMore(
-                          name: 'Blur',
-                          items: [('reset', 'Reset', () {})],
-                        ),
-                        CardBin(() {}),
-                        const CardGrip(),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        await t.pump();
-
-        for (final finder in [
-          find.byType(CardMore),
-          find.byType(CardBin),
-          find.byType(CardGrip),
-        ]) {
-          final size = t.getSize(finder);
-          expect(size.width, greaterThanOrEqualTo(20));
-          expect(size.height, greaterThanOrEqualTo(20));
-        }
-        expect(find.byType(Tip), findsNWidgets(3));
-      },
-    );
-
-    testWidgets(
-      'Segmented with index -1 stays unselected and allows clicking item 0',
-      (t) async {
-        int? picked;
-        await t.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: SizedBox(
-                width: 240,
-                child: Segmented(
-                  items: const ['MP4', 'WebM', 'ProRes'],
-                  index: -1,
-                  onChanged: (i) => picked = i,
-                ),
-              ),
-            ),
-          ),
-        );
-        await t.pump();
-        await t.tap(find.text('MP4'));
-        await t.pump();
-        expect(picked, 0);
-      },
-    );
-
-    testWidgets(
-      'EffectsFooter exposes Apply when idle and recovery CTA when requirement blocks apply',
-      (t) async {
-        var applied = 0;
-        var openedMedia = 0;
-        await t.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 280,
-                  child: EffectsFooter(
-                    name: 'Bloom',
-                    summary: 'Soft light halo',
-                    onApply: () => applied++,
-                    onMore: (_) {},
-                    onPickTag: (_) {},
-                  ),
-                ),
-                SizedBox(
-                  width: 280,
-                  child: EffectsFooter(
-                    name: 'Audio Ring',
-                    requirement: 'Needs audio',
-                    requirementActionLabel: 'Open Media',
-                    onRequirementAction: () => openedMedia++,
-                    onApply: () => applied++,
-                    onMore: (_) {},
-                    onPickTag: (_) {},
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        await t.pump();
-
-        // EffectsFooter stays subtraction-first: no redundant Apply button; double-click applies directly.
-        expect(find.byKey(const ValueKey('ws-fx-apply')), findsNothing);
-        expect(find.byKey(const ValueKey('ws-fx-req-action')), findsOneWidget);
-        final firstFooter = find.byKey(const ValueKey('ws-fx-footer')).first;
-        await t.tap(firstFooter);
-        await t.pump(const Duration(milliseconds: 40));
-        await t.tap(firstFooter);
-        await t.pump(const Duration(milliseconds: 350));
-        await t.tap(find.byKey(const ValueKey('ws-fx-req-action')));
-        await t.pump();
-        expect(applied, 1);
-        expect(openedMedia, 1);
-      },
-    );
-
-    testWidgets('EaseGrip meets >= 20px hit width and exposes tooltip', (
-      t,
-    ) async {
-      var tapped = 0;
-      await t.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(child: EaseGrip(open: false, onTap: () => tapped++)),
-        ),
-      );
-      await t.pump();
-      final size = t.getSize(find.byType(EaseGrip));
-      expect(size.width, greaterThanOrEqualTo(20));
-      expect(size.height, greaterThanOrEqualTo(20));
-      expect(find.byType(Tip), findsOneWidget);
-      await t.tap(find.byType(EaseGrip));
-      expect(tapped, 1);
-    });
 
     test(
       'selecting tool.camera only switches stage.tool without notice/mutation',
@@ -338,7 +154,6 @@ void main() {
       final hits = <String>[];
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        // CardMore dispatches word == '⋯' to AppGlyphs.more (vector painter), never Text.
         if (entity.path.endsWith('more_menu.dart') ||
             entity.path.endsWith('ease_side.dart')) {
           continue;

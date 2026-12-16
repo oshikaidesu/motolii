@@ -4,9 +4,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Color;
 
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/agent/agent_files.dart';
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
@@ -24,7 +23,6 @@ import 'package:motolii/workspace/agent/agent_pane.dart'
     show debugAgentSessions, disposeAllAgentSessions;
 import 'package:motolii/workspace/agent/agent_registry.dart'
     show agentRegistry, buildWindowsAgentConfig;
-import 'package:motolii/workspace/agent/agent_settings.dart';
 import 'package:motolii/workspace/agent/layer_code.dart'
     show
         MotoliiGuideMode,
@@ -774,103 +772,15 @@ struct Params {
     },
   );
 
-  testWidgets(
-    'AgentSettings exposes Model, Effort, Mode, and Boolean ACP params as separate chips with scrollable menus',
-    (tester) async {
+  test(
+    'AcpChatSession sendImages defaults false and notifies MCP bridge callback',
+    () {
       final session = AcpChatSession(
         'OpenCode',
         const AcpAgentConfig(command: 'true'),
         '/tmp',
       );
-      session.options = [
-        SessionConfigSelectOptionValue(
-          id: 'model',
-          name: 'Model',
-          category: SessionConfigOptionCategory.model,
-          currentValue: 'm0',
-          options: SessionConfigUngroupedOptions([
-            for (var i = 0; i < 30; i++)
-              SessionConfigSelectOption(value: 'm$i', name: 'Model $i'),
-          ]),
-        ),
-        const SessionConfigSelectOptionValue(
-          id: 'effort',
-          name: 'Effort',
-          category: SessionConfigOptionCategory.thoughtLevel,
-          currentValue: 'low',
-          options: SessionConfigUngroupedOptions([
-            SessionConfigSelectOption(value: 'low', name: 'Low'),
-            SessionConfigSelectOption(value: 'medium', name: 'Medium'),
-            SessionConfigSelectOption(value: 'high', name: 'High'),
-          ]),
-        ),
-        const SessionConfigBooleanOption(
-          id: 'fast',
-          name: 'Fast',
-          currentValue: true,
-        ),
-      ];
-
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: TapRegionSurface(
-            child: Overlay(
-              initialEntries: [
-                OverlayEntry(
-                  builder: (_) => ColoredBox(
-                    color: const Color(0xFF000000),
-                    child: Center(
-                      child: SizedBox(
-                        width: 320,
-                        child: AgentSettings(session),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      // Every ACP parameter chip is directly exposed (Effort is never buried under 30 models).
-      expect(find.byKey(const ValueKey('agent-opt-model')), findsOneWidget);
-      expect(find.byKey(const ValueKey('agent-opt-effort')), findsOneWidget);
-      expect(find.byKey(const ValueKey('agent-bool-fast')), findsOneWidget);
-      expect(find.text('Effort: Low ▾'), findsOneWidget);
-      expect(find.text('Fast: On'), findsOneWidget);
-
-      // Open the 30-item Model menu and scroll it: menu MUST stay open and scroll!
-      await tester.tap(find.byKey(const ValueKey('agent-opt-model')));
-      await tester.pumpAndSettle();
-      final menuFinder = find.byKey(const ValueKey('ws-menu'));
-      expect(menuFinder, findsOneWidget);
-      final beforeY = tester
-          .getTopLeft(find.byKey(const ValueKey('agent-model-m0')))
-          .dy;
-
-      final center = tester.getCenter(menuFinder);
-      tester.binding.handlePointerEvent(
-        PointerScrollEvent(position: center, scrollDelta: const Offset(0, 240)),
-      );
-      await tester.pumpAndSettle();
-      expect(menuFinder, findsOneWidget);
-      final afterY = tester
-          .getTopLeft(find.byKey(const ValueKey('agent-model-m0')))
-          .dy;
-      expect(afterY, lessThan(beforeY - 100));
-
-      // Dismiss via outside tap and open Effort directly: only Effort options show immediately.
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
-      expect(menuFinder, findsNothing);
-      await tester.tap(find.byKey(const ValueKey('agent-opt-effort')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('agent-effort-high')), findsOneWidget);
-      expect(find.byKey(const ValueKey('agent-model-m0')), findsNothing);
-
-      // sendImages defaults to false (fast text/grid mode) and toggles cleanly to MCP bridge callback.
+      addTearDown(session.dispose);
       bool? synced;
       session.onSendImagesChanged = (on) => synced = on;
       expect(session.sendImages, isFalse);

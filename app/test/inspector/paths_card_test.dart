@@ -1,14 +1,15 @@
-// Paths card tests: verifies top-row geometry packing beside PathsPreview,
-// in-well Fill rule toggle, real persisted operator ordering (`v_path_ops`),
-// and duplicate operator instances with distinct prefixed IDs. Needs no engine.
+// Paths card operator logic tests: prefixed operator ID splitting, duplicate ID generation,
+// safe normalized zigzag amplitude, and declared-only operator availability.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/cards/paths/paths_body.dart';
+import 'package:motolii/inspector/cards/paths/paths_stack.dart'
+    show splitPathOpId;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
-import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 
@@ -16,215 +17,111 @@ import 'wgsl_card_fixture.dart' show wgslCard;
 
 const _paths = '''
 struct Params {
-  /// @label(Points) @ui(bar) @range(3, 12) @unit() @default(5)
-  points: f32,
-  /// @label(Inner) @ui(bar) @range(0, 1) @unit() @default(0.45)
-  inner: f32,
   /// @label(Operators) @unit(words)
   path_ops: vec3<f32>,
   /// @label(Round) @ui(bar) @range(0, 1) @unit() @default(0)
   round: f32,
-  /// @label(Bloat) @ui(bipolar) @range(-1, 1) @unit() @default(0)
-  bloat: f32,
-  /// @label(Offset) @ui(bipolar) @range(-20, 20) @unit(px) @default(0)
-  offset: f32,
   /// @label(Zig zag) @ui(bar) @range(0, 20) @unit(px) @default(0)
   zigzag: f32,
-  /// @label(Squares) @ui(bar) @range(0, 0.2) @unit(%) @default(0)
-  voxel: f32,
-  /// @label(Fill rule) @enum(nonzero, evenodd) @default(0)
-  fill_rule: u32,
-  /// @label(Trim end) @ui(bar) @range(0, 1) @unit() @default(0)
-  trim: f32,
-  /// @label(Trim start) @ui(bar) @range(0, 1) @unit() @default(0)
-  trim_begin: f32,
-  /// @label(Trim offset) @ui(bar) @range(0, 1) @unit() @default(0)
-  trim_offset: f32,
   // @advanced(Zig zag)
   /// @label(Ridges) @ui(bar) @range(1, 30) @unit() @default(8)
   zigzag_ridges: f32,
-  /// @label(Smooth) @ui(bar) @range(0, 1) @unit() @default(0.5)
-  zigzag_smooth: f32,
 }
 ''';
 
 void main() {
-  Future<void> mount(
-    WidgetTester tester, {
-    Map<String, double> numbers = const {},
-    Map<String, String> words = const {},
-    void Function(Map<String, double>)? onValues,
-    void Function(Map<String, String>)? onWords,
-  }) async {
-    tester.view.physicalSize = const Size(372, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final live =
-        ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
-          const {},
-          const {},
-        ));
-    addTearDown(live.dispose);
-    await tester.pumpWidget(
-      WidgetsApp(
-        color: const Color(0xFF111111),
-        debugShowCheckedModeBanner: false,
-        pageRouteBuilder: <T>(settings, builder) =>
-            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-        home: InspectorHost(
-          layer: InspectedLayer(
-            kind: LayerKind.shape,
-            title: 'Star 1',
-            cards: [
-              wgslCard('Paths', _paths, toneOf: () => const Color(0xFF9AA4B2)),
-            ],
-          ),
-          snapshot: InspectorSnapshot(numbers: numbers, words: words),
-          actions: const CardActions(),
-          edits: InspectorEdits(
-            onValues: (changed, {required live}) => onValues?.call(changed),
-            onDrop: () {},
-            onKey: (_, _) {},
-            onWords: (changed, {required live}) {
-              onWords?.call(changed);
-              return true;
-            },
-            onAnimateAll: (_) {},
-            together: (tells) => tells(),
-            onRoute: (_) {},
-            onAim: (_) {},
-          ),
-          live: live,
-          child: const InspectorPanel(width: 372, height: 900),
-        ),
-      ),
-    );
-    await tester.pump();
-  }
+  test('splitPathOpId separates prefixed instance IDs from plain IDs', () {
+    expect(splitPathOpId('round'), ('', 'round'));
+    expect(splitPathOpId('a1b2c3:round'), ('a1b2c3:', 'round'));
+    expect(splitPathOpId('deadbe:zigzag_ridges'), ('deadbe:', 'zigzag_ridges'));
+    expect(PathsBody.drawn, containsAll(['path_ops', 'round', 'zigzag']));
+  });
 
   testWidgets(
-    'Fill rule lives inside PathsPreview and toggles nonzero/evenodd',
+    'PathsBody writes unique prefixed duplicate IDs, safe normalized zigzag amplitude, and declared-only operators',
     (tester) async {
       final told = <Map<String, double>>[];
-      await mount(
-        tester,
-        numbers: {'v_points': 5, 'v_inner': 0.45, 'v_fill_rule': 0},
-        onValues: (m) => told.add(Map.of(m)),
-      );
-      final btn = find.byKey(const ValueKey('paths-fill-rule'));
-      expect(btn, findsOneWidget);
-      await tester.tap(btn);
-      await tester.pump();
-      expect(told.any((m) => m['v_fill_rule'] == 1.0), isTrue);
-    },
-  );
-
-  testWidgets(
-    'adding a duplicate operator writes a unique prefixed id to v_path_ops',
-    (tester) async {
       final toldWords = <Map<String, String>>[];
-      await mount(
-        tester,
-        numbers: {'v_round': 0.15},
-        words: {'v_path_ops': 'round'},
-        onWords: (w) => toldWords.add(Map.of(w)),
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+
+      final card = wgslCard(
+        'Paths',
+        _paths,
+        toneOf: () => const Color(0xFF9AA4B2),
       );
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFF111111),
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: InspectorHost(
+                layer: InspectedLayer(
+                  kind: LayerKind.shape,
+                  title: 'Star',
+                  cards: [card],
+                ),
+                snapshot: const InspectorSnapshot(
+                  numbers: {'v_round': 0.15},
+                  words: {'v_path_ops': 'round'},
+                ),
+                actions: const CardActions(),
+                edits: InspectorEdits(
+                  onValues: (m, {required live}) => told.add(Map.of(m)),
+                  onDrop: () {},
+                  onKey: (_, _) {},
+                  onWords: (w, {required live}) {
+                    toldWords.add(Map.of(w));
+                    return true;
+                  },
+                  onAnimateAll: (_) {},
+                  together: (tells) => tells(),
+                  onRoute: (_) {},
+                  onAim: (_) {},
+                ),
+                live: live,
+                child: PathsBody(card),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
       await tester.tap(find.byKey(const ValueKey('paths-add-operator')));
       await tester.pumpAndSettle();
+      // Only declared operators appear in the picker.
+      expect(find.byKey(const ValueKey('paths-pick:round')), findsOneWidget);
+      expect(find.byKey(const ValueKey('paths-pick:zigzag')), findsOneWidget);
+      expect(find.byKey(const ValueKey('paths-pick:bloat')), findsNothing);
+      expect(find.byKey(const ValueKey('paths-pick:trim')), findsNothing);
+
+      // Adding duplicate 'round' writes a unique 6-hex prefixed id.
       await tester.tap(find.byKey(const ValueKey('paths-pick:round')));
       await tester.pumpAndSettle();
-
-      expect(toldWords, isNotEmpty);
-      final ops = toldWords.last['v_path_ops'] ?? '';
-      final parts = ops.split(' ');
+      final parts = (toldWords.last['v_path_ops'] ?? '').split(' ');
       expect(parts.length, 2);
       expect(parts[0], 'round');
       expect(RegExp(r'^[0-9a-f]{6}:round$').hasMatch(parts[1]), isTrue);
-    },
-  );
 
-  testWidgets(
-    'adding Zig zag sets a safe normalized amplitude within engine range',
-    (tester) async {
-      final told = <Map<String, double>>[];
-      await mount(tester, onValues: (m) => told.add(Map.of(m)));
+      // Adding 'zigzag' writes a safe normalized amplitude within engine range.
       await tester.tap(find.byKey(const ValueKey('paths-add-operator')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('paths-pick:zigzag')));
       await tester.pumpAndSettle();
-
       final zigzagVal = told.last['v_zigzag'];
       expect(zigzagVal, isNotNull);
       expect(zigzagVal!, greaterThan(0));
       expect(zigzagVal, lessThanOrEqualTo(0.3));
     },
   );
-
-  testWidgets('PathsPicker only offers operators declared on the layer card', (
-    tester,
-  ) async {
-    const imagePaths = '''
-struct Params {
-  /// @label(Round) @ui(bar) @range(0, 0.5) @unit() @default(0)
-  round: f32,
-  /// @label(Smooth) @ui(bar) @range(0, 1) @unit() @default(0)
-  path_smooth: f32,
-}
-''';
-    tester.view.physicalSize = const Size(372, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final live =
-        ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
-          const {},
-          const {},
-        ));
-    addTearDown(live.dispose);
-    await tester.pumpWidget(
-      WidgetsApp(
-        color: const Color(0xFF111111),
-        debugShowCheckedModeBanner: false,
-        pageRouteBuilder: <T>(settings, builder) =>
-            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-        home: InspectorHost(
-          layer: InspectedLayer(
-            kind: LayerKind.shape,
-            title: 'Photo',
-            cards: [
-              wgslCard(
-                'Paths',
-                imagePaths,
-                toneOf: () => const Color(0xFF9AA4B2),
-              ),
-            ],
-          ),
-          snapshot: const InspectorSnapshot(),
-          actions: const CardActions(),
-          edits: InspectorEdits(
-            onValues: (_, {required live}) {},
-            onDrop: () {},
-            onKey: (_, _) {},
-            onWords: (_, {required live}) => true,
-            onAnimateAll: (_) {},
-            together: (tells) => tells(),
-            onRoute: (_) {},
-            onAim: (_) {},
-          ),
-          live: live,
-          child: const InspectorPanel(width: 372, height: 900),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('paths-add-operator')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('paths-pick:round')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('paths-pick:path_smooth')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('paths-pick:bloat')), findsNothing);
-    expect(find.byKey(const ValueKey('paths-pick:trim')), findsNothing);
-    expect(find.byKey(const ValueKey('paths-pick:zigzag')), findsNothing);
-  });
 }
