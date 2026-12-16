@@ -29,7 +29,7 @@ Motolii の本質は 3D ソフトではなくコンポジットソフトであ�
 
 | いつ | コマンド |
 |---|---|
-| 常時（Dart） | `cd app && dart analyze lib` ＋ `./app/tool/test.sh`（変更関連のみ `--no-pub`） |
+| 常時（Dart） | `cd app && flutter analyze` ＋ `./app/tool/test.sh`（変更関連のみ `--no-pub`） |
 | 常時（C++） | `./engine/check_syntax.sh`（変更ファイル＋依存先のみ。全体は `--all`） |
 | コミット前 | `./app/tool/test.sh --main` ＋ `python3 .githooks/path_check.py --all` |
 | 全 Flutter テスト | `./app/tool/test.sh --all` |

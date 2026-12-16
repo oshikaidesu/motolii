@@ -1,6 +1,4 @@
 // ACP permission handling: nested outcome JSON (spec-compliant), safe default (autoApprove off), parallel request queuing, and skill syncing.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 

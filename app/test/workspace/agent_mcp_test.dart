@@ -39,8 +39,6 @@ import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
 import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
-import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
-    show normalizePropWord;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'

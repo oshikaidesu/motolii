@@ -29,7 +29,7 @@ class MyPanel extends StatelessWidget {
           min: 0,
           max: 1,
           perPx: .005,
-          onGrab: () => m.take(layer),
+          onGrab: () => m.dragStart(layer),
           onChange: (v) => m.dragUpdate('opacity', v),
           onDrop: () => ws.after(m.later('drag_end', number: 1)),
           onType: (v) => ws.after(

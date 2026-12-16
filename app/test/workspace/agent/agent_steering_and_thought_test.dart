@@ -1,6 +1,5 @@
 // Tests for ACP mid-turn steering (`_session/steering`), automatic follow-up queueing,
 // composer busy-state UX, and offline auto-translation of `Said.thought` cards.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

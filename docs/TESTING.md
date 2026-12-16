@@ -31,6 +31,21 @@ cd app && FLUTTER_TEST_OUTPUTS_DIR=build/test_output flutter drive --profile -d 
 
 Scrolls the Timeline 120 wheel notches and fails if any frame exceeds the ~16 ms (60 fps) budget; outputs `app/build/test_output/frame_timing.timeline_summary.json`.
 
+## Test policy (what belongs in this repo)
+
+Write only tests that protect fatal PV-production contracts:
+
+1. **Differential & Invariant**: cross-path equivalence (`live_draw` ≡ export, Pure Dawn ≡ Filament, live drag ≡ committed, save ≡ reload, undo/redo, 4 Invariant Police, `kinds.h` ↔ Dart schema sync).
+2. **Fuzz, Real Corpus & Security Boundaries**: stateful random edits (`StatefulFuzz`, `random_edits_check.sh`), real `shelves/` compile/render sweeps, sandbox and malformed-input resilience.
+3. **Core Logic & Interaction Contracts**: pure state/math/sync rules and user-interaction state contracts (not pixel layout snapshots).
+
+**Prohibited in committed tests**:
+- CI-skipped or permanently disabled tests (no `DISABLED_`, no hidden skip gates — either run in CI or delete).
+- Static PNG golden baselines, one-off screenshot scripts, or tests writing artifacts into `docs/internal/`.
+- Grab-bag files (`*_fixes_test.*`, `audit_*`, `dogfood_*`) — add one regression case to the owning domain test instead.
+- Wall-clock timing assertions (`EXPECT_LT(ms, ...)` / `Stopwatch` thresholds) — protect performance with **deterministic counters** (`sqliteScanCount == 0`, `filamentRenderCount == 0`, `cacheHits`, `idleWakeups == 0`, `rebuildCount <= 1`).
+- Mock tautologies, third-party library re-tests, or tests whose contract cannot be stated in one sentence.
+
 ## Rules & pitfalls
 
 - **Never pass `--run-skipped` to `flutter test`**: it runs `app/test/skin_folders_test.dart` against your real `~/.motolii`. Test it isolated with `MOTOLII_OWN=$(mktemp -d) flutter test --no-pub test/skin_folders_test.dart`.

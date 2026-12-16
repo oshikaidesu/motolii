@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/workspace.dart' show Workspace;
@@ -139,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Add a keyframe on each layer's first keyable property at the project midpoint.
-    final mid = WorkspaceController.duration ~/ 2;
+    final mid = ws.composition.duration ~/ 2;
     for (final l in ws.layers) {
       final t = l.id;
       final props = m.moving(t);
@@ -148,7 +147,7 @@ void main() {
           'key_here',
           layer: t,
           name: props.first,
-          number: mid / WorkspaceController.fps,
+          number: mid / ws.composition.frameRate,
         );
       }
     }
@@ -164,7 +163,7 @@ void main() {
     final size = tester.getSize(find.byKey(const ValueKey('ws-tl-tracks')));
     final ppf =
         (size.width - TimelineMetrics.padL - TimelineMetrics.padR) /
-        WorkspaceController.duration;
+        ws.composition.duration;
     final keyX = top.dx + TimelineMetrics.padL + mid * ppf;
     final keyY = top.dy + TimelineMetrics.row / 2;
     final keyCenter = Offset(keyX, keyY);
