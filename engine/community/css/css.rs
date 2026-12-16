@@ -2,7 +2,6 @@
 //! 詳細: docs/design/next_expressions.md
 
 pub mod svg;
-pub mod sys_load;
 pub mod text;
 pub mod text_flow;
 pub mod text_glyphs;

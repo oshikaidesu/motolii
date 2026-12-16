@@ -108,11 +108,15 @@ fi
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 8)
 case "$1" in
-  lib)      MOD_TGT=(); grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && MOD_TGT=(motolii_modules)
-            cmake --build out/cmake --target motolii "${MOD_TGT[@]}"
+  lib)      EXTRA_TGT=()
+            grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && EXTRA_TGT+=(motolii_modules)
+            grep -q "^build motolii_workers: phony" out/cmake/build.ninja 2>/dev/null && EXTRA_TGT+=(motolii_workers)
+            cmake --build out/cmake --target motolii "${EXTRA_TGT[@]}"
             _build_sig lib > out/build.lib.sig 2>/dev/null || true ;;
-  edit)     MOD_TGT=(); grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && MOD_TGT=(motolii_modules)
-            cmake --build out/cmake --target edit_wgpu "${MOD_TGT[@]}"
+  edit)     EXTRA_TGT=()
+            grep -q "^build motolii_modules: phony" out/cmake/build.ninja 2>/dev/null && EXTRA_TGT+=(motolii_modules)
+            grep -q "^build motolii_workers: phony" out/cmake/build.ninja 2>/dev/null && EXTRA_TGT+=(motolii_workers)
+            cmake --build out/cmake --target edit_wgpu "${EXTRA_TGT[@]}"
             _build_sig edit > out/build.edit.sig 2>/dev/null || true ;;
   test)     if [[ -n "$2" ]]; then
               target=""

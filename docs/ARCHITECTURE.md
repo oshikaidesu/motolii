@@ -16,7 +16,7 @@ Motolii pairs a Flutter desktop frontend (`app/`) with a C++ engine (`engine/`, 
 | Seam | Exact files | Ownership & threading contract |
 |---|---|---|
 | **Dart ↔ C++** (`dart:ffi`) | `engine/entry/motolii.h` → `app/lib/bridge/motolii_bindings.dart` → `app/lib/bridge/motolii.dart` | Single render thread (`engine/entry/render_thread.h`) owns SQLite + GPU. Async write queue + immutable snapshots ([`app/BRIDGE.md`](app/BRIDGE.md)). Zero-copy preview via `engine/stage/live.h` ↔ `app/macos/Runner/MainFlutterWindow.swift`. |
-| **C++ ↔ Rust** (staticlib) | **Only** `engine/community/css/`: 4 headers (`css.h`, `svg.h`, `text.h`, `sys_load.h`) ↔ `.rs` via Corrosion (`LOCKED`) | Plain C ABI (`*_new` / `*_at` / `*_free`, caller buffers). **Zero Rust→C++ callbacks**, **zero GPU/SQLite access**. Standalone: `cd engine/community/css && cargo test`. |
+| **C++ ↔ Rust** (staticlib) | **Only** `engine/community/css/`: 3 headers (`css.h`, `svg.h`, `text.h`) ↔ `.rs` (`cargo build --locked`) | Plain C ABI (`*_new` / `*_at` / `*_free`, caller buffers). **Zero Rust→C++ callbacks**, **zero GPU/SQLite access**. Standalone: `cd engine/community/css && cargo test`. |
 | **C++ ↔ Rust** (IPC) | `engine/base/worker_proc.h` (`ae_plugin.h`) ↔ `src/main.rs` (`aexlo`) | Out-of-process `motolii_ae_worker` over timed stdin/stdout RGBA8 pipe under shared `WorkerProc` OS sandbox; hard-kill teardown isolates native `.plugin`/`.aex` crashes. |
 | **C++ ↔ JS / Lua** | `engine/community/quickjs/`, `engine/community/aviutl/`, `engine/community/worker/` | Per-script `JSRuntime`/`lua_State` with user-configurable limits ([`CODING.md`](CODING.md)); WebGPU/TSL runs via `shelves/runners/dawn_webgpu_runner.mjs` (`dawn.node` zero-copy `IOSurface`). |
 
