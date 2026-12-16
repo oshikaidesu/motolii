@@ -18,6 +18,7 @@
 #include "document/document.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/passes/evaluate_shape.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -87,7 +88,11 @@ bool doc_value_by(Doc& d, int layer, const char* name, double add,
                   double times) {
   const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
   const bool has_rows = p && p->hasNumeric;
-  if (!has_rows) return doc_set(d, layer, name, doc_usual(d, name) * times + add);
+  if (!has_rows) {
+    double v = 0.0;
+    return doc_value(d, layer, name, 0.0, &v) &&
+           doc_set(d, layer, name, v * times + add);
+  }
   return doc_transform_prop(d, layer, name, times, add);
 }
 
@@ -365,15 +370,21 @@ double doc_usual_on(Doc& d, int layer, const char* name) {
         kind == "text" || kind == "image";
     return extrudable ? 0.0 : 1.0;
   }
-  return !strcmp(name, "post_process")
-             ? (doc_word(d, layer, "space") == "2d" ? 0.0 : 1.0)
-         : !strcmp(name, "points")
-             ? (doc_word(d, layer, "shape") == "star"   ? 5.0
-                : doc_word(d, layer, "shape") == "rect" ? 4.0
-                                                        : 6.0)
-         : !strcmp(name, "inner")
-             ? (doc_word(d, layer, "shape") == "rect" ? 0.0 : 0.5)
-             : doc_usual(d, name);
+  if (!strcmp(name, "post_process")) {
+    return doc_word(d, layer, "space") == "2d" ? 0.0 : 1.0;
+  }
+  if (!strcmp(name, "wide")) {
+    return doc_word(d, layer, "kind") == "shape"
+               ? shape_default_wide(doc_word(d, layer, "shape"))
+               : doc_usual(d, name);
+  }
+  if (!strcmp(name, "points")) {
+    return shape_default_points(doc_word(d, layer, "shape"));
+  }
+  if (!strcmp(name, "inner")) {
+    return shape_default_inner(doc_word(d, layer, "shape"));
+  }
+  return doc_usual(d, name);
 }
 
 bool doc_value(Doc& d, int layer, const char* name, double at, double* is) {

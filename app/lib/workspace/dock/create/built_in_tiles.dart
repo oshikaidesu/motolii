@@ -256,7 +256,7 @@ final materialGroup = (
       'Thick glass: bends and tints what lies behind it',
     ),
     CreateTile(
-      'Filament glass',
+      'Thin Glass',
       AppGlyphs.radial,
       WindowTokens.toneShape,
       '',
@@ -276,6 +276,20 @@ final materialGroup = (
       '',
       'Nearly clear, a bright rim',
     ),
+    CreateTile(
+      'Shadow Catcher',
+      AppGlyphs.ellipse,
+      WindowTokens.toneShape,
+      '',
+      'Invisible surface that catches shadows from scene lights',
+    ),
+    CreateTile(
+      'Holdout',
+      AppGlyphs.ellipse,
+      WindowTokens.toneShape,
+      '',
+      'Cuts a transparent hole through objects behind it',
+    ),
   ],
 );
 
@@ -285,9 +299,11 @@ const shadingOfTile = {
   'Cloth': 'cloth',
   'Subsurface': 'subsurface',
   'Glass': 'glass',
-  'Filament glass': 'filament_glass',
+  'Thin Glass': 'filament_glass',
   'Lacquer': 'lacquer',
   'Bubble': 'bubble',
+  'Shadow Catcher': 'shadow_catcher',
+  'Holdout': 'holdout',
 };
 
 /// The layer kinds that are visible, and so can wear a material.

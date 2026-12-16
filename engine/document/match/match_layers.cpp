@@ -285,17 +285,19 @@ bool layer_made(Rebuild& rebuild, LayerBuild& build) {
 }
 
 void layer_shadows(LayerBuild& build) {
-  if ((!build.made.solid && !build.made.shape) || build.made.grains) return;
+  DocShownLayer& placed = build.d.on_stage.shown[build.layer];
+  if ((!placed.solid && !placed.shape) || placed.grains) return;
+  const std::string shading = build.word("shading");
+  const bool cast = shading != "shadow_catcher" && shading != "holdout";
+  const bool recv = shading != "holdout";
   const int group =
       std::clamp((int)std::lround(build.number("light_group", 0)), 0, 7);
-  doc_entities(build.s, build.d.on_stage.shown[build.layer],
-               [&](utils::Entity e) {
-                 stage_entity_set_shadows(build.s, e, true, true);
-                 stage_entity_set_contact_shadows(build.s, e, true);
-                 for (unsigned ch = 1; ch <= 7; ++ch)
-                   stage_entity_set_light_channel(build.s, e, ch,
-                                                  (int)ch == group);
-               });
+  doc_entities(build.s, placed, [&](utils::Entity e) {
+    stage_entity_set_shadows(build.s, e, cast, recv);
+    stage_entity_set_contact_shadows(build.s, e, recv);
+    for (unsigned ch = 1; ch <= 7; ++ch)
+      stage_entity_set_light_channel(build.s, e, ch, (int)ch == group);
+  });
 }
 
 void build_layer(Rebuild& rebuild, int layer, const std::string& of) {

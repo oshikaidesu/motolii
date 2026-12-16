@@ -162,6 +162,19 @@ double perspective_tan_scale(double perspectivePct) {
   return p <= 0.5 ? (p / 0.5) : std::pow(p / 0.5, 2.0);
 }
 
+}  // namespace
+
+double doc_camera_effective_focal(Doc& d, int camera, double now) {
+  if (camera_uses_perspective(d, camera)) {
+    const double persp = doc_number(d, camera, "perspective", now, 50.0);
+    const double scale = perspective_tan_scale(persp);
+    return scale > 0.0 ? std::clamp(45.0 / scale, 1.0, 400.0) : 45.0;
+  }
+  return std::max(1.0, doc_number(d, camera, "focal_length", now, 45.0));
+}
+
+namespace {
+
 void fill_frame_corners(DocCameraFrame& f, int w, int h) {
   const double aspect = double(std::max(1, w)) / double(std::max(1, h));
   const double high = kStageBack * f.far * std::tan(0.5 * f.fov);

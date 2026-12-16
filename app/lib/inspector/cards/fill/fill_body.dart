@@ -34,7 +34,6 @@ class FillBody extends StatelessWidget {
 
   static const Set<String> drawn = {
     'fill',
-    'fill_media',
     'gradient',
     'gradient_angle',
     'gradient_scale',

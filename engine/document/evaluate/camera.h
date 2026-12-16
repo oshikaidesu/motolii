@@ -102,6 +102,7 @@ std::string doc_env_word(Doc& d, const char* name, double now);
 double doc_env_number(Doc& d, const char* name, double now, double def);
 double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
                             bool working_view);
+double doc_camera_effective_focal(Doc& d, int camera, double now);
 void doc_look(Doc& d);
 
 }  // namespace motolii

@@ -66,7 +66,7 @@ class CameraBody extends StatelessWidget {
           picking: doc.actions.pickingTarget,
           onToggleKey: () {
             final next = targetKey == KeyframeState.at
-                ? KeyframeState.off
+                ? KeyframeState.anim
                 : KeyframeState.at;
             doc.setKey(_targetId, next);
           },

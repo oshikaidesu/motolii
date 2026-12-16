@@ -10,7 +10,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/primitives/tool_strip.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
-    show layerPlacement;
+    show layerPlacement, shownNumber;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show
         cameraCenterOffset,
@@ -74,8 +74,7 @@ paintOf(WorkspaceController ws) {
     width: layerWord(ws, t, 'stroke').isEmpty
         ? 'None'
         : '${(w ?? 0).round()} px',
-    // A share of half the shorter side.
-    round: '${((r ?? 0) * 200).round()}%',
+    round: '${shownNumber(ws, t, 'round', r ?? 0).round()}%',
     font: text
         ? layerWord(
             ws,

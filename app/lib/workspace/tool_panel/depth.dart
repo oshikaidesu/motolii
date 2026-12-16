@@ -177,12 +177,15 @@ class _DepthToolState extends State<DepthTool> {
                             'focus',
                             z.clamp(0.0, depthZMax * 3) / joined.point,
                           ),
-                          // A narrower view is a longer lens.
-                          onFocal: (f) => edit(
-                            () => lens.focal = f.clamp(1.0, 400.0),
-                            'focal_length',
-                            f.clamp(1.0, 400.0),
-                          ),
+                          // A narrower view is a longer lens; write Boxcam `perspective`.
+                          onFocal: (f) {
+                            final clamped = f.clamp(1.0, 400.0);
+                            edit(
+                              () => lens.focal = clamped,
+                              'perspective',
+                              focalToPerspective(clamped),
+                            );
+                          },
                           onDone: () => ws.live.letGo(),
                           onCancel: () {
                             ws.live.cancel();

@@ -694,8 +694,7 @@ int handle_camera_align_to_view(LaterContext& ctx) {
   const filament::math::mat3 localM = transpose(parentR) * workRot.upperLeft();
   double rx = 0.0, ry = 0.0, rz = 0.0;
   decompose_yxz(localM, rx, ry, rz);
-  const double focal =
-      std::max(1.0, doc_number(d, cam, "focal_length", now, 45.0));
+  const double focal = doc_camera_effective_focal(d, cam, now);
   const double nextDist =
       std::clamp(d.working_camera.position[2] * (focal / 45.0), 0.05, 100.0);
   const filament::math::double3 workFocus{d.working_camera.focus[0],

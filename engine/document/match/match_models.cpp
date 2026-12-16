@@ -376,14 +376,6 @@ void match_model(LayerBuild& build) {
                                (int)build.number("copies", 1))) &&
            (rgb >= 0 || !shading.empty() || !customMatKey.empty()))
     solid_fill(s, made.solid, wear.tone, surface, model);
-  // Shadow catchers receive shadows without casting them; holdouts neither cast
-  // nor receive shadows so invisible proxies never shadow the stage.
-  if (shading == "shadow_catcher" || shading == "holdout") {
-    const bool recv = shading == "shadow_catcher";
-    doc_entities(s, made, [&](utils::Entity e) {
-      stage_entity_set_shadows(s, e, false, recv);
-    });
-  }
   // The document sets its time.
   if (made.solid) s.playing.erase(made.solid);
 }

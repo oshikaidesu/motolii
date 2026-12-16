@@ -76,6 +76,16 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
   return {all.begin(), all.end()};
 }
 
+void snapshot_layer_usuals(SnapshotWriter& w, Doc& d, int layer,
+                           const std::vector<std::string>& names) {
+  w.Key("usual"), w.StartObject();
+  for (const std::string& n : names) {
+    if (!doc_is_word_prop(d, layer, n.c_str()))
+      w.Key(n.c_str()), w.Double(doc_usual_on(d, layer, n.c_str()));
+  }
+  w.EndObject();
+}
+
 // Omitting static keyframe fields on live drags lets json_parts_keep preserve them.
 void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
                     const std::vector<std::string>& names, bool numbers_only,
@@ -195,6 +205,7 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     for (const std::string& n : names)
       w.Key(n.c_str()), w.String(motolii_reading(m, layer, n.c_str()));
     w.EndObject();
+    snapshot_layer_usuals(w, d, layer, names);
     w.Key("shown"), w.StartObject();
     for (const std::string& n : names) {
       if (const DocShown* s = doc_shown_of(d, layer, n.c_str())) {

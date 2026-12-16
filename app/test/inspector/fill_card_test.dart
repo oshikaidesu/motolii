@@ -285,9 +285,9 @@ struct Params {
         ),
       );
       await tester.pump();
-      expect(find.text('Media'), findsNothing);
+      expect(find.text('Media'), findsWidgets);
       expect(find.text('#59AEA5'), findsOneWidget);
-      expect(find.text('—'), findsNothing);
+      expect(find.text('—'), findsOneWidget);
 
       final toggle = find.byKey(const ValueKey('fill:transparent'));
       expect(toggle, findsOneWidget);

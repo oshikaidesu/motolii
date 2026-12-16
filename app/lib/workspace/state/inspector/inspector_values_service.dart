@@ -69,7 +69,7 @@ void previewSignalsOnLayer(WorkspaceController ws, int layer, String? preview) {
 
 /// Document value → inspector display number (see Motolii.reading).
 double shownNumber(WorkspaceController ws, int t, String n, double v) {
-  final (k, f) = ws.inside!.reading(t, n);
+  final (k, f) = ws.inside?.reading(t, n) ?? (1.0, 0.0);
   return v * k + f;
 }
 
@@ -197,6 +197,24 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
   return const {};
 }
 
+void _applySpeedStretch(
+  WorkspaceController ws,
+  Motolii m,
+  int lead,
+  List<int> peers,
+  double speed,
+) {
+  if (ws.playing) ws.playing = false;
+  final at = ws.frame / ws.composition.frameRate;
+  for (final id in [lead, ...peers]) {
+    final hold = m.word(id, 'speed_hold');
+    ws.after(
+      m.timeStretchLater(id, speed, hold.isEmpty ? 'start' : hold, at),
+      (done, why) => done ? ws.reread() : tellRefusal(ws, why),
+    );
+  }
+}
+
 /// Writes values changed in the inspector. The engine has one form of change, a drag: drag_start, then drag_update with the numbers.
 /// While the user is dragging ([live]) the value is only displayed. On release it becomes the document's, by the document's rules.
 void writeNumbers(
@@ -250,20 +268,9 @@ void writeNumbers(
   }
   final speedKey = InspectorKey.value('speed');
   if (changed[speedKey] case final speed? when t > 0) {
-    // Speed stretches the layer in time around the hold point. Applies on release only.
+    // Speed stretches every selected layer in time around its hold point. Applies on release only.
     changed = {...changed}..remove(speedKey);
-    if (!live) {
-      if (ws.playing) ws.playing = false;
-      ws.after(
-        m.timeStretchLater(
-          t,
-          speed,
-          m.word(t, 'speed_hold').isEmpty ? 'start' : m.word(t, 'speed_hold'),
-          ws.frame / ws.composition.frameRate,
-        ),
-        (done, why) => done ? ws.reread() : tellRefusal(ws, why),
-      );
-    }
+    if (!live) _applySpeedStretch(ws, m, t, peers, speed);
     if (changed.isEmpty) return;
   }
   final now = ws.frame / ws.composition.frameRate,

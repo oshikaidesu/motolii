@@ -3,6 +3,7 @@
 // duplicate operators carry independent sliders and keyframes.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/controls/chooser.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 
@@ -12,10 +13,12 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
-import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Pressable, Segmented;
 
 /// Splits an entry like `"a1b2c3:round"` into `("a1b2c3:", "round")`, or
 /// `"round"` into `("", "round")`.
@@ -175,12 +178,12 @@ class PathsStackItem extends StatelessWidget {
           Expanded(
             child: RowInfo(
               keys: doc.keys[InspectorKey.value(id)] ?? KeyframeState.off,
-              child: InspectorNumberField(
+              child: _buildControl(
+                context,
                 p,
-                key: ValueKey('paths:$id'),
-                id: InspectorKey.value(id),
-                caption: label,
-                compact: true,
+                doc,
+                InspectorKey.value(id),
+                label,
               ),
             ),
           ),
@@ -205,6 +208,52 @@ class PathsStackItem extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildControl(
+    BuildContext context,
+    Parameter p,
+    InspectorValues doc,
+    String keyId,
+    String label,
+  ) {
+    if (p.look == ParameterLook.choice && p.options.isNotEmpty) {
+      final v = doc.get(keyId) ?? p.def;
+      return SizedBox(
+        height: Shape.z(22),
+        child: p.options.length <= 4
+            ? Segmented(
+                key: ValueKey('choice:$keyId'),
+                items: p.options,
+                index: v.round().clamp(0, p.options.length - 1),
+                onChanged: (i) => doc.set(keyId, i.toDouble()),
+              )
+            : Chooser(id: keyId, options: p.options),
+      );
+    }
+    if (p.look == ParameterLook.toggle) {
+      final on = (doc.get(keyId) ?? p.def) >= 0.5;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: KeyedSubtree(
+          key: ValueKey('toggle:$keyId'),
+          child: Forms.worn.onOff(
+            context,
+            SwitchSpec(
+              on: on,
+              onChanged: (next) => doc.set(keyId, next ? 1 : 0),
+            ),
+          ),
+        ),
+      );
+    }
+    return InspectorNumberField(
+      p,
+      key: ValueKey('paths:$id'),
+      id: keyId,
+      caption: label,
+      compact: true,
     );
   }
 }

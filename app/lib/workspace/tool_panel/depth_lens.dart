@@ -153,6 +153,14 @@ double _liveOrStored(
   return (camera: t, eye: eyePx, point: p);
 }
 
+/// Inverse of the Boxcam perspective curve in [depthLensOf]: maps an equivalent
+/// 35mm focal length (mm) back to the `perspective` percentage (0..100).
+double focalToPerspective(double focal) {
+  final scale = 45.0 / focal.clamp(1.0, 400.0);
+  final pNorm = scale <= 1.0 ? scale * 0.5 : math.sqrt(scale) * 0.5;
+  return (pNorm * 100.0).clamp(0.0, 100.0);
+}
+
 /// One spatial (3D / 2.5D) layer plotted on the world XZ radar.
 typedef DepthSlab = ({
   int id,

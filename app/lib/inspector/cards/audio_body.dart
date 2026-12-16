@@ -941,8 +941,25 @@ class _DspSlider extends StatefulWidget {
 class _DspSliderState extends State<_DspSlider> {
   bool _hot = false;
   bool _dragging = false;
+  InspectorValues? _gestureDoc;
   DateTime? _lastTapAt;
   double? _lastTapX;
+
+  void _endDrag() {
+    if (!_dragging) return;
+    setState(() => _dragging = false);
+    final doc = _gestureDoc;
+    _gestureDoc = null;
+    if (doc != null && !doc.isDisposed && doc.inGesture) doc.endGesture();
+  }
+
+  @override
+  void dispose() {
+    final doc = _gestureDoc;
+    _gestureDoc = null;
+    if (doc != null && !doc.isDisposed && doc.inGesture) doc.endGesture();
+    super.dispose();
+  }
 
   double _normAt(double localX, double width) {
     final thumbW = Shape.z(5);
@@ -967,6 +984,11 @@ class _DspSliderState extends State<_DspSlider> {
     }
     _lastTapAt = now;
     _lastTapX = dx;
+    final doc = InspectorScope.of(context).doc;
+    if (!doc.inGesture) {
+      doc.beginGesture();
+      _gestureDoc = doc;
+    }
     setState(() => _dragging = true);
     widget.onNormChanged(_normAt(dx, w));
   }
@@ -991,12 +1013,8 @@ class _DspSliderState extends State<_DspSlider> {
               widget.onNormChanged(_normAt(e.localPosition.dx, w));
             }
           },
-          onPointerUp: (_) {
-            if (_dragging) setState(() => _dragging = false);
-          },
-          onPointerCancel: (_) {
-            if (_dragging) setState(() => _dragging = false);
-          },
+          onPointerUp: (_) => _endDrag(),
+          onPointerCancel: (_) => _endDrag(),
           child: SizedBox(
             height: Shape.z(18),
             width: w,

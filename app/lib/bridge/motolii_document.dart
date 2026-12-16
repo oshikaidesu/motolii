@@ -79,9 +79,13 @@ extension MotoliiDocument on Motolii {
     return parsedOnce(s, part, () => parse(s[part]));
   }
 
-  /// The default of a property the project does not store, if the layer's kind has that property (the engine's `doc_usual` and `doc_knows` tables).
+  /// The default of a property the project does not store, preferring the per-layer
+  /// `doc_usual_on` table when present and falling back to global `doc_usual`.
   double? usual(int layer, String name) {
     if (!layerSnapshots.containsKey(layer)) return null;
+    if (partOf(layer, 'usual', name) case final num perLayer) {
+      return perLayer.toDouble();
+    }
     final kind = layer == 0 ? 'stage' : word(layer, 'kind');
     final knows = kindProperties.putIfAbsent(
       kind,
