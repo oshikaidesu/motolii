@@ -123,8 +123,8 @@ TEST_HYGIENE_RULES: list[
         "test_static_golden_or_skip_gate",
         "CRITICAL",
         re.compile(r"\b(?:matchesGoldenFile|skipUnlessEveryTest)\s*\("),
-        "Static PNG golden or hidden CI-skip gate in Dart tests (banned)",
-        ["app/test"],
+        "Static PNG golden or hidden CI-skip gate in Dart tests (banned — use ./app/tool/snap.sh or marionette_flutter for disposable visual checks)",
+        ["app/test", "app/integration_test"],
         (".dart",),
     ),
     (

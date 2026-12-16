@@ -14,5 +14,5 @@ Creative instruments fail when agents turn them into English-labeled SaaS forms 
 
 ## 2. Anti-Text-Bias & Novice Verification
 
-1. **Greeking check (anti-text-bias):** Mask text runs in a Golden PNG with neutral bars while keeping vectors, borders, and controls sharp to expose text-bar walls and weak visual hierarchy.
+1. **Greeking check (anti-text-bias):** Mask text runs in a disposable UI snapshot (`./app/tool/snap.sh` or live `marionette_flutter`) with neutral bars while keeping vectors, borders, and controls sharp to expose text-bar walls and weak visual hierarchy.
 2. **Zero-knowledge novice check (anti-mystery-meat):** Show the unmasked PNG to a blind reviewer given ZERO design docs or code; any gesture or icon that fails first-time discoverability must be simplified or removed.

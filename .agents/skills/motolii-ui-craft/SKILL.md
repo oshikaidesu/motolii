@@ -40,7 +40,7 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 
 - **Draw the math, don't name the math:** Replace word-pill walls (waveforms, beat envelopes, math ops, routing modes, shape lists) with 1-stroke vector glyphs, live mini-curves, and interactive bars; keep full names in tooltips and `semanticLabel`.
 - **No redundant micro-headers:** Do not stack prose labels (`Shape`, `Motion Metric`, `Cycle Options`, `Reset Range`) above controls whose visual geometry already explains them.
-- **Greeking check:** For non-trivial UI reviews, inspect a **text-masked (Greeking) Golden PNG** first so reviewers judge silhouette, affordance, and tactile geometry without reading words.
+- **Greeking check:** For non-trivial UI reviews, inspect a **text-masked (Greeking) disposable snapshot** (`./app/tool/snap.sh` or live `marionette_flutter`) first so reviewers judge silhouette, affordance, and tactile geometry without reading words (never commit static PNG golden tests).
 
 ## 4. AI Slop Ban List (reject on sight)
 
@@ -58,4 +58,4 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 1. **Breadboard & No-New-UI check first (`UX.md` §2–§3).** Before writing new controls or panels, write a 5–10 line `Place → Affordance → Connection` flow and compare against a zero-new-UI alternative.
 2. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines), Light/Dark parity via `Grey` tokens, and `app/test/ux_invariants/` (Runtime UI Graph + flow invariants).
 3. **Critique & distill (remove one thing).** Run a separate critique/distill pass before finishing any UI change — strip at least one unnecessary border, label, icon, container, or click step.
-4. **Verify in tests and live app.** Run `./app/tool/test.sh --main` for widget/invariant coverage and inspect Dark/Light live visuals via `marionette_flutter` / `cua-driver` when needed.
+4. **Verify in tests and visual feedback.** Run `./app/tool/test.sh --main` for contract/invariant coverage (never add `matchesGoldenFile` static golden tests), `./app/tool/snap.sh` for fast disposable Dark/Light PNGs (`app/build/snap/`), and `marionette_flutter` / `cua-driver` for live desktop app inspection.
