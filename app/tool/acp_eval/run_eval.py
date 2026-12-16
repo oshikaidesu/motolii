@@ -20,7 +20,11 @@ import sys
 import time
 import urllib.request
 
-OUT_DIR = "/Users/member_ottoto/motolii/app/build/acp_eval"
+OUT_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "build",
+    "acp_eval",
+)
 LIVE_JSON = os.path.expanduser("~/Library/Application Support/Motolii/mcp_live.json")
 
 # 5 canonical 1-line creative tasks spanning surgical restraint, loop quality,

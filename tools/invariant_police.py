@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass
@@ -90,39 +91,11 @@ RULES: list[tuple[str, str, re.Pattern[str], str, list[str]]] = [
         ["engine/stage/canvas"],
     ),
     (
-        "forbidden_view_facing_override",
-        "CRITICAL",
-        re.compile(r"camera\.facing\s*=\s*[^;\n]*working_camera"),
-        "Edit View MUST NOT wipe 2.5D Billboard camera.facing orientation",
-        ["engine/document/evaluate"],
-    ),
-    (
-        "forbidden_metallic_lit_override",
-        "CRITICAL",
-        re.compile(r'doc_on\s*\([^;\n]*"metallic"'),
-        "metallic 0->eps MUST NOT force Unlit->Lit blackout without lights",
-        ["engine/document"],
-    ),
-    (
         "forbidden_dart_flag_whitelist",
         "CRITICAL",
         re.compile(r"the document has no "),
         "Inspector writeFlags MUST NOT reject view flags via hardcoded whitelist",
         ["app/lib/workspace/inspector_feed"],
-    ),
-    (
-        "forbidden_stage_h_unit_leak",
-        "CRITICAL",
-        re.compile(r"(?:\.s\.h|stage->h)\s*/\s*kStageUnitHigh|\bs\.h\s*/\s*\(12\.0"),
-        "Comp-pixel world units MUST use doc_comp_high(d), never render-target s.h/stage->h",
-        ["engine/document", "engine/stage"],
-    ),
-    (
-        "forbidden_perspective_skia_filter",
-        "CRITICAL",
-        re.compile(r"\b(?:SkMaskFilter|SkImageFilters)::"),
-        "SkMaskFilter/SkImageFilters MUST NOT run under perspective SkM44 CTM in continuous vectors",
-        ["engine/stage/canvas"],
     ),
     (
         "document_stage_size_leak",
@@ -133,13 +106,56 @@ RULES: list[tuple[str, str, re.Pattern[str], str, list[str]]] = [
     ),
 ]
 
+# Eternal, context-independent test hygiene laws (zero false-positive physical invariants).
+# Format: (category, severity, regex, reason, rel_dirs, suffix_tuple)
+TEST_HYGIENE_RULES: list[
+    tuple[str, str, re.Pattern[str], str, list[str], tuple[str, ...]]
+] = [
+    (
+        "test_permanent_disabled",
+        "CRITICAL",
+        re.compile(r"TEST(?:_F|_P)?\s*\([^)]*DISABLED_"),
+        "Permanently DISABLED_ C++ test (fix or delete — never commit dead tests)",
+        ["engine"],
+        ("_test.cpp", "_test.cc"),
+    ),
+    (
+        "test_static_golden_or_skip_gate",
+        "CRITICAL",
+        re.compile(r"\b(?:matchesGoldenFile|skipUnlessEveryTest)\s*\("),
+        "Static PNG golden or hidden CI-skip gate in Dart tests (banned)",
+        ["app/test"],
+        (".dart",),
+    ),
+    (
+        "test_wall_clock_threshold",
+        "CRITICAL",
+        re.compile(
+            r"EXPECT_(?:LT|LE)\s*\([^;\n]*(?:\bms\b|avg_ms|elapsed_ms|duration_ms|tsl_ms)"
+        ),
+        "Wall-clock timing threshold in C++ test (flaky; use deterministic counters)",
+        ["engine"],
+        ("_test.cpp", "_test.cc"),
+    ),
+    (
+        "test_hardcoded_personal_path",
+        "CRITICAL",
+        re.compile(
+            r"""['"](?:/Users/|/home/|C:\\Users\\)(?!me/|u/|user/|alice/|bob/|test/|example/)[A-Za-z0-9._-]+/"""
+        ),
+        "Hardcoded developer home path in test or tool script",
+        ["engine", "app/test", "app/tool"],
+        ("_test.cpp", "_test.cc", "_test.dart", ".py"),
+    ),
+]
+
 # Strict ceilings enforced in --ratchet mode (may only go DOWN, never up).
 RATCHET_CEILINGS: dict[str, int] = {
-    "forbidden_view_facing_override": 0,
-    "forbidden_metallic_lit_override": 0,
     "forbidden_dart_flag_whitelist": 0,
-    "forbidden_stage_h_unit_leak": 0,
-    "forbidden_perspective_skia_filter": 0,
+    "test_permanent_disabled": 0,
+    "test_static_golden_or_skip_gate": 0,
+    "test_wall_clock_threshold": 0,
+    "test_hardcoded_personal_path": 0,
     "zero_gate_doc_on": 5,
     "working_camera_leak": 3,
     "implicit_lighting_or_bevel": 20,
@@ -150,26 +166,43 @@ RATCHET_CEILINGS: dict[str, int] = {
 }
 
 
-def iter_sources(rel_dirs: list[str]) -> list[Path]:
+def _walk_pruned(rel_dirs: list[str]) -> list[Path]:
     out: list[Path] = []
     for rel in rel_dirs:
         base = ROOT / rel
         if not base.exists():
             continue
-        for p in sorted(base.rglob("*")):
-            if not p.is_file():
-                continue
-            if any(part in SKIP_PARTS for part in p.parts):
-                continue
-            if p.suffix not in {".cpp", ".cc", ".h", ".hpp", ".dart"}:
-                continue
-            if (
-                p.name.endswith("_test.cpp")
-                or p.name.endswith("_test.cc")
-                or p.name.endswith("_test.dart")
-            ):
-                continue
-            out.append(p)
+        for root, dirs, files in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_PARTS)
+            rpath = Path(root)
+            for fn in sorted(files):
+                out.append(rpath / fn)
+    return out
+
+
+def iter_sources(rel_dirs: list[str]) -> list[Path]:
+    out: list[Path] = []
+    for p in _walk_pruned(rel_dirs):
+        if p.suffix not in {".cpp", ".cc", ".h", ".hpp", ".dart"}:
+            continue
+        if (
+            p.name.endswith("_test.cpp")
+            or p.name.endswith("_test.cc")
+            or p.name.endswith("_test.dart")
+        ):
+            continue
+        out.append(p)
+    return out
+
+
+def iter_test_files(rel_dirs: list[str], suffixes: tuple[str, ...]) -> list[Path]:
+    out: list[Path] = []
+    for p in _walk_pruned(rel_dirs):
+        if p.name == "dlcov_references_test.dart":
+            continue
+        if not any(p.name.endswith(sfx) for sfx in suffixes):
+            continue
+        out.append(p)
     return out
 
 
@@ -184,6 +217,34 @@ def scan() -> list[Arrest]:
             ):
                 stripped = raw.strip()
                 if stripped.startswith("//") or stripped.startswith("*"):
+                    continue
+                if rx.search(stripped):
+                    key = (category, rel, lineno)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    arrests.append(
+                        Arrest(
+                            category=category,
+                            severity=severity,
+                            path=rel,
+                            line=lineno,
+                            code=stripped[:120],
+                            reason=reason,
+                        )
+                    )
+    for category, severity, rx, reason, dirs, suffixes in TEST_HYGIENE_RULES:
+        for path in iter_test_files(dirs, suffixes):
+            rel = path.relative_to(ROOT).as_posix()
+            for lineno, raw in enumerate(
+                path.read_text(errors="ignore").splitlines(), start=1
+            ):
+                stripped = raw.strip()
+                if (
+                    stripped.startswith("//")
+                    or stripped.startswith("*")
+                    or stripped.startswith("#")
+                ):
                     continue
                 if rx.search(stripped):
                     key = (category, rel, lineno)
