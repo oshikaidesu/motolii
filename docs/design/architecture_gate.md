@@ -1,7 +1,7 @@
 # Motolii アーキテクチャ・ゲート規約
 
 全コミットは `./tools/gate.sh`（`ast-grep scan`・`path_check.py`・`invariant_police.py`・`arch_stats.py`・`jscpd`・`dart analyze`）を通過すること。
-`tools/gate_baseline.json` の上限緩和および `engine/tool/rules/*.yml` の baseline 緩和は禁止（引き下げ方向のみ許可）。
+`tools/gate_baseline.json` の上限緩和および `engine/tools/rules/*.yml` の baseline 緩和は禁止（引き下げ方向のみ許可）。
 
 ## 1. 唯一の GPU テクスチャハンドル（凍結契約）
 - 正本：`engine/gpu/shared_image.h`（`motolii::SharedImage`）
