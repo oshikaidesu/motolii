@@ -1,17 +1,13 @@
-// The stage's view: composition viewport, pan/zoom physics, hit testing, and pointer orchestration.
-// Delegates cursor/overlay/HUD chrome to [stage_overlays.dart] and keyboard/context-menu handling to [stage_shortcuts.dart].
-import 'dart:math' as math;
-
+// The stage's view: composition viewport orchestration, hit testing, and pointer routing.
+// Delegates pan/zoom physics to [stage_nav.dart], per-frame snapshot/desk sync to [stage_frame.dart],
+// cursor/overlay/HUD chrome to [stage_overlays.dart], and keyboard/context-menu handling to [stage_shortcuts.dart].
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart';
-import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart'
@@ -22,7 +18,9 @@ import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_desk.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
+import 'package:motolii/workspace/stage/stage_frame.dart';
 import 'package:motolii/workspace/stage/stage_glyph_edit.dart';
+import 'package:motolii/workspace/stage/stage_nav.dart';
 import 'package:motolii/workspace/stage/stage_overlays.dart';
 import 'package:motolii/workspace/stage/stage_pointer.dart';
 import 'package:motolii/workspace/stage/stage_shortcuts.dart';
@@ -30,7 +28,6 @@ import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_trail.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/stage/view_painter.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/layer.dart';
@@ -38,8 +35,6 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
-import 'package:motolii/workspace/state/window/panel_layout.dart'
-    show StageViewKey;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -103,7 +98,7 @@ class _StageViewState extends State<StageView>
   @override
   List<double> get crop => _cropOf();
 
-  // The drag in progress, the camera gestures that are carried on through it, and the strokes of the drawing tools.
+  late final StageViewportNav _nav;
   late final StageDrag _drag;
   late final StageGlyphController _glyphs;
   late final CameraGestures _camera;
@@ -116,14 +111,10 @@ class _StageViewState extends State<StageView>
   @override
   StageTrailData? get trail => _lastTrail;
 
-  void _rebuild() => setState(() {});
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
 
-  Offset _pan = Offset.zero;
-  double? _customScale;
-  double? _targetScale;
-  Offset? _zoomAnchor;
-  late final Ticker _zoomTicker;
-  Duration _lastTick = Duration.zero;
   int? _hover;
   Offset? _hoverLocal;
   MouseCursor _hoverCursor = MouseCursor.defer;
@@ -202,22 +193,14 @@ class _StageViewState extends State<StageView>
 
   WorkspaceController? _ws;
 
-  bool _tryStartSpaceHold() {
-    final busy =
+  bool _tryStartSpaceHold() => _nav.tryStartSpaceHold(
+    busy:
         _drag.held != null ||
         _draw.drawFrom != null ||
         _draw.brush != null ||
-        _draw.lasso != null;
-    if (busy) return true;
-    if (_hoverLocal != null) {
-      setState(() {
-        _spaceHeld = true;
-        _spaceDragged = false;
-      });
-      return true;
-    }
-    return false;
-  }
+        _draw.lasso != null,
+    hasHover: _hoverLocal != null,
+  );
 
   bool _enter(KeyEvent e) => handleStageKeyEvent(
     e,
@@ -228,38 +211,20 @@ class _StageViewState extends State<StageView>
     pointer: pointer,
     shown: _shown,
     toolMake: widget.tool.make,
-    spaceHeld: _spaceHeld,
-    spaceDragged: _spaceDragged,
+    spaceHeld: _nav.spaceHeld,
+    spaceDragged: _nav.spaceDragged,
     editingPath: _editingPath,
     cropping: _cropping,
     editingGlyphs: _editingGlyphs,
     glyphs: _glyphs,
     onRebuild: _rebuild,
-    onSpace: ({held, panning, dragged}) => setState(() {
-      if (held != null) _spaceHeld = held;
-      if (panning != null) _spacePanning = panning;
-      if (dragged != null) _spaceDragged = dragged;
-    }),
+    onSpace: _nav.setSpaceState,
     onClearEditingPath: () => setState(() => _editingPath = null),
     onClearCropping: () => setState(() => _cropping = null),
     onClearEditingGlyphs: () => setState(() => _editingGlyphs = null),
   );
 
-  void _clearSpaceHoldOnPlayChange() {
-    if (_spaceHeld || _spacePanning || _spaceDragged) {
-      if (mounted) {
-        setState(() {
-          _spaceHeld = false;
-          _spacePanning = false;
-          _spaceDragged = false;
-        });
-      } else {
-        _spaceHeld = false;
-        _spacePanning = false;
-        _spaceDragged = false;
-      }
-    }
-  }
+  void _clearSpaceHoldOnPlayChange() => _nav.clearSpaceState(notify: mounted);
 
   @override
   void didChangeDependencies() {
@@ -283,7 +248,14 @@ class _StageViewState extends State<StageView>
   @override
   void initState() {
     super.initState();
-    _zoomTicker = createTicker(_onZoomTick);
+    _nav = StageViewportNav(
+      vsync: this,
+      shown: () => _shown,
+      compositionSize: () => WorkspaceScope.read(context).composition.size,
+      zoomStep: () => widget.zoom,
+      rulerHeight: () => _ruler,
+      contentBounds: _contentBounds,
+    )..addListener(_rebuild);
     _drag = StageDrag(this)..addListener(_rebuild);
     _glyphs = StageGlyphController(
       ws: () => WorkspaceScope.read(context),
@@ -311,14 +283,8 @@ class _StageViewState extends State<StageView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed &&
-        (_spaceHeld || _spacePanning || _midPanning)) {
-      setState(() {
-        _spaceHeld = false;
-        _spacePanning = false;
-        _spaceDragged = false;
-        _midPanning = false;
-      });
+    if (state != AppLifecycleState.resumed) {
+      _nav.clearSpaceState(includeMidPan: true);
     }
   }
 
@@ -327,11 +293,9 @@ class _StageViewState extends State<StageView>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoom != widget.zoom ||
         oldWidget.zoomReset != widget.zoomReset) {
-      _stopZoomAnim();
-      _customScale = null;
-      _pan = Offset.zero;
+      _nav.resetZoom();
     } else if (oldWidget.fitAllSeq != widget.fitAllSeq) {
-      fitAll();
+      _nav.fitAll(notify: false);
     }
     if (oldWidget.tool.make != widget.tool.make) {
       _draw.endPenPath(); // Another tool: the pen's next point starts a new shape.
@@ -358,10 +322,7 @@ class _StageViewState extends State<StageView>
     if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
       _ws?.onStageSpaceHold = null;
     }
-    _spaceHeld = false;
-    _spacePanning = false;
-    _spaceDragged = false;
-    _midPanning = false;
+    _nav.clearSpaceState(includeMidPan: true, notify: false);
     super.deactivate();
   }
 
@@ -377,7 +338,7 @@ class _StageViewState extends State<StageView>
     wordsPicked.removeListener(_rebuild);
     textClassPicked.removeListener(_rebuild);
     _glyphs.endDrag(keep: false);
-    _zoomTicker.dispose();
+    _nav.dispose();
     desk.release();
     _camera.dispose();
     _drag.dispose();
@@ -387,25 +348,10 @@ class _StageViewState extends State<StageView>
     super.dispose();
   }
 
-  void _stopZoomAnim() {
-    if (_zoomTicker.isActive) _zoomTicker.stop();
-    _targetScale = null;
-    _lastTick = Duration.zero;
-  }
-
   double get _ruler => widget.rulers ? StageTokens.ruler : 0;
 
   /// Fits the entire scene (composition + all placed off-stage layers, e.g. a wide scroll canvas) into view.
-  void fitAll() {
-    final v = _shown;
-    if (v == null) return;
-    _stopZoomAnim();
-    final fitted = v.fitRect(_contentBounds(), margin: StageTokens.fitMargin);
-    setState(() {
-      _customScale = fitted.scale;
-      _pan = fitted.pan;
-    });
-  }
+  void fitAll() => _nav.fitAll();
 
   Rect _contentBounds() {
     final comp = WorkspaceScope.read(context).composition.size;
@@ -418,76 +364,6 @@ class _StageViewState extends State<StageView>
     }
     return bounds;
   }
-
-  void _applyZoom(StageViewport v, double nextScale, Offset anchor) {
-    final clamped = nextScale.clamp(stageMinScale, stageMaxScale);
-    final nextPan = v.zoomPan(anchor, clamped);
-    final nextV = StageViewport.of(
-      Size(v.area.right, v.area.bottom),
-      composition: WorkspaceScope.read(context).composition.size,
-      zoom: widget.zoom,
-      customScale: clamped,
-      pan: nextPan,
-      ruler: _ruler,
-      margin: StageTokens.fitMargin,
-    );
-    setState(() {
-      _customScale = clamped;
-      _pan = nextV.clampPan(nextPan, contentBounds: _contentBounds());
-    });
-  }
-
-  void _smoothZoomWheel(StageViewport v, Offset delta, Offset at) {
-    final cur = _targetScale ?? _customScale ?? v.scale;
-    _targetScale = (cur * math.exp(-delta.dy * Gestures.zoomWheelRate)).clamp(
-      stageMinScale,
-      stageMaxScale,
-    );
-    _zoomAnchor = at;
-    _customScale ??= v.scale;
-    if (!_zoomTicker.isActive) {
-      _lastTick = Duration.zero;
-      _zoomTicker.start();
-    }
-  }
-
-  void _onZoomTick(Duration elapsed) {
-    final v = _shown, target = _targetScale, anchor = _zoomAnchor;
-    if (v == null || target == null || anchor == null) {
-      return _stopZoomAnim();
-    }
-    final dt = _lastTick == Duration.zero
-        ? .016
-        : ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(.001, .05);
-    _lastTick = elapsed;
-    final cur = _customScale ?? v.scale;
-    final alpha = 1 - math.exp(-dt * 24.0);
-    final next = math.exp(
-      math.log(cur) + (math.log(target) - math.log(cur)) * alpha,
-    );
-    final done = (next - target).abs() / target < .0015;
-    _applyZoom(v, done ? target : next, anchor);
-    if (done) _stopZoomAnim();
-  }
-
-  void _pinchZoom(StageViewport v, double ratio, Offset at) {
-    if (widget.tool.make == 'camera') {
-      _camera.dollyPinch(ratio);
-      return;
-    }
-    _stopZoomAnim();
-    _applyZoom(v, v.scale * ratio, at);
-  }
-
-  StageViewport _view(Size size) => StageViewport.of(
-    size,
-    composition: WorkspaceScope.read(context).composition.size,
-    zoom: widget.zoom,
-    customScale: _customScale,
-    pan: _pan,
-    ruler: _ruler,
-    margin: StageTokens.fitMargin,
-  );
 
   List<int> _hitsLocal(StageViewport v, Offset local) {
     final d = v.toComposition(local),
@@ -518,22 +394,6 @@ class _StageViewState extends State<StageView>
     final ws = WorkspaceScope.read(context), t = widget.selected;
     final p = t == null ? 0 : stageParentOf(ws, t);
     return p > 0 ? p : null;
-  }
-
-  /// Pans by [by] (two-finger trackpad or middle-mouse drag). Smoothly detaches from Fit if panned.
-  void _panBy(Offset by, StageViewport v) {
-    _stopZoomAnim();
-    setState(() {
-      _customScale ??= v.scale;
-      _pan = v.clampPan(_pan + by, contentBounds: _contentBounds());
-    });
-  }
-
-  /// Centers the viewport on composition coordinate [compPoint] (used by StageNavigator click/drag).
-  void _panTo(Offset compPoint, StageViewport v) {
-    final targetScreen = v.toScreen(compPoint);
-    final delta = v.area.center - targetScreen;
-    _panBy(delta, v);
   }
 
   void _handleTap(
@@ -576,10 +436,187 @@ class _StageViewState extends State<StageView>
     }),
   );
 
-  bool _midPanning = false;
-  bool _spaceHeld = false;
-  bool _spacePanning = false;
-  bool _spaceDragged = false;
+  void _onHover(PointerHoverEvent e, StageViewport v, bool quiet) {
+    widget.cursor.value = v.toComposition(e.localPosition);
+    final h = quiet ? null : _hitLocal(v, e.localPosition);
+    final penLive = widget.tool.make == 'pen' && _draw.penLast != null;
+    final nextCursor = widget.tool.make == null && !quiet
+        ? stageSelectHoverCursor(_drag, v, e.localPosition, handles, hovered: h)
+        : MouseCursor.defer;
+    final trailChanged = !quiet && _drag.updateTrailHover(v, e.localPosition);
+    final glyphChanged =
+        !quiet && _glyphs.updateHover(v, _activeGlyphLayer(), e.localPosition);
+    if (h != _hover ||
+        penLive ||
+        trailChanged ||
+        glyphChanged ||
+        nextCursor != _hoverCursor) {
+      setState(() {
+        _hover = h;
+        _hoverLocal = e.localPosition;
+        _hoverCursor = nextCursor;
+      });
+    } else {
+      _hoverLocal = e.localPosition;
+    }
+  }
+
+  void _onExit(PointerExitEvent _) {
+    widget.cursor.value = null;
+    final clearSpace = _nav.consumeExitSpaceClear();
+    if (_hover != null ||
+        _hoverLocal != null ||
+        _hoverCursor != MouseCursor.defer ||
+        clearSpace) {
+      setState(() {
+        _hover = null;
+        _hoverLocal = null;
+        _hoverCursor = MouseCursor.defer;
+      });
+    }
+  }
+
+  void _onSecondaryDown(StageViewport v, Offset localPosition) =>
+      showStageContextMenu(
+        context: context,
+        menu: _menu.currentState,
+        ws: WorkspaceScope.read(context),
+        localPosition: localPosition,
+        hits: _hitsLocal(v, localPosition),
+        hasEditablePath: _hasEditablePath,
+        editingPath: _editingPath,
+        onTogglePathEdit: (next) => setState(() {
+          _cropping = null;
+          _editingGlyphs = null;
+          _editingPath = next;
+        }),
+        editingGlyphs: _editingGlyphs,
+        onToggleGlyphEdit: (next) => setState(() {
+          _cropping = null;
+          _editingPath = null;
+          _editingGlyphs = next;
+        }),
+      );
+
+  Widget _buildInputSurface(
+    StageFrameSnapshot frame, {
+    required MouseCursor stageCursor,
+    required bool playing,
+    required bool scrubbing,
+    required bool quiet,
+  }) {
+    final v = frame.view;
+    return TwoFingerGestures(
+      onWheelAt: (d, at) => _nav.handleWheelAt(
+        v,
+        d,
+        at,
+        drag: _drag,
+        camera: _camera,
+        pointer: pointer,
+        toolMake: widget.tool.make,
+      ),
+      onPinch: (ratio, at) => _nav.pinchZoom(
+        v,
+        ratio,
+        at,
+        toolMake: widget.tool.make,
+        camera: _camera,
+      ),
+      onPan: (by, at) => _nav.handleTwoFingerPan(
+        v,
+        by,
+        at,
+        camera: _camera,
+        toolMake: widget.tool.make,
+      ),
+      child: Listener(
+        onPointerDown: (e) =>
+            _nav.onPointerDown(e, hasActivePointer: pointer.hasActivePointer),
+        onPointerMove: (e) => _nav.onPointerMove(e, v),
+        onPointerUp: (_) => _nav.onPointerUpOrCancel(),
+        onPointerCancel: (_) => _nav.onPointerUpOrCancel(),
+        child: MouseRegion(
+          cursor: stageCursor,
+          onHover: (e) => _onHover(e, v, quiet),
+          onExit: _onExit,
+          child: SinglePointerSurface(
+            onSecondaryDown: (pos) => _onSecondaryDown(v, pos),
+            onDown: (p, local) {
+              _nav.syncSpaceKeyDown();
+              if (_nav.spaceHeld || _nav.spacePanning) return;
+              pointer.pointerDown(p, v, local);
+            },
+            onMove: (p, local) {
+              if (_nav.spacePanning && !pointer.owns(p)) return;
+              pointer.pointerMove(p, v, local);
+            },
+            onUp: (p, local) {
+              if (_nav.spacePanning && !pointer.owns(p)) return;
+              pointer.pointerUp(
+                p,
+                v,
+                local,
+                onTap: (pos) => _handleTap(
+                  v,
+                  pos,
+                  pickingTarget: frame.pickingTarget,
+                  activeCam: frame.activeCam,
+                  selectedIsCamera: frame.selectedIsCamera,
+                ),
+              );
+            },
+            onCancel: pointer.pointerCancel,
+            child: StageCanvasStack(
+              ws: frame.ws,
+              view: v,
+              scene: frame.scene,
+              painterOf: (part, {hasDesk = false}) => frame.painterOf(
+                part,
+                hasDesk: hasDesk,
+                grid: widget.grid,
+                safe: widget.safe,
+                alpha: widget.alpha,
+                pivots: widget.tool.pivots,
+                toolMake: widget.tool.make,
+                playing: playing,
+                scrubbing: scrubbing,
+                quiet: quiet,
+                hover: _hover,
+                drag: _drag,
+                glyphs: _glyphs,
+              ),
+              texture: widget.texture,
+              deskTextureId: desk.id,
+              snapshot: widget.snapshot,
+              selected: widget.selected,
+              quiet: quiet,
+              editingPath: editingPath,
+              editingThisPath: frame.editingThisPath,
+              croppingSelected: frame.croppingSelected,
+              rulers: widget.rulers,
+              rulerHeight: _ruler,
+              cursor: widget.cursor,
+              draw: _draw,
+              drag: _drag,
+              pointerLast: pointer.last,
+              hoverLocal: _hoverLocal,
+              make: widget.tool.make,
+              fromCentre: widget.tool.fromCentre,
+              onExitPathEdit: () => setState(() => _editingPath = null),
+              onExitCrop: () => setState(() => _cropping = null),
+              editingGlyphs: frame.editingThisGlyphs,
+              glyphScopeLabel: frame.glyph.scopeLabel,
+              onExitGlyphEdit: () => setState(() {
+                wordsPicked.value = null;
+                _editingGlyphs = null;
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   final _menu = GlobalKey<ContextMenuState>();
 
@@ -595,136 +632,49 @@ class _StageViewState extends State<StageView>
         final quiet = scrubbing || playing;
         return LayoutBuilder(
           builder: (context, box) {
-            final v = _shown = _view(box.biggest),
-                scene = widget.scene,
-                wsNow = WorkspaceScope.read(context);
+            final v = _shown = _nav.viewFor(box.biggest);
+            final wsNow = WorkspaceScope.read(context);
             _drag.syncTrailSettle(wsNow.rev, widget.selected);
             final trail = _lastTrail = trailOf.of(
               wsNow,
               widget.selected,
               liveSpec: _drag.liveTrailSpec,
             );
-            final activeCam = stageCameraLayer(wsNow, widget.selected);
-            final selectedIsCamera =
-                widget.selected != null &&
-                scene.layer(widget.selected)?.kind == LayerKind.camera;
-            final pickingTarget =
-                wsNow.viewOf(StageViewKey.pickTarget, false) &&
-                activeCam != null;
-            final lockedTarget = activeCam == null
-                ? null
-                : cameraTargetOf(wsNow, activeCam);
-            final camActive = widget.tool.make == 'camera' || pickingTarget;
-            final inCamView = camActive && !wsNow.freeEye;
-            final editingThisPath =
-                _editingPath != null && _editingPath == widget.selected;
-            final activeGlyphId = quiet ? null : _activeGlyphLayer();
-            final glyphQuads = activeGlyphId == null
-                ? const <List<Offset>>[]
-                : stageTextGlyphQuads(wsNow, activeGlyphId);
-            final glyphBasis = activeGlyphId == null
-                ? null
-                : stageTextGlyphBasis(wsNow, activeGlyphId);
-            final glyphRaw = activeGlyphId == null
-                ? ''
-                : layerWord(wsNow, activeGlyphId, 'text');
-            final glyphRange = activeGlyphId == null
-                ? null
-                : activeGlyphRange(glyphRaw, glyphQuads.length);
-            final glyphClass = activeGlyphId == null
-                ? null
-                : _glyphs.classScopeState(
-                    activeGlyphId,
-                    glyphRaw,
-                    glyphQuads.length,
-                    layerWord(wsNow, activeGlyphId, 'text_styles'),
-                  );
-            final stageSelected = is2dLayer(wsNow, widget.selected)
-                ? null
-                : widget.selected;
-            ViewPainter painter(
-              ViewPart part, {
-              bool hasDesk = false,
-            }) => ViewPainter(
-              scene,
-              v,
-              editingThisPath ? null : stageSelected,
-              _hover == stageSelected ? null : _hover,
+            final frame = StageFrameSnapshot.resolve(
+              view: v,
+              scene: widget.scene,
+              ws: wsNow,
+              selected: widget.selected,
+              toolMake: widget.tool.make,
+              quiet: quiet,
+              hover: _hover,
+              editingPath: _editingPath,
+              cropping: _cropping,
+              editingGlyphs: _editingGlyphs,
+              activeGlyphId: quiet ? null : _activeGlyphLayer(),
+              parent: _parentOf(),
+              crop: _cropOf(),
+              trail: trail,
+              glyphs: _glyphs,
+            );
+            frame.syncDesk(
+              desk: desk,
+              dpr: MediaQuery.devicePixelRatioOf(context),
+              texture: widget.texture,
+              selected: widget.selected,
               grid: widget.grid,
               safe: widget.safe,
-              alpha: widget.alpha,
-              part: part,
-              hasDesk: hasDesk,
               pivots: widget.tool.pivots,
-              met: _drag.met,
-              gaps: _drag.gaps,
-              hideGizmos: quiet,
-              keepCameraGizmos: playing && !scrubbing,
-              trail: trail,
-              parent: _parentOf(),
-              grip: _drag.heldGrip,
-              crop: _cropOf(),
-              cameraTarget: lockedTarget,
-              cameraMode: camActive,
-              editView: wsNow.freeEye,
-              cameraOrbiting: _drag.held?.by == 'orbit',
-              cameraHover:
-                  (widget.tool.make == 'camera' && inCamView) || pickingTarget
-                  ? _hover
-                  : null,
-              falloffRing: _drag.falloffRing,
-              liveTrailOverride: _drag.liveTrailOverride,
-              hoverTrailSeg: _drag.hoverTrailSeg,
-              glyphQuads: glyphQuads,
-              glyphBasis: glyphBasis,
-              glyphRangeStart: glyphRange?.cleanStart,
-              glyphRangeEnd: glyphRange?.cleanEnd,
-              glyphClassMatched: glyphClass?.matched ?? const {},
-              glyphOverridden: glyphClass?.overridden ?? const {},
-              glyphClassRep: glyphClass?.rep,
-              hoverGlyph: _glyphs.hoverGlyph,
-              showGlyphOutlines:
-                  _editingGlyphs != null && _editingGlyphs == widget.selected,
+              toolMake: widget.tool.make,
+              quiet: quiet,
+              editingPath: editingPath,
+              hover: _hover,
+              draw: _draw,
+              drag: _drag,
             );
-            desk.follow(
-              wsNow,
-              v,
-              dpr: MediaQuery.devicePixelRatioOf(context),
-              textured: widget.texture != null,
-            );
-            final liveHover = quiet ? null : _hover;
-            desk.pick(quiet ? null : widget.selected, quiet ? null : liveHover);
-            desk.overlay(
-              buildStageDeskOverlaySpec(
-                ws: wsNow,
-                v: v,
-                grid: widget.grid,
-                safe: widget.safe,
-                pivots: widget.tool.pivots,
-                quiet: quiet,
-                editingPath: editingPath,
-                camActive: camActive,
-                inCamView: inCamView,
-                pickingTarget: pickingTarget,
-                toolMake: widget.tool.make,
-                parent: _parentOf(),
-                lockedTarget: lockedTarget,
-                hover: _hover,
-                crop: _cropOf(),
-                lasso: _draw.lasso,
-                heldGrip: _drag.heldGrip,
-                snapMet: _drag.met,
-              ),
-            );
-            final stageCursor = resolveStageCursor(
-              midPanning: _midPanning,
-              spacePanning: _spacePanning,
-              spaceHeld: _spaceHeld,
-              pickingTarget: pickingTarget,
-              make: widget.tool.make,
-              inCamView: inCamView,
-              activeCam: activeCam,
-              liveHover: liveHover,
+            final stageCursor = frame.resolveCursor(
+              nav: _nav,
+              toolMake: widget.tool.make,
               quiet: quiet,
               hoverLocal: _hoverLocal,
               hoverCursor: _hoverCursor,
@@ -737,231 +687,12 @@ class _StageViewState extends State<StageView>
                   Stack(
                     fit: StackFit.expand,
                     children: [
-                      TwoFingerGestures(
-                        onWheelAt: (d, at) {
-                          if (_drag.held?.by == 'point') {
-                            _drag.adjustPointFalloff(
-                              v,
-                              d.dy,
-                              pointer.last ?? at,
-                            );
-                          } else if (widget.tool.make == 'camera') {
-                            _camera.dolly(d.dy);
-                          } else {
-                            _smoothZoomWheel(v, d, at);
-                          }
-                        },
-                        onPinch: (ratio, at) => _pinchZoom(v, ratio, at),
-                        onPan: (by, at) {
-                          final k = HardwareKeyboard.instance;
-                          if (k.isAltPressed ||
-                              k.isMetaPressed ||
-                              k.isControlPressed) {
-                            if (widget.tool.make == 'camera') {
-                              _camera.dolly(-by.dy);
-                            } else {
-                              _smoothZoomWheel(v, Offset(0, -by.dy), at);
-                            }
-                          } else {
-                            _panBy(by, v);
-                          }
-                        },
-                        child: Listener(
-                          onPointerDown: (e) {
-                            if (e.buttons == kMiddleMouseButton) {
-                              _midPanning = true;
-                            } else if (_spaceHeld &&
-                                e.buttons == kPrimaryMouseButton &&
-                                !pointer.hasActivePointer) {
-                              setState(() {
-                                _spacePanning = true;
-                                _spaceDragged = true;
-                              });
-                            }
-                          },
-                          onPointerMove: (e) {
-                            if ((_midPanning &&
-                                    (e.buttons & kMiddleMouseButton) != 0) ||
-                                (_spacePanning &&
-                                    (e.buttons & kPrimaryMouseButton) != 0)) {
-                              _panBy(e.delta, v);
-                            }
-                          },
-                          onPointerUp: (_) {
-                            _midPanning = false;
-                            if (_spacePanning) {
-                              setState(() => _spacePanning = false);
-                            }
-                          },
-                          onPointerCancel: (_) {
-                            _midPanning = false;
-                            if (_spacePanning) {
-                              setState(() => _spacePanning = false);
-                            }
-                          },
-                          child: MouseRegion(
-                            cursor: stageCursor,
-                            onHover: (e) {
-                              widget.cursor.value = v.toComposition(
-                                e.localPosition,
-                              );
-                              final h = quiet
-                                  ? null
-                                  : _hitLocal(v, e.localPosition);
-                              final penLive =
-                                  widget.tool.make == 'pen' &&
-                                  _draw.penLast != null;
-                              final nextCursor =
-                                  widget.tool.make == null && !quiet
-                                  ? stageSelectHoverCursor(
-                                      _drag,
-                                      v,
-                                      e.localPosition,
-                                      handles,
-                                      hovered: h,
-                                    )
-                                  : MouseCursor.defer;
-                              final trailChanged =
-                                  !quiet &&
-                                  _drag.updateTrailHover(v, e.localPosition);
-                              final glyphChanged =
-                                  !quiet &&
-                                  _glyphs.updateHover(
-                                    v,
-                                    _activeGlyphLayer(),
-                                    e.localPosition,
-                                  );
-                              if (h != _hover ||
-                                  penLive ||
-                                  trailChanged ||
-                                  glyphChanged ||
-                                  nextCursor != _hoverCursor) {
-                                setState(() {
-                                  _hover = h;
-                                  _hoverLocal = e.localPosition;
-                                  _hoverCursor = nextCursor;
-                                });
-                              } else {
-                                _hoverLocal = e.localPosition;
-                              }
-                            },
-                            onExit: (_) {
-                              widget.cursor.value = null;
-                              final clearSpace = _spaceHeld && !_spacePanning;
-                              if (_hover != null ||
-                                  _hoverLocal != null ||
-                                  _hoverCursor != MouseCursor.defer ||
-                                  clearSpace) {
-                                setState(() {
-                                  _hover = null;
-                                  _hoverLocal = null;
-                                  _hoverCursor = MouseCursor.defer;
-                                  if (clearSpace) {
-                                    _spaceHeld = false;
-                                    _spaceDragged = false;
-                                  }
-                                });
-                              }
-                            },
-                            child: SinglePointerSurface(
-                              onSecondaryDown: (localPosition) =>
-                                  showStageContextMenu(
-                                    context: context,
-                                    menu: _menu.currentState,
-                                    ws: WorkspaceScope.read(context),
-                                    localPosition: localPosition,
-                                    hits: _hitsLocal(v, localPosition),
-                                    hasEditablePath: _hasEditablePath,
-                                    editingPath: _editingPath,
-                                    onTogglePathEdit: (next) => setState(() {
-                                      _cropping = null;
-                                      _editingGlyphs = null;
-                                      _editingPath = next;
-                                    }),
-                                    editingGlyphs: _editingGlyphs,
-                                    onToggleGlyphEdit: (next) => setState(() {
-                                      _cropping = null;
-                                      _editingPath = null;
-                                      _editingGlyphs = next;
-                                    }),
-                                  ),
-                              onDown: (p, local) {
-                                if (_spaceHeld &&
-                                    !HardwareKeyboard
-                                        .instance
-                                        .logicalKeysPressed
-                                        .contains(LogicalKeyboardKey.space)) {
-                                  setState(() {
-                                    _spaceHeld = false;
-                                    _spacePanning = false;
-                                    _spaceDragged = false;
-                                  });
-                                }
-                                if (_spaceHeld || _spacePanning) return;
-                                pointer.pointerDown(p, v, local);
-                              },
-                              onMove: (p, local) {
-                                if (_spacePanning && !pointer.owns(p)) return;
-                                pointer.pointerMove(p, v, local);
-                              },
-                              onUp: (p, local) {
-                                if (_spacePanning && !pointer.owns(p)) return;
-                                pointer.pointerUp(
-                                  p,
-                                  v,
-                                  local,
-                                  onTap: (localPosition) => _handleTap(
-                                    v,
-                                    localPosition,
-                                    pickingTarget: pickingTarget,
-                                    activeCam: activeCam,
-                                    selectedIsCamera: selectedIsCamera,
-                                  ),
-                                );
-                              },
-                              onCancel: pointer.pointerCancel,
-                              child: StageCanvasStack(
-                                ws: wsNow,
-                                view: v,
-                                scene: scene,
-                                painterOf: painter,
-                                texture: widget.texture,
-                                deskTextureId: desk.id,
-                                snapshot: widget.snapshot,
-                                selected: widget.selected,
-                                quiet: quiet,
-                                editingPath: editingPath,
-                                editingThisPath: editingThisPath,
-                                croppingSelected:
-                                    _cropping != null &&
-                                    _cropping == widget.selected,
-                                rulers: widget.rulers,
-                                rulerHeight: _ruler,
-                                cursor: widget.cursor,
-                                draw: _draw,
-                                drag: _drag,
-                                pointerLast: pointer.last,
-                                hoverLocal: _hoverLocal,
-                                make: widget.tool.make,
-                                fromCentre: widget.tool.fromCentre,
-                                onExitPathEdit: () =>
-                                    setState(() => _editingPath = null),
-                                onExitCrop: () =>
-                                    setState(() => _cropping = null),
-                                editingGlyphs:
-                                    _editingGlyphs != null &&
-                                    _editingGlyphs == widget.selected,
-                                glyphScopeLabel: glyphClass == null
-                                    ? null
-                                    : '@${glyphClass.rule}',
-                                onExitGlyphEdit: () => setState(() {
-                                  wordsPicked.value = null;
-                                  _editingGlyphs = null;
-                                }),
-                              ),
-                            ),
-                          ),
-                        ),
+                      _buildInputSurface(
+                        frame,
+                        stageCursor: stageCursor,
+                        playing: playing,
+                        scrubbing: scrubbing,
+                        quiet: quiet,
                       ),
                       ...stageChromeOverlays(
                         view: v,
@@ -970,9 +701,9 @@ class _StageViewState extends State<StageView>
                         cursor: widget.cursor,
                         showNavigator:
                             widget.navigator &&
-                            (_customScale != null || widget.zoom != 0),
+                            (_nav.hasCustomZoom || widget.zoom != 0),
                         texture: widget.texture,
-                        onPanTo: (pt) => _panTo(pt, v),
+                        onPanTo: (pt) => _nav.panTo(pt, v),
                       ),
                     ],
                   ).withHints(
@@ -982,12 +713,9 @@ class _StageViewState extends State<StageView>
                       cameraDrag: widget.tool.cameraDrag,
                       snap: widget.tool.snap,
                       editingPath: editingPath,
-                      cropping:
-                          _cropping != null && _cropping == widget.selected,
-                      editingGlyphs:
-                          _editingGlyphs != null &&
-                          _editingGlyphs == widget.selected,
-                      pickingTarget: pickingTarget,
+                      cropping: frame.croppingSelected,
+                      editingGlyphs: frame.editingThisGlyphs,
+                      pickingTarget: frame.pickingTarget,
                     ),
                   ),
             );
