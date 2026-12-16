@@ -15,8 +15,8 @@ All commands run from the repository root unless noted.
 | **Flutter (single file)** | `cd app && flutter test --no-pub test/...` | Always pass `--no-pub` |
 | **UI visual snap (disposable)** | `./app/tool/snap.sh [filter]` | Headless Retina PNGs → gitignored `app/build/snap/` (real fonts, Dark/Light, never committed) |
 | **C++ unit (`ctest`)** | `engine/build.sh test [module]` | Auto-discovers `<name>_test.cpp`; filter cases via `ctest --test-dir engine/out/cmake -R '<regex>'` |
-| **GPU Invariant Police** | `engine/build.sh test InvariantPolice` | Schema-driven `doc_values[]` GPU continuity, non-clipping, and 2.5D Billboard invariance |
-| **Static Police & Gate** | `./tools/gate.sh` | Runs `ast-grep`, `path_check`, `tools/invariant_police.py --ratchet`, structural ratchets, `dart analyze` |
+| **GPU invariants** | `engine/build.sh test InvariantPolice` | Schema-driven `doc_values[]` GPU continuity, non-clipping, and 2.5D Billboard invariance |
+| **Static lint & gate** | `./tools/gate.sh` | Runs `ast-grep`, `path_check`, `tools/invariant_police.py --ratchet`, structural ratchets, `dart analyze` |
 | **Rust CSS crate** | `cargo test --release --manifest-path engine/community/css/Cargo.toml --target-dir engine/out/cargo_test` | Not invoked by CMake |
 | **Snapshot diff** | `engine/snapshot_parts_check.sh` | Verifies incremental deltas match [`app/BRIDGE.md`](app/BRIDGE.md) |
 | **Edit fuzzer** | `engine/random_edits_check.sh` | Random edits/undo/redo (`SEED=40 STEPS=1000 RUNS=10`); auto-minimizes failures |
@@ -36,7 +36,7 @@ Scrolls the Timeline 120 wheel notches and fails if any frame exceeds the ~16 ms
 
 Write only tests that protect fatal PV-production contracts:
 
-1. **Differential & Invariant**: cross-path equivalence (`live_draw` ≡ export, Pure Dawn ≡ Filament, live drag ≡ committed, save ≡ reload, undo/redo, 4 Invariant Police, `kinds.h` ↔ Dart schema sync).
+1. **Differential & Invariant**: cross-path equivalence (`live_draw` ≡ export, Pure Dawn ≡ Filament, live drag ≡ committed, save ≡ reload, undo/redo, 4 rendering invariants, `kinds.h` ↔ Dart schema sync).
 2. **Fuzz, Real Corpus & Security Boundaries**: stateful random edits (`StatefulFuzz`, `random_edits_check.sh`), real `shelves/` compile/render sweeps, sandbox and malformed-input resilience.
 3. **Core Logic & Interaction Contracts**: pure state/math/sync rules and user-interaction state contracts (not pixel layout snapshots).
 
