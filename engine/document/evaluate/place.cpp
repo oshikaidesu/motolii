@@ -184,15 +184,22 @@ math::double3 doc_anchor(Doc& d, int layer, double at, math::float2 half,
 }
 
 namespace {
-// Keep matrix Z-scale consistent across unset / static 0 / keyframed 0 so
-// keying scale_z = 0 on flat layers never collapses child Z coordinates 1000x.
-double doc_scale_z(Doc& d, int layer, double now) {
+// Extrudable flat layers use scale_z for extrusion depth only (never scale
+// child Z coordinates when evaluated as a parent, avoiding 0->eps child pops).
+// Non-extrudable non-solid layers (null groups, video) keep the 1e-3 non-singular
+// guard when scale_z hits 0 so animating through 0 stays continuous.
+double doc_scale_z(Doc& d, int layer, double now, bool as_parent) {
   const std::string& kind = doc_word_ref(d, layer, "kind");
   const bool extrudable =
       (kind == "shape" && doc_word_ref(d, layer, "shape") != "null") ||
       kind == "text" || kind == "image";
-  const double z = doc_literal(d, layer, "scale_z", now, extrudable ? 0.0 : 1.0);
-  return (z == 0.0 && kind != "solid") ? 1.0 : z;
+  if (extrudable) {
+    if (as_parent) return 1.0;
+    const double z = doc_literal(d, layer, "scale_z", now, 0.0);
+    return z == 0.0 ? 1.0 : z;
+  }
+  const double z = doc_literal(d, layer, "scale_z", now, 1.0);
+  return (z == 0.0 && kind != "solid") ? 1e-3 : z;
 }
 thread_local std::set<int> doc_laying;
 
@@ -687,7 +694,7 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
       math::mat4::scaling(
           math::double3{doc_literal(d, layer, "scale_x", now, 1) * eachScale.x,
                         doc_literal(d, layer, "scale_y", now, 1) * eachScale.y,
-                        doc_scale_z(d, layer, now) * eachScale.z}) *
+                        doc_scale_z(d, layer, now, deeper > 0) * eachScale.z}) *
       own * math::mat4::translation(-anchor);
   const auto shown = d.on_stage.shown.find(layer);
   const bool is2d = shown != d.on_stage.shown.end()

@@ -164,23 +164,14 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   if (own && !shows) {
     ThingFx& fx = d.effects.layerFx[layer];
     for_fx_renderables(s, fx, [&](utils::Entity ent) { setLayerOverlay(ent, useOverlay); });
-    if (stage_mi_has_param(fx.look, "toneKeep")) {
-      if (useOverlay)
-        stage_param_float(fx.look, "toneKeep", 0.f);
-      else if (behindWorld && !wantPost)
-        stage_param_float(fx.look, "toneKeep", s.toneKeep);
-    }
+    if (stage_mi_has_param(fx.look, "toneKeep"))
+      stage_param_float(fx.look, "toneKeep", useOverlay ? 0.f : s.toneKeep);
   } else {
     doc_entities(s, t, [&](utils::Entity ent) { setLayerOverlay(ent, useOverlay); });
-    if (useOverlay) {
-      doc_material_instances(s, t, [](MaterialInstance* mi) {
-        if (stage_mi_has_param(mi, "toneKeep")) stage_param_float(mi, "toneKeep", 0.f);
-      });
-    } else if (behindWorld && !wantPost) {
-      doc_material_instances(s, t, [&](MaterialInstance* mi) {
-        if (stage_mi_has_param(mi, "toneKeep")) stage_param_float(mi, "toneKeep", s.toneKeep);
-      });
-    }
+    const float nextKeep = useOverlay ? 0.f : s.toneKeep;
+    doc_material_instances(s, t, [&](MaterialInstance* mi) {
+      if (stage_mi_has_param(mi, "toneKeep")) stage_param_float(mi, "toneKeep", nextKeep);
+    });
   }
 }
 

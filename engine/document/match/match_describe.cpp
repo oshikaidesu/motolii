@@ -127,17 +127,13 @@ void told_properties(Rebuild& rebuild) {
 }
 
 void told_blend_modes_alike(Rebuild& rebuild) {
-  // Unlit layers run all blend modes in blend_way.glsl (zero rebuild on switch);
-  // PBR-lit sheets still use dedicated flat_lit_{add,multiply,screen} hardware variants.
+  // All blend modes run through blend_way.glsl (zero rebuild on mode switch).
   for (auto& [layer, of] : rebuild.told)
     if (const size_t at = of.find("blend="); at != std::string::npos) {
       const size_t end = of.find(' ', at);
       const size_t len = (end == std::string::npos ? of.size() : end) - at - 6;
       const std::string val = of.substr(at + 6, len);
-      const bool litHardware =
-          of.find(" lit") != std::string::npos &&
-          (val == "add" || val == "multiply" || val == "screen");
-      if (!litHardware && (val == "normal" || doc_blend_way(val)))
+      if (val == "normal" || doc_blend_way(val))
         of.replace(at + 6, len, "*");
     }
 }
@@ -161,7 +157,8 @@ void told_effects(Rebuild& rebuild) {
   Stage& s = rebuild.s;
   bool hasLight = false;
   for (const int t : doc_laid(d))
-    if (doc_word_ref(d, t, "kind") == "light") {
+    if (doc_word_ref(d, t, "kind") == "light" &&
+        doc_number(d, t, "visible", s.now, 1.0) > 0.5) {
       hasLight = true;
       break;
     }
@@ -171,8 +168,9 @@ void told_effects(Rebuild& rebuild) {
     if (doc_bevel(d, layer, s.now)) of += " bevel";
     const std::string& kind = doc_word_ref(d, layer, "kind");
     const std::string& space = doc_word_ref(d, layer, "space");
-    if (hasLight && doc_among("video text image shape", kind.c_str()) &&
-        (space == "3d" || space == "2.5d"))
+    if (hasLight && doc_word_ref(d, layer, "shading") != "unlit" &&
+        doc_among("video text image shape", kind.c_str()) &&
+        core::is_3d_space(space))
       of += " lit";
     if (of.find("kind=text") != std::string::npos) {
       of += " shown=" + doc_text_shown(d, layer, s.now);

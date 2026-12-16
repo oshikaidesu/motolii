@@ -300,15 +300,26 @@ void bind_layer_fx_sheet_output(Doc& d, Stage& s, int layer, ThingFx& e) {
   if (stage_mi_has_param(e.look, "toneKeep")) {
     const bool lit3d =
         sh && (sh->solid || sh->shape || (sh->drawn && sh->drawn->inLight));
+    bool inOverlay = false;
+    if (e.sheet) {
+      for (const size_t idx : stage_renderables_for(s, e.sheet)) {
+        if (idx < s.renderables.size() &&
+            stage_entity_layer_mask(s, s.renderables[idx].thing) == 0x04) {
+          inOverlay = true;
+          break;
+        }
+      }
+    }
     const bool wantPost =
         doc_number(d, layer, "post_process", d.stage->now,
                    (sh && sh->space == 2) ? 0.0 : 1.0) > 0.5;
-    // 2.0 encodes a lit 3D foreground on a tone-mapped stage: normal blend stays HDR,
-    // while blend_way.glsl undoes/reapplies stage tone-mapping for both backdrop and source.
+    // Overlay view (0x04) bypasses post-processing (toneKeep=0). Main view (0x01)
+    // layers—including behind-3D `post_process=0` layers—keep toneKeep compensation.
     stage_param_float(
         e.look, "toneKeep",
-        wantPost ? ((e.ownGrading || !lit3d) ? s.toneKeep : 2.f * s.toneKeep)
-                 : 0.f);
+        inOverlay ? 0.f
+                  : ((e.ownGrading || !lit3d || !wantPost) ? s.toneKeep
+                                                           : 2.f * s.toneKeep));
   }
 }
 

@@ -278,11 +278,12 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
     const double size = e.far;
     const double scale = perspective_tan_scale(rawPersp);
     e.ortho = scale <= 0.0;
-    e.fov = 2.0 * std::atan(
-                      e.ortho ? kCameraBaseTanHalf
-                              : std::max(1e-4, kCameraBaseTanHalf * scale));
-    // Hold Boxcam frame height constant across 0..100% perspective (dolly-zoom).
-    e.far = e.ortho ? size : size / scale;
+    const double tanHalf =
+        e.ortho ? kCameraBaseTanHalf : std::max(1e-4, kCameraBaseTanHalf * scale);
+    e.fov = 2.0 * std::atan(tanHalf);
+    // Hold Boxcam frame height constant across 0..100% perspective (dolly-zoom)
+    // without blowing up `far` when `tanHalf` hits the 1e-4 floor.
+    e.far = e.ortho ? size : size * (kCameraBaseTanHalf / tanHalf);
   } else {
     const double focal = doc_number(d, camera, "focal_length", now, 45.0);
     e.fov = 2.0 * std::atan(12.0 / std::max(focal, 1.0));
@@ -324,7 +325,7 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
     if (camera_uses_perspective(d, camera)) {
       f.perspective = std::clamp(
           doc_number(d, camera, "perspective", now, 50.0), 0.0, 100.0);
-      f.ortho = f.perspective <= 0.5;
+      f.ortho = v.ortho;
     } else {
       f.ortho = doc_word(d, camera, "projection") == "orthographic";
       const double ratio = std::tan(0.5 * f.fov) / kCameraBaseTanHalf;

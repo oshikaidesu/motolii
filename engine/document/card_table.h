@@ -88,7 +88,7 @@ inline const DocCard doc_cards[] = {
     {"Surface",
      "shading tone_mapping metallic roughness reflectance clear_coat "
      "clear_coat_roughness sheen anisotropy thickness emissive",
-     "shading", "lit cloth subsurface shadow_catcher holdout", true},
+     "shading", "unlit lit cloth subsurface shadow_catcher holdout", true},
     {"Glass", "shading ior dispersion swim dark vivid", "shading",
      "glass filament_glass"},
     {"Lacquer", "shading metallic", "shading", "lacquer"},

@@ -26,14 +26,12 @@ final class TileVSyncClock {
   };
 
   void join([VoidCallback? listener]) {
-    if (listener != null) {
-      (stepMicros != null ? step : elapsed).addListener(listener);
-    }
     if (_users++ == 0 && !_isTestBinding) {
       _lastStep = -1;
-      elapsed.value = Duration.zero;
-      step.value = 0;
       _ticker = Ticker(_onTick)..start();
+    }
+    if (listener != null) {
+      (stepMicros != null ? step : elapsed).addListener(listener);
     }
   }
 
@@ -47,6 +45,8 @@ final class TileVSyncClock {
       _ticker?.dispose();
       _ticker = null;
       _lastStep = -1;
+      elapsed.value = Duration.zero;
+      step.value = 0;
     }
   }
 
@@ -91,7 +91,7 @@ bool isTileInSight(
   }
   final screen = windowSize != null && !windowSize.isEmpty
       ? windowSize
-      : MediaQuery.maybeSizeOf(context);
+      : context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size;
   if (screen != null && !screen.isEmpty) {
     rect = rect.intersect(Offset.zero & screen);
     return rect.width > 0 && rect.height > 0;

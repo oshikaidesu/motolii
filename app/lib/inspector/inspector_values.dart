@@ -253,7 +253,7 @@ class InspectorValues extends ChangeNotifier {
     final scaleX = InspectorKey.value('scale_x');
     final scaleY = InspectorKey.value('scale_y');
     final scaleZ = InspectorKey.value('scale_z');
-    final linkZ = (numberDefaults[scaleZ] ?? 0) > 0;
+    final linkZ = layer.pickedCount <= 1 && (numberDefaults[scaleZ] ?? 0) > 0;
     final linkedAxes = linkZ ? [scaleX, scaleY, scaleZ] : [scaleX, scaleY];
     if ((flags['transform.link'] ?? true) && linkedAxes.contains(prop)) {
       for (final twin in linkedAxes) {

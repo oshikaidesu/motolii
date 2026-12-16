@@ -206,13 +206,15 @@ void _applySpeedStretch(
 ) {
   if (ws.playing) ws.playing = false;
   final at = ws.frame / ws.composition.frameRate;
+  m.beginUndoGroup();
   for (final id in [lead, ...peers]) {
     final hold = m.word(id, 'speed_hold');
-    ws.after(
-      m.timeStretchLater(id, speed, hold.isEmpty ? 'start' : hold, at),
-      (done, why) => done ? ws.reread() : tellRefusal(ws, why),
-    );
+    m.timeStretchLater(id, speed, hold.isEmpty ? 'start' : hold, at);
   }
+  ws.after(
+    m.endUndoGroup(),
+    (done, why) => done ? ws.reread() : tellRefusal(ws, why),
+  );
 }
 
 /// Writes values changed in the inspector. The engine has one form of change, a drag: drag_start, then drag_update with the numbers.

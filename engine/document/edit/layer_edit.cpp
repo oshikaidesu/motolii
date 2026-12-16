@@ -449,6 +449,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
   const double camRoll = cam ? doc_number(d, cam, "rotate", now, 0) : 0.0;
   double nx = x, ny = y, nz = z, nsx = sx, nsy = sy, nrot = rot;
   bool convert = false;
+  double scaleRatio = 1.0;
   if (!was2d && next2d) {
     const math::double3 worldPos = (above * math::double4{x, y, z, 1.0}).xyz;
     const math::double3 camLocal =
@@ -461,6 +462,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
               .xyz;
       nx = local.x, ny = local.y, nsx = sx * ratio, nsy = sy * ratio;
       nrot = rot - camRoll;
+      scaleRatio = ratio;
       convert = true;
     }
   } else if (was2d && !next2d && rigScale > 1e-6) {
@@ -472,6 +474,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
         (aboveInv * (filmModel * math::double4{camLocal, 1.0})).xyz;
     nx = local.x, ny = local.y, nz = local.z;
     nsx = sx * ratio, nsy = sy * ratio, nrot = rot + camRoll;
+    scaleRatio = ratio;
     convert = true;
   }
   const struct {
@@ -487,23 +490,28 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
   };
   bool moved = false;
   if (convert) {
-    for (const auto& u : updates)
-      if (u.active && std::fabs(u.next - u.cur) > 1e-5) moved = true;
+    for (const auto& u : updates) {
+      if (!u.active) continue;
+      if (u.multiplicative ? std::fabs(scaleRatio - 1.0) > 1e-5
+                           : std::fabs(u.next - u.cur) > 1e-5)
+        moved = true;
+    }
   }
   if (!moved) return false;
   doc_act(d);
   bool ok = doc_write_word(d, layer, "space", word);
   for (const auto& u : updates) {
-    if (!ok || !u.active || std::fabs(u.next - u.cur) <= 1e-5) continue;
+    if (!ok || !u.active) continue;
     const core::Property* prop = doc_core_prop(d, layer, std::string_view(u.prop));
-    if (prop && prop->is_keyed()) {
-      // Preserve existing keyframes/easings/loops by transforming every keyframe.
-      const double times =
-          (u.multiplicative && std::fabs(u.cur) > 1e-9) ? (u.next / u.cur) : 1.0;
-      const double add = u.multiplicative ? 0.0 : (u.next - u.cur);
-      ok = doc_transform_prop(d, layer, u.prop, times, add);
+    const bool keyed = prop && prop->is_keyed();
+    if (u.multiplicative) {
+      if (std::fabs(scaleRatio - 1.0) <= 1e-5) continue;
+      ok = keyed ? doc_transform_prop(d, layer, u.prop, scaleRatio, 0.0)
+                 : doc_set(d, layer, u.prop, u.next);
     } else {
-      ok = doc_set(d, layer, u.prop, u.next);
+      if (std::fabs(u.next - u.cur) <= 1e-5) continue;
+      ok = keyed ? doc_transform_prop(d, layer, u.prop, 1.0, u.next - u.cur)
+                 : doc_set(d, layer, u.prop, u.next);
     }
   }
   if (!ok) d.act.ok = false;

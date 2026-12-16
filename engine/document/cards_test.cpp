@@ -1876,16 +1876,21 @@ TEST(Cards, SpecFixesSolidDefault3DUnlitOptOutShapeDefaultsAndPerspectiveContinu
   EXPECT_NEAR(doc_usual_on(*doc.d, cog, "points"), 12.0, 1e-6);
   EXPECT_NEAR(doc_usual_on(*doc.d, cog, "inner"), 0.2, 1e-6);
 
-  // 3. Explicit shading="unlit" opts a layer out of scene lighting; hidden lights do not light.
+  // 3. Explicit shading="unlit" opts a layer out of scene lighting and keeps Surface card visible;
+  // hidden lights do not light.
   const int light = doc_add(*doc.d, "light", "point");
   ASSERT_GT(light, 0);
   EXPECT_TRUE(doc_lit(*doc.d, arc));
+  EXPECT_NE(doc_words(*doc.d, arc, "shading").find("unlit"), std::string::npos);
   ASSERT_TRUE(doc_say(*doc.d, arc, "shading", "unlit"));
   EXPECT_FALSE(doc_lit(*doc.d, arc));
+  EXPECT_NE(doc_cards_of(*doc.d, arc).find("Surface:"), std::string::npos);
+  EXPECT_NE(doc_cards_of(*doc.d, arc).find("shading"), std::string::npos);
   ASSERT_TRUE(doc_set(*doc.d, light, "visible", 0.0));
   EXPECT_FALSE(doc_lit(*doc.d, cog));
 
-  // 4. Keying scale_z = 0 on a flat parent preserves 3D child Z position (no 1000x collapse).
+  // 4. Keying scale_z = 0 or extruding scale_z = 0.05 on a flat extrudable parent
+  // preserves 3D child Z position (no 1000x collapse or 0->eps child pop).
   ASSERT_TRUE(doc_set(*doc.d, cube, "parent", (double)cog));
   ASSERT_TRUE(doc_set(*doc.d, cube, "z", 2.0));
   const double zUnset =
@@ -1894,14 +1899,25 @@ TEST(Cards, SpecFixesSolidDefault3DUnlitOptOutShapeDefaultsAndPerspectiveContinu
   const double zKeyZero =
       (doc_place(*doc.d, cube, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
   EXPECT_NEAR(zKeyZero, zUnset, 1e-4);
+  ASSERT_TRUE(doc_set(*doc.d, cog, "scale_z", 0.05));
+  const double zExtruded =
+      (doc_place(*doc.d, cube, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
+  EXPECT_NEAR(zExtruded, zUnset, 1e-4);
 
-  // 5. Boxcam perspective stays continuous down to 0.2% (no 0.5% ortho snap).
+  // 5. Boxcam perspective stays continuous down to 0.2% (no 0.5% ortho snap in view or world frame),
+  // and tiny perspective keeps far plane bounded against 24-bit depth exhaustion.
   const int cam = doc_add(*doc.d, "camera", "");
   ASSERT_GT(cam, 0);
   ASSERT_TRUE(doc_set(*doc.d, cam, "perspective", 0.2));
   EXPECT_FALSE(doc_view_camera_of(*doc.d, cam, 0.0).ortho);
+  EXPECT_FALSE(doc_camera_frame_world(*doc.d, cam, 0.0).ortho);
+  ASSERT_TRUE(doc_set(*doc.d, cam, "perspective", 0.001));
+  const auto tinyCam = doc_view_camera_of(*doc.d, cam, 0.0);
+  EXPECT_FALSE(tinyCam.ortho);
+  EXPECT_LT(tinyCam.far, 200000.0);
   ASSERT_TRUE(doc_set(*doc.d, cam, "perspective", 0.0));
   EXPECT_TRUE(doc_view_camera_of(*doc.d, cam, 0.0).ortho);
+  EXPECT_TRUE(doc_camera_frame_world(*doc.d, cam, 0.0).ortho);
 
   doc.d->stage = nullptr;
 }

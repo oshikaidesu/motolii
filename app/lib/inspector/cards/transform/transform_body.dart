@@ -372,7 +372,8 @@ ValueChanged<double>? _scaleAxisOnSet(
   Map<String, Parameter> params,
 ) {
   if (!linked) return null;
-  final linkZ = (params[scaleZId]?.def ?? 0) > 0;
+  // Multi-selection may mix 3D solids and flat layers; keep Z unlinked so flat peers are not extruded.
+  final linkZ = doc.layer.pickedCount <= 1 && (params[scaleZId]?.def ?? 0) > 0;
   if (!linkZ && id == scaleZId) return null;
   final axes = linkZ
       ? scale

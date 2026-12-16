@@ -114,14 +114,6 @@ void look_material(LayerBuild& build) {
     fx.lit = false;
   else if (!fx.wear.empty())
     fx.lit = true;
-  // PBR-lit sheets blend add/multiply/screen in hardware after lighting (flat_lit_*).
-  if (fx.lit && fx.wear.empty() &&
-      doc_keys(d, layer, "blend") <= 1 && !doc_has_signals(d, layer) &&
-      (build.laid == "add" || build.laid == "multiply" ||
-       build.laid == "screen")) {
-    build.lay = build.laid.c_str();
-    if (d.build_track.deps) d.build_track.deps->words["blend"] = build.laid;
-  }
   for (const std::string& entry : doc_stroke_list(d, layer)) {
     const std::string id = fx_entry_id(entry);
     if (id.empty()) continue;
@@ -327,9 +319,10 @@ bool doc_lit(Doc& d, int layer) {
                  doc_word(d, layer, "kind").c_str()) ||
       (space != "3d" && space != "2.5d"))
     return false;
+  const double at = d.stage ? d.stage->now : 0.0;
   for (const int t : doc_layers(d))
     if (doc_word(d, t, "kind") == "light" &&
-        doc_number(d, t, "visible", 0.0, 1.0) > 0.5)
+        doc_number(d, t, "visible", at, 1.0) > 0.5)
       return true;
   return false;
 }
