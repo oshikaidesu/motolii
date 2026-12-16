@@ -436,68 +436,139 @@ def print_stats(st: dict):
             print(f"    - {f} ({c} edits x {n} NLOC = {score:,d})")
 
 
+def tarjan_cycles(adj: dict[str, set[str]]) -> list[list[str]]:
+    """Return sorted strongly connected components of size >= 2 (true cycles)."""
+    nodes = sorted(set(adj) | {v for vs in adj.values() for v in vs})
+    idx = 0
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    indices: dict[str, int] = {}
+    low: dict[str, int] = {}
+    cycles: list[list[str]] = []
+
+    def dfs(v: str) -> None:
+        nonlocal idx
+        indices[v] = low[v] = idx
+        idx += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(adj.get(v, ())):
+            if w not in indices:
+                dfs(w)
+                low[v] = min(low[v], low[w])
+            elif w in on_stack:
+                low[v] = min(low[v], indices[w])
+        if low[v] == indices[v]:
+            comp: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == v:
+                    break
+            if len(comp) > 1:
+                cycles.append(sorted(comp))
+
+    for n in nodes:
+        if n not in indices:
+            dfs(n)
+    return cycles
+
+
 def count_layer_boundary_edges(
     cpp_prod: list[Path],
-) -> dict[str, int]:
-    """Count tracked cross-layer edges in engine/ and app/lib/."""
-    inc_rx = re.compile(r'^\s*#include\s+"([a-zA-Z0-9_]+)/', re.M)
+) -> tuple[dict[str, int], list[str]]:
+    """Count tracked cross-layer edges and cycles in engine/ and app/lib/."""
+    inc_rx = re.compile(r'^\s*#include\s+"([a-zA-Z0-9_]+)(?:/([a-zA-Z0-9_]+))?', re.M)
     stage_to_comm = 0
     doc_to_stage = 0
     script_runner_to_stage = 0
+    sc_adj: dict[str, set[str]] = {}
     for p in cpp_prod:
         if len(p.parts) < 3:
             continue
         src = p.parts[1]
-        is_script_runner = src == "community" and len(p.parts) >= 4 and p.parts[2] == "script_runner"
-        if src not in {"stage", "document"} and not is_script_runner:
+        src_sub = p.parts[2] if len(p.parts) >= 4 else ""
+        is_script_runner = src == "community" and src_sub == "script_runner"
+        if src not in {"stage", "document", "community"}:
             continue
         for m in inc_rx.finditer(p.read_text(errors="ignore")):
             dst = m.group(1)
+            dst_sub = m.group(2) or ""
             if src == "stage" and dst == "community":
                 stage_to_comm += 1
             elif src == "document" and dst == "stage":
                 doc_to_stage += 1
             elif is_script_runner and dst == "stage":
                 script_runner_to_stage += 1
+            if src in {"stage", "community"} and dst in {"stage", "community"} and src_sub and dst_sub:
+                sk, dk = f"{src}/{src_sub}", f"{dst}/{dst_sub}"
+                if sk != dk:
+                    sc_adj.setdefault(sk, set()).add(dk)
+
+    sc_cycles = [
+        c for c in tarjan_cycles(sc_adj)
+        if any(x.startswith("stage/") for x in c) and any(x.startswith("community/") for x in c)
+    ]
 
     dart_rx = re.compile(
         r"""^\s*import\s+['"](?:package:motolii/)?([^'"]+)['"]""", re.M
     )
+    app_adj: dict[str, set[str]] = {}
     widgets_to_ws = 0
     widgets_to_storage = 0
-    for p in iter_files("app/lib/widgets", {".dart"}):
-        for m in dart_rx.finditer(p.read_text(errors="ignore")):
-            imp = m.group(1)
-            if imp.startswith("workspace/") or "/workspace/" in imp:
-                widgets_to_ws += 1
-            if imp.startswith("storage/") or "/storage/" in imp:
-                widgets_to_storage += 1
-
     inspector_to_storage = 0
-    for p in iter_files("app/lib/inspector", {".dart"}):
-        for m in dart_rx.finditer(p.read_text(errors="ignore")):
-            imp = m.group(1)
-            if imp.startswith("storage/") or "/storage/" in imp:
-                inspector_to_storage += 1
-
     bridge_to_high_storage = 0
-    for p in iter_files("app/lib/bridge", {".dart"}):
-        if p.name == "motolii_bindings.dart":
+    ws_state_to_ui = 0
+    ws_ui_dirs = {
+        "agent", "code", "commands", "dock", "inspector_feed",
+        "stage", "timeline", "tool_panel", "top_bar", "window",
+    }
+    for p in iter_files("app/lib", {".dart"}):
+        if p.name == "motolii_bindings.dart" or len(p.parts) < 4:
             continue
+        src_layer = p.parts[2]
+        is_ws_state = src_layer == "workspace" and len(p.parts) >= 5 and p.parts[3] == "state"
         for m in dart_rx.finditer(p.read_text(errors="ignore")):
             imp = m.group(1)
-            if imp.startswith("storage/") and not imp.startswith("storage/io/"):
-                bridge_to_high_storage += 1
+            dst_layer = imp.split("/", 1)[0] if "/" in imp else ""
+            if dst_layer and dst_layer != src_layer:
+                app_adj.setdefault(src_layer, set()).add(dst_layer)
+            if src_layer == "widgets":
+                if imp.startswith("workspace/") or "/workspace/" in imp:
+                    widgets_to_ws += 1
+                if imp.startswith("storage/") or "/storage/" in imp:
+                    widgets_to_storage += 1
+            elif src_layer == "inspector":
+                if imp.startswith("storage/") or "/storage/" in imp:
+                    inspector_to_storage += 1
+            elif src_layer == "bridge":
+                if imp.startswith("storage/") and not imp.startswith("storage/io/"):
+                    bridge_to_high_storage += 1
+            elif is_ws_state and imp.startswith("workspace/"):
+                parts = imp.split("/")
+                if len(parts) >= 3 and parts[1] in ws_ui_dirs:
+                    ws_state_to_ui += 1
+
+    app_cycles = tarjan_cycles(app_adj)
+    cycle_details: list[str] = []
+    for c in app_cycles:
+        cycle_details.append(f"app_top_layer cycle: {' <-> '.join(c)}")
+    for c in sc_cycles:
+        cycle_details.append(f"stage_community cycle: {' <-> '.join(c)}")
 
     return {
+        "app_top_layer_cycles": len(app_cycles),
+        "stage_community_cycles": len(sc_cycles),
         "widgets_to_workspace_imports": widgets_to_ws,
         "widgets_to_storage_imports": widgets_to_storage,
         "inspector_to_storage_imports": inspector_to_storage,
         "bridge_to_high_storage_imports": bridge_to_high_storage,
+        "workspace_state_to_ui_imports": ws_state_to_ui,
         "stage_to_community_includes": stage_to_comm,
         "script_runner_to_stage_includes": script_runner_to_stage,
         "document_to_stage_includes": doc_to_stage,
-    }
+    }, cycle_details
 
 
 def main() -> int:
@@ -543,11 +614,12 @@ def main() -> int:
             except Exception:
                 dylib_links = None
 
+        boundary_metrics, cycle_details = count_layer_boundary_edges(cpp_prod)
         metrics = {
             "filament_include_files": fil_count,
             "cpu_readback_files": rb_count,
             "ffi_exported_functions": count_ffi_exports(),
-            **count_layer_boundary_edges(cpp_prod),
+            **boundary_metrics,
         }
         if dylib_links is not None:
             metrics["dylib_external_links"] = dylib_links
@@ -555,9 +627,11 @@ def main() -> int:
         for k, v in metrics.items():
             lim = base[k]
             status = "OK" if v <= lim else "FAIL"
-            print(f"  [{status:4s}] {k:30s}: {v:7,d} / {lim:7,d} ceiling")
+            print(f"  [{status:4s}] {k:31s}: {v:7,d} / {lim:7,d} ceiling")
             if v > lim:
                 errors.append(f"{k} exceeded ceiling ({v} > {lim})")
+        for detail in cycle_details:
+            print(f"  [FAIL] {detail}")
 
         touched_lines, packed = parse_diff_hunks()
         for rel, ln, snippet in packed[:10]:
