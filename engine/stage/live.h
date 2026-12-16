@@ -9,13 +9,12 @@
 // target while Filament still renders the 3D scene. A frame counts as finished
 // once its Dawn queue work-done callback has signalled.
 
-#include <webgpu/webgpu.h>
-
 #include <atomic>
 #include <cstdint>
 #include <memory>
 
 #include "gpu/shared_image.h"
+#include "gpu/wgpu_fwd.h"
 
 namespace filament {
 class RenderTarget;

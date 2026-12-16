@@ -20,6 +20,7 @@ namespace motolii {
 
 inline constexpr double kStageBack = 6.0;
 inline constexpr double kStageNear = 0.05;
+inline constexpr double kCameraBaseTanHalf = 12.0 / 45.0;
 
 struct Canvas2D;
 struct Doc;

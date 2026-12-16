@@ -50,6 +50,46 @@ inline void fx_mark_top_left(SharedImage* sh) {
   }
 }
 
+struct ActiveStep {
+  FxPlugin* plugin = nullptr;
+  size_t stepIdx = 0;
+  bool compActive = false, autoSelf = false;
+  float weight = 1.f, tailOpacity = 1.f;
+};
+
+struct SubchainEnv {
+  Stage& s;
+  ScreenStack& st;
+  filament::View* v;
+  const ThingFx* owner;
+  const ScreenNumbers& numbers;
+  const ScreenTextures& textures;
+  uint32_t w, h;
+  bool useFlat, useFlatTex, wantHdr;
+  PooledLayerSlot* flatShotSlot;
+};
+
+const StepComposite* layer_fx_step_comp_of(const ScreenStack& st, size_t stepIdx);
+bool layer_fx_step_auto_self_of(const ScreenStack& st, size_t stepIdx,
+                                const FxPlugin& plugin);
+bool layer_fx_is_step0_opaque_generator(const ScreenStack& st);
+void layer_fx_render_offscreen(Stage& s, filament::View* v,
+                               filament::RenderTarget* target);
+std::vector<ActiveStep> layer_fx_collect_active_steps(
+    const Stage& s, const ScreenStack& st, const ScreenNumbers& numbers,
+    bool doDual);
+void layer_fx_blit_passthrough(const SubchainEnv& env, bool sourceReady,
+                               WGPUTexture dstW);
+PooledLayerSlot* layer_fx_prepare_backdrop_slot(
+    Stage& s, ScreenStack& st, const std::vector<ActiveStep>& active,
+    uint32_t w, uint32_t h, bool wantHdr);
+bool layer_fx_run_subchain(const SubchainEnv& env,
+                           const std::vector<ActiveStep>& sub, bool sourceReady,
+                           const FxSurface& finalSurf);
+bool layer_fx_run_dual_chains(const SubchainEnv& env,
+                              const std::vector<ActiveStep>& active,
+                              const FxSurface& chainFinal);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_STAGE_LAYER_EFFECTS_LAYER_FX_INTERNAL_H_

@@ -4,8 +4,6 @@
 // Two-tier (RAM LRU + zstd SSD) stage frame cache for real-time playback and
 // smart-render export reuse.
 
-#include <webgpu/webgpu.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -17,6 +15,8 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+
+#include "gpu/wgpu_fwd.h"
 
 namespace filament {
 class RenderTarget;

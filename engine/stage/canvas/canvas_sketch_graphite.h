@@ -5,11 +5,10 @@
 // (p5.js / Dwitter / tixy / Canvas2D). Draws directly into Canvas2D::target
 // (WGPUTexture) or a CPU raster surface via one shared replay path.
 
-#include <webgpu/webgpu.h>
-
 #include <memory>
 #include <vector>
 
+#include "gpu/wgpu_fwd.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/image_pixels.h"
 #include "stage/render/render_stage.h"

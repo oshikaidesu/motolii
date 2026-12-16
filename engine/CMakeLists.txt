@@ -663,6 +663,7 @@ endif()
 add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/fx_kind.cpp
   stage/layer_effects/layer_fx.cpp
+  stage/layer_effects/layer_fx_plan.cpp
   stage/layer_effects/stage_fx.cpp
   stage/layer_effects/layer_fx_place.cpp)
 target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_stage_effects motolii_stage_canvas)
@@ -684,7 +685,9 @@ add_library(motolii_document STATIC
   document/edit/time_edit.cpp
   document/evaluate/bodies.cpp
   document/evaluate/camera.cpp
+  document/evaluate/environment.cpp
   document/evaluate/evaluate.cpp
+  document/evaluate/passes/evaluate_camera.cpp
   document/evaluate/passes/evaluate_clipping.cpp
   document/evaluate/passes/evaluate_copies.cpp
   document/evaluate/passes/evaluate_dawn.cpp
@@ -696,6 +699,7 @@ add_library(motolii_document STATIC
   document/evaluate/fx_list.cpp
   document/evaluate/material.cpp
   document/evaluate/moment_fx.cpp
+  document/evaluate/moment_fx_aim.cpp
   document/evaluate/moment_fx_query.cpp
   document/evaluate/moment_fx_read.cpp
   document/evaluate/place.cpp

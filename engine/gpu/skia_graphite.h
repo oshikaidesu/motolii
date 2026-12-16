@@ -5,12 +5,12 @@
 // WGPUDevice / WGPUQueue. Renders Canvas2D / p5.js / Dwitter / tixy / vector
 // graphics directly into any Dawn WGPUTexture or SharedImage with zero copies.
 
-#include <webgpu/webgpu.h>
-
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+
+#include "gpu/wgpu_fwd.h"
 
 class SkCanvas;
 class SkFontMgr;

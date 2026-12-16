@@ -3,16 +3,16 @@
 // Pure Google Dawn render pass (fullscreen & mesh WGSL). Operates directly on
 // WGPUTextures without Filament.
 
-#include <webgpu/webgpu.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
 
-#include "gpu/dawn_host.h"
 #include "gpu/shared_image.h"
+#include "gpu/wgpu_fwd.h"
 
 namespace motolii {
+
+class DawnHost;
 
 enum class DawnBlend : uint8_t {
   Replace = 0,

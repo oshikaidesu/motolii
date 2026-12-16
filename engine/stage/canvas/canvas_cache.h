@@ -8,7 +8,6 @@
 #include <math/vec4.h>
 #include <thorvg.h>
 #include <thorvg_lottie.h>
-#include <webgpu/webgpu.h>
 
 #include <algorithm>
 #include <array>
@@ -26,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpu/wgpu_fwd.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 

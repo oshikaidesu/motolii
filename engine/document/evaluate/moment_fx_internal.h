@@ -8,6 +8,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "document/evaluate/moment_fx.h"
@@ -39,6 +40,22 @@ bool moment_fx_mask_homography(Doc& d, const ThingFx& dst, int refLayer,
 bool moment_fx_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
                                 std::vector<std::string>& told);
 bool moment_fx_layer_has_grade(Doc& d, int layer);
+struct FrameAimCache {
+  std::unordered_map<int, int> belowMap;
+  std::unordered_set<int> maskSources;
+};
+
+inline void moment_fx_norm_rect(const double r[4], const double w[4],
+                                double out[4]) {
+  const double ww = w[2] - w[0], wh = w[3] - w[1];
+  out[0] = (r[0] - w[0]) / ww, out[1] = (r[1] - w[1]) / wh;
+  out[2] = (r[2] - r[0]) / ww, out[3] = (r[3] - r[1]) / wh;
+}
+
+void moment_fx_refresh_matte_picture(Doc& d, int layer, filament::Texture* pic);
+void moment_fx_aim_layer(Stage& s, Doc& d, int layer, ThingFx& e,
+                         const FrameAimCache& aimCache);
+
 std::string moment_fx_build_steps(Doc& d, int layer, double now,
                                   ThingFx* outFx = nullptr);
 

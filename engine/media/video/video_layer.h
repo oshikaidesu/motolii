@@ -12,7 +12,6 @@
 #include <math/mat4.h>
 #include <math/vec2.h>
 #include <math/vec4.h>
-#include <webgpu/webgpu.h>
 
 #include <atomic>
 #include <cstddef>
@@ -24,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "gpu/wgpu_fwd.h"
 #include "stage/render/render_stage.h"
 
 namespace filament {

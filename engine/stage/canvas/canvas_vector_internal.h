@@ -13,7 +13,6 @@
 #include <math/vec3.h>
 #include <math/vec4.h>
 #include <thorvg.h>
-#include <webgpu/webgpu.h>
 
 #include <array>
 #include <cstddef>
@@ -22,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "gpu/wgpu_fwd.h"
 #include "stage/canvas/canvas_vector.h"
 
 struct MotoliiSvg;
