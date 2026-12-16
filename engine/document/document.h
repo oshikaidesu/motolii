@@ -73,6 +73,11 @@ struct Doc {
   DocOnStage on_stage;
 };
 
+inline bool doc_is_group(Doc& d, int layer) {
+  return layer > 0 && doc_word_ref(d, layer, "kind") == "shape" &&
+         doc_word_ref(d, layer, "shape") == "null";
+}
+
 inline std::string doc_resolve_file(const Doc& d, const std::string& raw) {
   if (raw.empty() || d.dir.empty()) return raw;
   std::error_code ec;

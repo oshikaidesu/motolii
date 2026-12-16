@@ -84,12 +84,25 @@ inline bool parse_hex_rgb24(std::string_view s, long& rgb,
 }
 
 inline float srgb_to_linear_channel(float c) {
+  if (c <= 0.f) return 0.f;
   return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 }
 
+inline double srgb_to_linear_channel(double c) {
+  if (c <= 0.0) return 0.0;
+  return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
 inline float linear_to_srgb_channel(float c) {
+  if (c <= 0.f) return 0.f;
   return c <= 0.0031308f ? c * 12.92f
                          : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
+}
+
+inline double linear_to_srgb_channel(double c) {
+  if (c <= 0.0) return 0.0;
+  return c <= 0.0031308 ? c * 12.92
+                        : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
 }
 
 }  // namespace motolii

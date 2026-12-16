@@ -45,12 +45,9 @@ using filament::math::mat4f;
 
 namespace {
 
-template <typename... Ts>
-void mix_vals(uint64_t& h, const Ts&... vs) { (fnv1a64_mix(h, &vs, sizeof(vs)), ...); }
 bool is_visible_non_null(Doc& d, int id) {
-  const std::string kind = doc_word(d, id, "kind");
-  return doc_among(doc_visible_kinds, kind) &&
-         !(kind == "shape" && doc_word(d, id, "shape") == "null");
+  return core::layer_traits(doc_word_ref(d, id, "kind")).isVisual &&
+         !doc_is_group(d, id);
 }
 DocShownLayer* shown_of(Doc& d, int layer) {
   const auto it = d.on_stage.shown.find(layer);
@@ -148,7 +145,7 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
       uint64_t h = kFnv1aOffset;
       for (const auto& ring : e.contours) {
         const size_t n = ring.size();
-        mix_vals(h, n);
+        fnv1a64_mix_vals(h, n);
         if (n) fnv1a64_mix(h, ring.data(), n * sizeof(float));
       }
       e.contoursKey = h;

@@ -24,7 +24,8 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
         cameraReleaseTarget,
         cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show isGroupLayer, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -56,8 +57,7 @@ List<ContextMenuItem> layerContextMenu(
       ? ws.many
       : (ws.selected != null ? {ws.selected!} : {l.id});
   final canUngroup =
-      l.kind == LayerKind.group ||
-      pickedIds.any((id) => layerWord(ws, id, 'shape') == 'null');
+      l.kind == LayerKind.group || pickedIds.any((id) => isGroupLayer(ws, id));
   final linkableGroups = [
     for (final g in ws.layers)
       if (g.kind == LayerKind.group && !pickedIds.contains(g.id)) g,

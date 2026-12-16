@@ -16,6 +16,7 @@
 #include <system_error>
 #include <utility>
 
+#include "base/text_util.h"
 #include "community/script_runner/script_runner.h"
 #include "document/card_table.h"
 #include "document/document.h"
@@ -237,10 +238,7 @@ void match_image(LayerBuild& build) {
   const Canvas2DFx& fx = build.fx;
   std::string shown = file;
   level_drawing(build, shown);
-  std::string ext =
-      std::filesystem::path(file).extension().generic_string();
-  std::transform(ext.begin(), ext.end(), ext.begin(),
-                 [](unsigned char c) { return (char)std::tolower(c); });
+  const std::string ext = lower_ext(file);
   float rollHigh = 1.f;
   double rollW = 0.0, rollH = 0.0;
   const bool hasRollBox =
@@ -250,7 +248,7 @@ void match_image(LayerBuild& build) {
                cr = build.number("crop_right", 0),
                cb = build.number("crop_bottom", 0);
   const bool cropped = cl + ct + cr + cb > 0.0;
-  const bool is_photo = doc_among(".jpg .jpeg .png .webp .bmp", ext);
+  const bool is_photo = core::is_photo_extension(ext);
   const double photo_round = is_photo ? build.number("round", 0) : 0.0;
   const float aspect =
       is_photo && (edge.w > 0.f || photo_round > 0.0 || cropped)

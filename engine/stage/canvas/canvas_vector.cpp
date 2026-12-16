@@ -36,7 +36,7 @@ constexpr uint32_t kMaxLocalDim = 4096u;
 template <typename... Ts>
 uint64_t hash_all(const Ts&... vals) {
   uint64_t h = kFnv1aOffset;
-  (fnv1a64_mix(h, &vals, sizeof(vals)), ...);
+  fnv1a64_mix_vals(h, vals...);
   return h;
 }
 
@@ -249,17 +249,13 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
   if (d->target && v.allocW == wantW && v.allocH == wantH &&
       v.allocMips == mips)
     return true;
-  WGPUTextureDescriptor desc{};
-  desc.size = {wantW, wantH, 1};
-  desc.format = WGPUTextureFormat_BGRA8Unorm;
-  desc.usage = WGPUTextureUsage_RenderAttachment |
-               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
-               WGPUTextureUsage_CopyDst;
-  desc.dimension = WGPUTextureDimension_2D;
-  desc.mipLevelCount = mips;
-  desc.sampleCount = 1;
-  OwnedTexture nextWgpu(s.dawn.get(),
-                        wgpuDeviceCreateTexture(s.dawn_device(), &desc));
+  OwnedTexture nextWgpu(
+      s.dawn.get(),
+      s.dawn->create_texture(
+          wantW, wantH, WGPUTextureFormat_BGRA8Unorm,
+          WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+              WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+          "vector_bgra", 1u, mips));
   if (!nextWgpu) return false;
   Texture* oldTex = d->texture;
   WGPUTexture oldWgpu = d->target;

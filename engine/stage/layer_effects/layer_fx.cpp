@@ -27,11 +27,6 @@ namespace math = filament::math;
 
 namespace {
 
-template <typename... Ts>
-void mix_vals(uint64_t& h, const Ts&... vs) {
-  (fnv1a64_mix(h, &vs, sizeof(vs)), ...);
-}
-
 bool is_pointwise_tight(const ScreenStack& st) {
   return !st.rack.empty() && !st.hasExternalSteps() && !st.readsBehind &&
          !st.wide &&
@@ -46,7 +41,7 @@ void mix_step_composite(uint64_t& h, const StepComposite& c) {
       c.externalMaskCanvas ? c.externalMaskCanvas->target : nullptr;
   WGPUTexture maskStackW =
       c.externalMaskStack ? thing_fx_seen_wgpu(*c.externalMaskStack) : nullptr;
-  mix_vals(h, c.maskMode, c.maskAuto, c.maskInvert, c.outputMode,
+  fnv1a64_mix_vals(h, c.maskMode, c.maskAuto, c.maskInvert, c.outputMode,
            c.outputInvert, c.bgColor, c.bgOpacity, c.blendMode, c.opacity,
            c.maskEdgeMode, c.externalMaskWgpu, maskCanvasW, maskStackW);
 }
@@ -122,7 +117,7 @@ class AnglePlugin final : public FxPlugin {
   void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
                    uint64_t& hash) const override {
     if (!run_) return;
-    mix_vals(hash, s.now, run_->fs_stamp);
+    fnv1a64_mix_vals(hash, s.now, run_->fs_stamp);
     const std::string nkey = run_->numbers_key();
     for (const auto& inp : run_->prep.inputs) {
       if (inp.type == "image" || inp.type == "audio" || inp.type == "audioFFT")
@@ -130,11 +125,11 @@ class AnglePlugin final : public FxPlugin {
       if (inp.type == "point2D" || inp.type == "color") {
         const char* comp = (inp.type == "point2D") ? "xy" : "rgba";
         for (int i = 0; comp[i]; ++i)
-          mix_vals(hash, numbers ? numbers(nkey, inp.name + "." + comp[i],
+          fnv1a64_mix_vals(hash, numbers ? numbers(nkey, inp.name + "." + comp[i],
                                            inp.def_val[i])
                                  : inp.def_val[i]);
       } else {
-        mix_vals(hash, numbers ? numbers(nkey, inp.name, inp.def_val[0])
+        fnv1a64_mix_vals(hash, numbers ? numbers(nkey, inp.name, inp.def_val[0])
                                : inp.def_val[0]);
       }
     }
@@ -244,11 +239,11 @@ uint64_t compute_thing_fx_cache_key(Stage& s, ScreenStack& st,
                                     const ScreenNumbers& numbers, uint32_t w,
                                     uint32_t h) {
   uint64_t fullKey = owner.cacheBaseKey;
-  mix_vals(fullKey, w, h);
+  fnv1a64_mix_vals(fullKey, w, h);
   for (const auto& plugin : st.rack)
     if (plugin) plugin->mixCacheKey(s, numbers, fullKey);
   for (ScreenFx* fx : st.fx) {
-    mix_vals(fullKey, fx->stamp.time_since_epoch().count(), fx->gpuPass,
+    fnv1a64_mix_vals(fullKey, fx->stamp.time_since_epoch().count(), fx->gpuPass,
              fx->fillsAlpha);
     if (fx->bytes == 0) continue;
     const double* srcFrame = fx->source ? st.own : st.frame;
@@ -268,13 +263,13 @@ uint64_t compute_thing_fx_cache_key(Stage& s, ScreenStack& st,
                               ? ((fx->timeSkipBits >> fi) & 1ull) != 0
                               : (fi < fx->timeSkipMask.size() &&
                                  fx->timeSkipMask[fi] != 0);
-        if (!skip) mix_vals(fullKey, fx->paramBuf[fi]);
+        if (!skip) fnv1a64_mix_vals(fullKey, fx->paramBuf[fi]);
       }
     }
   }
-  mix_vals(fullKey, st.isAdjustmentLayer, st.dualActive, st.dualSplit,
+  fnv1a64_mix_vals(fullKey, st.isAdjustmentLayer, st.dualActive, st.dualSplit,
            st.dualU);
-  for (float sw : st.stepWeights) mix_vals(fullKey, sw);
+  for (float sw : st.stepWeights) fnv1a64_mix_vals(fullKey, sw);
   for (const StepComposite& c : st.stepComposites)
     mix_step_composite(fullKey, c);
   return fullKey;

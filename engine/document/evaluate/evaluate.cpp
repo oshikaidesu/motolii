@@ -171,7 +171,6 @@ void populate_scene_bodies(Evaluation& evaluation) {
   const double now = evaluation.now;
   s.sceneBodies.clear();
   if (!any_worker_needs_scene(d)) return;
-  constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
   for (const EvaluatedLayer& item : evaluation.lies) {
     if (!item.on) continue;
     const int layer = item.layer;

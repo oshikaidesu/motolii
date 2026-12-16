@@ -3,6 +3,7 @@
 // card_table.h: the cards a layer's properties are grouped in.
 
 #include <string>
+#include <string_view>
 
 #include "core/layer_traits.h"
 
@@ -111,8 +112,20 @@ inline const DocCard doc_cards[] = {
      nullptr, nullptr, true, true, core::kMaskVisible, false},
 };
 // Returns true if `one` is a whole word of the space separated list `words`.
-inline bool doc_among(const std::string& words, const std::string& one) {
-  return (" " + words + " ").find(" " + one + " ") != std::string::npos;
+inline bool doc_among(std::string_view words, std::string_view one) {
+  if (one.empty()) return false;
+  size_t pos = 0;
+  while (pos < words.size()) {
+    while (pos < words.size() && words[pos] == ' ') ++pos;
+    const size_t end = words.find(' ', pos);
+    const std::string_view token =
+        end == std::string_view::npos ? words.substr(pos)
+                                      : words.substr(pos, end - pos);
+    if (token == one) return true;
+    if (end == std::string_view::npos) break;
+    pos = end + 1;
+  }
+  return false;
 }
 
 }  // namespace motolii

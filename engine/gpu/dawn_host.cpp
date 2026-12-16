@@ -634,7 +634,8 @@ void DawnHost::wait_idle() const {
 WGPUTexture DawnHost::create_texture(uint32_t w, uint32_t h,
                                      WGPUTextureFormat format,
                                      WGPUTextureUsage usage, const char* label,
-                                     uint32_t depth_or_layers) const {
+                                     uint32_t depth_or_layers,
+                                     uint32_t mip_levels) const {
   if (!impl_ || !impl_->device || !w || !h) return nullptr;
   WGPUTextureDescriptor td{};
   td.label = {label ? label : "motolii_tex", WGPU_STRLEN};
@@ -642,9 +643,44 @@ WGPUTexture DawnHost::create_texture(uint32_t w, uint32_t h,
   td.dimension = WGPUTextureDimension_2D;
   td.size = {w, h, depth_or_layers > 0 ? depth_or_layers : 1u};
   td.format = format;
-  td.mipLevelCount = 1;
+  td.mipLevelCount = mip_levels > 0 ? mip_levels : 1u;
   td.sampleCount = 1;
   return wgpuDeviceCreateTexture(impl_->device.Get(), &td);
+}
+
+WGPUBuffer DawnHost::submit_texture_to_staging_buffer(
+    WGPUTexture texture, uint32_t w, uint32_t h, uint32_t& out_bpr,
+    uint64_t& out_total) const {
+  if (!impl_ || !impl_->device || !impl_->queue || !texture || !w || !h)
+    return nullptr;
+  const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
+  const uint32_t bpp = fmt == WGPUTextureFormat_RGBA32Float   ? 16u
+                       : fmt == WGPUTextureFormat_RGBA16Float ? 8u
+                                                              : 4u;
+  out_bpr = (w * bpp + 255u) & ~255u;
+  out_total = static_cast<uint64_t>(out_bpr) * h;
+
+  WGPUBufferDescriptor bd{};
+  bd.size = out_total;
+  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+  WGPUBuffer staging = wgpuDeviceCreateBuffer(impl_->device.Get(), &bd);
+  if (!staging) return nullptr;
+
+  WGPUCommandEncoder enc =
+      wgpuDeviceCreateCommandEncoder(impl_->device.Get(), nullptr);
+  WGPUTexelCopyTextureInfo src{};
+  src.texture = texture;
+  WGPUTexelCopyBufferInfo dst{};
+  dst.buffer = staging;
+  dst.layout.bytesPerRow = out_bpr;
+  dst.layout.rowsPerImage = h;
+  const WGPUExtent3D ext{w, h, 1};
+  wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
+  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+  wgpuQueueSubmit(impl_->queue.Get(), 1, &cmd);
+  wgpuCommandBufferRelease(cmd);
+  wgpuCommandEncoderRelease(enc);
+  return staging;
 }
 
 namespace {
@@ -671,35 +707,16 @@ float half_to_float(uint16_t h) {
   return out;
 }
 template <typename Fn>
-bool readback_mapped(WGPUInstance instance, WGPUDevice device, WGPUQueue queue,
-                     WGPUTexture texture, uint32_t w, uint32_t h, Fn&& fn) {
-  if (!instance || !device || !queue || !texture || !w || !h) return false;
+bool readback_mapped(const DawnHost& host, WGPUTexture texture, uint32_t w,
+                     uint32_t h, Fn&& fn) {
+  WGPUInstance instance = host.instance();
+  if (!instance || !texture || !w || !h) return false;
   const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
-  const uint32_t bpp = fmt == WGPUTextureFormat_RGBA32Float   ? 16u
-                       : fmt == WGPUTextureFormat_RGBA16Float ? 8u
-                                                              : 4u;
-  const uint32_t bpr = (w * bpp + 255u) & ~255u;
-  const uint64_t total = (uint64_t)bpr * h;
-
-  WGPUBufferDescriptor bd{};
-  bd.size = total;
-  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-  WGPUBuffer staging = wgpuDeviceCreateBuffer(device, &bd);
+  uint32_t bpr = 0;
+  uint64_t total = 0;
+  WGPUBuffer staging =
+      host.submit_texture_to_staging_buffer(texture, w, h, bpr, total);
   if (!staging) return false;
-
-  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
-  WGPUTexelCopyTextureInfo src{};
-  src.texture = texture;
-  WGPUTexelCopyBufferInfo dst{};
-  dst.buffer = staging;
-  dst.layout.bytesPerRow = bpr;
-  dst.layout.rowsPerImage = h;
-  const WGPUExtent3D ext{w, h, 1};
-  wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
-  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(queue, 1, &cmd);
-  wgpuCommandBufferRelease(cmd);
-  wgpuCommandEncoderRelease(enc);
 
   bool mapped = false;
   WGPUBufferMapCallbackInfo cb{};
@@ -730,7 +747,7 @@ bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
                               uint8_t* out_rgba, bool flip_y) const {
   if (!impl_ || !out_rgba) return false;
   return readback_mapped(
-      impl_->instance.Get(), impl_->device.Get(), impl_->queue.Get(), texture,
+      *this, texture,
       w, h, [&](const uint8_t* ptr, uint32_t bpr, WGPUTextureFormat fmt) {
         const bool f32 = (fmt == WGPUTextureFormat_RGBA32Float);
         const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);
@@ -772,7 +789,7 @@ bool DawnHost::readback_rgba32f(WGPUTexture texture, uint32_t w, uint32_t h,
                                 float* out_rgba, bool flip_y) const {
   if (!impl_ || !out_rgba) return false;
   return readback_mapped(
-      impl_->instance.Get(), impl_->device.Get(), impl_->queue.Get(), texture,
+      *this, texture,
       w, h, [&](const uint8_t* ptr, uint32_t bpr, WGPUTextureFormat fmt) {
         const bool f32 = (fmt == WGPUTextureFormat_RGBA32Float);
         const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);

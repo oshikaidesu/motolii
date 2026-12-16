@@ -37,15 +37,6 @@ namespace {
 
 constexpr float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 
-template <typename... Ts>
-void mix_vals(uint64_t& h, const Ts&... vs) {
-  (fnv1a64_mix(h, &vs, sizeof(vs)), ...);
-}
-
-void mix_str(uint64_t& h, std::string_view sv) {
-  fnv1a64_mix(h, sv.data(), sv.size());
-}
-
 DocShownLayer* shown_of(Doc& d, int layer) {
   const auto it = d.on_stage.shown.find(layer);
   return it != d.on_stage.shown.end() ? &it->second : nullptr;
@@ -245,34 +236,34 @@ void resolve_worker_mesh(Doc& d, int layer, ThingFx& e) {
 uint64_t compute_layer_fx_base_key(Doc& d, Stage& s, int layer,
                                    const ThingFx& e, const DocShownLayer& sh) {
   uint64_t h = kFnv1aOffset;
-  mix_vals(h, sh.drawn, sh.shape, sh.in), mix_str(h, sh.of);
+  fnv1a64_mix_vals(h, sh.drawn, sh.shape, sh.in), fnv1a64_mix_str(h, sh.of);
   if (const Canvas2D* c = sh.drawn) {
     const uint64_t bc =
         s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
-    mix_vals(h, c->target, c->sheet, c->wash, c->trimmed, c->bent,
+    fnv1a64_mix_vals(h, c->target, c->sheet, c->wash, c->trimmed, c->bent,
              c->bentSteps.size(), c->bentVoxel, c->joined.how, c->joined.much,
              c->joined.at.size(), c->morphed.how, c->morphed.much,
              c->morphed.at.size(), c->traced.how, c->traced.at.size(), bc,
              vector_content_version(c), c->outlineRev);
-    for (const PathOpStep& ps : c->bentSteps) mix_vals(h, ps);
+    for (const PathOpStep& ps : c->bentSteps) fnv1a64_mix_vals(h, ps);
   }
-  mix_vals(h, doc_dag_fx_version(d, layer));
+  fnv1a64_mix_vals(h, doc_dag_fx_version(d, layer));
   for (const int owner : e.stepOwners)
     if (owner != layer)
-      mix_vals(h, doc_dag_fx_version(d, owner),
+      fnv1a64_mix_vals(h, doc_dag_fx_version(d, owner),
                uint8_t(d.held.touches(owner) ? 1 : 0));
   const math::mat4 worldAt = doc_shown_at(d, layer, d.stage->now);
   float ap = 0.f, shutter = 0.f, sens = 0.f;
   stage_cam_exposure(e.camera, &ap, &shutter, &sens);
-  mix_vals(h, e.world ? (stage_cam_view(e.camera) * worldAt) : worldAt,
+  fnv1a64_mix_vals(h, e.world ? (stage_cam_view(e.camera) * worldAt) : worldAt,
            doc_number(d, layer, "opacity", d.stage->now, 1) *
                doc_group_opacity(d, layer, d.stage->now),
            stage_cam_proj(e.camera), ap, shutter, sens,
            stage_view_viewport(e.view), e.st.frame, e.st.own, e.st.ground,
            e.ownGrading);
-  if (!e.world) mix_vals(h, stage_cam_model(e.camera));
-  mix_str(h, doc_word(d, layer, "color")), mix_str(h, e.st.files),
-      mix_str(h, e.gradedKey);
+  if (!e.world) fnv1a64_mix_vals(h, stage_cam_model(e.camera));
+  fnv1a64_mix_str(h, doc_word(d, layer, "color")), fnv1a64_mix_str(h, e.st.files),
+      fnv1a64_mix_str(h, e.gradedKey);
   return h;
 }
 

@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/storage/io/hash.dart' show fnv1a32;
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
@@ -332,11 +333,7 @@ bool isDiscoveryTier1(ShelfItem? item) {
 /// Deterministic Murmur3-avalanche mix of `(id, seed)` so each session seed rotates cleanly.
 int _shuffleHash(String id, int seed) {
   const mask32 = 4294967295;
-  var h = (2166136261 ^ seed) & mask32;
-  for (var i = 0; i < id.length; i++) {
-    h ^= id.codeUnitAt(i);
-    h = (h * 16777619) & mask32;
-  }
+  var h = fnv1a32(id, seed: seed);
   h ^= h >> 16;
   h = (h * 2246822507) & mask32;
   h ^= h >> 13;

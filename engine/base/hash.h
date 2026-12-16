@@ -51,6 +51,18 @@ inline void fnv1a64_mix_u64(uint64_t& h, uint64_t v) {
   h = (h ^ v) * kFnv1aPrime;
 }
 
+// Mixes a string with a 0xff separator so ("ab","c") != ("a","bc").
+inline void fnv1a64_mix_str(uint64_t& h, std::string_view s) {
+  if (!s.empty()) fnv1a64_mix(h, s.data(), s.size());
+  h = fnv1a64_mix(h, 0xffu);
+}
+
+// Mixes one or more trivially-copyable values into `h` in place.
+template <typename... Ts>
+inline void fnv1a64_mix_vals(uint64_t& h, const Ts&... vals) {
+  (fnv1a64_mix(h, &vals, sizeof(vals)), ...);
+}
+
 // Transparent string_view hash for zero-allocation unordered lookups.
 struct TransparentStringHash {
   using is_transparent = void;

@@ -19,7 +19,6 @@ struct DocClipSpec {
   bool active = false, isMaskSelf = false;
 };
 
-bool doc_is_null_group(Doc& d, int layer);
 bool doc_is_descendant_of(Doc& d, int layer, int ancestor);
 std::map<int, int> doc_mask_group_tops(Doc& d, const std::vector<int>& lie);
 std::map<int, int> doc_compute_before_map(Doc& d, const std::vector<int>& lie,

@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "base/math_util.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/evaluate/evaluate.h"
@@ -427,7 +428,7 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
     if (e.st.boundPadPx > 0.0) {
       double stageSides[4];
       doc_fx_sides(d, place, seen, stageSides);
-      const double usual = compHigh / (12.0 * std::tan(15.0 * M_PI / 180.0));
+      const double usual = stage_pixels_per_unit(compHigh);
       const double padWorld =
           std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0 / usual;
       const double hx = half.x * length(place[0].xyz) + padWorld;

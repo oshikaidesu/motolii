@@ -251,11 +251,11 @@ bool populate_dawn_clip_sources(const Evaluation& evaluation,
         {ms.drawn, nullptr, ms.drawn->sheet, mat4f(doc_place(d, id, now))});
     return true;
   };
-  if (!doc_is_null_group(d, clip.by)) {
+  if (!doc_is_group(d, clip.by)) {
     if (!pushSrc(clip.by)) return false;
   } else {
     for (int id : evaluation.lie)
-      if (id != clip.by && !doc_is_null_group(d, id) &&
+      if (id != clip.by && !doc_is_group(d, id) &&
           doc_is_descendant_of(d, id, clip.by) && !pushSrc(id))
         return false;
   }
@@ -372,7 +372,7 @@ DawnItemStatus build_dawn_layer_item(
   }
   if (t.camera || t.environment) return DawnItemStatus::Skip;
   if (!t.light.isNull()) return DawnItemStatus::FallbackFilament;
-  if (doc_is_null_group(d, layer))
+  if (doc_is_group(d, layer))
     return fx ? DawnItemStatus::FallbackFilament : DawnItemStatus::Skip;
 
   entry = DawnLayerItem{};

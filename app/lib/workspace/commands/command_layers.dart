@@ -20,7 +20,7 @@ import 'package:motolii/workspace/state/layers/group_links.dart'
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, sayWord, setNumber;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBounds, layerValue, layerWord;
+    show isGroupLayer, layerBounds, layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageLasts, stageLayers, stageParentOf;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
@@ -50,7 +50,7 @@ bool canOutlineLayer(WorkspaceController ws, int? id) =>
     !const ['path', 'null', 'solid'].contains(layerWord(ws, id, 'shape'));
 
 bool canUngroupLayers(WorkspaceController ws, Iterable<int> ids) =>
-    projectOpen(ws) && ids.any((id) => layerWord(ws, id, 'shape') == 'null');
+    projectOpen(ws) && ids.any((id) => isGroupLayer(ws, id));
 
 /// Normalizes a layer name into a valid element filename stem (engine forbids `/`, `\`, `:`).
 String sanitizeElementName(String raw) {
@@ -349,7 +349,7 @@ extension LayerCommands on WorkspaceState {
         if (!projectOpen(ws)) return;
         final groups = [
           for (final g in pickedLayers())
-            if (layerWord(ws, g, 'shape') == 'null') g,
+            if (isGroupLayer(ws, g)) g,
         ];
         if (groups.isEmpty) return;
         final groupSet = groups.toSet();

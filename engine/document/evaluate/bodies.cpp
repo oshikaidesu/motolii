@@ -44,7 +44,6 @@ namespace motolii {
 namespace math = filament::math;
 
 namespace {
-constexpr double kTau = 6.283185307179586;
 // How many pixels of the project a metre is (bodies.h).
 constexpr double kPixelsAMetre = 100.0;
 // What a frame keeps of each body: x, y, z, rz, rx, ry, vx, vy, vz, omega,

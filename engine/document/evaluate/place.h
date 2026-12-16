@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/math_util.h"
 #include "community/absent_motion/absent_motion.h"
 #include "shelf/fx_entry.h"
 #include "stage/render/render_stage.h"
@@ -63,6 +64,15 @@ struct DocPlaceCache {
   std::map<int, Along> along;
   std::map<std::tuple<int, double, long long>, filament::math::double3> tracks;
 };
+
+inline filament::math::mat4 rot_deg(double deg, filament::math::double3 axis) {
+  return filament::math::mat4::rotation(deg_to_rad(deg), axis);
+}
+
+inline filament::math::mat4 euler_zyx_deg(double rx, double ry, double rz) {
+  return rot_deg(rz, {0, 0, 1}) * rot_deg(ry, {0, 1, 0}) *
+         rot_deg(rx, {1, 0, 0});
+}
 
 filament::math::double3 doc_motion_path_offset(Doc& d, int layer, double at);
 filament::math::double3 doc_position(Doc& d, int layer, double at);

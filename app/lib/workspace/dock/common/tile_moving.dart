@@ -1,35 +1,13 @@
 // A tile's moving image: played forward and back on a shared VSync-aligned clock
 // while playing (24 fps for 32-frame caches, 12 fps for 16-frame caches), otherwise its still.
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
+import 'package:motolii/workspace/dock/common/tile_clock.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
-/// Shared VSync ticker exposing raw elapsed time so tiles compute drift-free
-/// frame steps directly from `elapsed` without interval accumulation jitter.
-class _Beat {
-  static final elapsed = ValueNotifier<Duration>(Duration.zero);
-  static int _users = 0;
-  static Ticker? _ticker;
-
-  static void join() {
-    if (_users++ == 0) {
-      elapsed.value = Duration.zero;
-      _ticker = Ticker((d) => elapsed.value = d)..start();
-    }
-  }
-
-  static void leave() {
-    if (--_users <= 0) {
-      _users = 0;
-      _ticker?.stop();
-      _ticker?.dispose();
-      _ticker = null;
-    }
-  }
-}
+final _beatClock = TileVSyncClock();
 
 /// Cached still + frame ImageProviders for a tile so playback ticks never allocate
 /// new File/FileImage/ResizeImage instances.
@@ -175,7 +153,11 @@ class TileMovingState extends State<TileMoving> {
     if (!now && mounted) {
       // Re-check visibility once scroll settles so newly revealed tiles start immediately.
       _visChecks = 0;
-      _visible = _inSight();
+      _visible = isTileInSight(
+        context,
+        scrollBox: _scrollBox,
+        windowSize: _windowSize,
+      );
     }
   }
 
@@ -189,11 +171,9 @@ class TileMovingState extends State<TileMoving> {
     _clocked = go;
     if (go) {
       _lastBeatStep = null;
-      _Beat.join();
-      _Beat.elapsed.addListener(_next);
+      _beatClock.join(_next);
     } else {
-      _Beat.elapsed.removeListener(_next);
-      _Beat.leave();
+      _beatClock.leave(_next);
       _frameIndex = null;
       _lastBeatStep = null;
     }
@@ -202,7 +182,7 @@ class TileMovingState extends State<TileMoving> {
   void _next() {
     if (!mounted || _scrolling) return;
     final nextStep = TileMoving.stepForElapsed(
-      _Beat.elapsed.value,
+      _beatClock.elapsed.value,
       targetFps: _targetFps,
       phaseOffsetUs: _phaseOffsetUs,
     );
@@ -210,7 +190,11 @@ class TileMovingState extends State<TileMoving> {
     _lastBeatStep = nextStep;
     // Re-check viewport visibility periodically rather than walking RenderObjects every tick.
     if (_visChecks == 0 || (_visChecks % 10) == 0) {
-      _visible = _inSight();
+      _visible = isTileInSight(
+        context,
+        scrollBox: _scrollBox,
+        windowSize: _windowSize,
+      );
     }
     _visChecks++;
     if (!_visible) return;
@@ -223,21 +207,6 @@ class TileMovingState extends State<TileMoving> {
         _bundle.frameCount,
       ),
     );
-  }
-
-  /// Whether any part of this tile is visible within its scroll viewport and window.
-  bool _inSight() {
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
-    var r = box.localToGlobal(Offset.zero) & box.size;
-    final view = _scrollBox;
-    if (view != null && view.attached && view.hasSize) {
-      r = r.intersect(view.localToGlobal(Offset.zero) & view.size);
-    }
-    if (!_windowSize.isEmpty) {
-      r = r.intersect(Offset.zero & _windowSize);
-    }
-    return r.width > 0 && r.height > 0;
   }
 
   @override
@@ -274,8 +243,7 @@ class TileMovingState extends State<TileMoving> {
     _scrollPos = null;
     _scrollBox = null;
     if (_clocked) {
-      _Beat.elapsed.removeListener(_next);
-      _Beat.leave();
+      _beatClock.leave(_next);
     }
     super.dispose();
   }

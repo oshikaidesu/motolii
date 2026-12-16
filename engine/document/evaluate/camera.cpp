@@ -44,10 +44,6 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
   return (doc_place(d, target_id, now) * math::double4{0, 0, 0, 1}).xyz;
 }
 
-math::mat4 rot_deg(double deg, math::double3 axis) {
-  return math::mat4::rotation(deg * (double)TAU / 360.0, axis);
-}
-
 DocKeys resolved_target_keys(Doc& d, int camera) {
   DocKeys k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return k;

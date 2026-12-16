@@ -7,40 +7,15 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
+import 'package:motolii/workspace/dock/common/tile_clock.dart';
 import 'package:motolii/workspace/state/extensions/tiles/recipe_motions.dart';
 
-/// Ref-counted VSync-aligned 24 fps clock that stops completely when no animated recipe tile is visible.
-abstract final class _MotionClock {
-  static const _fps = 24;
-  static const subStepsPerMoment = 3;
-  static final tick = ValueNotifier<int>(0);
-  static int _users = 0;
-  static Ticker? _ticker;
-
-  static void join() {
-    if (_users++ == 0) {
-      tick.value = 0;
-      _ticker = Ticker((elapsed) {
-        final step = (elapsed.inMicroseconds * _fps) ~/ 1000000;
-        if (step != tick.value) tick.value = step;
-      })..start();
-    }
-  }
-
-  static void leave() {
-    if (--_users <= 0) {
-      _users = 0;
-      _ticker?.stop();
-      _ticker?.dispose();
-      _ticker = null;
-    }
-  }
-}
+const _motionSubStepsPerMoment = 3;
+final _motionClock = TileVSyncClock(stepMicros: 1000000 ~/ 24);
 
 /// A recipe's motion drawn in its tile, looping by itself while mounted and awake.
 class RecipeMotionView extends StatelessWidget {
@@ -91,9 +66,9 @@ class _LiveMotionState extends State<_LiveMotion> {
     if (active == _joined) return;
     _joined = active;
     if (active) {
-      _MotionClock.join();
+      _motionClock.join();
     } else {
-      _MotionClock.leave();
+      _motionClock.leave();
     }
   }
 
@@ -111,11 +86,11 @@ class _LiveMotionState extends State<_LiveMotion> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-    valueListenable: _MotionClock.tick,
+    valueListenable: _motionClock.step,
     builder: (context, k, _) => CustomPaint(
       painter: _MotionPainter(
         widget.motion,
-        (k / _MotionClock.subStepsPerMoment) % recipeMoments,
+        (k / _motionSubStepsPerMoment) % recipeMoments,
         k,
       ),
     ),
@@ -133,7 +108,7 @@ class _MotionPainter extends CustomPainter {
     // View from slightly above, turning slowly, so depth reads as depth.
     final look = Matrix4.identity()
       ..rotateX(-0.35)
-      ..rotateY(tick * (0.01 / _MotionClock.subStepsPerMoment));
+      ..rotateY(tick * (0.01 / _motionSubStepsPerMoment));
     final points = <(Offset, double, int)>[];
     var lo = const Offset(double.infinity, double.infinity),
         hi = const Offset(-double.infinity, -double.infinity);

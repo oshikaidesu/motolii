@@ -69,15 +69,6 @@ bool doc_visible(Doc& d, int layer, double at) {
   return doc_number(d, layer, "visible", at, 1) > 0.5;
 }
 
-namespace {
-
-bool is_group_layer(Doc& d, int layer) {
-  return doc_word(d, layer, "kind") == "shape" &&
-         doc_word(d, layer, "shape") == "null";
-}
-
-}  // namespace
-
 bool doc_layer_active_at(Doc& d, int layer, double at) {
   const double start = doc_number(d, layer, "start", 0, 0);
   const double lasts = doc_lasts(d, layer);
@@ -92,7 +83,7 @@ bool doc_layer_active_at(Doc& d, int layer, double at) {
   for (int up = (int)doc_number(d, layer, "parent", 0, 0), depth = 0;
        up > 0 && depth < 64;
        up = (int)doc_number(d, up, "parent", 0, 0), ++depth) {
-    if (!is_group_layer(d, up)) continue;
+    if (!doc_is_group(d, up)) continue;
     if (!doc_visible(d, up)) return false;
     const double gStart = doc_number(d, up, "start", 0, 0);
     const double gLasts = doc_lasts(d, up);
@@ -111,7 +102,7 @@ bool doc_group_active_span(Doc& d, int layer, double& start, double& lasts) {
   for (int up = (int)doc_number(d, layer, "parent", 0, 0), depth = 0;
        up > 0 && depth < 64;
        up = (int)doc_number(d, up, "parent", 0, 0), ++depth) {
-    if (!is_group_layer(d, up)) continue;
+    if (!doc_is_group(d, up)) continue;
     if (!doc_visible(d, up)) return false;
     const double gLo = doc_number(d, up, "start", 0, 0);
     const double gHi = gLo + doc_lasts(d, up);

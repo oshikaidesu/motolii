@@ -365,7 +365,8 @@ void match_model(LayerBuild& build) {
     why = "a solid's fill is six digits, as ff3366";
   else if (!shape.empty())
     built_in_model(build, effectiveWear);
-  else if (std::filesystem::path(file).extension() == ".ply")
+  else if (core::is_point_cloud_extension(
+               std::filesystem::path(file).extension().generic_string()))
     point_cloud(build);
   else if (glass || own || has_points_fx)
     file_model_with_material(build, effectiveWear);

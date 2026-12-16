@@ -8,6 +8,7 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/disk.dart' show existsFile, makeTempFolder;
+import 'package:motolii/storage/io/hash.dart' show fnv1a64;
 import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
@@ -15,11 +16,7 @@ import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// The cache path of a tile: [kind] and a hash of [key] under the tiles' cache folder.
 String tileHome(String kind, String key) {
-  var hash = 1469598103934665603;
-  for (final c in key.codeUnits) {
-    hash = (hash ^ c) * 1099511628211;
-  }
-  return '$userCacheFolder/tiles/${kind}_${(hash & 0x7fffffffffffffff).toRadixString(16)}.png';
+  return '$userCacheFolder/tiles/${kind}_${fnv1a64(key).toRadixString(16)}.png';
 }
 
 /// A queue that draws the tiles of one kind, each requested once, in another isolate.

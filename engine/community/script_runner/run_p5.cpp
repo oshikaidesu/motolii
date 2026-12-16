@@ -13,6 +13,7 @@
 #include <string>
 
 #include "base/file_read.h"
+#include "base/math_util.h"
 #include "base/runtime_errors.h"
 #include "shelf/fx_entry.h"
 #include "community/script_runner/script_natives.h"
@@ -546,7 +547,6 @@ ScriptCopy Script::ask(
   JS_FreeValue(cx, sy);
   if ((skewX != 0.0 || skewY != 0.0) && std::isfinite(skewX) &&
       std::isfinite(skewY)) {
-    constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
     const double tx = std::tan(skewX * kDegToRad),
                  ty = std::tan(skewY * kDegToRad);
     if (std::isfinite(tx) && std::isfinite(ty)) {

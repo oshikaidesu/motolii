@@ -43,11 +43,6 @@ SkColor4f clamped_color(float r, float g, float b, float a = 1.f) {
 SkColor4f clamped_color(float3 c) { return clamped_color(c.x, c.y, c.z); }
 SkColor4f clamped_color(float4 c) { return clamped_color(c.x, c.y, c.z, c.w); }
 
-template <typename... Ts>
-void mix_vals(uint64_t& h, const Ts&... vs) {
-  (fnv1a64_mix(h, &vs, sizeof(vs)), ...);
-}
-
 // OKLab / HSV / Constant ramp expansion matching canvas_ramp.cpp.
 float3 vec_oklab(float3 c) {
   const float3 lin = canvas_srgb_to_linear(c);
@@ -147,10 +142,10 @@ sk_sp<SkShader> sk_ramp_cached(VectorScene::CachedShader& slot,
   const Canvas2DFx& fx = v.fx;
   uint64_t kh = kFnv1aOffset;
   const size_t nr = given.size(), na = givenAt.size();
-  mix_vals(kh, w, h, ox, oy, fx.radial, fx.rampAngle, fx.rampScale, fx.spread,
+  fnv1a64_mix_vals(kh, w, h, ox, oy, fx.radial, fx.rampAngle, fx.rampScale, fx.spread,
            fx.rampBlend, nr);
   if (nr) fnv1a64_mix(kh, given.data(), nr * sizeof(float4));
-  mix_vals(kh, na);
+  fnv1a64_mix_vals(kh, na);
   if (na) fnv1a64_mix(kh, givenAt.data(), na * sizeof(float));
   if (!kh) kh = 1ull;
   if (slot.key == kh && slot.shader) return slot.shader;

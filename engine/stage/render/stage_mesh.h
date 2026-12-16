@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/math_util.h"
+
 namespace filament {
 class BufferObject;
 class IndexBuffer;
@@ -22,7 +24,7 @@ namespace motolii {
 
 struct Stage;
 
-inline constexpr float TAU = 6.2831853f;
+inline constexpr double TAU = kTau;
 
 struct SketchShape {
   std::vector<filament::math::float3> pos, nrm;

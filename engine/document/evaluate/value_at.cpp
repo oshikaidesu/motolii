@@ -24,17 +24,17 @@
 #include "document/evaluate/shown.h"
 #include "document/scripts/scripts.h"
 #include "document/signals/signals_eval.h"
+#include "document/sqlite_stmt.h"
 
 namespace motolii {
 
 bool doc_rows(Doc& d, char* ask,
               const std::function<void(sqlite3_stmt*)>& each) {
-  sqlite3_stmt* rows = nullptr;
-  bool ok = sqlite3_prepare_v2(d.file, ask, -1, &rows, nullptr) == SQLITE_OK;
-  while (ok && sqlite3_step(rows) == SQLITE_ROW)
-    if (each) each(rows);
-  sqlite3_finalize(rows);
+  StmtGuard rows;
+  const bool ok = rows.prepare(d.file, ask);
   sqlite3_free(ask);
+  while (ok && rows.step_row())
+    if (each) each(rows);
   return ok;
 }
 

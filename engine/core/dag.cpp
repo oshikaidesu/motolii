@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "base/hash.h"
+#include "core/layer_traits.h"
 
 namespace motolii::core {
 
@@ -13,10 +14,7 @@ namespace {
 
 inline void mix_u64(uint64_t& h, uint64_t v) { fnv1a64_mix_u64(h, v); }
 
-inline void mix_str(uint64_t& h, const std::string& s) {
-  h = fnv1a64(s, h);
-  mix_u64(h, 0xff);
-}
+inline void mix_str(uint64_t& h, std::string_view s) { fnv1a64_mix_str(h, s); }
 
 bool is_transform_prop(const std::string& name) {
   return name == "x" || name == "y" || name == "z" || name == "scale_x" ||
@@ -46,11 +44,8 @@ int layer_below_in_order(const CoreDocument& doc, int layerId) {
     const int cand = ord[i - 1];
     const Layer* l = doc.layer(cand);
     if (!l || !l->visible) continue;
-    const std::string k = l->kind;
-    if (k == "camera" || k == "light" || k == "environment") {
-      continue;
-    }
-    if (k == "shape" && doc.eval_word(cand, "shape", "") == "null") continue;
+    if (!layer_traits(l->kind).isVisual) continue;
+    if (CoreDocument::is_group_layer(l)) continue;
     return cand;
   }
   return 0;

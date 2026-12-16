@@ -56,7 +56,6 @@ using filament::math::float2;
 
 namespace {
 
-constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
 DocEvalHost& eval_host_storage() {
   static DocEvalHost host{};

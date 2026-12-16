@@ -376,9 +376,7 @@ namespace {
 
 // Points per stage unit at z=0. Fixed by the 6-unit distance and 30° FoV of
 // the stage camera (motolii_open), regardless of the document's own camera.
-double point_of(Motolii* m) {
-  return m->s->h / (2.0 * 6.0 * std::tan(15.0 * TAU / 360.0));
-}
+double point_of(Motolii* m) { return stage_pixels_per_unit(m->s->h); }
 
 }  // namespace
 

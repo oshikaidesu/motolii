@@ -14,6 +14,7 @@
 #include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/presets.h"
+#include "document/sqlite_stmt.h"
 #include "document/evaluate/shown.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
@@ -33,36 +34,28 @@ double doc_element_written(const std::string& path) {
 }
 
 bool set_key_num(sqlite3* db, int layer, const char* name, double val) {
-  sqlite3_stmt* st = nullptr;
-  if (sqlite3_prepare_v2(
-          db,
-          "insert or replace into keyframe(layer, name, at, value) "
-          "values(?, ?, 0, ?)",
-          -1, &st, nullptr) != SQLITE_OK)
+  StmtGuard st;
+  if (!st.prepare(db,
+                  "insert or replace into keyframe(layer, name, at, value) "
+                  "values(?, ?, 0, ?)"))
     return false;
   sqlite3_bind_int(st, 1, layer);
   sqlite3_bind_text(st, 2, name, -1, SQLITE_TRANSIENT);
   sqlite3_bind_double(st, 3, val);
-  const bool ok = sqlite3_step(st) == SQLITE_DONE;
-  sqlite3_finalize(st);
-  return ok;
+  return st.step_done();
 }
 
 bool set_key_word(sqlite3* db, int layer, const char* name,
                   const std::string& val) {
-  sqlite3_stmt* st = nullptr;
-  if (sqlite3_prepare_v2(
-          db,
-          "insert or replace into keyframe(layer, name, at, value) "
-          "values(?, ?, 0, ?)",
-          -1, &st, nullptr) != SQLITE_OK)
+  StmtGuard st;
+  if (!st.prepare(db,
+                  "insert or replace into keyframe(layer, name, at, value) "
+                  "values(?, ?, 0, ?)"))
     return false;
   sqlite3_bind_int(st, 1, layer);
   sqlite3_bind_text(st, 2, name, -1, SQLITE_TRANSIENT);
   sqlite3_bind_text(st, 3, val.c_str(), -1, SQLITE_TRANSIENT);
-  const bool ok = sqlite3_step(st) == SQLITE_DONE;
-  sqlite3_finalize(st);
-  return ok;
+  return st.step_done();
 }
 
 // Records provenance (`element_part`, `element_text`, `element_at`, `retime*`,

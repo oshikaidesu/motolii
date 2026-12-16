@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "base/hash.h"
+#include "base/math_util.h"
 #include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/layer_fx.h"
@@ -127,7 +128,7 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   // (desk.scale) and preview resolution (s.h) never distort pixel-radius FX.
   (void)seen;
   const double baseHigh = compHigh > 0.0 ? compHigh : (double)s.h;
-  const double usual = baseHigh / (12.0 * std::tan(15.0 * M_PI / 180.0));
+  const double usual = stage_pixels_per_unit(baseHigh);
   double roomPx = 128.0;
   if (e.st.boundPadPx >= 0.0) {
     if (e.st.boundPadPx <= 0.0) {
@@ -341,27 +342,11 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
   e.coverReady = true;
   e.coverLastKey = e.cacheLastKey;
 
-  const uint32_t bpr = ((uint32_t)cw * 4u + 255u) & ~255u;
-  const uint64_t total = (uint64_t)bpr * (uint32_t)ch;
-  const WGPUBufferDescriptor bd{
-      .usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead,
-      .size = total,
-  };
-  WGPUBuffer staging = wgpuDeviceCreateBuffer(s.dawn_device(), &bd);
+  uint32_t bpr = 0;
+  uint64_t total = 0;
+  WGPUBuffer staging = s.dawn->submit_texture_to_staging_buffer(
+      e.coverWgpu, (uint32_t)cw, (uint32_t)ch, bpr, total);
   if (!staging) return;
-  WGPUCommandEncoder enc =
-      wgpuDeviceCreateCommandEncoder(s.dawn_device(), nullptr);
-  const WGPUTexelCopyTextureInfo src{.texture = e.coverWgpu};
-  const WGPUTexelCopyBufferInfo dst{
-      .layout = {.bytesPerRow = bpr, .rowsPerImage = (uint32_t)ch},
-      .buffer = staging,
-  };
-  const WGPUExtent3D ext{(uint32_t)cw, (uint32_t)ch, 1};
-  wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
-  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(s.dawn_queue(), 1, &cmd);
-  wgpuCommandBufferRelease(cmd);
-  wgpuCommandEncoderRelease(enc);
 
   struct CoverCtx {
     WGPUBuffer buf;

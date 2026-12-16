@@ -4,7 +4,6 @@ import 'dart:developer' as developer;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -25,6 +24,7 @@ import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/dock/common/shelf_looks.dart';
 import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_clock.dart';
 import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 import 'package:motolii/workspace/state/media/media_service.dart'
@@ -228,49 +228,8 @@ class _FileArtState extends State<FileArt> {
   }
 }
 
-/// Shared VSync ticker driving 16fps sprite playback across visible video tiles without Timer.periodic.
-class _SpritePlaybackClock {
-  static final tick = ValueNotifier<int>(0);
-  static Ticker? _ticker;
-  static int _users = 0;
-  static int _lastStep = -1;
-
-  static bool get _isTestBinding =>
-      WidgetsBinding.instance.runtimeType.toString().contains('Test');
-
-  static void join(VoidCallback listener) {
-    tick.addListener(listener);
-    if (_users++ == 0 && !_isTestBinding) {
-      _lastStep = -1;
-      _ticker = Ticker(_onTick)..start();
-    }
-  }
-
-  static void leave(VoidCallback listener) {
-    tick.removeListener(listener);
-    if (--_users <= 0) {
-      _users = 0;
-      _ticker?.stop();
-      _ticker?.dispose();
-      _ticker = null;
-      _lastStep = -1;
-    }
-  }
-
-  static void _onTick(Duration elapsed) {
-    final hidden = switch (WidgetsBinding.instance.lifecycleState) {
-      AppLifecycleState.hidden || AppLifecycleState.paused => true,
-      _ => false,
-    };
-    if (hidden) return;
-    // 16fps = 62,500 us per frame step.
-    final step = elapsed.inMicroseconds ~/ 62500;
-    if (step != _lastStep) {
-      _lastStep = step;
-      tick.value = step;
-    }
-  }
-}
+/// Shared 16fps VSync clock for visible video sprite tiles.
+final _spriteClock = TileVSyncClock(stepMicros: 62500);
 
 class _SpriteImageEntry {
   _SpriteImageEntry(this.image);
@@ -461,44 +420,20 @@ class _AutoPlayFileArtState extends State<AutoPlayFileArt> {
     if (shouldTick == _clockAttached) return;
     _clockAttached = shouldTick;
     if (shouldTick) {
-      _SpritePlaybackClock.join(_onClockTick);
+      _spriteClock.join(_onClockTick);
     } else {
-      _SpritePlaybackClock.leave(_onClockTick);
+      _spriteClock.leave(_onClockTick);
     }
   }
 
-  bool _inSight() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) return false;
-    final tileRect = MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
-    final scrollableBox =
-        Scrollable.maybeOf(context)?.context.findRenderObject() as RenderBox?;
-    if (scrollableBox != null &&
-        scrollableBox.attached &&
-        scrollableBox.hasSize) {
-      final viewRect = MatrixUtils.transformRect(
-        scrollableBox.getTransformTo(null),
-        Offset.zero & scrollableBox.size,
-      );
-      return tileRect.overlaps(viewRect);
-    }
-    final screen = MediaQuery.maybeSizeOf(context);
-    if (screen != null) {
-      return tileRect.overlaps(Offset.zero & screen);
-    }
-    return true;
-  }
+  bool _inSight() => isTileInSight(context);
 
   void _onClockTick() {
     if (!mounted || !widget.playing || !_tickerEnabled || _scrolling) return;
     final sprite = _sprite;
     if (sprite == null || sprite.frameCount <= 1 || _imageEntry == null) return;
     if (!_inSight()) return;
-    final next =
-        (_SpritePlaybackClock.tick.value + _phaseOffset) % sprite.frameCount;
+    final next = (_spriteClock.step.value + _phaseOffset) % sprite.frameCount;
     if (next != _frameIndex) {
       setState(() => _frameIndex = next);
     }
@@ -515,7 +450,7 @@ class _AutoPlayFileArtState extends State<AutoPlayFileArt> {
   @override
   void dispose() {
     if (_clockAttached) {
-      _SpritePlaybackClock.leave(_onClockTick);
+      _spriteClock.leave(_onClockTick);
       _clockAttached = false;
     }
     _scrollNotifier?.removeListener(_onScrollChanged);

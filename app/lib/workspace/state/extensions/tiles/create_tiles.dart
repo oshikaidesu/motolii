@@ -9,6 +9,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
 
 import 'package:motolii/workspace/easing/ease.dart';
+import 'package:motolii/storage/io/hash.dart' show fnv1a32;
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
@@ -546,21 +547,13 @@ abstract final class CreateTiles {
         (fill: 'c6b4d9', rough: 0.22, metal: 0.30),
       ];
 
-  static int _stableHash(String s) {
-    var h = 2166136261;
-    for (final c in s.codeUnits) {
-      h = ((h ^ c) * 16777619) % 2147483647;
-    }
-    return h;
-  }
-
   /// Dynamically renders any procedural `solids/*.js` (shipped or user-added).
   static bool _drawSolid(Motolii m, String file, String home) {
     if (!existsFile(file)) return false;
     final t0 = tileMoments.first, t1 = tileMoments.last;
     final base = file.split(RegExp(r'[/\\]')).last;
     final look =
-        _studioSolidPalette[_stableHash(base) % _studioSolidPalette.length];
+        _studioSolidPalette[fnv1a32(base) % _studioSolidPalette.length];
     _addBackdrop(m, '222836 11141c');
     final s = m.add('solid', 'cube');
     m

@@ -1,5 +1,7 @@
 #include "document/marks.h"
 
+#include "document/sqlite_stmt.h"
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -207,20 +209,20 @@ std::string doc_marks(Doc& d) {
 
 bool doc_size(const char* path, int* wide, int* high) {
   sqlite3* file = nullptr;
-  sqlite3_stmt* rows = nullptr;
   int w = 0, h = 0;
   if (sqlite3_open_v2(path, &file, SQLITE_OPEN_READONLY, nullptr) ==
-          SQLITE_OK &&
-      sqlite3_prepare_v2(file,
-                         "select name, value from keyframe where layer = 0 "
-                         "and name in ('wide', 'high')",
-                         -1, &rows, nullptr) == SQLITE_OK)
-    while (sqlite3_step(rows) == SQLITE_ROW) {
-      const char* col = (const char*)sqlite3_column_text(rows, 0);
-      if (!col) continue;
-      (strcmp(col, "wide") ? h : w) = sqlite3_column_int(rows, 1);
+      SQLITE_OK) {
+    StmtGuard rows;
+    if (rows.prepare(file,
+                     "select name, value from keyframe where layer = 0 "
+                     "and name in ('wide', 'high')")) {
+      while (rows.step_row()) {
+        const std::string col = sqlite_col_text(rows, 0);
+        if (col.empty()) continue;
+        (col == "wide" ? w : h) = sqlite3_column_int(rows, 1);
+      }
     }
-  sqlite3_finalize(rows);
+  }
   sqlite3_close(file);
   return w > 0 && h > 0 ? (*wide = w, *high = h, true) : false;
 }
@@ -246,14 +248,11 @@ bool doc_ripple_markers(Doc& d, double in, double out) {
   const double gap = out - in;
   return doc_write_batch(d, [&] {
     auto run2 = [&](const char* sql, double a, double b) {
-      sqlite3_stmt* st = nullptr;
-      if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) != SQLITE_OK)
-        return false;
+      StmtGuard st;
+      if (!st.prepare(d.file, sql)) return false;
       sqlite3_bind_double(st, 1, a);
       sqlite3_bind_double(st, 2, b);
-      const bool ok = sqlite3_step(st) == SQLITE_DONE;
-      sqlite3_finalize(st);
-      return ok;
+      return st.step_done();
     };
     if (!run2("DELETE FROM keyframe WHERE layer = 0 AND "
               "name IN ('mark', 'mark_colour') AND at >= ? AND at < ?",

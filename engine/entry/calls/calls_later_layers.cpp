@@ -493,7 +493,6 @@ void decompose_yxz(const filament::math::mat3& m, double& rxDeg, double& ryDeg,
     ry = std::atan2(-m[0].z, m[0].x);
     rz = 0.0;
   }
-  constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
   rxDeg = rx * kRadToDeg;
   ryDeg = ry * kRadToDeg;
   rzDeg = rz * kRadToDeg;

@@ -16,22 +16,13 @@
 #include "document/document.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/value_at.h"
+#include "document/sqlite_stmt.h"
 #include "document/undo.h"
 #include "motion/easing_curves.h"
 
 namespace motolii {
 
 namespace {
-
-struct StmtGuard {
-  sqlite3_stmt* st = nullptr;
-  ~StmtGuard() { sqlite3_finalize(st); }
-  bool prepare(sqlite3* db, const char* sql) {
-    return sqlite3_prepare_v2(db, sql, -1, &st, nullptr) == SQLITE_OK;
-  }
-  bool step_done() const { return sqlite3_step(st) == SQLITE_DONE; }
-  bool step_row() const { return sqlite3_step(st) == SQLITE_ROW; }
-};
 
 bool key_time_less(const core::Keyframe& a, const core::Keyframe& b) {
   return a.time < b.time;

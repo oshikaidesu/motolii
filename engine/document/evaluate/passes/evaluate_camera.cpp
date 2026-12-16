@@ -27,10 +27,6 @@ namespace math = filament::math;
 
 namespace {
 
-math::mat4 rot_deg(double deg, math::double3 axis) {
-  return math::mat4::rotation(deg * (double)TAU / 360.0, axis);
-}
-
 int camera_layer_now(Doc& d, const std::vector<int>& lie, double now,
                      int group = 0) {
   int camera = 0;

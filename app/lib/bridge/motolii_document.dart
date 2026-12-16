@@ -147,12 +147,15 @@ extension MotoliiDocument on Motolii {
     ]),
   );
 
+  /// Whether [layer] is a Null Group layer (engine SSOT).
+  bool isGroup(int layer) =>
+      word(layer, 'kind') == 'shape' && word(layer, 'shape') == 'null';
+
   /// Whether [layer] is an `Each`-mode group layer (engine SSOT).
   bool isGroupEach(int layer) {
     final raw = layerSnapshot(layer)['groupApply'];
     if (raw is String) return raw == 'each';
-    return word(layer, 'shape') == 'null' &&
-        word(layer, 'group_apply') == 'each';
+    return isGroup(layer) && word(layer, 'group_apply') == 'each';
   }
 
   /// The time of every keyframe of any property of a layer, each once and in order. The timeline bar draws these.

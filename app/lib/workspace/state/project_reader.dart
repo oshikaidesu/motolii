@@ -380,7 +380,7 @@ class ProjectReader {
       'video' => LayerKind.video,
       'image' => LayerKind.image,
       'shape'
-          when m.word(t, 'shape') == 'null' &&
+          when m.isGroup(t) &&
               (_holding.contains(t) || groupEach || groupLinks.isNotEmpty) =>
         LayerKind.group,
       _ => LayerKind.shape,

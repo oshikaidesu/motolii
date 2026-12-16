@@ -16,13 +16,10 @@
 
 namespace motolii {
 
-inline double srgb_to_linear(double c) {
-  return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-}
+inline double srgb_to_linear(double c) { return srgb_to_linear_channel(c); }
 
 inline double linear_to_srgb(double c) {
-  c = std::clamp(c, 0.0, 1.0);
-  return c <= 0.0031308 ? 12.92 * c : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
+  return linear_to_srgb_channel(std::clamp(c, 0.0, 1.0));
 }
 
 inline void rgb_to_oklab(const double rgb[3], double lab[3]) {

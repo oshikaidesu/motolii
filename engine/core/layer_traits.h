@@ -132,9 +132,34 @@ constexpr bool is_audio_kind(std::string_view name) {
   return layer_traits(name).canAudio || name == "audio";
 }
 
+constexpr bool is_3d_space(std::string_view space) {
+  return space == "3d" || space == "2.5d";
+}
+
+constexpr bool ascii_ieq(std::string_view a, std::string_view b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    const unsigned char ca = static_cast<unsigned char>(a[i]);
+    const unsigned char cb = static_cast<unsigned char>(b[i]);
+    const unsigned char la = (ca >= 'A' && ca <= 'Z') ? ca + 32 : ca;
+    const unsigned char lb = (cb >= 'A' && cb <= 'Z') ? cb + 32 : cb;
+    if (la != lb) return false;
+  }
+  return true;
+}
+
 constexpr bool is_photo_extension(std::string_view ext) {
-  return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" ||
-         ext == ".bmp" || ext == ".JPG" || ext == ".JPEG" || ext == ".PNG";
+  return ascii_ieq(ext, ".jpg") || ascii_ieq(ext, ".jpeg") ||
+         ascii_ieq(ext, ".png") || ascii_ieq(ext, ".webp") ||
+         ascii_ieq(ext, ".bmp") || ascii_ieq(ext, ".avif") ||
+         ascii_ieq(ext, ".tga") || ascii_ieq(ext, ".tif") ||
+         ascii_ieq(ext, ".tiff") || ascii_ieq(ext, ".psd") ||
+         ascii_ieq(ext, ".psb");
+}
+
+constexpr bool is_point_cloud_extension(std::string_view ext) {
+  return ascii_ieq(ext, ".ply") || ascii_ieq(ext, ".splat") ||
+         ascii_ieq(ext, ".sog");
 }
 
 // Resolves effective per-instance traits (null group shapes skip fill/stroke/

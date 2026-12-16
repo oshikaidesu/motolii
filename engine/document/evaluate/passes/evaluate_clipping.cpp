@@ -24,10 +24,6 @@
 
 namespace motolii {
 
-bool doc_is_null_group(Doc& d, int layer) {
-  return layer > 0 && doc_word(d, layer, "shape") == "null";
-}
-
 bool doc_is_descendant_of(Doc& d, int layer, int ancestor) {
   for (int cur = layer, depth = 0; cur > 0 && ancestor > 0 && depth < 16; ++depth) {
     const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
@@ -171,11 +167,11 @@ std::vector<MatteSource> collect_matte_sources(Doc& d, Stage& s, int by,
       tex = src.drawn && src.drawn->texture ? src.drawn->texture : white_point(s);
     out.push_back({id, src.drawn, sheet, tex});
   };
-  if (!doc_is_null_group(d, by)) {
+  if (!doc_is_group(d, by)) {
     pushIf(by);
   } else {
     for (int id : lie)
-      if (id != by && !doc_is_null_group(d, id) && doc_is_descendant_of(d, id, by)) pushIf(id);
+      if (id != by && !doc_is_group(d, id) && doc_is_descendant_of(d, id, by)) pushIf(id);
   }
   return out;
 }
@@ -400,7 +396,7 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t, const std::map<int, int>
     for (const char* k : {"clip", "clip_matte", "clip_invert", "clip_feather"})
       doc_note_used(d.build_track, layer, k);
   }
-  if (doc_is_null_group(d, layer) && !doc_holds_fx(d, layer)) return;
+  if (doc_is_group(d, layer) && !doc_holds_fx(d, layer)) return;
   const auto specs = t.in ? doc_resolve_clips(d, layer, tops, beforeOf, now)
                           : std::vector<DocClipSpec>{};
   const bool isMaskSelf = !specs.empty() && specs.front().isMaskSelf;
@@ -427,7 +423,7 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t, const std::map<int, int>
       const auto bit = d.on_stage.shown.find(spec.by);
       if (bit != d.on_stage.shown.end() && bit->second.in && !bit->second.drawn &&
           !bit->second.video && !bit->second.solid && !bit->second.shape &&
-          !doc_is_null_group(d, spec.by))
+          !doc_is_group(d, spec.by))
         emptyMask = true;
     }
   }

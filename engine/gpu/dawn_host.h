@@ -63,7 +63,14 @@ class DawnHost {
   WGPUTexture create_texture(uint32_t w, uint32_t h, WGPUTextureFormat format,
                              WGPUTextureUsage usage,
                              const char* label = nullptr,
-                             uint32_t depth_or_layers = 1) const;
+                             uint32_t depth_or_layers = 1,
+                             uint32_t mip_levels = 1) const;
+
+  // Submits a GPU->CPU staging copy of `texture` (256-byte row alignment).
+  // Caller owns the returned WGPUBuffer and maps/releases it.
+  WGPUBuffer submit_texture_to_staging_buffer(WGPUTexture texture, uint32_t w,
+                                              uint32_t h, uint32_t& out_bpr,
+                                              uint64_t& out_total) const;
 
   // Generates all mip levels (1..N-1) from mip 0 on Dawn without Filament.
   bool generate_mipmaps(WGPUTexture texture) const;

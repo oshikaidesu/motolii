@@ -659,6 +659,17 @@ std::vector<int> HierarchyIndex::descendants_of(int root) const {
   return out;
 }
 
+bool CoreDocument::is_group_layer(const Layer* l) {
+  if (!l || l->kind != "shape") return false;
+  const auto sit = l->properties.find("shape");
+  return sit != l->properties.end() && sit->second.hasWord &&
+         sit->second.word == "null";
+}
+
+bool CoreDocument::is_group(int layerId) const {
+  return is_group_layer(layer(layerId));
+}
+
 const HierarchyIndex& CoreDocument::hierarchy() const {
   if (hierarchyCache_.version == structureVersion_) return hierarchyCache_;
 
@@ -676,13 +687,6 @@ const HierarchyIndex& CoreDocument::hierarchy() const {
   std::unordered_map<int, int> parentByLayer;
   parentByLayer.reserve(order_.size());
 
-  auto is_null_group = [](const Layer* l) {
-    if (!l) return false;
-    const auto sit = l->properties.find("shape");
-    return sit != l->properties.end() && sit->second.hasWord &&
-           sit->second.word == "null";
-  };
-
   for (const int id : order_) {
     const Layer* l = layer(id);
     if (!l) continue;
@@ -690,7 +694,7 @@ const HierarchyIndex& CoreDocument::hierarchy() const {
       parentByLayer[id] = l->parent;
       idx.directChildren[l->parent].push_back(id);
     }
-    if (is_null_group(l)) {
+    if (is_group_layer(l)) {
       if (!l->groupLinks.empty()) {
         std::vector<int> liveLinks;
         liveLinks.reserve(l->groupLinks.size());

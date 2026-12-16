@@ -192,16 +192,11 @@ Canvas2D* place_canvas(
     }
     d->canvasHigh = (float)h, d->canvasWide = (float)w;
     loose = d->film ? nullptr : p;
-    WGPUTextureDescriptor like{};
-    like.size = {(uint32_t)w, (uint32_t)h, 1};
-    like.format = WGPUTextureFormat_BGRA8Unorm;  // ThorVG writes BGRA.
-    like.usage = WGPUTextureUsage_RenderAttachment |
-                 WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
-                 WGPUTextureUsage_CopyDst;  // CopyDst for disk-cached frames.
-    like.dimension = WGPUTextureDimension_2D;
-    like.mipLevelCount = canvas_mip_levels((uint32_t)w, (uint32_t)h);
-    like.sampleCount = 1;
-    built = wgpuDeviceCreateTexture(s.dawn_device(), &like);
+    built = s.dawn->create_texture(
+        (uint32_t)w, (uint32_t)h, WGPUTextureFormat_BGRA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+        "canvas_bgra", 1u, canvas_mip_levels((uint32_t)w, (uint32_t)h));
     d->target = built;
     d->canvas = tvg::WgCanvas::gen();
     if (!d->canvas ||

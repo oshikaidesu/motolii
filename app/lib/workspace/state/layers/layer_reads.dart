@@ -24,6 +24,10 @@ PropertyLook? propertyLook(WorkspaceController ws, String name) {
 String layerWord(WorkspaceController ws, int layer, String name) =>
     ws.inside?.word(layer, name) ?? '';
 
+/// Whether [layer] is a Null Group layer (engine SSOT).
+bool isGroupLayer(WorkspaceController ws, int layer) =>
+    ws.inside?.isGroup(layer) ?? false;
+
 /// The strings a layer's property may take, such as blend modes. Empty if any string is allowed.
 List<String> layerWords(WorkspaceController ws, int layer, String name) =>
     ws.inside?.words(layer, name) ?? const [];

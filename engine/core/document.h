@@ -174,6 +174,8 @@ class CoreDocument {
   uint64_t structure_version() const { return structureVersion_; }
 
   bool has_layer(int layerId) const;
+  bool is_group(int layerId) const;
+  static bool is_group_layer(const Layer* l);
   // Returns the live overlay layer if present, else the committed layer.
   const Layer* layer(int layerId) const;
   // Always returns the untouched committed layer (never polluted by live drags).
