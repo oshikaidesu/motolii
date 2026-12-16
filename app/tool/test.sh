@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fast Flutter test runner using `flutter test --no-pub` (skips pub check and unrelated/skipped suites).
 #   ./app/tool/test.sh                   tests affected by changed Dart files (via import graph reverse lookup)
-#   ./app/tool/test.sh --main            all main specification tests (excludes skipUnlessEveryTest & real-engine a11y)
-#   ./app/tool/test.sh --all             every test (--dart-define=MOTOLII_RUN_EVERY_TEST=yes)
+#   ./app/tool/test.sh --main            all standard tests (excludes real-engine a11y test)
+#   ./app/tool/test.sh --all             every test including real-engine a11y (`MOTOLII_RUN_A11Y=yes`)
 #   ./app/tool/test.sh <path-or-word>    matching test file(s) only (extra flutter test flags after `--` or `-*`)
 set -e
 cd "$(dirname "$0")/.."   # app/
@@ -44,19 +44,11 @@ all_tests = sorted(
     if os.path.basename(t) != 'dlcov_references_test.dart'
 )
 
-def has_every_guard(path):
-    try:
-        return 'skipUnlessEveryTest()' in open(path, errors='ignore').read()
-    except OSError:
-        return False
-
 def is_main_test(path):
-    if path == 'test/accessibility_guidelines_test.dart':
-        return False
-    return not has_every_guard(path)
+    return path != 'test/accessibility_guidelines_test.dart'
 
 if mode == 'all':
-    cmd = ['flutter', 'test', '--no-pub', '--dart-define=MOTOLII_RUN_EVERY_TEST=yes'] + extra + all_tests
+    cmd = ['flutter', 'test', '--no-pub', '--dart-define=MOTOLII_RUN_A11Y=yes'] + extra + all_tests
     print(f'test.sh: running EVERY test ({len(all_tests)} files, --no-pub)', flush=True)
     sys.exit(subprocess.call(cmd))
 
@@ -80,8 +72,7 @@ if mode == 'filter':
     if not targets:
         print(f'test.sh: no test files matched: {" ".join(patterns)}', file=sys.stderr)
         sys.exit(2)
-    defines = ['--dart-define=MOTOLII_RUN_EVERY_TEST=yes'] if any(has_every_guard(t) for t in targets) else []
-    cmd = ['flutter', 'test', '--no-pub'] + defines + extra + targets
+    cmd = ['flutter', 'test', '--no-pub'] + extra + targets
     print(f'test.sh: running {len(targets)} matched test file(s) (--no-pub)', flush=True)
     sys.exit(subprocess.call(cmd))
 
@@ -152,8 +143,7 @@ if not targets:
     print(f'test.sh: ok: 0 main tests reference the {len(changed_lib)} changed lib file(s) (pass --main to run all main tests)')
     sys.exit(0)
 
-defines = ['--dart-define=MOTOLII_RUN_EVERY_TEST=yes'] if any(t in changed_tests and has_every_guard(t) for t in targets) else []
-cmd = ['flutter', 'test', '--no-pub'] + defines + extra + targets
+cmd = ['flutter', 'test', '--no-pub'] + extra + targets
 print(f'test.sh: running {len(targets)} affected test file(s) (--no-pub): {", ".join(targets[:5])}{" ..." if len(targets) > 5 else ""}', flush=True)
 sys.exit(subprocess.call(cmd))
 PY

@@ -1,10 +1,6 @@
-// Verifies the improved Effects & Fonts 2D map: cluster island labels, zoom/fit bar,
-// hover loupe preview, and optional golden visual capture (`MOTOLII_MAP_SHOWCASE_PNG`).
-import 'dart:io';
+// Verifies the Effects & Fonts 2D map: cluster island labels, zoom/fit bar, zero tile overlap, and portrait dock.
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,7 +11,7 @@ import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 
 void main() {
   testWidgets(
-    'ShelfMapView renders cluster island labels, zoom bar, and hover loupe',
+    'ShelfMapView renders cluster island labels, zoom bar, and zero overlapping tiles',
     (tester) async {
       const w = 1120.0;
       const h = 640.0;
@@ -24,7 +20,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       final fxMap = ShelfMap('effects_preview');
-      // Seamless open-world biome distribution (overlapping gradients, not isolated island nations).
+      addTearDown(fxMap.dispose);
       final clusters = [
         ('Blur', const Offset(390, 290), const Color(0xFF38BDF8)),
         ('Glitch', const Offset(1020, 290), const Color(0xFFFF4DCA)),
@@ -50,35 +46,26 @@ void main() {
           );
           names[id] = '$label FX ${i + 1}';
           groups[id] = label;
-          tiles.add((
-            id,
-            CustomPaint(
-              painter: _EffectThumbPainter(kind: label, accent: col, seed: i),
-            ),
-          ));
+          tiles.add((id, ColoredBox(color: col)));
         }
       }
       fxMap.places.value = positions;
 
-      final repaintKey = GlobalKey();
       await tester.pumpWidget(
         WidgetsApp(
           color: Grey.g07,
           debugShowCheckedModeBanner: false,
           pageRouteBuilder: <T>(settings, builder) =>
               PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-          home: RepaintBoundary(
-            key: repaintKey,
-            child: Container(
-              color: WindowTokens.body,
-              child: ShelfMapView(
-                fxMap,
-                tiles,
-                aspect: 16 / 9,
-                picked: 'glitch_0',
-                names: names,
-                groups: groups,
-              ),
+          home: Container(
+            color: WindowTokens.body,
+            child: ShelfMapView(
+              fxMap,
+              tiles,
+              aspect: 16 / 9,
+              picked: 'glitch_0',
+              names: names,
+              groups: groups,
             ),
           ),
         ),
@@ -147,22 +134,6 @@ void main() {
           );
         }
       }
-
-      final outPath = Platform.environment['MOTOLII_MAP_SHOWCASE_PNG'];
-      if (outPath != null && outPath.isNotEmpty) {
-        await tester.runAsync(() async {
-          final boundary =
-              repaintKey.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
-          final img = await boundary.toImage(pixelRatio: 2.0);
-          final data = await img.toByteData(format: ui.ImageByteFormat.png);
-          if (data != null) {
-            final f = File(outPath);
-            f.parent.createSync(recursive: true);
-            f.writeAsBytesSync(data.buffer.asUint8List());
-          }
-        });
-      }
     },
   );
 
@@ -200,17 +171,11 @@ void main() {
         );
         names[id] = '$label FX ${i + 1}';
         groups[id] = label;
-        tiles.add((
-          id,
-          CustomPaint(
-            painter: _EffectThumbPainter(kind: label, accent: col, seed: i),
-          ),
-        ));
+        tiles.add((id, ColoredBox(color: col)));
       }
     }
     fxMap.places.value = positions;
 
-    final repaintKey = GlobalKey();
     final animatedIds = <String>{};
     await tester.pumpWidget(
       WidgetsApp(
@@ -218,24 +183,21 @@ void main() {
         debugShowCheckedModeBanner: false,
         pageRouteBuilder: <T>(settings, builder) =>
             PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-        home: RepaintBoundary(
-          key: repaintKey,
-          child: Container(
-            color: WindowTokens.body,
-            child: ShelfMapView(
-              fxMap,
-              tiles,
-              aspect: 16 / 9,
-              picked: 'glitch_0',
-              names: names,
-              groups: groups,
-              onApply: (_) {},
-              actionLabel: (_) => 'Add',
-              detailBuilder: (id, _, _, animate) {
-                if (animate) animatedIds.add(id);
-                return tiles.firstWhere((e) => e.$1 == id).$2;
-              },
-            ),
+        home: Container(
+          color: WindowTokens.body,
+          child: ShelfMapView(
+            fxMap,
+            tiles,
+            aspect: 16 / 9,
+            picked: 'glitch_0',
+            names: names,
+            groups: groups,
+            onApply: (_) {},
+            actionLabel: (_) => 'Add',
+            detailBuilder: (id, _, _, animate) {
+              if (animate) animatedIds.add(id);
+              return tiles.firstWhere((e) => e.$1 == id).$2;
+            },
           ),
         ),
       ),
@@ -253,22 +215,6 @@ void main() {
     );
     expect(alikeFinder.evaluate().length, greaterThanOrEqualTo(12));
 
-    final outPath = Platform.environment['MOTOLII_MAP_PORTRAIT_PNG'];
-    if (outPath != null && outPath.isNotEmpty) {
-      await tester.runAsync(() async {
-        final boundary =
-            repaintKey.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final img = await boundary.toImage(pixelRatio: 2.0);
-        final data = await img.toByteData(format: ui.ImageByteFormat.png);
-        if (data != null) {
-          final f = File(outPath);
-          f.parent.createSync(recursive: true);
-          f.writeAsBytesSync(data.buffer.asUint8List());
-        }
-      });
-    }
-
     // Zooming out to Fit stops ambient neighbor animations while keeping the picked tile live.
     animatedIds.clear();
     await tester.tap(
@@ -285,151 +231,4 @@ void main() {
     }
     expect(animatedIds.length, greaterThan(1));
   });
-}
-
-/// Procedural 16:9 VFX thumbnail artwork so the visual showcase renders real effect thumbnails
-/// (bokeh/blur rings, RGB scanline glitch, kaleidoscope prism, duotone cinema frame, wave warp)
-/// rather than flat solid color panels.
-class _EffectThumbPainter extends CustomPainter {
-  const _EffectThumbPainter({
-    required this.kind,
-    required this.accent,
-    required this.seed,
-  });
-  final String kind;
-  final Color accent;
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final bg = Rect.fromLTWH(0, 0, s.width, s.height);
-    canvas.clipRect(bg);
-    canvas.drawRect(
-      bg,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(const Color(0xFF0F131A), accent, 0.22)!,
-            const Color(0xFF0A0C10),
-          ],
-        ).createShader(bg),
-    );
-    final cx = s.width * (0.42 + (seed % 5) * 0.04);
-    final cy = s.height * (0.45 + ((seed ~/ 3) % 3) * 0.06);
-    switch (kind) {
-      case 'Blur':
-        for (var k = 3; k >= 0; k--) {
-          final r = s.height * (0.16 + k * 0.14);
-          canvas.drawCircle(
-            Offset(cx + (k - 1.5) * 3, cy),
-            r,
-            Paint()..color = accent.withValues(alpha: 0.16 + (3 - k) * 0.14),
-          );
-        }
-        canvas.drawCircle(
-          Offset(s.width * 0.72, s.height * 0.34),
-          s.height * 0.15,
-          Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.45),
-        );
-      case 'Glitch':
-        final shift = 2.5 + (seed % 4);
-        final barH = s.height * 0.14;
-        for (var row = 0; row < 5; row++) {
-          final y = s.height * (0.12 + row * 0.17);
-          final w = s.width * (0.38 + ((seed + row * 3) % 5) * 0.1);
-          final x = s.width * (0.12 + ((seed + row) % 3) * 0.12);
-          canvas.drawRect(
-            Rect.fromLTWH(x - shift, y, w, barH),
-            Paint()..color = const Color(0xFF00F0FF).withValues(alpha: 0.65),
-          );
-          canvas.drawRect(
-            Rect.fromLTWH(x + shift, y, w, barH),
-            Paint()..color = accent.withValues(alpha: 0.8),
-          );
-          canvas.drawRect(
-            Rect.fromLTWH(x, y, w * 0.7, barH * 0.6),
-            Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.75),
-          );
-        }
-      case 'Stylize':
-        final path = Path();
-        final petals = 5 + (seed % 4);
-        final rad = s.height * 0.42;
-        for (var i = 0; i <= petals * 2; i++) {
-          final ang = i * math.pi / petals + seed * 0.3;
-          final rr = i.isEven ? rad : rad * 0.44;
-          final pt = Offset(cx + math.cos(ang) * rr, cy + math.sin(ang) * rr);
-          if (i == 0) {
-            path.moveTo(pt.dx, pt.dy);
-          } else {
-            path.lineTo(pt.dx, pt.dy);
-          }
-        }
-        path.close();
-        canvas.drawPath(path, Paint()..color = accent.withValues(alpha: 0.75));
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
-            ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.7),
-        );
-      case 'Color':
-        // Warm cinema frame with sun horizon + duotone stripes.
-        canvas.drawRect(
-          Rect.fromLTWH(0, 0, s.width, s.height * 0.56),
-          Paint()
-            ..shader = LinearGradient(colors: [accent, const Color(0xFFFF5E7E)])
-                .createShader(bg),
-        );
-        canvas.drawCircle(
-          Offset(cx, s.height * 0.48),
-          s.height * 0.22,
-          Paint()..color = const Color(0xFFFFF3C4).withValues(alpha: 0.9),
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(0, s.height * 0.56, s.width, s.height * 0.44),
-          Paint()..color = const Color(0xFF1A1423).withValues(alpha: 0.88),
-        );
-        for (var k = 0; k < 4; k++) {
-          final y = s.height * (0.64 + k * 0.08);
-          canvas.drawLine(
-            Offset(s.width * 0.15, y),
-            Offset(s.width * 0.85, y),
-            Paint()
-              ..strokeWidth = 1.3
-              ..color = accent.withValues(alpha: 0.7 - k * 0.14),
-          );
-        }
-      default:
-        // Distortion: warped mesh wave lines.
-        final p = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3;
-        for (var row = 0; row < 5; row++) {
-          final wave = Path();
-          final baseY = s.height * (0.18 + row * 0.16);
-          for (var x = 0.0; x <= s.width; x += 4) {
-            final t = x / s.width;
-            final y =
-                baseY +
-                math.sin(t * math.pi * (2.5 + seed % 3) + row * 0.7) *
-                    s.height *
-                    0.12;
-            if (x == 0) {
-              wave.moveTo(x, y);
-            } else {
-              wave.lineTo(x, y);
-            }
-          }
-          p.color = accent.withValues(alpha: 0.45 + row * 0.1);
-          canvas.drawPath(wave, p);
-        }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_EffectThumbPainter old) => false;
 }

@@ -14,7 +14,6 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
-import '../main_tests_only.dart';
 import 'wgsl_card_fixture.dart' show wgslCard;
 
 // One card: v_amount (default 4) and v_x (default 0). The second text differs from the first only in a default,
@@ -131,7 +130,6 @@ class _Bench {
 }
 
 void main() {
-  if (skipUnlessEveryTest()) return;
   testWidgets(
     'the first build makes the values from the layer and the snapshot, and hands them the layer and the actions',
     (tester) async {

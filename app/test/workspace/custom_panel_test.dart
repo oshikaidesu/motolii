@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -104,6 +103,17 @@ void main() {
     expect(act.state?['step'], 6);
     expect(act.ops.length, 2);
     expect(act.ops.last.value, 0.1);
+  });
+
+  test('parsePanelOpsJson parses import_svg op cleanly', () {
+    final parsed = parsePanelOpsJson(
+      '{"ops":[{"op":"import_svg","name":"Title Frame","svg":"<svg viewBox=\\"0 0 1920 1080\\"><rect width=\\"100\\" height=\\"100\\"/></svg>"}]}',
+    );
+    expect(parsed.error, isNull);
+    expect(parsed.ops, hasLength(1));
+    expect(parsed.ops.first.op, 'import_svg');
+    expect(parsed.ops.first.name, 'Title Frame');
+    expect(parsed.ops.first.svg, contains('<rect'));
   });
 
   testWidgets(

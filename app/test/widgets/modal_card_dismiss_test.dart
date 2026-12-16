@@ -118,4 +118,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('inside'), findsNothing);
   });
+
+  testWidgets(
+    'ModalCard shows title/body/cardKey and ChipGroup places label above chips',
+    (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 800,
+            height: 600,
+            child: ModalCard(
+              title: 'Document',
+              onClose: () {},
+              cardKey: const ValueKey('card'),
+              children: const [
+                ChipGroup('Shape', [Text('16:9'), Text('9:16')]),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Document'), findsOneWidget);
+      expect(find.byKey(const ValueKey('card')), findsOneWidget);
+      expect(find.text('Shape'), findsOneWidget);
+      expect(find.text('9:16'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('16:9')).dy,
+        greaterThan(tester.getTopLeft(find.text('Shape')).dy),
+      );
+    },
+  );
 }

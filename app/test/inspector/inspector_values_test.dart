@@ -5,11 +5,9 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
-import '../main_tests_only.dart';
 import 'wgsl_card_fixture.dart' show wgslCard;
 
 // Two cards. The fields of the first, in order: v_amount, v_cx, v_cy, v_mode, v_x (a colour has no number).
@@ -45,7 +43,6 @@ InspectorValues _doc() {
 }
 
 void main() {
-  if (skipUnlessEveryTest()) return;
   test('a new InspectorValues starts from the defaults its cards declare', () {
     final doc = _doc();
     expect(doc.numbers, {

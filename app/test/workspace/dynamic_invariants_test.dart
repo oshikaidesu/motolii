@@ -143,19 +143,27 @@ _parseKindsHeader(String headerText) {
 int _lineOfOffset(String text, int offset) =>
     '\n'.allMatches(text.substring(0, offset)).length + 1;
 
+const _prunedDirNames = {
+  'third_party',
+  'out',
+  'deps',
+  'build',
+  '.dart_tool',
+  '.git',
+};
+
 Iterable<File> _sourceFiles(Directory dir, Set<String> exts) sync* {
   if (!dir.existsSync()) return;
-  for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-    if (entity is! File) continue;
+  for (final entity in dir.listSync(recursive: false, followLinks: false)) {
     final p = entity.path.replaceAll('\\', '/');
-    if (p.contains('/third_party/') ||
-        p.contains('/out/') ||
-        p.contains('/build/') ||
-        p.contains('/.dart_tool/') ||
-        p.endsWith('_test.cpp') ||
-        p.endsWith('_test.dart')) {
+    final name = p.substring(p.lastIndexOf('/') + 1);
+    if (entity is Directory) {
+      if (_prunedDirNames.contains(name)) continue;
+      yield* _sourceFiles(entity, exts);
       continue;
     }
+    if (entity is! File) continue;
+    if (p.endsWith('_test.cpp') || p.endsWith('_test.dart')) continue;
     final dot = p.lastIndexOf('.');
     if (dot < 0 || !exts.contains(p.substring(dot))) continue;
     yield entity;

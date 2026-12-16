@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/io/free_space.dart';
 import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/io/json_file.dart';
+import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/storage/project/saved_colors_file.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart';
-import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/storage/project/window_paths.dart';
 
 void main() {
@@ -140,5 +140,35 @@ void main() {
   test('freeKilobytesOnAsync returns positive available disk space', () async {
     final kb = await freeKilobytesOnAsync(tmp.path);
     expect(kb, greaterThan(0));
+  });
+
+  test('firstFree picks base name or lowest unused numbered suffix', () {
+    String free(Set<String> taken) =>
+        firstFree('Deck', taken.contains, (n) => 'Deck $n');
+    expect(free({}), 'Deck');
+    expect(free({'Deck'}), 'Deck 2');
+    expect(free({'Deck', 'Deck 2', 'Deck 3'}), 'Deck 4');
+    expect(free({'Deck', 'Deck 3'}), 'Deck 2');
+  });
+
+  test('fileKeep/fileJson/fileList handle nested dirs, raw bytes, and invalid files', () {
+    final nested = File('${tmp.path}/made/on/the/way/kept.json');
+    fileKeep(nested, '{"decks": ["a", 2]}');
+    expect(fileJson(nested), {
+      'decks': ['a', 2],
+    });
+
+    final raw = File('${tmp.path}/raw.json');
+    fileKeep(raw, '[7]'.codeUnits);
+    expect(raw.readAsStringSync(), '[7]');
+
+    expect(fileJson(File('${tmp.path}/missing.json')), isNull);
+    expect(fileJson(raw..writeAsStringSync('not json')), isNull);
+
+    raw.writeAsStringSync('["a", 2]');
+    expect(fileList(raw), ['a', 2]);
+    expect(fileList(raw..writeAsStringSync('{"a": 2}')), isEmpty);
+    expect(fileList(raw..writeAsStringSync('not json')), isEmpty);
+    expect(fileList(File('${tmp.path}/missing.json')), isEmpty);
   });
 }

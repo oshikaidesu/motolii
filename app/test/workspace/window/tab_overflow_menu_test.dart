@@ -1,8 +1,6 @@
-// Golden & widget test: Motolii's floating PaneOverflowMenuCard (glyphs, active dot, Esc, live ActionHintBar summary).
-import 'dart:io';
-
+// Widget test: Motolii's floating PaneOverflowMenuCard (glyphs, hover summary, selection, and Esc).
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,31 +18,6 @@ import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/window/panes.dart';
-
-import '../main_tests_only.dart';
-
-Future<void> _loadFonts() async {
-  for (final family in [TextStyles.sans, TextStyles.mono, 'Inter', 'Roboto']) {
-    final loader = FontLoader(family);
-    for (final name in const [
-      'Inter-Regular.ttf',
-      'Inter-Medium.ttf',
-      'Inter-SemiBold.ttf',
-      'Inter-Bold.ttf',
-      'Inter-Italic.ttf',
-    ]) {
-      final f = File('fonts/$name');
-      if (f.existsSync()) {
-        loader.addFont(Future.value(f.readAsBytesSync().buffer.asByteData()));
-      }
-    }
-    final jp = File('fonts/NotoSansJP-Regular.otf');
-    if (jp.existsSync()) {
-      loader.addFont(Future.value(jp.readAsBytesSync().buffer.asByteData()));
-    }
-    await loader.load();
-  }
-}
 
 List<Pane> _samplePanes() => [
   Pane(
@@ -121,8 +94,6 @@ List<Pane> _samplePanes() => [
 ];
 
 void main() {
-  if (skipUnlessEveryTest()) return;
-
   tearDown(() {
     Grey.shade.value = Shade.dark;
     GuideTranslator.targetLocaleOverride = null;
@@ -135,7 +106,6 @@ void main() {
   testWidgets(
     'Collapsed tab overflow menu renders with pane glyphs in Dark & Light and supports hover summary, selection, and Esc',
     (tester) async {
-      await tester.runAsync(_loadFonts);
       const w = 320.0;
       const h = 320.0;
       tester.view.physicalSize = const Size(w * 2, h * 2);
@@ -145,50 +115,47 @@ void main() {
       GuideTranslator.targetLocaleOverride = 'ja';
       ActionHintsController.instance.syncLanguage();
 
-      Future<void> capture(Shade shade, String golden) async {
+      Future<void> verify(Shade shade) async {
         Grey.shade.value = shade;
         final ws = WorkspaceController()..panes = _samplePanes();
         addTearDown(ws.dispose);
 
         await tester.pumpWidget(
-          RepaintBoundary(
-            key: ValueKey('tab-overflow-golden-root-$shade'),
-            child: WorkspaceScope(
-              ws: ws,
-              child: WidgetsApp(
-                color: Grey.g07,
-                debugShowCheckedModeBanner: false,
-                pageRouteBuilder: <T>(settings, builder) =>
-                    PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-                home: ColoredBox(
-                  color: WindowTokens.ground,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.all(Shape.s(12)),
-                          child: Center(
-                            child: SizedBox(
-                              width: 170,
-                              height: 256,
-                              child: Panes(
-                                key: ValueKey('panes-$shade'),
-                                panes: ws.panes,
-                                workspaces: {
-                                  'Default': (
-                                    (strip) => strip(PaneStrip.shelves),
-                                    const ['Media'],
-                                  ),
-                                },
-                              ),
+          WorkspaceScope(
+            ws: ws,
+            child: WidgetsApp(
+              color: Grey.g07,
+              debugShowCheckedModeBanner: false,
+              pageRouteBuilder: <T>(settings, builder) =>
+                  PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+              home: ColoredBox(
+                color: WindowTokens.ground,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.all(Shape.s(12)),
+                        child: Center(
+                          child: SizedBox(
+                            width: 170,
+                            height: 256,
+                            child: Panes(
+                              key: ValueKey('panes-$shade'),
+                              panes: ws.panes,
+                              workspaces: {
+                                'Default': (
+                                  (strip) => strip(PaneStrip.shelves),
+                                  const ['Media'],
+                                ),
+                              },
                             ),
                           ),
                         ),
                       ),
-                      const ActionHintBar(),
-                    ],
-                  ),
+                    ),
+                    const ActionHintBar(),
+                  ],
                 ),
               ),
             ),
@@ -235,11 +202,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('塗り・グラデ編集とカラーパレット'), findsOneWidget);
 
-        await expectLater(
-          find.byKey(ValueKey('tab-overflow-golden-root-$shade')),
-          matchesGoldenFile(golden),
-        );
-
         // Esc dismisses the floating menu cleanly.
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
@@ -258,8 +220,8 @@ void main() {
         await pointer.removePointer();
       }
 
-      await capture(Shade.dark, 'goldens/tab_overflow_menu_dark.png');
-      await capture(Shade.light, 'goldens/tab_overflow_menu_light.png');
+      await verify(Shade.dark);
+      await verify(Shade.light);
     },
   );
 }

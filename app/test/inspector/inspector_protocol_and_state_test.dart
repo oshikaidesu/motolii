@@ -4,6 +4,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/controls/inspector_number_field.dart'
+    show randomizedParameterValue;
+import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -305,5 +308,42 @@ void main() {
         expect(saved, isEmpty);
       },
     );
+  });
+
+  group('propOf', () {
+    test('maps xyz and suffixed axis fields to their owning property', () {
+      expect([
+        propOf('v_x'),
+        propOf('v_y'),
+        propOf('v_z'),
+      ], everyElement('v_position'));
+      expect(propOf('v_scale_x'), 'v_scale');
+      expect(propOf('v_rotate_y'), 'v_rotate');
+      expect(propOf('v_anchor_z'), 'v_anchor');
+      expect(propOf('v_rotate'), 'v_rotate');
+      expect(propOf('v_opacity'), 'v_opacity');
+      expect(propOf('v_blur_radius'), 'v_blur_radius');
+      expect(propOf('v_center.x'), 'v_center.x');
+    });
+  });
+
+  group('randomizedParameterValue', () {
+    test('stays within bounds and respects decimal precision', () {
+      const p = Parameter(
+        id: 'blur',
+        label: 'Blur',
+        look: ParameterLook.bar,
+        def: 0,
+        min: 10,
+        max: 20,
+        dec: 1,
+      );
+      for (var i = 0; i < 40; i++) {
+        final v = randomizedParameterValue(p, 15.0, i);
+        expect(v, greaterThanOrEqualTo(10.0));
+        expect(v, lessThanOrEqualTo(20.0));
+        expect((v * 10).roundToDouble(), closeTo(v * 10, 1e-6));
+      }
+    });
   });
 }

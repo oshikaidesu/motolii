@@ -58,4 +58,4 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 1. **Breadboard & No-New-UI check first (`UX.md` §2–§3).** Before writing new controls or panels, write a 5–10 line `Place → Affordance → Connection` flow and compare against a zero-new-UI alternative.
 2. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines), Light/Dark parity via `Grey` tokens, and `app/test/ux_invariants/` (Runtime UI Graph + flow invariants).
 3. **Critique & distill (remove one thing).** Run a separate critique/distill pass before finishing any UI change — strip at least one unnecessary border, label, icon, container, or click step.
-4. **Inspect real Flutter goldens (Greeking + Dark/Light).** Run `app/test/golden/` and visually inspect the PNGs with `read_file`.
+4. **Verify in tests and live app.** Run `./app/tool/test.sh --main` for widget/invariant coverage and inspect Dark/Light live visuals via `marionette_flutter` / `cua-driver` when needed.

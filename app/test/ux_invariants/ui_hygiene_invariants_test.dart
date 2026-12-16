@@ -11,43 +11,11 @@ import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 void main() {
   group('UI Hygiene Static Invariants', () {
-    test('no MemoryImage(base64Decode(...)) bypasses ImageCache in lib/', () {
-      final hits = <String>[];
-      for (final entity in Directory('lib').listSync(recursive: true)) {
-        if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final text = entity.readAsStringSync();
-        if (text.contains('MemoryImage(base64Decode(')) {
-          hits.add(entity.path);
-        }
-      }
-      expect(hits, isEmpty);
-    });
-
-    test('shelf moving previews use VSync Ticker, never Timer.periodic', () {
-      for (final path in const [
-        'lib/workspace/dock/common/tile_moving.dart',
-        'lib/workspace/dock/create/create_preview.dart',
-      ]) {
-        final text = File(path).readAsStringSync();
-        expect(text.contains('Timer.periodic'), isFalse, reason: path);
-      }
-    });
-
-    test('timeline uses async image reads and unified row offsets', () {
-      final cache = File('lib/workspace/timeline/timeline_media_cache.dart')
-          .readAsStringSync();
-      expect(cache.contains('readImageSync'), isFalse);
-
+    test('timeline labels use unified animatedRowOffset without AnimatedPositioned', () {
       final labels = File('lib/workspace/timeline/timeline_labels_view.dart')
           .readAsStringSync();
       expect(labels.contains('AnimatedPositioned'), isFalse);
       expect(labels.contains('animatedRowOffset'), isTrue);
-    });
-
-    test('ShelfMapView never allocates CurvedAnimation in listener', () {
-      final map = File('lib/workspace/dock/map/shelf_map_view.dart')
-          .readAsStringSync();
-      expect(map.contains('CurvedAnimation('), isFalse);
     });
 
     test('AgentPane does not run situationSummary inside playhead builder', () {

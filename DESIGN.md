@@ -83,6 +83,5 @@ Code SSOT: [`app/lib/widgets/primitives/`](app/lib/widgets/primitives/), [`app/l
 
 ## 6. Visual Verification Loop
 
-- **Golden SSOT:** Run `cd app && flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes test/golden/` and visually inspect PNGs in `app/test/golden/goldens/` in both Dark and Light modes.
-- **Automated Guards:** `app/test/skin/motion_and_contrast_test.dart` verifies spring boundaries, zero Effects overshoot, and WCAG AA contrast ratios on every run of `./app/tool/test.sh --main`.
-- **Live Feel Check:** Use `cua-driver` MCP only when verifying live drags, scrubs, or spring feel in the running desktop app.
+- **Automated Guards:** `app/test/skin/motion_and_contrast_test.dart` and widget/invariant tests verify spring boundaries, zero Effects overshoot, layout, and WCAG AA contrast ratios on every run of `./app/tool/test.sh --main`.
+- **Live Inspection & Feel Check:** Use `marionette_flutter` / `cua-driver` MCP when inspecting live visuals, drags, scrubs, or spring feel in the running desktop app.

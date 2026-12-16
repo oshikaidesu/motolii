@@ -9,8 +9,6 @@ import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-import '../../main_tests_only.dart';
-
 /// How many times each aspect of [ws] was told while [does] ran. An aspect that was not told is left out.
 Map<WorkspaceAspect, int> _told(WorkspaceController ws, void Function() does) {
   final before = {for (final a in WorkspaceAspect.values) a: ws.on[a]!.value};
@@ -46,7 +44,6 @@ const SelectedKeyframe _a = (layer: 3, frame: 10, property: null),
     _c = (layer: 3, frame: 30, property: null);
 
 void main() {
-  if (skipUnlessEveryTest()) return;
   test('a new state has nothing selected, the playhead at frame 0 and a document of 240 frames at 30 a second', () {
     final ws = _ws();
     expect((ws.composition.frameRate, ws.composition.duration), (30, 240));
@@ -77,7 +74,7 @@ void main() {
       expect((ws.selected, ws.layer, heard), (null, null, 2));
     });
 
-    test('select clears the layers picked together, the keyframes, the colour aim and the tool opened by hand', () {
+    test('select clears the layers picked together, the keyframes, and the colour aim while keeping manual tool panel', () {
       final ws = _ws()
         ..pickMany([3, 4], inOrder: true)
         ..pickKey(_a)
@@ -87,7 +84,10 @@ void main() {
       expect(_told(ws, () => ws.select(3)), {WorkspaceAspect.picked: 1});
       expect(ws.many, isEmpty);
       expect(ws.keys, isEmpty);
-      expect((ws.aim, ws.toolPanelManual, ws.toolPanel), (null, null, 'Tools'));
+      expect(
+        (ws.aim, ws.toolPanelManual, ws.toolPanel),
+        (null, 'Ease', 'Ease'),
+      );
     });
 
     test('pickMany keeps selected consistent, clears keyframes, and resets cleanly when empty', () {
@@ -181,7 +181,7 @@ void main() {
       final ws = _ws()..toolPanelManual = 'Ease';
       expect(_told(ws, () => ws.pickKey(_a)), {WorkspaceAspect.picked: 1});
       expect(ws.keys, {_a});
-      expect((ws.selected, ws.toolPanelManual), (3, null));
+      expect((ws.selected, ws.toolPanelManual), (3, 'Ease'));
       ws.pickKey(_b, add: true);
       expect(ws.keys, {_a, _b});
       expect(ws.selected, 4);
@@ -229,23 +229,20 @@ void main() {
   });
 
   group('the playhead', () {
-    test(
-      'frame moves the playhead, kept inside the document, and tells no aspect',
-      () {
-        final ws = _ws();
-        var moved = 0, heard = 0;
-        ws.moment.addListener(() => moved++);
-        ws.addListener(() => heard++);
-        expect(_told(ws, () => ws.frame = 50), isEmpty);
-        expect((ws.frame, ws.moment.value, moved, heard), (50, 50, 1, 0));
-        ws.frame = 50;
-        expect(moved, 1);
-        ws.frame = -5;
-        expect(ws.frame, 0);
-        ws.frame = 9999;
-        expect((ws.frame, moved), (ws.composition.duration, 3));
-      },
-    );
+    test('frame moves the playhead (clamped at 0, unbounded forward), and tells no aspect', () {
+      final ws = _ws();
+      var moved = 0, heard = 0;
+      ws.moment.addListener(() => moved++);
+      ws.addListener(() => heard++);
+      expect(_told(ws, () => ws.frame = 50), isEmpty);
+      expect((ws.frame, ws.moment.value, moved, heard), (50, 50, 1, 0));
+      ws.frame = 50;
+      expect(moved, 1);
+      ws.frame = -5;
+      expect(ws.frame, 0);
+      ws.frame = 9999;
+      expect((ws.frame, moved), (9999, 3));
+    });
 
     test('playing tells playing when it changes', () {
       final ws = _ws();

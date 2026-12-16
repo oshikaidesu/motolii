@@ -29,9 +29,7 @@ import 'package:motolii/workspace/state/window/window_zoom.dart'
 final _built = File('$motoliiDir/out/libmotolii.$libraryExtension')
     .existsSync();
 // Opens the real engine (~70s); opt in so everyday `flutter test` stays fast.
-const _enabled =
-    String.fromEnvironment('MOTOLII_RUN_A11Y') == 'yes' ||
-    String.fromEnvironment('MOTOLII_RUN_EVERY_TEST') == 'yes';
+const _enabled = String.fromEnvironment('MOTOLII_RUN_A11Y') == 'yes';
 final _skip = !_built || !_enabled;
 
 File _tmp(String name) =>

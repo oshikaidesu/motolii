@@ -8,8 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
 
-import '../../main_tests_only.dart';
-
 List<SnapTarget> _t(Iterable<int> frames) => [
   for (final f in frames) SnapTarget(f, SnapKind.keyframe),
 ];
@@ -22,7 +20,6 @@ FrameSnap snapTo(
     FrameSnap(targets: _t(stops), beats: beats, pixelsPerFrame: pixelsPerFrame);
 
 void main() {
-  if (skipUnlessEveryTest()) return;
   test('the default skin gives the 12 px reach these tests count with', () {
     expect(FrameSnap.reach, 12);
   });

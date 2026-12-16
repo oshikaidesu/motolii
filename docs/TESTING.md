@@ -10,8 +10,8 @@ All commands run from the repository root unless noted.
 | **C++ syntax** | `./engine/check_syntax.sh [path \| --all]` | `clang++ -fsyntax-only` on changed files + `.o.d` dependents |
 | **Doc & shelf paths** | `python3 .githooks/path_check.py --all` | Verifies every path/link in tracked `.md` and `shelves/` |
 | **Flutter (affected)** | `./app/tool/test.sh [filter]` | Import-graph targeted, `--no-pub` (~2–4 s) |
-| **Flutter (commit gate)** | `./app/tool/test.sh --main` | All specification-backed tests (~16 s) |
-| **Flutter (full)** | `./app/tool/test.sh --all` | Includes `skipUnlessEveryTest()` characterization tests (`MOTOLII_RUN_EVERY_TEST=yes`) |
+| **Flutter (commit gate)** | `./app/tool/test.sh --main` | All standard unit, widget, and invariant tests (excludes real-engine a11y) |
+| **Flutter (full)** | `./app/tool/test.sh --all` | Includes real-engine accessibility test (`MOTOLII_RUN_A11Y=yes`) |
 | **Flutter (single file)** | `cd app && flutter test --no-pub test/...` | Always pass `--no-pub` |
 | **C++ unit (`ctest`)** | `engine/build.sh test [module]` | Auto-discovers `<name>_test.cpp`; filter cases via `ctest --test-dir engine/out/cmake -R '<regex>'` |
 | **GPU Invariant Police** | `engine/build.sh test InvariantPolice` | Schema-driven `doc_values[]` GPU continuity, non-clipping, and 2.5D Billboard invariance |
@@ -34,8 +34,7 @@ Scrolls the Timeline 120 wheel notches and fails if any frame exceeds the ~16 ms
 ## Rules & pitfalls
 
 - **Never pass `--run-skipped` to `flutter test`**: it runs `app/test/skin_folders_test.dart` against your real `~/.motolii`. Test it isolated with `MOTOLII_OWN=$(mktemp -d) flutter test --no-pub test/skin_folders_test.dart`.
-- **Specification vs. characterization**: Main tests assert external specs, fixtures, or math invariants. Characterization tests that pin current values call `skipUnlessEveryTest()` ([`app/test/main_tests_only.dart`](../app/test/main_tests_only.dart)).
 - **Engine-backed UI tests**: `app/test/accessibility_guidelines_test.dart` opts in with `--dart-define=MOTOLII_RUN_A11Y=yes` when `engine/out/libmotolii.dylib` is built.
-- **Goldens**: `app/test/golden/` renders PNGs without the engine or screen access; inspect visually with `read_file`.
+- **UI verification**: Use standard widget and invariant tests (`./app/tool/test.sh --main`) for automated checks, and `marionette_flutter` / `cua-driver` for live desktop app inspection.
 - **Engine build cache**: `engine/build.sh` auto-uses `sccache`/`ccache` (`MOTOLII_NO_CACHE=1` to disable, `MOTOLII_FORCE_BUILD=1` to force).
 - **CI workflows**: `.github/workflows/checks.yml` (Dart format/analyze/test + `ast-grep`), `.github/workflows/build.yml` (macOS engine + app build & checks).
