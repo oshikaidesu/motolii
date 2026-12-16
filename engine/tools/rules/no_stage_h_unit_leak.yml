@@ -4,7 +4,7 @@ severity: error
 message: 'Composition-pixel units (stroke_width, dash, bevel) must divide doc_comp_high(d) by kStageUnitHigh, never stage->h or s.h (breaks preview vs export resolution independence).'
 rule:
   kind: binary_expression
-  regex: '(\.s\.h|stage->h)\s*/\s*kStageUnitHigh'
+  regex: '((\.|^|\b)s\.h|stage->h)\s*/\s*(kStageUnitHigh|\(12\.0)'
 ignores:
   - third_party/**
   - deps/**

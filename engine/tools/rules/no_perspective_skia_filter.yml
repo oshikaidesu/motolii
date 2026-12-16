@@ -6,9 +6,7 @@ rule:
   kind: qualified_identifier
   regex: '^(SkMaskFilter|SkImageFilters)::'
 files:
-  - stage/canvas/canvas_vector.cpp
-  - stage/canvas/canvas_vector_stroke.cpp
-  - stage/canvas/canvas_vector_sources.cpp
+  - stage/canvas/**
 ignores:
   - third_party/**
   - deps/**

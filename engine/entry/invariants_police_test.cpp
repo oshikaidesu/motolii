@@ -221,7 +221,6 @@ struct StagePool {
     std::unique_ptr<Stage> stage;
     Live* live = nullptr;
   };
-  std::unique_ptr<PoliceCwdGuard> cwd;
   std::map<std::pair<int, int>, Entry> entries;
 
   static void reset(Stage& s) {
@@ -254,7 +253,6 @@ struct StagePool {
   }
 
   Entry& ensure(int w, int h) {
-    if (!cwd) cwd = std::make_unique<PoliceCwdGuard>();
     Entry& e = entries[{w, h}];
     if (!e.stage) e.stage = std::make_unique<Stage>(open_stage(w, h));
     reset(*e.stage);
@@ -280,7 +278,6 @@ struct StagePool {
       }
     }
     entries.clear();
-    cwd.reset();
   }
 };
 
@@ -291,7 +288,13 @@ StagePool& stage_pool() {
 
 class InvariantPolice : public ::testing::Test {
  protected:
-  void TearDown() override { stage_pool().clear(); }
+  std::unique_ptr<PoliceCwdGuard> cwd_;
+
+  void SetUp() override { cwd_ = std::make_unique<PoliceCwdGuard>(); }
+  void TearDown() override {
+    stage_pool().clear();
+    cwd_.reset();
+  }
 };
 
 struct PoliceRig {
@@ -1197,7 +1200,6 @@ TEST_F(InvariantPolice, MetaPolice_ExemptionListMatchesSchema) {
 //      Export — no 3x-5x stroke inflation or swallowed fills in Stage.
 // ============================================================================
 TEST_F(InvariantPolice, StageVsCameraViewAndExportParity) {
-  PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
   // Helper: count red-stroke vs light-blue-fill pixels (flower) in an RGBA frame.
@@ -1534,7 +1536,6 @@ TEST_F(InvariantPolice, StageVsCameraViewAndExportParity) {
 //   category (Shape/Dash, Text, Bevel, SVG, LayerFX Blur) is policed uniformly.
 // ============================================================================
 TEST_F(InvariantPolice, ViewInvariance_AllVisualCategories) {
-  PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
   // Generic area-average resample of sub-rect [rx,ry,rw,rh] from (srcW,srcH)
@@ -1648,7 +1649,7 @@ TEST_F(InvariantPolice, ViewInvariance_AllVisualCategories) {
   // --- Axes 1 & 2: Generic 160x90 parity across Resolution & Desk Zoom ---
   const std::string fontPath = find_test_font();
   const std::string blurFx =
-      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd_->prev);
   ASSERT_FALSE(blurFx.empty()) << "Blur (Sashimono).fs not found";
 
   struct VisualCase {
@@ -1874,13 +1875,12 @@ TEST_F(InvariantPolice, ViewInvariance_AllVisualCategories) {
 //     C) Stage Post-FX (Layer 0 script) across resolution & desk(placed=true)
 // ============================================================================
 TEST_F(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
-  PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
   const std::string blurFx =
-      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd_->prev);
   const std::string bleachFx =
-      find_repo("shelves/effects/color/bleach_bypass.wgsl", cwd.prev);
+      find_repo("shelves/effects/color/bleach_bypass.wgsl", cwd_->prev);
   ASSERT_FALSE(blurFx.empty());
   ASSERT_FALSE(bleachFx.empty());
 
@@ -2112,11 +2112,10 @@ TEST_F(InvariantPolice, ViewInvariance_StageFxAdjustmentAndMatte) {
 //      bit-stable (zero cross-view cache/state contamination)
 // ============================================================================
 TEST_F(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
-  PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
   const std::string blurFx =
-      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd_->prev);
   ASSERT_FALSE(blurFx.empty());
 
   // --- A) Scrub / Time-Jump Order Independence ---
@@ -2366,11 +2365,10 @@ TEST_F(InvariantPolice, HistoryHysteresisAndTwoViewsPingPong) {
 //   track mattes, or LayerFX on existing layers in the central viewport.
 // ============================================================================
 TEST_F(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
-  PoliceCwdGuard cwd;
   const uint64_t errBefore = runtime_error_count();
 
   const std::string blurFx =
-      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd.prev);
+      find_repo("shelves/effects/blur/Blur (Sashimono).fs", cwd_->prev);
   const std::string fontPath = find_test_font();
   ASSERT_FALSE(blurFx.empty());
 
@@ -2748,7 +2746,6 @@ TEST_F(InvariantPolice, CrossPipelineParity_PureDawnVsFilament) {
 }
 
 TEST_F(InvariantPolice, AuditWavesPolice_ClearExportTextAlignAndSlidePasteKeys) {
-  PoliceCwdGuard cwd;
   PoliceRig rig;
   Doc& d = *rig.doc;
   const uint64_t errBefore = runtime_error_count();
