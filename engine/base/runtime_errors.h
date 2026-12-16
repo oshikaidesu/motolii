@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace motolii {
 
@@ -25,9 +24,6 @@ uint64_t runtime_error_count();
 
 // Returns the most recent runtime error, or empty entry if none.
 RuntimeErrorEntry last_runtime_error();
-
-// Returns all retained runtime errors whose sequence number is > `after_seq`.
-std::vector<RuntimeErrorEntry> runtime_errors_since(uint64_t after_seq);
 
 }  // namespace motolii
 

@@ -64,24 +64,6 @@ bool isFontSettled(String path) =>
 bool isFontLoading(String path) =>
     path.isNotEmpty && _loading.contains(path) && !_ready.contains(path);
 
-/// Loads [path] into Flutter's font registry if not already loaded.
-Future<void> loadFontFile(String path) async {
-  if (path.isEmpty || _ready.contains(path) || _failed.contains(path)) return;
-  _loading.add(path);
-  try {
-    final bytes = await readBytesAsync(path);
-    await (FontLoader(
-      path,
-    )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-    _loading.remove(path);
-    if (_ready.add(path)) fontFilesReady.value++;
-  } on Object {
-    // Missing or unreadable font keeps the caller's fallback family instead of rendering tofu.
-    _loading.remove(path);
-    if (_failed.add(path)) fontFilesReady.value++;
-  }
-}
-
 /// Drops a queued (not yet started) font file when its tile scrolls off-screen.
 void cancelQueuedFontFile(String path) {
   if (path.isEmpty) return;

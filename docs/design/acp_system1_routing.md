@@ -1,6 +1,6 @@
 # ACP / Vism 無料ローカル System-1 ルーティング設計
 
-起点シンボル：`motolii_embed_texts` (`engine/entry/calls/calls_map.cpp`), `embedTexts` (`app/lib/bridge/motolii_questions.dart`), `shelf_curation.dart`, `engine/deps/router_model.py`。
+起点シンボル：`motolii_embed_texts` (`engine/entry/calls/calls_map.cpp`), `embedTexts` (`app/lib/bridge/motolii_questions.dart`), `shelf_curation.dart`。
 
 ## 目的と方式選定の理由
 

@@ -15,9 +15,6 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 double stageLasts(WorkspaceController ws, int layer) =>
     ws.inside?.lasts(layer) ?? 5.0;
 
-/// Project length in seconds.
-double stageSeconds(WorkspaceController ws) => ws.inside?.seconds ?? 0;
-
 /// Layers in document order.
 List<int> stageLayers(WorkspaceController ws) => ws.inside?.layers ?? const [];
 

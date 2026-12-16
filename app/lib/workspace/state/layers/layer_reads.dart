@@ -68,16 +68,6 @@ String activeEnvironmentWord(WorkspaceController ws, String name) {
   return layerWord(ws, 0, name);
 }
 
-/// Reads an environment numeric property at [at] from the active `environment` layer, falling back to Stage (0).
-double? activeEnvironmentValue(WorkspaceController ws, String name, double at) {
-  final env = activeEnvironmentLayer(ws);
-  if (env > 0) {
-    final v = layerValueOrShown(ws, env, name, at);
-    if (v != null) return v;
-  }
-  return layerValueOrShown(ws, 0, name, at);
-}
-
 /// The names of a layer's properties that can have keyframes.
 List<String> layerMoving(WorkspaceController ws, int layer) =>
     ws.inside?.moving(layer) ?? const [];

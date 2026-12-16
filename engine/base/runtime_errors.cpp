@@ -50,16 +50,6 @@ RuntimeErrorEntry last_runtime_error() {
   return log.entries.back();
 }
 
-std::vector<RuntimeErrorEntry> runtime_errors_since(uint64_t after_seq) {
-  auto& log = error_log();
-  std::lock_guard<std::mutex> lock(log.mu);
-  std::vector<RuntimeErrorEntry> out;
-  for (const auto& e : log.entries) {
-    if (e.seq > after_seq) out.push_back(e);
-  }
-  return out;
-}
-
 }  // namespace motolii
 
 extern "C" void motolii_report_runtime_error(const char* runtime,
