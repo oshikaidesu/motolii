@@ -13,6 +13,7 @@ All commands run from the repository root unless noted.
 | **Flutter (commit gate)** | `./app/tool/test.sh --main` | All standard unit, widget, and invariant tests (excludes real-engine a11y) |
 | **Flutter (full)** | `./app/tool/test.sh --all` | Includes real-engine accessibility test (`MOTOLII_RUN_A11Y=yes`) |
 | **Flutter (single file)** | `cd app && flutter test --no-pub test/...` | Always pass `--no-pub` |
+| **UI visual snap (disposable)** | `./app/tool/snap.sh [filter]` | Headless Retina PNGs → gitignored `app/build/snap/` (real fonts, Dark/Light, never committed) |
 | **C++ unit (`ctest`)** | `engine/build.sh test [module]` | Auto-discovers `<name>_test.cpp`; filter cases via `ctest --test-dir engine/out/cmake -R '<regex>'` |
 | **GPU Invariant Police** | `engine/build.sh test InvariantPolice` | Schema-driven `doc_values[]` GPU continuity, non-clipping, and 2.5D Billboard invariance |
 | **Static Police & Gate** | `./tools/gate.sh` | Runs `ast-grep`, `path_check`, `tools/invariant_police.py --ratchet`, structural ratchets, `dart analyze` |
@@ -50,6 +51,6 @@ Write only tests that protect fatal PV-production contracts:
 
 - **Never pass `--run-skipped` to `flutter test`**: it runs `app/test/skin_folders_test.dart` against your real `~/.motolii`. Test it isolated with `MOTOLII_OWN=$(mktemp -d) flutter test --no-pub test/skin_folders_test.dart`.
 - **Engine-backed UI tests**: `app/test/accessibility_guidelines_test.dart` opts in with `--dart-define=MOTOLII_RUN_A11Y=yes` when `engine/out/libmotolii.dylib` is built.
-- **UI verification**: Use standard widget and invariant tests (`./app/tool/test.sh --main`) for automated checks, and `marionette_flutter` / `cua-driver` for live desktop app inspection.
+- **UI verification & visual feedback**: Use `./app/tool/test.sh --main` for automated contract checks, `./app/tool/snap.sh [filter]` for fast disposable headless PNGs (`app/build/snap/`), and `marionette_flutter` (`marionette_mcp`: `get_interactive_elements`, `tap`, `take_screenshots`, `get_logs`, `hot_reload`) / `cua-driver` (OS-native dialogs & drag) for live desktop app inspection.
 - **Engine build cache**: `engine/build.sh` auto-uses `sccache`/`ccache` (`MOTOLII_NO_CACHE=1` to disable, `MOTOLII_FORCE_BUILD=1` to force).
 - **CI workflows**: `.github/workflows/checks.yml` (Dart format/analyze/test + `ast-grep`), `.github/workflows/build.yml` (macOS engine + app build & checks).

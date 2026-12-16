@@ -17,12 +17,21 @@ import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/workspace.dart';
 
 void main() {
+  final marionetteLogs = kDebugMode ? PrintLogCollector() : null;
+  void recordLog(String source, String message, [StackTrace? stack]) {
+    marionetteLogs?.addLog(
+      stack == null ? '[$source] $message' : '[$source] $message\n$stack',
+    );
+  }
+
   // Catch widget-tree errors (layout, build, paint).
   // presentError keeps the default formatted console dump; log() also sends to DevTools.
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
+    final message = details.exceptionAsString();
+    recordLog('flutter', message, details.stack);
     log(
-      details.exceptionAsString(),
+      message,
       name: 'flutter',
       error: details.exception,
       stackTrace: details.stack,
@@ -30,6 +39,7 @@ void main() {
   };
   // Catch platform-channel and async errors the zone does not reach.
   PlatformDispatcher.instance.onError = (error, stack) {
+    recordLog('platform', '$error', stack);
     log('$error', name: 'platform', error: error, stackTrace: stack);
     return false; // Let the platform also handle it (crash reporter etc.).
   };
@@ -38,7 +48,9 @@ void main() {
   runZonedGuarded(
     () {
       if (kDebugMode) {
-        MarionetteBinding.ensureInitialized();
+        MarionetteBinding.ensureInitialized(
+          MarionetteConfiguration(logCollector: marionetteLogs),
+        );
       } else {
         WidgetsFlutterBinding.ensureInitialized();
       }
@@ -60,7 +72,17 @@ void main() {
         ),
       );
     },
-    (error, stack) =>
-        log('$error', name: 'zone', error: error, stackTrace: stack),
+    (error, stack) {
+      recordLog('zone', '$error', stack);
+      log('$error', name: 'zone', error: error, stackTrace: stack);
+    },
+    zoneSpecification: marionetteLogs == null
+        ? null
+        : ZoneSpecification(
+            print: (self, parent, zone, line) {
+              parent.print(zone, line);
+              marionetteLogs.addLog(line);
+            },
+          ),
   );
 }
