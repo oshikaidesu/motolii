@@ -18,7 +18,6 @@
 #include "document/marks.h"
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -248,10 +247,9 @@ std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
 
   std::string penned, varKeyPart;
   doc_css_var_overrides(d, group, sc, said, &penned, &varKeyPart);
-  const double high = doc_comp_high(d);
-  const uint32_t pageW =
-      (uint32_t)std::max(1.0, std::round(high * d.stage->w / d.stage->h));
-  const uint32_t pageH = (uint32_t)std::max(1.0, std::round(high));
+  const CompSize comp = doc_comp_size(d);
+  const uint32_t pageW = (uint32_t)std::max(1.0, std::round(comp.w));
+  const uint32_t pageH = (uint32_t)std::max(1.0, std::round(comp.h));
   const std::string key =
       std::to_string(pageW) + "x" + std::to_string(pageH) + "\n" + varKeyPart;
 
@@ -329,12 +327,12 @@ std::vector<ScriptCopy> doc_css_lay(Doc& d, int layer, DocScript& sc, int n,
   const std::string key = words + (by_words ? "\n1\n" : "\n0\n") +
                           std::to_string(font) + "\n" + varKeyPart;
   if (!p.page || p.made_for != key) {
-    const double high = doc_comp_high(d);
+    const CompSize comp = doc_comp_size(d);
     p.made_for = key;
     p.page = std::shared_ptr<MotoliiCss>(
         motolii_css_new(penned.c_str(), sc.html.c_str(), words.c_str(), 0,
-                        by_words, (uint32_t)(high * d.stage->w / d.stage->h),
-                        (uint32_t)high, font),
+                        by_words, (uint32_t)std::round(comp.w),
+                        (uint32_t)std::round(comp.h), font),
         motolii_css_free);
   }
   const size_t m = std::min(made.size(), letters.size());

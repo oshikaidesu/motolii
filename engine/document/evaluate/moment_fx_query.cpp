@@ -72,12 +72,15 @@ bool screen_ref_mask_homography(const Stage& s, const ThingFx& dst,
   if (refFx.box[2] - refFx.box[0] <= 1e-9 ||
       refFx.box[3] - refFx.box[1] <= 1e-9)
     return false;
-  const double invW = 2.0 / s.w, invH = 2.0 / s.h;
+  const StageSpace sp = stage_space(s);
+  if (!sp.valid()) return false;
   const auto toNdc = [&](const double b[4], double out[4]) {
-    out[0] = b[0] * invW - 1.0;
-    out[1] = b[2] * invW - 1.0;
-    out[2] = 1.0 - b[3] * invH;
-    out[3] = 1.0 - b[1] * invH;
+    const math::double2 tl = sp.px_to_ndc(b[0], b[1]);
+    const math::double2 br = sp.px_to_ndc(b[2], b[3]);
+    out[0] = tl.x;
+    out[1] = br.x;
+    out[2] = br.y;
+    out[3] = tl.y;
   };
   double r[4];
   toNdc(refFx.box, r);
@@ -94,7 +97,7 @@ bool screen_ref_mask_homography(const Stage& s, const ThingFx& dst,
   math::mat4 dstModel;
   if (!s.camera || !moment_fx_ortho_model(dst, dstModel)) return false;
   const math::mat4 m =
-      stage_cam_proj(s.camera) * stage_cam_view(s.camera) * dstModel;
+      stage_base_proj(s, s.camera) * stage_cam_view(s.camera) * dstModel;
   const double ax = 2.0 / rw, bx = -(r[0] + r[1]) / rw;
   const double ay = 2.0 / rh, by = -(r[2] + r[3]) / rh;
   moment_fx_pack_homography(

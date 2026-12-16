@@ -6,11 +6,18 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <string>
 
 namespace motolii {
 
 struct Doc;
+
+struct CompSize {
+  double w = 1920.0;
+  double h = 1080.0;
+  double aspect() const { return w / std::max(1.0, h); }
+};
 
 // Returns the project's read-only automatic end in seconds: the furthest
 // explicit layer end, keyframe, or stage marker. Never reads work_out.
@@ -23,6 +30,7 @@ double doc_seconds(Doc& d);
 // everywhere at once.
 double doc_comp_wide(Doc& d);
 double doc_comp_high(Doc& d);
+CompSize doc_comp_size(Doc& d);
 
 // Returns the time (in seconds, measured from 0) at which the layer stops being
 // shown: its finite `start` plus its finite `duration` (`opentime::TimeRange`).

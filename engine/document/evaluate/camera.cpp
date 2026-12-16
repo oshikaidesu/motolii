@@ -356,6 +356,21 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
   return e;
 }
 
+void resolve_camera_frame_size(Doc& d, int& w, int& h) {
+  if (w > 0 && h > 0) return;
+  if (d.stage) {
+    const StageSpace sp = stage_space(*d.stage);
+    if (sp.valid()) {
+      w = (int)std::lround(sp.w);
+      h = (int)std::lround(sp.h);
+      return;
+    }
+  }
+  const CompSize comp = doc_comp_size(d);
+  w = (int)std::lround(comp.w);
+  h = (int)std::lround(comp.h);
+}
+
 DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
                                       int h) {
   const DocViewCamera v = doc_view_camera_of(d, camera, now);
@@ -395,11 +410,13 @@ DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
       f.blurLevel = doc_number(d, camera, "blur_level", now, 1.0);
     }
   }
+  resolve_camera_frame_size(d, w, h);
   fill_frame_corners(f, w, h);
   return f;
 }
 
 DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h) {
+  resolve_camera_frame_size(d, w, h);
   DocCameraFrame cur = doc_camera_frame_world(d, 0, now, w, h);
   bool anyApplied = false;
   for (int layer : doc_laid(d)) {
@@ -605,8 +622,8 @@ void doc_look(Doc& d) {
                   !doc_frame(d, t, d.stage->now, frame))
                 break;
               const bool across = name.back() == 'x';
-              const double at =
-                  across ? frame[0] / d.stage->w : frame[1] / d.stage->h;
+              const StageSpace sp = stage_space(*d.stage);
+              const double at = across ? frame[0] / sp.w : frame[1] / sp.h;
               return !strcmp(mouse, "pointer")
                          ? (across ? 2.0 * at - 1.0 : 1.0 - 2.0 * at)
                          : at;
@@ -661,7 +678,7 @@ void doc_look(Doc& d) {
 
   const bool wantBackdrop = !s.transparentStage && !behindHdr &&
                             (behindImage ? !bgMedia.empty() : !behind.empty());
-  const float stageAspect = (float)s.w / (float)std::max(1, s.h);
+  const float stageAspect = (float)stage_space(s).aspect();
   const std::string backdropKey =
       !wantBackdrop ? std::string{}
       : behindImage ? "img:" + bgMedia + "@" +
@@ -843,7 +860,7 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
   const double workingFovDeg =
       2.0 * std::atan(kCameraBaseTanHalf) * 360.0 / (double)TAU;
   stage_cam_set_perspective(
-      s.camera, workingFovDeg, double(s.w) / double(s.h), kStageNear,
+      s.camera, workingFovDeg, stage_space(s).aspect(), kStageNear,
       std::max(60.0 * std::max(1.0, d.working_camera.position[2]),
                length(focus) + 200.0));
 }
@@ -866,7 +883,8 @@ void evaluate_camera(Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const bool isolating = d.isolated_group > 0 && !d.video_export.writing;
-  d.working_camera.on = d.working_camera.asked && !d.video_export.writing;
+  const bool editView = d.working_camera.asked && !d.video_export.writing;
+  d.working_camera.on = editView;
   const int camera =
       camera_layer_now(d, evaluation.lie, now, isolating ? d.isolated_group : 0);
   for (int layer : evaluation.lie)
@@ -883,13 +901,13 @@ void evaluate_camera(Evaluation& evaluation) {
       cam_used = &it->second.used;
   DocBuildTrackScope cam_track(d.build_track, camera, nullptr, cam_used);
   const DocCameraFrame frame =
-      isolating ? doc_camera_frame_world(d, camera, now, (int)s.w, (int)s.h)
-                : doc_blended_camera_of(d, now, (int)s.w, (int)s.h);
+      isolating ? doc_camera_frame_world(d, camera, now)
+                : doc_blended_camera_of(d, now);
   math::double3 eye = frame.eye;
   const math::double3 look = frame.look, up = frame.up;
   double far = frame.far, fov = frame.fov;
   const double halfH = kStageBack * far * std::tan(0.5 * fov);
-  const double aspect = double(s.w) / std::max(1.0, double(s.h));
+  const double aspect = stage_space(s).aspect();
   // Narrow FOV while dollying back so ortho/perspective blend holds frame height.
   const bool pureOrtho = frame.orthoMix >= 0.999;
   if (!pureOrtho && frame.orthoMix > 0.001) {
@@ -921,8 +939,8 @@ void evaluate_camera(Evaluation& evaluation) {
                               kStageNear, farClip);
   }
   lens_at(d, frame, eye, look);
-  god_view(s, d.working_camera.on);
-  if (d.working_camera.on) {
+  god_view(s, editView);
+  if (editView) {
     working_view_shown(evaluation, {d.working_camera.focus[0],
                                     d.working_camera.focus[1],
                                     d.working_camera.focus[2]});
@@ -930,12 +948,12 @@ void evaluate_camera(Evaluation& evaluation) {
   const math::mat4 filmModel = stage_cam_model(s.film);
   // In Edit View, anchor the 2D onion overlay coplanar with the Boxcam frame.
   const double rigScale =
-      d.working_camera.on
+      editView
           ? halfH / (kStageBack * kCameraBaseTanHalf)
           : (pureOrtho ? far : 1.0) * std::tan(0.5 * fov) / kCameraBaseTanHalf;
   const double rigHalfH =
-      d.working_camera.on ? halfH : kStageBack * kCameraBaseTanHalf * rigScale;
-  const double rigZ = d.working_camera.on ? -kStageBack * far : -kStageBack;
+      editView ? halfH : kStageBack * kCameraBaseTanHalf * rigScale;
+  const double rigZ = editView ? -kStageBack * far : -kStageBack;
   d.camera.facing = math::mat4(filmModel.upperLeft());
   d.camera.rig =
       filmModel *

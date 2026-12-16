@@ -60,6 +60,9 @@ struct DocWorkingCamera {
   double focus[3] = {0.0, 0.0, 0.0};
   bool on = false;
   bool show_2d_overlay = true;
+  double onion_opacity(int space) const {
+    return (on && space == 2) ? (show_2d_overlay ? 0.28 : 0.0) : 1.0;
+  }
 };
 
 struct DocViewCamera {
@@ -87,9 +90,9 @@ struct DocCameraFrame {
 
 filament::math::mat4 doc_camera_parent_rot(Doc& d, int camera, double now);
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now);
-DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w,
-                                      int h);
-DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w, int h);
+DocCameraFrame doc_camera_frame_world(Doc& d, int camera, double now, int w = 0,
+                                      int h = 0);
+DocCameraFrame doc_blended_camera_of(Doc& d, double now, int w = 0, int h = 0);
 filament::math::double3 doc_camera_target_anchor(Doc& d, int camera,
                                                  double now);
 int doc_active_camera(Doc& d, double now);

@@ -16,6 +16,9 @@ namespace motolii {
 
 double doc_comp_wide(Doc& d) { return doc_literal(d, 0, "wide", 0, 1920); }
 double doc_comp_high(Doc& d) { return doc_literal(d, 0, "high", 0, 1080); }
+CompSize doc_comp_size(Doc& d) {
+  return {std::max(1.0, doc_comp_wide(d)), std::max(1.0, doc_comp_high(d))};
+}
 
 double doc_layer_ends(Doc& d, int layer) {
   const double begins = doc_literal(d, layer, "start", 0, 0),

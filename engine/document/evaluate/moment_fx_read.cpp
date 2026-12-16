@@ -140,9 +140,8 @@ void push_backdrop_capture(Stage& s, std::vector<utils::Entity> over,
   });
 }
 
-double aviutl_view_ppp(const Doc& d) {
-  return (double)stage_view_viewport(d.stage->view).width /
-         std::max(1, d.stage->w);
+double aviutl_view_ppp(Doc& d) {
+  return doc_comp_size(d).h / std::max(1.0, stage_space(*d.stage).h);
 }
 
 double aviutl_ask_self(Doc& d, int layer, const std::string& name,
@@ -168,7 +167,8 @@ double aviutl_ask_self(Doc& d, int layer, const std::string& name,
     const int idx = what == "x" ? 0 : 1;
     return usual + (fAt[idx] - fNow[idx]) * aviutl_view_ppp(d);
   }
-  if (what == "z") return delta("z") * aviutl_view_ppp(d);
+  if (what == "z")
+    return delta("z") / std::max(1e-9, doc_stage_pixel(d, layer, now));
   if (what == "rx") return delta("rotate_x");
   if (what == "ry") return delta("rotate_y");
   if (what == "rz") return delta("rotate");
@@ -291,8 +291,8 @@ void doc_layers_read(Doc& d,
     const int layer = laid[i].first;
     if (reads(layer)) {
       DocEffects::Read& r = d.effects.reads[layer];
-      const uint32_t rw = s.desk.w ? s.desk.w : (uint32_t)s.w;
-      const uint32_t rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
+      const StageTargetSize tgt = stage_target_size(s);
+      const uint32_t rw = tgt.w, rh = tgt.h;
       ensure_read_target(s, r, rw, rh);
       const float way = doc_blend_way_sample(d, layer, s.now);
       ThingFx* fx = layer_fx_of(d, layer);
@@ -347,7 +347,8 @@ void doc_fx_sides(Doc& d, const math::mat4& place, double seen, double* sides) {
   const math::double2 across = doc_seen(d, place[3].xyz + x) - at;
   const math::double2 up = doc_seen(d, place[3].xyz + y) - at;
   const double det = across.x * up.y - across.y * up.x;
-  const double w = d.stage->w, h = d.stage->h;
+  const StageSpace sp = stage_space(*d.stage);
+  const double w = sp.w, h = sp.h;
   std::fill(sides, sides + 4, 0.0);
   if (std::fabs(det) < 1e-9 || seen <= 0.0) return;
   for (const math::double2& q : {math::double2{0, 0}, {w, 0}, {0, h}, {w, h}}) {
@@ -360,7 +361,7 @@ void doc_fx_sides(Doc& d, const math::mat4& place, double seen, double* sides) {
     sides[3] = std::max(sides[3], b);
   }
   const double most = 3.0 * std::max(w, h) / seen;
-  const double step = 256.0 / seen;
+  const double step = (256.0 * h / doc_comp_size(d).h) / seen;
   for (int i = 0; i < 4; ++i)
     sides[i] = std::ceil(std::min(sides[i], most) / step) * step;
 }

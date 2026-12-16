@@ -158,15 +158,19 @@ bool doc_anchor_half(Doc& d, int layer, float2* half, float* deep) {
   return doc_half(d, layer, half, deep);
 }
 
+filament::math::double2 doc_stage_size(Doc& d) {
+  if (!d.stage) return {0.0, 0.0};
+  const StageSpace sp = stage_space(*d.stage);
+  return {sp.w, sp.h};
+}
+
 math::double2 doc_seen_for(Doc& d, math::double3 p, bool film) {
   Stage& s = *d.stage;
   filament::Camera* const cam = (film && s.film) ? s.film : s.camera;
-  const math::mat4 P =
-      (!film && s.desk.active) ? s.desk.was : stage_cam_proj(cam);
+  const math::mat4 P = stage_base_proj(s, cam);
   const math::double4 c = P * stage_cam_view(cam) * math::double4{p, 1.0};
   const double w = std::max(c.w, 1e-6);
-  return math::double2{(0.5 + 0.5 * c.x / w) * s.w,
-                       (0.5 - 0.5 * c.y / w) * s.h};
+  return stage_space(s).ndc_to_px(c.x / w, c.y / w);
 }
 
 math::double2 doc_seen(Doc& d, math::double3 p) {
@@ -179,11 +183,9 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
                     !doc_layer_active_at(d, layer, now)))
     return "";
   Stage& s = *d.stage;
-  const DocCameraFrame f =
-      doc_camera_frame_world(d, layer, now, (int)s.w, (int)s.h);
+  const DocCameraFrame f = doc_camera_frame_world(d, layer, now);
   std::string said;
-  const math::mat4 P =
-      s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
+  const math::mat4 P = stage_base_proj(s, s.camera);
   for (const math::double3 p : {f.corners[0], f.corners[1], f.corners[2],
                                 f.corners[3], f.frameCenter, f.eye}) {
     const math::double4 c =
@@ -208,8 +210,7 @@ double doc_point(Doc& d, int layer, double now) {
   if (isCam) {
     // Measure scale at the camera's visible world frameCenter (including
     // Z-target and lens shift) so behind-eye clamping never freezes cam_pan.
-    const DocCameraFrame f = doc_camera_frame_world(
-        d, layer, now, (int)d.stage->w, (int)d.stage->h);
+    const DocCameraFrame f = doc_camera_frame_world(d, layer, now);
     at = f.frameCenter;
     right = stage_cam_model(d.stage->camera).upperLeft()[0];
   } else {
@@ -390,12 +391,12 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
                 int room) {
   if (!d.stage || !d.stage->camera || !out || room <= 0) return 0;
   Stage& s = *d.stage;
-  if (s.w <= 0 || s.h <= 0) return 0;
+  const StageSpace sp = stage_space(s);
+  if (!sp.valid()) return 0;
   const math::mat4 V = stage_cam_view(s.camera);
-  const math::mat4 P = s.desk.active ? s.desk.was : stage_cam_proj(s.camera);
+  const math::mat4 P = stage_base_proj(s, s.camera);
   const math::mat4 Vfilm = s.film ? stage_cam_view(s.film) : V;
-  const math::mat4 Pfilm = s.film ? stage_cam_proj(s.film) : P;
-  const double sw = (double)s.w, sh = (double)s.h;
+  const math::mat4 Pfilm = stage_base_proj(s, s.film ? s.film : s.camera);
 
   auto projectVerts = [&](const float3* verts, size_t n, const math::mat4& MV,
                           const math::mat4& proj, std::vector<ProjPt>& pts,
@@ -408,11 +409,10 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
           MV * math::double4{verts[i].x, verts[i].y, verts[i].z, 1.0};
       const math::double4 c = proj * vp;
       if (c.w <= 1e-6) { pts[i].ok = false; continue; }
-      const double sx = (0.5 + 0.5 * c.x / c.w) * sw;
-      const double sy = (0.5 - 0.5 * c.y / c.w) * sh;
-      pts[i] = {sx, sy, vp.z, true};
-      minX = std::min(minX, sx); maxX = std::max(maxX, sx);
-      minY = std::min(minY, sy); maxY = std::max(maxY, sy);
+      const math::double2 px = sp.ndc_to_px(c.x / c.w, c.y / c.w);
+      pts[i] = {px.x, px.y, vp.z, true};
+      minX = std::min(minX, px.x); maxX = std::max(maxX, px.x);
+      minY = std::min(minY, px.y); maxY = std::max(maxY, px.y);
     }
   };
 
@@ -483,7 +483,8 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
         if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
             y <= maxY + slop) {
           const math::mat4 M = Puse * MV;
-          const double nx = 2.0 * x / sw - 1.0, ny = 1.0 - 2.0 * y / sh;
+          const math::double2 ndc = sp.px_to_ndc(x, y);
+          const double nx = ndc.x, ny = ndc.y;
           const double a00 = M[0][0] - nx * M[0][3], a01 = M[1][0] - nx * M[1][3];
           const double a10 = M[0][1] - ny * M[0][3], a11 = M[1][1] - ny * M[1][3];
           const double b0 = nx * M[3][3] - M[3][0], b1 = ny * M[3][3] - M[3][1];
@@ -494,7 +495,7 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
             const math::double4 vp = MV * math::double4{u, v, 0.0, 1.0};
             const math::double4 clip = Puse * vp;
             if (clip.w > 1e-6) {
-              const double dnx = 2.0 / sw, dny = -2.0 / sh;
+              const double dnx = 2.0 / sp.w, dny = -2.0 / sp.h;
               const double du_dx = (dnx * clip.w * a11) / det;
               const double dv_dx = (-dnx * clip.w * a10) / det;
               const double du_dy = (-dny * clip.w * a01) / det;

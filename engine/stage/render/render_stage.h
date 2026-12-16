@@ -2,6 +2,7 @@
 #define MOTOLII_STAGE_RENDER_RENDER_STAGE_H_
 // Stage GPU host state, 3D Filament subsystem handles, and stage lifecycle API.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <functional>
@@ -391,5 +392,56 @@ void stage_destroy_material_instance(Stage& s, filament::MaterialInstance* mi);
 }  // namespace motolii
 
 #include "stage/render/render_facade.h"
+
+namespace motolii {
+
+struct StageSpace {
+  double w = 0.0;
+  double h = 0.0;
+  bool valid() const { return w > 0.0 && h > 0.0; }
+  double aspect() const { return w / std::max(1.0, h); }
+  filament::math::double2 ndc_to_px(double nx, double ny) const {
+    return {(0.5 + 0.5 * nx) * w, (0.5 - 0.5 * ny) * h};
+  }
+  filament::math::double2 px_to_ndc(double x, double y) const {
+    return {2.0 * x / w - 1.0, 1.0 - 2.0 * y / h};
+  }
+};
+
+struct StageTargetSize {
+  uint32_t w = 0;
+  uint32_t h = 0;
+};
+
+inline StageSpace stage_space(const Stage& s) {
+  return {(double)s.w, (double)s.h};
+}
+
+inline filament::math::mat4 stage_base_proj(const Stage& s,
+                                            const filament::Camera* cam) {
+  return (s.desk.active && cam == s.camera) ? s.desk.was : stage_cam_proj(cam);
+}
+
+inline StageTargetSize stage_target_size(const Stage& s) {
+  const bool useDesk = s.desk.w > 0 && s.desk.h > 0;
+  return {useDesk ? s.desk.w : (uint32_t)std::max(0, s.w),
+          useDesk ? s.desk.h : (uint32_t)std::max(0, s.h)};
+}
+
+inline bool stage_scissor_to_uv(const Stage& s, const double box[4],
+                                uint32_t targetW, uint32_t targetH,
+                                bool deskMode, double outUv[4]) {
+  if (s.w <= 0 || s.h <= 0 || targetW == 0 || targetH == 0) return false;
+  const auto norm = [&](double v, double orig, double denom, double stageDim) {
+    return deskMode ? (orig + v * s.desk.scale) / denom : v / stageDim;
+  };
+  outUv[0] = norm(box[0], s.desk.x, (double)targetW, (double)s.w);
+  outUv[1] = norm(box[1], s.desk.y, (double)targetH, (double)s.h);
+  outUv[2] = norm(box[0] + box[2], s.desk.x, (double)targetW, (double)s.w);
+  outUv[3] = norm(box[1] + box[3], s.desk.y, (double)targetH, (double)s.h);
+  return true;
+}
+
+}  // namespace motolii
 
 #endif  // MOTOLII_STAGE_RENDER_RENDER_STAGE_H_

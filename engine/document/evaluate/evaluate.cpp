@@ -539,9 +539,7 @@ DawnItemStatus build_dawn_layer_item(
 
   const double groupFactor =
       doc_absent_opacity(d, layer, now) * doc_group_opacity(d, layer, now);
-  const double onion = (d.working_camera.on && t.space == 2)
-                           ? (d.working_camera.show_2d_overlay ? 0.28 : 0.0)
-                           : 1.0;
+  const double onion = d.working_camera.onion_opacity(t.space);
   entry.opacity = (float)std::clamp(
       doc_number(d, layer, "opacity", now, 1.0) * groupFactor * onion, 0.0, 1.0);
   if (entry.opacity < 0.004f) {
@@ -729,7 +727,10 @@ std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
           continue;
         }
         if (it.hasCrop) {
-          if (!it.hasScissorBox || s.w <= 0 || s.h <= 0) return false;
+          double uv[4];
+          if (!it.hasScissorBox ||
+              !stage_scissor_to_uv(s, it.scissorBox.data(), w, h, deskMode, uv))
+            return false;
           // Map stage-space crop scissor into the quad's UV [0, 1] space (both screenBox and local quads).
           double qx = 0.0, qy = 0.0, invW = 0.0, invH = 0.0;
           if (sb.z > 1e-6f && sb.w > 1e-6f) {
@@ -747,16 +748,10 @@ std::function<bool(WGPUTexture, uint32_t, uint32_t, bool)> make_dawn_compose_fn(
             if (qx1 - qx0 <= 1e-6 || qy1 - qy0 <= 1e-6) return false;
             qx = qx0; qy = qy0; invW = 1.0 / (qx1 - qx0); invH = 1.0 / (qy1 - qy0);
           }
-          const auto normCoord = [&](double v, double orig, double denom,
-                                     double stageDim) {
-            return deskMode ? (orig + v * s.desk.scale) / denom : v / stageDim;
-          };
-          const double nx0 = normCoord(it.scissorBox[0], s.desk.x, (double)w, (double)s.w),
-                       ny0 = normCoord(it.scissorBox[1], s.desk.y, (double)h, (double)s.h),
-                       nx1 = normCoord(it.scissorBox[0] + it.scissorBox[2], s.desk.x, (double)w, (double)s.w),
-                       ny1 = normCoord(it.scissorBox[1] + it.scissorBox[3], s.desk.y, (double)h, (double)s.h);
-          const float u0 = (float)((nx0 - qx) * invW), u1 = (float)((nx1 - qx) * invW),
-                      v0 = (float)((ny0 - qy) * invH), v1 = (float)((ny1 - qy) * invH);
+          const float u0 = (float)((uv[0] - qx) * invW);
+          const float u1 = (float)((uv[2] - qx) * invW);
+          const float v0 = (float)((uv[1] - qy) * invH);
+          const float v1 = (float)((uv[3] - qy) * invH);
           if (u0 >= u1 || v0 >= v1 || u1 <= 0.f || u0 >= 1.f || v1 <= 0.f || v0 >= 1.f)
             continue;
           q.crop[0] = std::clamp(u0, 0.f, 1.f); q.crop[1] = std::clamp(v0, 0.f, 1.f);

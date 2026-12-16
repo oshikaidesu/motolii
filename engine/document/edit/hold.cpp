@@ -816,8 +816,8 @@ bool carry_cam_pan(CarryCtx& cx, double a, double b) {
     cx.h.from[" mp_z"] = keyedAxis("z") ? mp.z : 0.0;
   }
   const double pt = std::max(1e-3, cx.h.from[" point"]);
-  const DocCameraFrame frame = doc_camera_frame_world(
-      cx.d, cx.h.layer, cx.now, (int)cx.d.stage->w, (int)cx.d.stage->h);
+  const DocCameraFrame frame =
+      doc_camera_frame_world(cx.d, cx.h.layer, cx.now);
   const math::double3 worldDelta =
       frame.round.upperLeft() * math::double3{-a / pt, b / pt, 0.0};
   const math::mat3 above = doc_above(cx.d, cx.h.layer, cx.now).upperLeft();
@@ -831,14 +831,15 @@ bool carry_cam_pan(CarryCtx& cx, double a, double b) {
 
 bool carry_cam_frame_roll(CarryCtx& cx, bool isFrame, double a, double b) {
   const Stage* stp = cx.d.stage;
-  if (!stp || !stp->camera || stp->w == 0 || stp->h == 0) {
+  const StageSpace sp = stp ? stage_space(*stp) : StageSpace{};
+  if (!stp || !stp->camera || !sp.valid()) {
     cx.d.error = "no stage camera";
     return false;
   }
   const Stage& st = *stp;
   if (!cx.h.from.count(" cf_nx")) {
     const DocCameraFrame f0 =
-        doc_camera_frame_world(cx.d, cx.h.layer, cx.now, (int)st.w, (int)st.h);
+        doc_camera_frame_world(cx.d, cx.h.layer, cx.now);
     const math::double3 normal =
         normalize((f0.round * math::double4{0, 0, 1, 0}).xyz);
     const double hw = std::max(1e-5, length(f0.rightVec));
@@ -859,12 +860,11 @@ bool carry_cam_frame_roll(CarryCtx& cx, bool isFrame, double a, double b) {
   const double hw = cx.h.from[" cf_hw"];
   const double hh = cx.h.from[" cf_hh"];
   // Use ndcZ=0 (not +1) because Filament's infinite far plane has w=0 at +1.
-  const double ndcX = (2.0 * a / double(st.w)) - 1.0;
-  const double ndcY = 1.0 - (2.0 * b / double(st.h));
-  const math::mat4 P = st.desk.active ? st.desk.was : stage_cam_proj(st.camera);
+  const math::double2 ndc = sp.px_to_ndc(a, b);
+  const math::mat4 P = stage_base_proj(st, st.camera);
   const math::mat4 invVP = inverse(P * stage_cam_view(st.camera));
-  const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
-  const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 0.0, 1.0};
+  const math::double4 pNear = invVP * math::double4{ndc.x, ndc.y, -1.0, 1.0};
+  const math::double4 pFar = invVP * math::double4{ndc.x, ndc.y, 0.0, 1.0};
   if (std::fabs(pNear.w) <= 1e-9 || std::fabs(pFar.w) <= 1e-9) return true;
   const math::double3 o = pNear.xyz / pNear.w;
   const math::double3 dir = (pFar.xyz / pFar.w) - o;

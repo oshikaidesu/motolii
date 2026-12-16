@@ -48,25 +48,31 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
   if (!d.stage || doc_word_ref(d, layer, "fx").find(".am") == std::string::npos)
     return k.copies;
   const double begins = doc_literal(d, layer, "start", 0, 0);
-  // `k2` converts points of the preview to pixels of the document.
-  const double high = doc_comp_high(d), k2 = high / std::max(1, d.stage->h);
+  const CompSize comp = doc_comp_size(d);
   const math::double3 pos = doc_position(d, layer, now);
-  const math::double2 at = doc_seen(d, (doc_above(d, layer, now, 0) *
-                                        math::double4{pos.x, pos.y, pos.z, 1.0})
-                                           .xyz) *
-                           k2;
+  const math::double3 worldPos =
+      (doc_above(d, layer, now, 0) * math::double4{pos.x, pos.y, pos.z, 1.0})
+          .xyz;
+  Stage& s = *d.stage;
+  filament::Camera* const cam = s.film ? s.film : s.camera;
+  if (!cam) return k.copies;
+  const math::double4 c = stage_base_proj(s, cam) * stage_cam_view(cam) *
+                          math::double4{worldPos, 1.0};
+  const double cw = std::max(c.w, 1e-6);
+  const math::double2 at{(0.5 + 0.5 * c.x / cw) * comp.w,
+                         (0.5 - 0.5 * c.y / cw) * comp.h};
   float2 half{0.5f};
   doc_half(d, layer, &half);
   // Distance from the layer's position to the farthest point of its box,
   // computed as in CopiesOf: half of the longer side times 1.415, about the
   // square root of 2.
   const double reach = std::max(half.x, half.y) *
-                       doc_literal(d, layer, "size", now, 1) *
-                       doc_point(d, layer, now) * k2 * 1.415;
+                       doc_literal(d, layer, "size", now, 1) /
+                       std::max(1e-9, doc_stage_pixel(d, layer, now)) * 1.415;
   // AbsentMotion measures time in milliseconds.
   k.copies = absent_copies(doc_absent_on(d, layer, now), layer, 1000.0 * begins,
                            1000.0 * doc_layer_ends(d, layer), 1000.0 * now,
-                           (float)(d.stage->w * k2), (float)high, (float)at.x,
+                           (float)comp.w, (float)comp.h, (float)at.x,
                            (float)at.y, (float)reach);
   return k.copies;
 }

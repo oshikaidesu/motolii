@@ -15,6 +15,7 @@ namespace motolii {
 struct Doc;
 struct Stage;
 
+filament::math::double2 doc_stage_size(Doc& d);
 std::vector<int> doc_layers(Doc& d);
 double doc_lasts(Doc& d, int layer);
 bool doc_visible(Doc& d, int layer, double at = 0.0);

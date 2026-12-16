@@ -137,10 +137,43 @@ math::double3 doc_position(Doc& d, int layer, double at) {
 }
 
 double doc_stage_pixel(Doc& d, int layer, double at) {
-  if (!d.stage || !d.stage->camera)
-    return 2.0 / std::max(1.0, doc_comp_high(d));
-  return (double)d.stage->h /
-         std::max(1.0, doc_comp_high(d) * doc_point(d, layer, at));
+  const CompSize comp = doc_comp_size(d);
+  if (!d.stage || !d.stage->camera) return 2.0 / comp.h;
+  Stage& s = *d.stage;
+  filament::Camera* const cam = s.film ? s.film : s.camera;
+  const bool isCam = doc_literal_word(d, layer, "kind") == "camera";
+  const auto shown = d.on_stage.shown.find(layer);
+  const bool is2d = !isCam && (shown != d.on_stage.shown.end()
+                                   ? shown->second.space == 2
+                                   : doc_literal_word(d, layer, "space") == "2d");
+  math::double3 p;
+  math::double3 right;
+  if (isCam) {
+    p = doc_camera_frame_world(d, layer, at).frameCenter;
+    right = stage_cam_model(cam).upperLeft()[0];
+  } else {
+    p = (doc_above(d, layer, at) *
+         math::double4{doc_number(d, layer, "x", at, 0),
+                       doc_number(d, layer, "y", at, 0),
+                       doc_number(d, layer, "z", at, 0), 1.0})
+            .xyz;
+    if (is2d) {
+      p.z = 0.0;
+      p = (d.camera.rig * math::double4{p, 1.0}).xyz;
+      right = d.camera.rig[0].xyz;
+    } else {
+      right = stage_cam_model(cam).upperLeft()[0];
+    }
+  }
+  const math::mat4 vp = stage_base_proj(s, cam) * stage_cam_view(cam);
+  const math::double4 c0 = vp * math::double4{p, 1.0};
+  const math::double4 c1 = vp * math::double4{p + right, 1.0};
+  const double w0 = std::max(c0.w, 1e-6), w1 = std::max(c1.w, 1e-6);
+  const StageSpace sp = stage_space(s);
+  const double effW = sp.valid() ? comp.h * sp.aspect() : comp.w;
+  const double dx = 0.5 * (c1.x / w1 - c0.x / w0) * effW;
+  const double dy = 0.5 * (c1.y / w1 - c0.y / w0) * comp.h;
+  return 1.0 / std::max(1e-3, std::hypot(dx, dy));
 }
 
 math::double3 doc_anchor(Doc& d, int layer, double at, math::float2 half,

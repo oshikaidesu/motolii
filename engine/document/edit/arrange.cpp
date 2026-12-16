@@ -24,7 +24,6 @@
 #include "document/match.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
-#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -103,10 +102,9 @@ bool doc_align(Doc& d, const std::vector<int>& layers, const std::string& how) {
   if (boxes.empty()) return d.error = "nothing to line up", false;
   // The box that layers are aligned to: the canvas for a single layer,
   // otherwise the box around all layers.
+  const math::double2 st = doc_stage_size(d);
   std::array<double, 4> all =
-      layers.size() == 1
-          ? std::array<double, 4>{0, 0, (double)d.stage->w, (double)d.stage->h}
-          : boxes[0];
+      layers.size() == 1 ? std::array<double, 4>{0, 0, st.x, st.y} : boxes[0];
   for (const auto& b : boxes)
     if (layers.size() > 1)
       all = {std::min(all[0], b[0]), std::min(all[1], b[1]),
@@ -186,8 +184,9 @@ bool doc_fit(Doc& d, int layer, const std::string& how) {
   if (!doc_seen_box(d, layer, now, b) || b[2] - b[0] < 1e-6 ||
       b[3] - b[1] < 1e-6)
     return d.error = "it is not seen now", back(false);
-  const double wx = (double)d.stage->w / (b[2] - b[0]),
-               wy = (double)d.stage->h / (b[3] - b[1]);
+  const math::double2 st = doc_stage_size(d);
+  const double wx = st.x / (b[2] - b[0]);
+  const double wy = st.y / (b[3] - b[1]);
   if (how != "fit" && how != "fill" && how != "stretch")
     return d.error = "made to fit, fill or stretch", back(false);
   doc_act(d);
@@ -201,8 +200,8 @@ bool doc_fit(Doc& d, int layer, const std::string& how) {
     // centred.
     doc_evaluate(d, now);
     ok = doc_seen_box(d, layer, now, b) &&
-         doc_move_seen(d, layer, d.stage->w / 2.0 - (b[0] + b[2]) / 2,
-                       d.stage->h / 2.0 - (b[1] + b[3]) / 2, now);
+         doc_move_seen(d, layer, st.x / 2.0 - (b[0] + b[2]) / 2,
+                       st.y / 2.0 - (b[1] + b[3]) / 2, now);
   }
   if (!ok) d.act.ok = false;
   return back(doc_acted(d) && ok);

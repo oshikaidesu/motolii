@@ -40,7 +40,7 @@ void stage_sized_colour(LayerBuild& build) {
   const float4 edge = build.edge;
   const Canvas2DFx& fx = build.fx;
   const float high = (float)(2.0 * up.w / up.y);
-  made.drawn = flat(s, "rect", (float)s.w / (float)s.h, mat4f{}, high,
+  made.drawn = flat(s, "rect", (float)stage_space(s).aspect(), mat4f{}, high,
                     fill.empty() ? float3{0xd9, 0xd2, 0xc3} / 255.f : colour,
                     lay, float4{edge.xyz, edge.w / high}, fx.over(high));
 }
