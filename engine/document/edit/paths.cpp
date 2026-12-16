@@ -35,7 +35,7 @@ extern "C" {
 #include "document/edit/parent.h"
 #include "document/marks.h"
 #include "document/edit/stroke_put.h"
-#include "document/evaluate/evaluate_shape.h"
+#include "document/evaluate/passes/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"

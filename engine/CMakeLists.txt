@@ -676,16 +676,17 @@ add_library(motolii_document STATIC
   document/evaluate/bodies.cpp
   document/evaluate/camera.cpp
   document/evaluate/evaluate.cpp
-  document/evaluate/evaluate_clipping.cpp
-  document/evaluate/evaluate_copies.cpp
-  document/evaluate/evaluate_layers.cpp
-  document/evaluate/evaluate_lights.cpp
-  document/evaluate/evaluate_materials.cpp
-  document/evaluate/evaluate_scenes.cpp
-  document/evaluate/evaluate_shape.cpp
+  document/evaluate/passes/evaluate_clipping.cpp
+  document/evaluate/passes/evaluate_copies.cpp
+  document/evaluate/passes/evaluate_layers.cpp
+  document/evaluate/passes/evaluate_lights.cpp
+  document/evaluate/passes/evaluate_materials.cpp
+  document/evaluate/passes/evaluate_scenes.cpp
+  document/evaluate/passes/evaluate_shape.cpp
   document/evaluate/fx_list.cpp
   document/evaluate/material.cpp
   document/evaluate/moment_fx.cpp
+  document/evaluate/moment_fx_query.cpp
   document/evaluate/moment_fx_read.cpp
   document/evaluate/place.cpp
   document/evaluate/relations.cpp

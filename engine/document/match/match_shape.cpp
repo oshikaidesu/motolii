@@ -11,7 +11,7 @@
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_shape.h"
+#include "document/evaluate/passes/evaluate_shape.h"
 #include "document/evaluate/value_at.h"
 #include "document/match/rebuild.h"
 #include "stage/canvas/canvas_cache.h"

@@ -1,5 +1,5 @@
 // Copy placement, distance-sorted blend order, and per-copy material evaluation.
-#include "document/evaluate/evaluate_copies.h"
+#include "document/evaluate/passes/evaluate_copies.h"
 
 #include <math/mat4.h>
 #include <math/vec2.h>
@@ -20,7 +20,7 @@
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_materials.h"
+#include "document/evaluate/passes/evaluate_materials.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"

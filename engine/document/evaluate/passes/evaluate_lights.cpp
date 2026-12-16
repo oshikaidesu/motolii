@@ -1,4 +1,4 @@
-#include "document/evaluate/evaluate_lights.h"
+#include "document/evaluate/passes/evaluate_lights.h"
 
 #include <math/mat4.h>
 #include <math/vec3.h>

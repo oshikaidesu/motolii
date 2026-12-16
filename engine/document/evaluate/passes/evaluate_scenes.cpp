@@ -1,5 +1,5 @@
 // Render-run partitioning, scene assignment, blend ordering, and post-process overlay routing.
-#include "document/evaluate/evaluate_scenes.h"
+#include "document/evaluate/passes/evaluate_scenes.h"
 
 #include <utils/Entity.h>
 
@@ -12,7 +12,7 @@
 
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_lights.h"
+#include "document/evaluate/passes/evaluate_lights.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/value_at.h"

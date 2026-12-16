@@ -27,7 +27,7 @@
 #include "document/edit/stroke_put.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_clipping.h"
+#include "document/evaluate/passes/evaluate_clipping.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"

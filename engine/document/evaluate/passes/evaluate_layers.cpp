@@ -1,5 +1,5 @@
 // Per-layer frame evaluation: media playback, path ops, sketches, and AE 3D comps.
-#include "document/evaluate/evaluate_layers.h"
+#include "document/evaluate/passes/evaluate_layers.h"
 
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -24,9 +24,9 @@
 #include "document/document.h"
 #include "document/edit/stroke_put.h"
 #include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_copies.h"
-#include "document/evaluate/evaluate_materials.h"
-#include "document/evaluate/evaluate_shape.h"
+#include "document/evaluate/passes/evaluate_copies.h"
+#include "document/evaluate/passes/evaluate_materials.h"
+#include "document/evaluate/passes/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"

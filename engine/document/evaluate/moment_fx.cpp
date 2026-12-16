@@ -1,4 +1,5 @@
 #include "document/evaluate/moment_fx.h"
+#include "document/evaluate/moment_fx_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,6 @@
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/canvas/canvas_vector.h"
 #include "stage/effects/screen_pool.h"
-#include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 
@@ -44,15 +44,10 @@ using filament::math::float2;
 using filament::math::float3;
 using filament::math::mat4f;
 
+
 namespace {
 constexpr float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 
-void pack_homography(float out[12], double r00, double r01, double r02, double r10,
-                     double r11, double r12, double r20, double r21, double r22) {
-  const float v[12] = {(float)r00, (float)r01, (float)r02, 0.f, (float)r10, (float)r11,
-                       (float)r12, 0.f, (float)r20, (float)r21, (float)r22, 0.f};
-  std::copy(v, v + 12, out);
-}
 template <typename... Ts>
 void mix_vals(uint64_t& h, const Ts&... vs) { (fnv1a64_mix(h, &vs, sizeof(vs)), ...); }
 void mix_str(uint64_t& h, std::string_view sv) { fnv1a64_mix(h, sv.data(), sv.size()); }
@@ -63,28 +58,30 @@ void norm_rect(const double r[4], const double w[4], double out[4]) {
 }
 bool is_visible_non_null(Doc& d, int id) {
   const std::string kind = doc_word(d, id, "kind");
-  return doc_among(doc_visible_kinds, kind) && !(kind == "shape" && doc_word(d, id, "shape") == "null");
-}
-bool mesh_half_extents(const Mesh* mesh, float2& half) {
-  if (!mesh || mesh->pos.empty()) return false;
-  half = {0.f, 0.f};
-  for (const float3& p : mesh->pos)
-    half.x = std::max(half.x, std::fabs(p.x)), half.y = std::max(half.y, std::fabs(p.y));
-  return true;
+  return doc_among(doc_visible_kinds, kind) &&
+         !(kind == "shape" && doc_word(d, id, "shape") == "null");
 }
 DocShownLayer* shown_of(Doc& d, int layer) {
   const auto it = d.on_stage.shown.find(layer);
   return it != d.on_stage.shown.end() ? &it->second : nullptr;
 }
-ThingFx* layer_fx_of(Doc& d, int layer) {
-  const auto it = d.effects.layerFx.find(layer);
-  return it != d.effects.layerFx.end() ? &it->second : nullptr;
-}
-std::string step_prop_key(const std::string& sid, const char* prop) {
-  return sid.empty() ? std::string(prop) : sid + ":" + prop;
-}
 bool fx_has_other(const ScreenFx* fx, const char* name) {
   return fx && std::find(fx->others.begin(), fx->others.end(), name) != fx->others.end();
+}
+void moment_fx_refresh_matte_picture(Doc& d, int layer, Texture* pic) {
+  if (!pic) return;
+  std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+  for (auto& [cutLayer, cut] : d.on_stage.cuts) {
+    if (cut.from == layer && cut.matte >= 0 && cut.tex != pic) {
+      matte_picture(*d.stage, cut.matte, pic);
+      cut.tex = pic;
+    }
+    for (DocOnStage::CutSlot& extra : cut.extra)
+      if (extra.from == layer && extra.matte >= 0 && extra.tex != pic) {
+        matte_picture(*d.stage, extra.matte, pic);
+        extra.tex = pic;
+      }
+  }
 }
 int fx_param_layer(const ThingFx& e, const std::string& file, int fallback) {
   const auto it = e.fxOwnerByFile.find(file);
@@ -97,344 +94,11 @@ T match_word(std::string_view w,
     if (w == k) return v;
   return def;
 }
-
-std::string step_word_fallback(Doc& d, int owner, const std::string& sid,
-                               const char* prop, bool* usedFallback = nullptr) {
-  if (usedFallback) *usedFallback = false;
-  std::string w = doc_word(d, owner, step_prop_key(sid, prop).c_str());
-  if (w.empty() && !sid.empty()) {
-    w = doc_word(d, owner, prop);
-    if (usedFallback) *usedFallback = !w.empty();
-  }
-  return w;
-}
-
-void parse_hex_rgb(const std::string& word, float out[3]) {
-  out[0] = out[1] = out[2] = 0.f;
-  const size_t sp = word.find_first_of(" @");
-  const std::string_view tok =
-      sp == std::string::npos ? std::string_view(word) : std::string_view(word).substr(0, sp);
-  float rgba[4];
-  if (parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true))
-    out[0] = rgba[0], out[1] = rgba[1], out[2] = rgba[2];
-}
-
-bool invert_3x3(const double h[3][3], float outH[12]) {
-  const double c00 = h[1][1] * h[2][2] - h[1][2] * h[2][1],
-               c01 = -(h[1][0] * h[2][2] - h[1][2] * h[2][0]),
-               c02 = h[1][0] * h[2][1] - h[1][1] * h[2][0];
-  const double det = h[0][0] * c00 + h[0][1] * c01 + h[0][2] * c02;
-  if (std::fabs(det) < 1e-12) return false;
-  const double inv = 1.0 / det;
-  const double c10 = -(h[0][1] * h[2][2] - h[0][2] * h[2][1]),
-               c11 = h[0][0] * h[2][2] - h[0][2] * h[2][0],
-               c12 = -(h[0][0] * h[2][1] - h[0][1] * h[2][0]);
-  const double c20 = h[0][1] * h[1][2] - h[0][2] * h[1][1],
-               c21 = -(h[0][0] * h[1][2] - h[0][2] * h[1][0]),
-               c22 = h[0][0] * h[1][1] - h[0][1] * h[1][0];
-  pack_homography(outH, c00 * inv, c10 * inv, c20 * inv, c01 * inv, c11 * inv,
-                  c21 * inv, c02 * inv, c12 * inv, c22 * inv);
-  return true;
-}
-
 struct FrameAimCache {
   std::unordered_map<int, int> belowMap;
   std::unordered_set<int> maskSources;
 };
-
-int resolve_effect_mask_layer(Doc& d, int layer, const std::string& sid, double now,
-                              const std::unordered_map<int, int>& belowMap) {
-  bool usedFallback = false;
-  const std::string mw = step_word_fallback(d, layer, sid, "effect_mask", &usedFallback);
-  if (mw == "below") {
-    const auto it = belowMap.find(layer);
-    return it != belowMap.end() ? it->second : 0;
-  }
-  if (mw != "layer") return 0;
-  const std::string lk =
-      (sid.empty() || usedFallback) ? "effect_mask_layer"
-                                    : step_prop_key(sid, "effect_mask_layer");
-  int ref = (int)std::lround(doc_number(d, layer, lk.c_str(), now, 0));
-  if (ref <= 0 && !sid.empty() && !usedFallback)
-    ref = (int)std::lround(doc_number(d, layer, "effect_mask_layer", now, 0));
-  return ref;
-}
-
-bool thing_fx_ortho_model(const ThingFx& fx, math::mat4& outModel) {
-  const double across = fx.ortho[0] + fx.ortho[1], tall = fx.ortho[2] + fx.ortho[3];
-  if (across <= 1e-9 || tall <= 1e-9) return false;
-  outModel = fx.square *
-             math::mat4::translation(math::double3{(fx.ortho[1] - fx.ortho[0]) / 2.0,
-                                                   (fx.ortho[3] - fx.ortho[2]) / 2.0, 0.0}) *
-             math::mat4::scaling(math::double3{across / 2.0, tall / 2.0, 1.0});
-  return true;
-}
-
-bool doc_mask_homography(Doc& d, const ThingFx& dst, int refLayer, double now,
-                         WGPUTexture& outWgpu, const Canvas2D*& outCanvas,
-                         const ScreenStack*& outStack, float outH[12]) {
-  outWgpu = nullptr, outCanvas = nullptr, outStack = nullptr;
-  if (refLayer <= 0 || !dst.camera || !d.stage) return false;
-  const Stage& s = *d.stage;
-  math::mat4 refModel;
-  bool haveModel = false;
-  if (ThingFx* refFx = layer_fx_of(d, refLayer)) {
-    if (thing_fx_seen_wgpu(refFx->st) ||
-        stage_wgpu_of(s, thing_fx_seen(refFx->st))) {
-      outStack = &refFx->st;
-      if (refFx->world) {
-        if (!thing_fx_ortho_model(*refFx, refModel)) return false;
-        haveModel = true;
-      } else {
-        if (refFx->box[2] - refFx->box[0] <= 1e-9 || refFx->box[3] - refFx->box[1] <= 1e-9)
-          return false;
-        const auto toNdc = [&](const double b[4], double out[4]) {
-          out[0] = 2.0 * b[0] / s.w - 1.0, out[1] = 2.0 * b[2] / s.w - 1.0;
-          out[2] = 1.0 - 2.0 * b[3] / s.h, out[3] = 1.0 - 2.0 * b[1] / s.h;
-        };
-        double r[4];
-        toNdc(refFx->box, r);
-        const double rw = r[1] - r[0], rh = r[3] - r[2];
-        if (!dst.world) {
-          double q[4];
-          toNdc(dst.box, q);
-          pack_homography(outH, (q[1] - q[0]) / rw, 0.0, ((q[0] + q[1]) - (r[0] + r[1])) / rw,
-                          0.0, (q[3] - q[2]) / rh, ((q[2] + q[3]) - (r[2] + r[3])) / rh,
-                          0.0, 0.0, 1.0);
-          return true;
-        }
-        math::mat4 dstModel;
-        if (!s.camera || !thing_fx_ortho_model(dst, dstModel)) return false;
-        const math::mat4 m = stage_cam_proj(s.camera) * stage_cam_view(s.camera) * dstModel;
-        const double ax = 2.0 / rw, bx = -(r[0] + r[1]) / rw,
-                     ay = 2.0 / rh, by = -(r[2] + r[3]) / rh;
-        pack_homography(outH, ax * m[0][0] + bx * m[0][3], ax * m[1][0] + bx * m[1][3],
-                        ax * m[3][0] + bx * m[3][3], ay * m[0][1] + by * m[0][3],
-                        ay * m[1][1] + by * m[1][3], ay * m[3][1] + by * m[3][3],
-                        m[0][3], m[1][3], m[3][3]);
-        return true;
-      }
-    }
-  }
-  if (!haveModel) {
-    const DocShownLayer* sh = shown_of(d, refLayer);
-    if (!sh) return false;
-    if (sh->drawn && sh->drawn->target) {
-      outCanvas = sh->drawn;
-    } else {
-      outWgpu = doc_layer_picture_wgpu(d, refLayer);
-      if (!outWgpu && sh->drawn && sh->drawn->sheet)
-        outWgpu = d.stage->whiteWgpu ? d.stage->whiteWgpu
-                                     : stage_wgpu_of(*d.stage, white_point(*d.stage));
-      if (!outWgpu) return false;
-    }
-    const Mesh* mesh = sh->drawn ? sh->drawn->sheet : (sh->video ? sh->video->sheet : nullptr);
-    float2 shHalf{0.f};
-    if (!mesh_half_extents(mesh, shHalf) || shHalf.x <= 1e-6f || shHalf.y <= 1e-6f) return false;
-    refModel = doc_shown_at(d, refLayer, now) *
-               math::mat4::scaling(math::double3{shHalf.x, shHalf.y, 1.0});
-  }
-  const math::mat4 m = stage_cam_proj(dst.camera) * stage_cam_view(dst.camera) * refModel;
-  const double h[3][3] = {{m[0][0], m[1][0], m[3][0]},
-                          {m[0][1], m[1][1], m[3][1]},
-                          {m[0][3], m[1][3], m[3][3]}};
-  return invert_3x3(h, outH);
-}
-
-void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
-  if (!pic) return;
-  std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-  for (auto& [cutLayer, cut] : d.on_stage.cuts) {
-    if (cut.from == layer && cut.matte >= 0 && cut.tex != pic)
-      matte_picture(*d.stage, cut.matte, pic), cut.tex = pic;
-    for (DocOnStage::CutSlot& extra : cut.extra)
-      if (extra.from == layer && extra.matte >= 0 && extra.tex != pic)
-        matte_picture(*d.stage, extra.matte, pic), extra.tex = pic;
-  }
-}
-
-bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
-                          std::vector<std::string>& told) {
-  tmWord.clear(), told.clear();
-  if (doc_word(d, layer, "kind") == "environment") return false;
-  tmWord = doc_word(d, layer, "tone_mapping");
-  const double now = d.stage ? d.stage->now : 0.0;
-  for (const std::string& file : doc_fx_list(d, layer))
-    if (DocScript* sc = doc_script_of(d, file); sc && sc->viewer)
-      told.push_back(viewer_said(file, sc->parameters, [&](size_t k) {
-        return doc_number(d, layer, sc->names[k].c_str(), now, sc->parameters[k].usual);
-      }));
-  return !tmWord.empty() || !told.empty();
-}
-
-bool doc_layer_has_grade(Doc& d, int layer) {
-  std::string tmWord;
-  std::vector<std::string> told;
-  return doc_layer_grade_spec(d, layer, tmWord, told);
-}
-
-template <typename Pred>
-bool any_layer_fx_matches(Doc& d, int layer, Pred&& pred) {
-  for (const std::string& w : doc_fx_list(d, layer))
-    if (pred(w)) return true;
-  for (const int g : doc_each_groups_for(d, layer))
-    for (const std::string& w : doc_fx_list(d, g))
-      if (pred(w)) return true;
-  return false;
-}
-
-// Unified step list builder shared by doc_layer_stands/shows and doc_layers_fx.
-std::string build_layer_fx_steps(Doc& d, int layer, double now, ThingFx* outFx = nullptr) {
-  const DocFxDual dual = doc_fx_dual_steps(d, layer, now);
-  const bool dualBranch = dual.active && !dual.cascade;
-  std::vector<std::string> steps = (dual.active && dual.cascade) ? dual.steps
-                                   : dualBranch                  ? dual.a
-                                                                 : doc_fx_steps_with_ids(d, layer);
-  if (dualBranch) steps.insert(steps.end(), dual.b.begin(), dual.b.end());
-  std::vector<float> weights = (dual.active && dual.cascade) ? dual.weights : std::vector<float>{};
-  if (outFx) {
-    outFx->stepOwners.assign(steps.size(), layer), outFx->fxOwnerByFile.clear();
-    for (const std::string& st : steps) outFx->fxOwnerByFile[st] = layer;
-  }
-  if (!dualBranch) {
-    for (const int g : doc_each_groups_for(d, layer))
-      for (const std::string& st : doc_fx_steps_with_ids(d, g)) {
-        steps.push_back(st);
-        if (dual.active && dual.cascade) weights.push_back(1.0f);
-        if (outFx) outFx->stepOwners.push_back(g), outFx->fxOwnerByFile[st] = g;
-      }
-  }
-  const std::string joined = doc_fx_join(steps);
-  if (outFx) {
-    thing_effects(*d.stage, outFx->st, joined);
-    outFx->st.stepWeights = std::move(weights);
-    outFx->st.dualActive = dualBranch;
-    outFx->st.dualSplit = dualBranch ? dual.a.size() : 0;
-    outFx->st.dualU = dualBranch ? (float)dual.u : 0.f;
-  }
-  return joined;
-}
 }  // namespace
-
-WGPUTexture doc_layer_picture_wgpu(Doc& d, int refLayer) {
-  if (refLayer <= 0) return nullptr;
-  if (ThingFx* fx = layer_fx_of(d, refLayer)) {
-    if (WGPUTexture w = thing_fx_seen_wgpu(fx->st)) return w;
-    if (Texture* pic = thing_fx_seen(fx->st); pic && d.stage)
-      if (WGPUTexture w = stage_wgpu_of(*d.stage, pic)) return w;
-  }
-  const DocShownLayer* sh = shown_of(d, refLayer);
-  if (!sh) return nullptr;
-  if (sh->drawn)
-    return sh->drawn->target ? sh->drawn->target
-                             : (d.stage ? stage_wgpu_of(*d.stage, sh->drawn->texture) : nullptr);
-  if (!sh->video || !sh->video->shown) return nullptr;
-  if (const auto p = sh->video->seen.find(sh->video->shown); p != sh->video->seen.end() && p->second.inAccess)
-    if (WGPUTexture w = p->second.shared.load(std::memory_order_acquire)) return w;
-  return (d.stage && sh->video->cpuLight) ? stage_wgpu_of(*d.stage, sh->video->cpuLight) : nullptr;
-}
-
-bool doc_holds_fx(Doc& d, int layer) {
-  return doc_word(d, layer, "shape") == "null" &&
-         !doc_group_is_each(d, layer) && doc_fx_any_screen(d, layer);
-}
-
-bool doc_layer_own_lighting(Doc& d, int layer) {
-  if (doc_word(d, layer, "kind") == "environment") return false;
-  return !doc_word(d, layer, "hdr_file").empty() || !doc_word(d, layer, "room").empty() ||
-         doc_number(d, layer, "use_scene_lights", d.stage ? d.stage->now : 0.0, 1.0) < 0.5;
-}
-
-bool doc_own_fx(Doc& d, int layer) {
-  if (doc_group_is_each(d, layer)) return false;
-  if (doc_layer_own_lighting(d, layer) || doc_layer_has_grade(d, layer)) return true;
-  const DocShownLayer* sh = shown_of(d, layer);
-  if (sh && sh->shape && sh->shape->objects) {
-    // Direct 3D meshes deform in-place; only non-points FX need offscreen passes.
-    for (const std::string& w : doc_fx_steps(d, layer))
-      if (!points_is(w) && doc_fx_files({w})) return true;
-  } else if (doc_fx_any_screen(d, layer)) {
-    return true;
-  }
-  for (const int g : doc_each_groups_for(d, layer))
-    if (doc_fx_any_screen(d, g)) return true;
-  // Render 2d-space 3D layers offscreen so they composite in timeline order.
-  return sh && sh->space == 2 &&
-         (sh->solid || sh->shape ||
-          (sh->drawn && sh->drawn->boxed.z > 0.f &&
-           doc_literal(d, layer, "scale_z", d.stage ? d.stage->now : 0.0, 1) != 0.0));
-}
-
-std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
-  std::vector<PointsStep> out;
-  const double now = d.stage ? d.stage->now : 0.0;
-  const auto collectFrom = [&](int owner) {
-    const EvalCtx ctx = doc_each_eval_ctx(d, owner, layer, now);
-    for (const std::string& entry : doc_fx_entries(d, owner)) {
-      const std::string path = fx_entry_path(entry);
-      const DocScript* sc = points_is(path) ? doc_script_of(d, path) : nullptr;
-      if (!sc) continue;
-      const std::string id = doc_fx_values_id(d, entry);
-      PointsStep st{path, {}};
-      st.knobs.reserve(sc->parameters.size());
-      for (size_t i = 0; i < sc->parameters.size(); ++i)
-        if (sc->parameters[i].kind != "select")
-          st.knobs.push_back((float)doc_number(
-              d, owner, step_prop_key(id, sc->names[i].c_str()).c_str(), ctx,
-              sc->parameters[i].usual));
-      out.push_back(std::move(st));
-    }
-  };
-  collectFrom(layer);
-  for (const int g : doc_each_groups_for(d, layer)) collectFrom(g);
-  return out;
-}
-
-bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
-  std::string fxSpace = doc_word(d, layer, "effect_space");
-  if (fxSpace.empty()) {
-    for (const std::string& entry : doc_fx_entries(d, layer)) {
-      const std::string sid = doc_fx_values_id(d, entry);
-      if (sid.empty()) continue;
-      fxSpace = doc_word(d, layer, step_prop_key(sid, "effect_space").c_str());
-      if (!fxSpace.empty()) break;
-    }
-  }
-  if (fxSpace == "screen") return false;
-  const bool forceObject = fxSpace == "object";
-  if (!forceObject &&
-      (doc_layer_own_lighting(d, layer) ||
-       doc_word(d, layer, "depth_composite") == "z_merge" ||
-       doc_layer_has_grade(d, layer)))
-    return false;
-  thing_effects(*d.stage, e.st, build_layer_fx_steps(d, layer, d.stage->now));
-  if (e.st.readsBackdropDirect || (!forceObject && e.st.wide) ||
-      e.st.hasExternalSteps() || doc_holds_fx(d, layer) ||
-      any_layer_fx_matches(d, layer, [](const std::string& w) {
-        return solid_is(w) || points_is(w);
-      }))
-    return false;
-  const DocShownLayer* sh = shown_of(d, layer);
-  float2 half{0.f};
-  float deep = 0.f;
-  return sh && !sh->solid && !sh->shape && doc_members(d, layer) == 1 &&
-         doc_half(d, layer, &half, &deep) && deep == 0.f;
-}
-
-bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
-  const std::string dc = doc_word(d, layer, "depth_composite");
-  if (dc == "layer" ||
-      (dc != "z_merge" && !doc_layer_own_lighting(d, layer) && doc_layer_has_grade(d, layer)))
-    return false;
-  thing_effects(*d.stage, e.st, build_layer_fx_steps(d, layer, d.stage->now));
-  if (any_layer_fx_matches(d, layer, solid_is)) return false;
-  const DocShownLayer* sh = shown_of(d, layer);
-  float2 half{0.f};
-  float deep = 0.f;
-  const bool is3dMesh = sh && (sh->solid || (sh->shape && !sh->grains && !sh->sketch) ||
-                               (doc_half(d, layer, &half, &deep) && deep > 0.f));
-  return is3dMesh && sh->space != 2 && !e.st.readsBehind && !e.st.wide && !e.st.hasExternalSteps();
-}
 
 namespace {
 
@@ -465,7 +129,7 @@ std::vector<std::pair<int, int>> sort_layer_fx_order(Doc& d) {
 void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
   std::string tmWord;
   std::vector<std::string> told;
-  e.ownGrading = doc_layer_grade_spec(d, layer, tmWord, told);
+  e.ownGrading = moment_fx_layer_grade_spec(d, layer, tmWord, told);
   if (!e.ownGrading) {
     stage_view_configure_layer_post(s, e.view, false, {});
     if (e.grading) {
@@ -649,7 +313,7 @@ void try_flat_bypass(Doc& d, int layer, ThingFx& e, const DocShownLayer& sh, dou
     float2 shHalf{0.f};
     if (sx > 1e-6 && sy > 1e-6 && across > 1e-9 && tall > 1e-9 &&
         std::fabs(dot(place[0].xyz, place[1].xyz)) <= 1e-5 * sx * sy &&
-        mesh_half_extents(c.sheet, shHalf)) {
+        moment_fx_mesh_half_extents(c.sheet, shHalf)) {
       const double hx = shHalf.x * sx, hy = shHalf.y * sy,
                    uw = (2.0 * hx) / across, vh = (2.0 * hy) / tall;
       if (uw > 1e-6 && vh > 1e-6) {
@@ -674,7 +338,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
     StepComposite& c = e.st.stepComposites[si];
     if (c.maskAuto || c.maskMode != StepComposite::MaskExternal) continue;
     const std::string& sid = si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
-    const int ref = resolve_effect_mask_layer(d, layer, sid, now, aimCache.belowMap);
+    const int ref = moment_fx_resolve_mask_layer(d, layer, sid, now, aimCache.belowMap);
     c.externalMaskWgpu = nullptr;
     c.externalMaskCanvas = nullptr, c.externalMaskStack = nullptr, c.externalMaskMesh = nullptr;
     if (ref <= 0 || ref == layer) continue;
@@ -687,7 +351,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
       c.externalMaskPlace = mat4f(doc_shown_at(d, ref, now));
       std::copy(kIdentityH, kIdentityH + 12, c.maskHomography);
       hasExternalEffectMask = true;
-    } else if (doc_mask_homography(d, e, ref, now, c.externalMaskWgpu, c.externalMaskCanvas,
+    } else if (moment_fx_mask_homography(d, e, ref, now, c.externalMaskWgpu, c.externalMaskCanvas,
                                    c.externalMaskStack, c.maskHomography)) {
       hasExternalEffectMask = true;
     }
@@ -803,13 +467,13 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       if (!e.st.between[0] && screen_pool_ensure_filament(s, *e.st.outSlot, false))
         e.st.between[0] = e.st.outSlot->tex, e.st.betweenTarget[0] = e.st.outSlot->colorTarget;
       if (!e.st.between[0]) return;
-      refresh_matte_picture(d, layer, e.st.between[0]);
+      moment_fx_refresh_matte_picture(d, layer, e.st.between[0]);
       if (e.look) doc_bind_texture(e.look, "image", e.st.between[0], !e.shell);
     };
   } else {
     s.beforeFilament.erase(&e);
     if (Texture* seen = thing_fx_seen(e.st)) {
-      refresh_matte_picture(d, layer, seen);
+      moment_fx_refresh_matte_picture(d, layer, seen);
       if (e.look) doc_bind_texture(e.look, "image", seen, !e.shell);
     }
   }
@@ -869,15 +533,15 @@ void sync_single_fx_step(Stage& s, Doc& d, int layer, ThingFx& e, size_t si,
   const std::string& sid =
       si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
   const auto sw = [&](const char* prop) {
-    return doc_word(d, stepOwner, step_prop_key(sid, prop).c_str());
+    return doc_word(d, stepOwner, moment_fx_step_prop_key(sid, prop).c_str());
   };
   const auto sn = [&](const char* prop, double def) {
-    return doc_number(d, stepOwner, step_prop_key(sid, prop).c_str(), stepCtx,
+    return doc_number(d, stepOwner, moment_fx_step_prop_key(sid, prop).c_str(), stepCtx,
                       def);
   };
   using SC = StepComposite;
   SC& c = e.st.stepComposites[si];
-  const std::string mw = step_word_fallback(d, stepOwner, sid, "effect_mask");
+  const std::string mw = moment_fx_step_word_fallback(d, stepOwner, sid, "effect_mask");
   c.maskAuto = mw.empty() || mw == "auto";
   c.maskMode = c.maskAuto ? SC::MaskNone
                           : match_word(mw,
@@ -886,7 +550,7 @@ void sync_single_fx_step(Stage& s, Doc& d, int layer, ThingFx& e, size_t si,
                                         {"layer", SC::MaskExternal}},
                                        SC::MaskNone);
   c.maskEdgeMode =
-      step_word_fallback(d, stepOwner, sid, "effect_mask_mode") == "solid" ? 1
+      moment_fx_step_word_fallback(d, stepOwner, sid, "effect_mask_mode") == "solid" ? 1
                                                                            : 0;
   c.maskInvert = sn("effect_mask_invert", 0) > 0.5;
   c.outputMode = match_word(sw("effect_output"),
@@ -895,7 +559,7 @@ void sync_single_fx_step(Stage& s, Doc& d, int layer, ThingFx& e, size_t si,
                              {"key_black", SC::OutputKeyBlack}},
                             SC::OutputEffect);
   c.outputInvert = sn("effect_output_invert", 0) > 0.5;
-  parse_hex_rgb(sw("effect_background"), c.bgColor);
+  moment_fx_parse_hex_rgb(sw("effect_background"), c.bgColor);
   c.bgOpacity = (float)std::clamp(sn("effect_background_opacity", 0), 0.0, 1.0);
   c.blendMode = match_word(sw("effect_blend"),
                            {{"add", SC::BlendAdd},
@@ -1029,9 +693,9 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
   if (e.world && e.st.readsBehind) {
     const Camera* cam =
         s.view_behind ? stage_view_get_camera(s.view_behind) : s.camera;
-    if (math::mat4 dstModel; cam && thing_fx_ortho_model(e, dstModel)) {
+    if (math::mat4 dstModel; cam && moment_fx_ortho_model(e, dstModel)) {
       const math::mat4 m = stage_cam_proj(cam) * stage_cam_view(cam) * dstModel;
-      pack_homography(e.st.backdropHomography, m[0][0], m[1][0], m[3][0],
+      moment_fx_pack_homography(e.st.backdropHomography, m[0][0], m[1][0], m[3][0],
                       m[0][1], m[1][1], m[3][1], m[0][3], m[1][3], m[3][3]);
       e.st.hasBackdropHomography = true;
     }
@@ -1089,7 +753,7 @@ void doc_layers_fx(Doc& d) {
       const double now = d.stage ? d.stage->now : 0.0;
       for (const auto& [otherLayer, otherFx] : d.effects.layerFx)
         for (const std::string& entry : doc_fx_entries(d, otherLayer))
-          if (const int ref = resolve_effect_mask_layer(
+          if (const int ref = moment_fx_resolve_mask_layer(
                   d, otherLayer, doc_fx_values_id(d, entry), now, aimCache->belowMap);
               ref > 0 && ref != otherLayer)
             aimCache->maskSources.insert(ref);
@@ -1098,7 +762,7 @@ void doc_layers_fx(Doc& d) {
   pending.passes.reserve(order.size());
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
-    build_layer_fx_steps(d, layer, s.now, &e);
+    moment_fx_build_steps(d, layer, s.now, &e);
     sync_layer_fx_grading(d, s, layer, e);
     sync_layer_fx_solid(d, s, layer, e);
     e.st.sounds = [&d, layer](const std::string& file, const std::string& name, bool fft, int wide) {
@@ -1143,7 +807,7 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
   }
   thing_fx_face(s, e, place, half);
   thing_fx_textures(s, e.st, e.view);
-  refresh_matte_picture(d, layer, thing_fx_seen(e.st));
+  moment_fx_refresh_matte_picture(d, layer, thing_fx_seen(e.st));
   if (e.look) stage_param_mat4(e.look, "place", mat4f::scaling(float3{0.f}));
   if (!e.solid || !e.solidLook) return;
   move(s, e.solid, [&](int, const mat4f&) { return mat4f(place); });

@@ -1,5 +1,5 @@
 // Evaluates layer and group clipping masks (clip-to-below, group_mask, and crop).
-#include "document/evaluate/evaluate_clipping.h"
+#include "document/evaluate/passes/evaluate_clipping.h"
 
 #include <math/mat4.h>
 

@@ -1,5 +1,5 @@
 // Per-frame material parameter evaluation (extrusion, bevel, PBR, splat, opacity, glow).
-#include "document/evaluate/evaluate_materials.h"
+#include "document/evaluate/passes/evaluate_materials.h"
 
 #include <math/vec2.h>
 #include <math/vec3.h>

@@ -24,7 +24,7 @@
 #include "document/edit/fx_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
-#include "document/evaluate/evaluate_shape.h"
+#include "document/evaluate/passes/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/kept_frames.h"
 #include "document/evaluate/place.h"
