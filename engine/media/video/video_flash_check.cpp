@@ -2,7 +2,7 @@
 // video that may cause seizures. It uses EA's IRIS (iris.sh): it calls IRIS's
 // AnalyseVideo and has it write its JSON result, the way IRIS's example app
 // does, using IRIS's own settings in config/appsettings.json.
-#include "media/video_flash_check.h"
+#include "media/video/video_flash_check.h"
 
 #include <filesystem>
 #include <mutex>

@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "community/subtitles/subtitles.h"
-#include "media/video_frames_for_scripts.h"
+#include "media/video/video_frames_for_scripts.h"
 
 namespace motolii {
 

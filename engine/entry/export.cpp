@@ -22,7 +22,7 @@
 #include "entry/on_render_thread.h"
 #include "entry/render_thread.h"
 #include "entry/window.h"
-#include "media/sound_playback.h"
+#include "media/audio/sound_playback.h"
 #include "preview/playback_cache.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"

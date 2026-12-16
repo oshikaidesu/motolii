@@ -25,7 +25,7 @@
 #include "document/match/match_text.h"
 #include "document/match/match_video.h"
 #include "document/match/rebuild.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"

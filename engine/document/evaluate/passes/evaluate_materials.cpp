@@ -22,7 +22,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/scripts/scripts.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/layer_effects/layer_fx.h"

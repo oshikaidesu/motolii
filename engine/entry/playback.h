@@ -5,7 +5,7 @@
 #include <atomic>
 #include <map>
 
-#include "media/sound_playback.h"
+#include "media/audio/sound_playback.h"
 #include "preview/playback_cache.h"
 
 namespace motolii {

@@ -34,7 +34,7 @@
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
 #include "document/scripts/scripts.h"
-#include "media/video_cv.h"
+#include "media/video/video_cv.h"
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/canvas/image_pixels.h"
 #include "stage/render/render_stage.h"

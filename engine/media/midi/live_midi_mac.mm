@@ -7,7 +7,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include "media/live_input.h"
+#include "media/midi/live_input.h"
 
 namespace motolii {
 

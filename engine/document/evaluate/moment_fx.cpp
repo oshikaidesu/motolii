@@ -24,7 +24,7 @@
 #include "document/kinds.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_extrude.h"

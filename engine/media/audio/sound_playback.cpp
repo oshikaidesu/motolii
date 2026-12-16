@@ -1,4 +1,4 @@
-#include "media/sound_playback.h"
+#include "media/audio/sound_playback.h"
 
 #include <gst/app/gstappsink.h>
 #include <gst/app/gstappsrc.h>
@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "base/runtime_errors.h"
-#include "media/audio_fx.h"
+#include "media/audio/audio_fx.h"
 #include "media/gstreamer_file_source.h"
 
 namespace motolii {

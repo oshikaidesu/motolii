@@ -5,7 +5,7 @@
 
 #include "entry/motolii.h"
 #include "media/media_probe.h"
-#include "media/video_flash_check.h"
+#include "media/video/video_flash_check.h"
 
 using namespace motolii;
 

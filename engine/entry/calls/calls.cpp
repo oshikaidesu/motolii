@@ -21,7 +21,7 @@
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
 #include "entry/on_render_thread.h"
-#include "media/midi_notes.h"
+#include "media/midi/midi_notes.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
 

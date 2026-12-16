@@ -43,7 +43,7 @@
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "gpu/dawn_compositor.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/effects/screen_pool.h"

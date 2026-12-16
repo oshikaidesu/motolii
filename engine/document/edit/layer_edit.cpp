@@ -37,7 +37,7 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {

@@ -4,7 +4,7 @@
 // Offline formant-band audio lip-sync analyzer returning mouth openness and
 // Japanese/universal 5-vowel (a/i/u/e/o) weights at any playback timestamp.
 
-#include "media/sound_level.h"
+#include "media/audio/sound_level.h"
 
 namespace motolii {
 

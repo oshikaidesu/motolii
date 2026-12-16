@@ -16,8 +16,8 @@
 #include "community/script_runner/script_runner.h"
 #include "community/sites/site_adapter.h"
 #include "community/subtitles/subtitles.h"
-#include "media/sound_level.h"
-#include "media/video_frames_for_scripts.h"
+#include "media/audio/sound_level.h"
+#include "media/video/video_frames_for_scripts.h"
 #include "motion/easing_curves.h"
 #include "motion/easing_names.h"
 namespace motolii {

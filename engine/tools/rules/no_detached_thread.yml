@@ -27,5 +27,5 @@ ignores:
   - out/**
   - '**/*_test.cpp'
   # baseline
-  - media/video_datamosh.cpp
+  - media/video/video_datamosh.cpp
   - stage/canvas/canvas_cache.cpp

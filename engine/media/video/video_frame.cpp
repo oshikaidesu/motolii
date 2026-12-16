@@ -6,7 +6,7 @@
 #include <gst/video/video.h>
 
 #include "stage/render/render_layers.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 
 namespace motolii {
 

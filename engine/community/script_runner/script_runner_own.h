@@ -12,7 +12,7 @@
 #include "community/script_runner/project_reads.h"
 #include "community/script_runner/script_runner.h"
 #include "community/subtitles/subtitles.h"
-#include "media/video_frames_for_scripts.h"
+#include "media/video/video_frames_for_scripts.h"
 
 namespace motolii {
 

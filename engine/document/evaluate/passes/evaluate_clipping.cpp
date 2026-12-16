@@ -16,7 +16,7 @@
 #include "document/evaluate/material.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_layers.h"

@@ -4,8 +4,8 @@
 #include <cstring>
 #include <vector>
 
-#include "media/live_input.h"
-#include "media/sound_lipsync.h"
+#include "media/midi/live_input.h"
+#include "media/audio/sound_lipsync.h"
 
 namespace motolii {
 namespace {

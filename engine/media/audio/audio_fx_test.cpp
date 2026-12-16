@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "base/runtime_errors.h"
-#include "media/audio_fx.h"
-#include "media/sound_playback.h"
+#include "media/audio/audio_fx.h"
+#include "media/audio/sound_playback.h"
 
 namespace motolii {
 namespace {

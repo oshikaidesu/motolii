@@ -1,5 +1,5 @@
 // Non-Apple stub for live hardware MIDI input (live_midi_inject_message still works).
-#include "media/live_input.h"
+#include "media/midi/live_input.h"
 
 namespace motolii {
 

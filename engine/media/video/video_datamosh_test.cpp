@@ -1,7 +1,7 @@
 // Tests for in-memory FFmpeg C API datamosh (media/video_datamosh.h) and
 // OpenCV 4.12 Lucas-Kanade motion flow (media/video_cv.h).
-#include "media/video_cv.h"
-#include "media/video_datamosh.h"
+#include "media/video/video_cv.h"
+#include "media/video/video_datamosh.h"
 
 #include <gtest/gtest.h>
 

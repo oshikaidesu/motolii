@@ -1,5 +1,5 @@
 // UDP OSC 1.0 receiver and shared live MIDI state store.
-#include "media/live_input.h"
+#include "media/midi/live_input.h"
 
 #include <algorithm>
 #include <atomic>

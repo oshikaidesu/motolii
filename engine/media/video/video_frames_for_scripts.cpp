@@ -1,4 +1,4 @@
-#include "media/video_frames_for_scripts.h"
+#include "media/video/video_frames_for_scripts.h"
 
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>

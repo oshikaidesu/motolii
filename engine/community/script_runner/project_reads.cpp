@@ -1,6 +1,6 @@
 // project_reads.h: the native functions a script reads the project with.
 #include "community/script_runner/project_reads.h"
-#include "media/live_input.h"
+#include "media/midi/live_input.h"
 
 #include <algorithm>
 #include <array>

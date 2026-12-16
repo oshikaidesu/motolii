@@ -14,9 +14,9 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match/rebuild.h"
-#include "media/sound_playback.h"
-#include "media/video_datamosh.h"
-#include "media/video_layer.h"
+#include "media/audio/sound_playback.h"
+#include "media/video/video_datamosh.h"
+#include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
 

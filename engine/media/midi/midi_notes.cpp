@@ -1,4 +1,4 @@
-#include "media/midi_notes.h"
+#include "media/midi/midi_notes.h"
 
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>

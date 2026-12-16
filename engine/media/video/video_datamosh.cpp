@@ -1,5 +1,5 @@
 // In-memory MPEG-4 part 2 datamosh via linked FFmpeg C API (no shell/CLI).
-#include "media/video_datamosh.h"
+#include "media/video/video_datamosh.h"
 
 #include "base/cache_folder.h"
 #include "base/hash.h"

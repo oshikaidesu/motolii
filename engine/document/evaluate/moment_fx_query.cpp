@@ -16,7 +16,7 @@
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/scripts/scripts.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/effects/viewer_settings.h"
 
 namespace motolii {

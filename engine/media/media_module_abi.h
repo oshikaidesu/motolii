@@ -9,17 +9,17 @@
 #include <vector>
 
 #include "community/subtitles/subtitles.h"
-#include "media/live_input.h"
+#include "media/midi/live_input.h"
 #include "media/media_probe.h"
-#include "media/midi_notes.h"
-#include "media/sound_level.h"
-#include "media/sound_lipsync.h"
-#include "media/sound_playback.h"
-#include "media/video_cv.h"
-#include "media/video_datamosh.h"
-#include "media/video_flash_check.h"
-#include "media/video_frames_for_scripts.h"
-#include "media/video_layer.h"
+#include "media/midi/midi_notes.h"
+#include "media/audio/sound_level.h"
+#include "media/audio/sound_lipsync.h"
+#include "media/audio/sound_playback.h"
+#include "media/video/video_cv.h"
+#include "media/video/video_datamosh.h"
+#include "media/video/video_flash_check.h"
+#include "media/video/video_frames_for_scripts.h"
+#include "media/video/video_layer.h"
 
 namespace motolii {
 

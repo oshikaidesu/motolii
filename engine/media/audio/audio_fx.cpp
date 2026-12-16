@@ -1,5 +1,5 @@
 // Portable audio DSP filter compiler targeting GStreamer audio-filter bins.
-#include "media/audio_fx.h"
+#include "media/audio/audio_fx.h"
 
 #include <algorithm>
 #include <cctype>

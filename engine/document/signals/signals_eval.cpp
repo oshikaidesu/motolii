@@ -19,10 +19,10 @@
 #include "core/layer_traits.h"
 #include "document/document.h"
 #include "document/scripts/script_reads.h"
-#include "media/live_input.h"
-#include "media/midi_notes.h"
-#include "media/sound_level.h"
-#include "media/sound_lipsync.h"
+#include "media/midi/live_input.h"
+#include "media/midi/midi_notes.h"
+#include "media/audio/sound_level.h"
+#include "media/audio/sound_lipsync.h"
 
 namespace motolii {
 

@@ -14,7 +14,7 @@
 // height, drawn inset from its edge by a stroke in the background color.
 // Insetting a round-ended bar still gives a round-ended bar. Notes are colored
 // on a black background.
-#include "media/midi_roll.h"
+#include "media/midi/midi_roll.h"
 
 #include <quickjs.h>
 
@@ -29,7 +29,7 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
-#include "media/midi_notes.h"
+#include "media/midi/midi_notes.h"
 
 namespace motolii {
 

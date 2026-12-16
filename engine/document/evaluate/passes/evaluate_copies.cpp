@@ -27,7 +27,7 @@
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/kinds.h"
-#include "media/video_layer.h"
+#include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/render/gltf_model.h"

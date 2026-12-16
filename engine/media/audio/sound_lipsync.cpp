@@ -1,6 +1,6 @@
 // Formant-band vowel & mouth openness estimator using GStreamer's cached
 // GstFFTF32 across F1/F2 vocal frequency ranges (250 Hz .. 2900 Hz).
-#include "media/sound_lipsync.h"
+#include "media/audio/sound_lipsync.h"
 
 #include <gst/fft/gstfftf32.h>
 

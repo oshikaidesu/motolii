@@ -107,13 +107,13 @@ if(WIN32)   # (its <strings.h> and M_PI, POSIX's, from base/windows and MSVC's m
 endif()
 
 # The flash check: EA's IRIS, in IRIS's own C++17 (its log lines pass runtime format strings, which C++20 refuses).
-add_library(video_flash_check OBJECT media/video_flash_check.cpp)
+add_library(video_flash_check OBJECT media/video/video_flash_check.cpp)
 set_target_properties(video_flash_check PROPERTIES CXX_STANDARD 17)
 target_include_directories(video_flash_check PRIVATE ${IRIS}/IRIS/include ${IRIS}/IRIS/utils/include
   ${IRIS}/spdlog/include ${IRIS}/json/single_include ${IRIS}/opencv_out/include/opencv4)
 
 # OpenCV 4.12 planar tracker, contour tracer, and motion flow bridge.
-add_library(video_cv OBJECT media/video_cv.cpp)
+add_library(video_cv OBJECT media/video/video_cv.cpp)
 target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 
 # Shaders inspected by Tint (WGSL reflection) and Filament's glslang (AviUtl2 HLSL, splatfx).
@@ -517,24 +517,24 @@ target_link_libraries(motolii_community_after_effects_plugin PUBLIC motolii_flag
 
 # Media: pure C++ parts stay in core; GStreamer/FFmpeg/OpenCV/IRIS/CoreMIDI load via mod_media.dylib.
 add_library(motolii_media STATIC
-  media/live_input.cpp
+  media/midi/live_input.cpp
   media/media_globals.cpp
-  media/midi_roll.cpp)
+  media/midi/midi_roll.cpp)
 target_link_libraries(motolii_media PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_community_subtitles)
 target_include_directories(motolii_media PUBLIC ${GSTREAMER_INCLUDE_DIRS})
 
 add_library(motolii_media_objs OBJECT
-  media/audio_fx.cpp
-  $<IF:$<BOOL:${APPLE}>,media/live_midi_mac.mm,media/live_midi_stub.cpp>
+  media/audio/audio_fx.cpp
+  $<IF:$<BOOL:${APPLE}>,media/midi/live_midi_mac.mm,media/midi/live_midi_stub.cpp>
   media/media_probe.cpp
-  media/midi_notes.cpp
-  media/sound_level.cpp
-  media/sound_lipsync.cpp
-  media/sound_playback.cpp
-  media/video_datamosh.cpp
-  media/video_frame.cpp
-  media/video_frames_for_scripts.cpp
-  media/video_layer.cpp)
+  media/midi/midi_notes.cpp
+  media/audio/sound_level.cpp
+  media/audio/sound_lipsync.cpp
+  media/audio/sound_playback.cpp
+  media/video/video_datamosh.cpp
+  media/video/video_frame.cpp
+  media/video/video_frames_for_scripts.cpp
+  media/video/video_layer.cpp)
 target_link_libraries(motolii_media_objs PRIVATE motolii_flags PkgConfig::GSTREAMER PkgConfig::FFMPEG)
 add_library(motolii_media_impl STATIC
   $<TARGET_OBJECTS:motolii_media_objs> $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
@@ -1159,8 +1159,11 @@ if(BUILD_TESTING)
       gtest_discover_tests(${module}_test DISCOVERY_MODE PRE_TEST)
     endif()
   endfunction()
-  foreach(folder base core gpu shelf motion media preview stage entry)
+  foreach(folder base core gpu shelf motion preview stage)
     motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp)
+  endforeach()
+  foreach(folder media entry)
+    motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp ${folder}/*/*_test.cpp)
   endforeach()
   foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl isf jolt playcanvas quickjs script_runner sites three worker)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
