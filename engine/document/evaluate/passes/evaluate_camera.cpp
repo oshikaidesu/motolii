@@ -185,17 +185,8 @@ void evaluate_depth_of_field(const Evaluation& evaluation) {
         return t.find("\"ambientOcclusion\"") != std::string::npos;
       });
   if (!viewerAoOverride) {
-    const bool has3d =
-        std::any_of(evaluation.lies.begin(), evaluation.lies.end(),
-                    [](const EvaluatedLayer& item) {
-                      return item.on && item.shown &&
-                             (item.shown->solid || item.shown->shape ||
-                              item.open || item.shown->space == 3 ||
-                              !item.shown->deep.empty());
-                    }) ||
-        std::any_of(d.effects.layerFx.begin(), d.effects.layerFx.end(),
-                    [](const auto& kv) { return kv.second.solid != nullptr; });
-    stage_view_set_ao_flag(s.view, has3d);
+    // Never silently toggle scene-wide GTAO when layers enter/exit or extrude.
+    stage_view_set_ao_flag(s.view, false);
   }
   if (s.viewerDofOverride) return;
   const bool hasDepthLayer = std::any_of(

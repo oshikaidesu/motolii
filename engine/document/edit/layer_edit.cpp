@@ -379,9 +379,10 @@ int doc_add(Doc& d, const char* kind, const char* file) {
          doc_write_number(d, layer, "size", 0.5) &&
          doc_write_word(d, layer, "fill", "7f7f7f");
   }
-  // Every visible layer starts in 2.5d so the first camera move reads as depth.
-  if (ok && doc_among("video image text solid shape", kind)) {
-    ok = doc_write_word(d, layer, "space", "2.5d");
+  // Solids default to true 3D; flat layers default to 2.5D billboard space.
+  if (ok && core::layer_traits(kind).hasSpace) {
+    ok = doc_write_word(d, layer, "space",
+                        core::layer_traits(kind).default_space_word());
   } else if (ok && !strcmp(kind, "environment")) {
     std::string ext = std::filesystem::path(file).extension().generic_string();
     for (char& c : ext) c = (char)std::tolower((unsigned char)c);
@@ -434,7 +435,7 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
   const double now = d.stage->now;
   const int cam = doc_active_camera(d, now);
   const DocViewCamera seen = doc_view_camera_of(d, cam, now);
-  const bool ortho = cam && doc_word(d, cam, "projection") == "orthographic";
+  const bool ortho = seen.ortho;
   const double rigScale = doc_camera_rig_scale(d, cam, seen, false);
   const math::mat4 filmModel = stage_cam_model(d.stage->film);
   const math::mat4 above = doc_above(d, layer, now);
@@ -478,10 +479,11 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
     double cur;
     double next;
     bool active;
+    bool multiplicative;
   } updates[] = {
-      {"x", x, nx, true},       {"y", y, ny, true},
-      {"z", z, nz, !next2d},    {"scale_x", sx, nsx, true},
-      {"scale_y", sy, nsy, true}, {"rotate", rot, nrot, true},
+      {"x", x, nx, true, false},         {"y", y, ny, true, false},
+      {"z", z, nz, !next2d, false},      {"scale_x", sx, nsx, true, true},
+      {"scale_y", sy, nsy, true, true},  {"rotate", rot, nrot, true, false},
   };
   bool moved = false;
   if (convert) {
@@ -491,9 +493,19 @@ bool try_say_space_converted(Doc& d, int layer, const char* word,
   if (!moved) return false;
   doc_act(d);
   bool ok = doc_write_word(d, layer, "space", word);
-  for (const auto& u : updates)
-    if (ok && u.active && std::fabs(u.next - u.cur) > 1e-5)
+  for (const auto& u : updates) {
+    if (!ok || !u.active || std::fabs(u.next - u.cur) <= 1e-5) continue;
+    const core::Property* prop = doc_core_prop(d, layer, std::string_view(u.prop));
+    if (prop && prop->is_keyed()) {
+      // Preserve existing keyframes/easings/loops by transforming every keyframe.
+      const double times =
+          (u.multiplicative && std::fabs(u.cur) > 1e-9) ? (u.next / u.cur) : 1.0;
+      const double add = u.multiplicative ? 0.0 : (u.next - u.cur);
+      ok = doc_transform_prop(d, layer, u.prop, times, add);
+    } else {
       ok = doc_set(d, layer, u.prop, u.next);
+    }
+  }
   if (!ok) d.act.ok = false;
   handledOk = doc_acted(d) && ok;
   return true;

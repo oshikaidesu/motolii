@@ -280,8 +280,8 @@ inline const DocValue doc_values[] = {
     {"emissive", doc_visible_kinds, 0, 20, true, nullptr},
     {"sheen", doc_visible_kinds, 0, 1, true, nullptr},
     {"shading", doc_visible_kinds, 0, 0, false,
-     "lit cloth subsurface glass filament_glass lacquer bubble shadow_catcher "
-     "holdout"},
+     "unlit lit cloth subsurface glass filament_glass lacquer bubble "
+     "shadow_catcher holdout"},
     {"thickness", doc_visible_kinds, 0, 1, true, nullptr},
     {"anisotropy", doc_visible_kinds, -1, 1, true, nullptr},
     {"projection", "camera", 0, 0, false, "perspective orthographic"},

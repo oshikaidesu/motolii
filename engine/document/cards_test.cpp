@@ -43,6 +43,7 @@
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
+#include "document/match/match_look.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/gltf_model.h"
@@ -1844,6 +1845,63 @@ TEST(Cards, NullGroupScaleZKeyingAndPeerUniform3DDragPreserveDepth) {
   doc_carry_defer_set(prevDefer);
   doc_carry_defer_take();
   doc.d->held = {};
+
+  doc.d->stage = nullptr;
+}
+
+TEST(Cards, SpecFixesSolidDefault3DUnlitOptOutShapeDefaultsAndPerspectiveContinuity) {
+  Layer doc("shape");
+  Stage dummy{1280, 720};
+  dummy.now = 0.0;
+  doc.d->stage = &dummy;
+  doc.d->act.depth = 1;
+  doc.d->act.together = true;
+  sqlite3_exec(doc.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+
+  // 1. Solids default to 3D space while flat shapes default to 2.5D.
+  const int cube = doc_add(*doc.d, "solid", "cube");
+  const int arc = doc_add(*doc.d, "shape", "arc");
+  const int cog = doc_add(*doc.d, "shape", "cog");
+  ASSERT_GT(cube, 0);
+  ASSERT_GT(arc, 0);
+  ASSERT_GT(cog, 0);
+  EXPECT_EQ(doc_word(*doc.d, cube, "space"), "3d");
+  EXPECT_EQ(doc_word(*doc.d, arc, "space"), "2.5d");
+
+  // 2. Shape defaults in doc_usual_on match evaluate_shape SSOT (arc 270, cog 12/0.2).
+  EXPECT_NEAR(doc_usual_on(*doc.d, arc, "points"), 270.0, 1e-6);
+  EXPECT_NEAR(doc_usual_on(*doc.d, cog, "points"), 12.0, 1e-6);
+  EXPECT_NEAR(doc_usual_on(*doc.d, cog, "inner"), 0.2, 1e-6);
+
+  // 3. Explicit shading="unlit" opts a layer out of scene lighting; hidden lights do not light.
+  const int light = doc_add(*doc.d, "light", "point");
+  ASSERT_GT(light, 0);
+  EXPECT_TRUE(doc_lit(*doc.d, arc));
+  ASSERT_TRUE(doc_say(*doc.d, arc, "shading", "unlit"));
+  EXPECT_FALSE(doc_lit(*doc.d, arc));
+  ASSERT_TRUE(doc_set(*doc.d, light, "visible", 0.0));
+  EXPECT_FALSE(doc_lit(*doc.d, cog));
+
+  // 4. Keying scale_z = 0 on a flat parent preserves 3D child Z position (no 1000x collapse).
+  ASSERT_TRUE(doc_set(*doc.d, cube, "parent", (double)cog));
+  ASSERT_TRUE(doc_set(*doc.d, cube, "z", 2.0));
+  const double zUnset =
+      (doc_place(*doc.d, cube, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
+  ASSERT_TRUE(doc_key(*doc.d, cog, "scale_z", 0.0, 0.0));
+  const double zKeyZero =
+      (doc_place(*doc.d, cube, 0.0) * filament::math::double4{0, 0, 0, 1}).z;
+  EXPECT_NEAR(zKeyZero, zUnset, 1e-4);
+
+  // 5. Boxcam perspective stays continuous down to 0.2% (no 0.5% ortho snap).
+  const int cam = doc_add(*doc.d, "camera", "");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(*doc.d, cam, "perspective", 0.2));
+  EXPECT_FALSE(doc_view_camera_of(*doc.d, cam, 0.0).ortho);
+  ASSERT_TRUE(doc_set(*doc.d, cam, "perspective", 0.0));
+  EXPECT_TRUE(doc_view_camera_of(*doc.d, cam, 0.0).ortho);
 
   doc.d->stage = nullptr;
 }

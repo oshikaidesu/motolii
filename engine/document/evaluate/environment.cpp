@@ -219,9 +219,17 @@ void sync_look_screen_fx(Doc& d) {
       [&d](const std::string& file, const std::string& name, double usual) {
         // Runs mid-draw without d.lock held.
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+        if (name == "clip_time") return d.stage->now;
+        if (name == "clip_length") return doc_seconds(d);
+        const std::string srcPath = fx_entry_path(file);
+        const std::string paramKey =
+            doc_screen_parameter(srcPath, name, fx_entry_id(file));
         static const char* const mice[] = {"pointer", "center", "mouse", "point"};
+        const core::Property* explicitProp =
+            doc_core_prop(d, 0, std::string_view(paramKey));
         if (const int t = (int)doc_number(d, 0, "follow", 0, 0);
-            t > 0 && name.size() > 2 && name[name.size() - 2] == '_')
+            (!explicitProp || !explicitProp->hasNumeric) && t > 0 &&
+            name.size() > 2 && name[name.size() - 2] == '_')
           for (const char* mouse : mice)
             if (name.compare(0, name.size() - 2, mouse) == 0) {
               double frame[8];
@@ -235,11 +243,6 @@ void sync_look_screen_fx(Doc& d) {
                          ? (across ? 2.0 * at - 1.0 : 1.0 - 2.0 * at)
                          : at;
             }
-        if (name == "clip_time") return d.stage->now;
-        if (name == "clip_length") return doc_seconds(d);
-        const std::string srcPath = fx_entry_path(file);
-        const std::string paramKey =
-            doc_screen_parameter(srcPath, name, fx_entry_id(file));
         if (const std::string chosen = doc_word(d, 0, paramKey.c_str());
             !chosen.empty())
           if (const DocScript* sc = doc_script_of(d, srcPath))

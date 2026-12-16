@@ -115,19 +115,19 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
 
 }  // namespace
 
-// Soft shadows, Filament's PCSS, are used on the stage's own view while any
-// light that is on asks for them. Otherwise crisp shadows are used.
+// Keep shadow filtering continuous across shadow_softness 0 -> eps by using
+// PCSS whenever any active light casts shadows (no PCF <-> PCSS pop at 0).
 void evaluate_shadow_type(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
   if (s.viewerShadowOverride) return;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
-  bool soft = false;
+  bool anyShadow = false;
   for (const EvaluatedLayer& one : lies)
-    soft = soft || (one.on && !one.shown->light.isNull() &&
-                    doc_number(d, one.layer, "shadow_softness", evaluation.now,
-                               0) > 0.0);
-  stage_view_set_shadow_pcss(s.view, soft);
+    anyShadow = anyShadow ||
+                (one.on && !one.shown->light.isNull() &&
+                 doc_number(d, one.layer, "shadows", evaluation.now, 0) > 0.5);
+  stage_view_set_shadow_pcss(s.view, anyShadow);
 }
 
 // The lights. Each is in every scene of the stage while it is on, where it

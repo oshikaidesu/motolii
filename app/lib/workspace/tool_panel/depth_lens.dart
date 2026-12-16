@@ -120,7 +120,7 @@ double _liveOrStored(
   final eyePx = _stageBack * dist * p;
   final persp = _liveOrStored(ws, t, 'perspective', at, 50.0).clamp(0.0, 100.0);
   final pNorm = persp / 100.0;
-  final perspScale = pNorm <= 0.005
+  final perspScale = pNorm <= 0.0
       ? 0.0
       : (pNorm <= 0.5 ? pNorm / 0.5 : math.pow(pNorm / 0.5, 2.0).toDouble());
   final derivedFocal = perspScale <= 0.0 ? 45.0 : (45.0 / perspScale);
@@ -130,7 +130,7 @@ double _liveOrStored(
       : _liveOrStored(ws, t, 'aperture', at, 0);
   final rawFocus = _liveOrStored(ws, t, 'focus', at, 0);
   final isOrtho =
-      persp <= 0.5 || layerWord(ws, t, 'projection') == 'orthographic';
+      persp <= 0.0 || layerWord(ws, t, 'projection') == 'orthographic';
 
   lens
     ..point = p

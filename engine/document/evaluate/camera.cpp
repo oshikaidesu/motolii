@@ -158,7 +158,7 @@ bool camera_uses_perspective(Doc& d, int camera) {
 
 double perspective_tan_scale(double perspectivePct) {
   const double p = std::clamp(perspectivePct, 0.0, 100.0) / 100.0;
-  if (p <= 0.005) return 0.0;
+  if (p <= 0.0) return 0.0;
   return p <= 0.5 ? (p / 0.5) : std::pow(p / 0.5, 2.0);
 }
 

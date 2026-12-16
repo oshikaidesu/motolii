@@ -67,6 +67,9 @@ struct LayerTraits {
   bool canScriptParams = false;
   bool requiresFileIfNoShape = false;
   bool defaultSpace3D = false;
+  constexpr const char* default_space_word() const {
+    return defaultSpace3D ? "3d" : "2.5d";
+  }
 };
 
 inline constexpr std::array<LayerTraits,

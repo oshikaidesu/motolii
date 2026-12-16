@@ -65,17 +65,7 @@ float doc_blend_way_sample(Doc& d, int layer, double now) {
     }
     return (float)kA;
   }
-  const std::string& w = s.word();
-  if (w == "add" || w == "multiply" || w == "screen") {
-    const auto it = d.on_stage.shown.find(layer);
-    const DocShownLayer* sh =
-        it != d.on_stage.shown.end() ? &it->second : nullptr;
-    if (sh && sh->drawn && sh->drawn->inLight && sh->drawn->fx.wear.empty() &&
-        d.effects.layerFx.find(layer) == d.effects.layerFx.end() &&
-        doc_keys(d, layer, "blend") <= 1 && !doc_has_signals(d, layer))
-      return 0.f;
-  }
-  return (float)doc_blend_way(w);
+  return (float)doc_blend_way(s.word());
 }
 
 void doc_material_instances(

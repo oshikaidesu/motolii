@@ -145,32 +145,42 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   const uint16_t stride = d.on_stage.blendStride;
   layer_ordered(s, t, run, i, selfSolid, stride);
   if (own) fx_sheet_laid(d, layer, above, run, i, lie.solid, stride);
-  // Route foreground layers with `post_process == 0` into the post-process-free overlay
-  // view (`0x04`); keep background layers under 3D runs in the main view.
+  // Route foreground layers with `post_process == 0` into the post-process-free
+  // overlay view (`0x04`). Layers beneath a 3D run stay in the main view for
+  // ordering, but keep toneKeep compensation so `post_process == 0` is honored.
   if (above != s.scene) return;
   t.used.insert("post_process");
   const bool behindWorld = evaluation.base == 1 && run == 0;
   const bool wantPost =
-      behindWorld ||
       doc_number(d, layer, "post_process", d.stage->now, t.space == 2 ? 0.0 : 1.0) > 0.5;
+  const bool useOverlay = !behindWorld && !wantPost;
   const auto setLayerOverlay = [&](utils::Entity ent, bool isOverlay) {
     if (isOverlay)
       stage_entity_set_layer_mask(s, ent, 0xFF, 0x04);
     else if (stage_entity_layer_mask(s, ent) == 0x04)
       stage_entity_set_layer_mask(s, ent, 0xFF, 0x01);
   };
-  if (!wantPost) s.hasOverlay = true;
+  if (useOverlay) s.hasOverlay = true;
   if (own && !shows) {
     ThingFx& fx = d.effects.layerFx[layer];
-    for_fx_renderables(s, fx, [&](utils::Entity ent) { setLayerOverlay(ent, !wantPost); });
-    if (!wantPost && stage_mi_has_param(fx.look, "toneKeep"))
-      stage_param_float(fx.look, "toneKeep", 0.f);
+    for_fx_renderables(s, fx, [&](utils::Entity ent) { setLayerOverlay(ent, useOverlay); });
+    if (stage_mi_has_param(fx.look, "toneKeep")) {
+      if (useOverlay)
+        stage_param_float(fx.look, "toneKeep", 0.f);
+      else if (behindWorld && !wantPost)
+        stage_param_float(fx.look, "toneKeep", s.toneKeep);
+    }
   } else {
-    doc_entities(s, t, [&](utils::Entity ent) { setLayerOverlay(ent, !wantPost); });
-    if (!wantPost)
+    doc_entities(s, t, [&](utils::Entity ent) { setLayerOverlay(ent, useOverlay); });
+    if (useOverlay) {
       doc_material_instances(s, t, [](MaterialInstance* mi) {
         if (stage_mi_has_param(mi, "toneKeep")) stage_param_float(mi, "toneKeep", 0.f);
       });
+    } else if (behindWorld && !wantPost) {
+      doc_material_instances(s, t, [&](MaterialInstance* mi) {
+        if (stage_mi_has_param(mi, "toneKeep")) stage_param_float(mi, "toneKeep", s.toneKeep);
+      });
+    }
   }
 }
 

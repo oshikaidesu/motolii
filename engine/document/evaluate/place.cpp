@@ -184,10 +184,15 @@ math::double3 doc_anchor(Doc& d, int layer, double at, math::float2 half,
 }
 
 namespace {
-// Avoid singular matrix when non-solid scale_z is 0.
+// Keep matrix Z-scale consistent across unset / static 0 / keyframed 0 so
+// keying scale_z = 0 on flat layers never collapses child Z coordinates 1000x.
 double doc_scale_z(Doc& d, int layer, double now) {
-  const double z = doc_literal(d, layer, "scale_z", now, 1);
-  return z == 0 && doc_word(d, layer, "kind") != "solid" ? 1e-3 : z;
+  const std::string& kind = doc_word_ref(d, layer, "kind");
+  const bool extrudable =
+      (kind == "shape" && doc_word_ref(d, layer, "shape") != "null") ||
+      kind == "text" || kind == "image";
+  const double z = doc_literal(d, layer, "scale_z", now, extrudable ? 0.0 : 1.0);
+  return (z == 0.0 && kind != "solid") ? 1.0 : z;
 }
 thread_local std::set<int> doc_laying;
 

@@ -327,7 +327,11 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
     build.made.units = build.units;
     if (build.traits.hasSpace) {
       const std::string space = build.word("space");
-      build.made.space = space == "2d" ? 2 : space == "3d" ? 3 : 25;
+      build.made.space = space == "2d"   ? 2
+                         : space == "3d" ? 3
+                         : space == "2.5d"
+                             ? 25
+                             : (build.traits.defaultSpace3D ? 3 : 25);
     }
     build_by_kind(build);
   }

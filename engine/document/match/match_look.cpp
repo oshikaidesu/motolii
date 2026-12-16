@@ -321,13 +321,16 @@ void look_edge_ends(LayerBuild& build) {
 }  // namespace
 
 bool doc_lit(Doc& d, int layer) {
+  if (doc_word_ref(d, layer, "shading") == "unlit") return false;
   const std::string space = doc_word(d, layer, "space");
   if (!doc_among("video text image shape",
                  doc_word(d, layer, "kind").c_str()) ||
       (space != "3d" && space != "2.5d"))
     return false;
   for (const int t : doc_layers(d))
-    if (doc_word(d, t, "kind") == "light") return true;
+    if (doc_word(d, t, "kind") == "light" &&
+        doc_number(d, t, "visible", 0.0, 1.0) > 0.5)
+      return true;
   return false;
 }
 

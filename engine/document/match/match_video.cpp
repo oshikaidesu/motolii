@@ -165,9 +165,9 @@ void match_video(LayerBuild& build) {
     why = err ? err : "";
   } else {
     d.on_stage.file_seconds[layer] = made.video->seconds;
-    // When not set, keying is on if the video has a background of its own.
-    if (const double keyed = build.number("keyed", -1); keyed != 0.0)
-      key_own(made.video, keyed > 0.5);
+    // Only key when explicitly enabled; never silently chroma-key normal footage.
+    if (const double keyed = build.number("keyed", 0.0); keyed > 0.5)
+      key_own(made.video, true);
   }
   // The document sets its time and starts its sound; the video does not
   // advance by itself.

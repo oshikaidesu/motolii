@@ -114,15 +114,6 @@ class CreateCommands {
       setNumber(c.ws, -1, e.key, e.value);
     }
     if (name == 'Floor') sayWord(c.ws, -1, 'name', name);
-    if (asked.$1 == 'light') {
-      final at = drawnTime(c.ws);
-      final envLayer = activeEnvironmentLayer(c.ws);
-      if (layerKeyTimes(c.ws, envLayer, 'environment').isEmpty &&
-          (layerValue(c.ws, envLayer, 'environment', at) ?? 1) == 1) {
-        // A light added to the project takes over from the default room light.
-        setNumber(c.ws, envLayer, 'environment', .3);
-      }
-    }
     c.ws.after(groupEnd(c.ws), _troubled(name));
   }
 

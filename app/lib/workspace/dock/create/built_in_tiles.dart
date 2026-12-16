@@ -228,6 +228,13 @@ final materialGroup = (
   'Material',
   [
     CreateTile(
+      'Unlit',
+      AppGlyphs.ellipse,
+      WindowTokens.toneShape,
+      '',
+      'Flat unlit colour unaffected by scene lights',
+    ),
+    CreateTile(
       'Lit',
       AppGlyphs.ellipse,
       WindowTokens.toneShape,
@@ -295,6 +302,7 @@ final materialGroup = (
 
 /// Tile name to the shading value it sets.
 const shadingOfTile = {
+  'Unlit': 'unlit',
   'Lit': 'lit',
   'Cloth': 'cloth',
   'Subsurface': 'subsurface',
