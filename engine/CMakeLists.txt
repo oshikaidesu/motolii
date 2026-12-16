@@ -680,6 +680,7 @@ add_library(motolii_document STATIC
   document/evaluate/evaluate.cpp
   document/evaluate/passes/evaluate_clipping.cpp
   document/evaluate/passes/evaluate_copies.cpp
+  document/evaluate/passes/evaluate_dawn.cpp
   document/evaluate/passes/evaluate_layers.cpp
   document/evaluate/passes/evaluate_lights.cpp
   document/evaluate/passes/evaluate_materials.cpp
