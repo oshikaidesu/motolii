@@ -164,6 +164,10 @@ if (Test-Path $FfDstDir) {
       if (-not (Test-Path $dstFf)) { Copy-Item -Force $_.FullName $dstFf }
     }
   }
+  foreach ($extraFfDll in @("z-1.dll")) {
+    $srcFf = Join-Path $DstDir $extraFfDll
+    if (Test-Path $srcFf) { Copy-Item -Force $srcFf $FfDstDir }
+  }
   foreach ($dllName in @(
     "vcruntime140.dll", "vcruntime140_1.dll",
     "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
