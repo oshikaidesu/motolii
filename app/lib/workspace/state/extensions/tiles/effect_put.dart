@@ -35,26 +35,50 @@ void main() {
 }
 ''';
 
-const _js = '''// Empty: the copies where they are. Write where each goes in each(), or paste an expression over this
+const _wgsl =
+    '''// Shader: GPU pixel shader (WebGPU WGSL — edit knobs in Knobs struct)
+struct Knobs {
+  @auto resolution: vec2<f32>,
+  @auto time: f32,
+  @range(0, 1, 0.01, 0.0) amount: f32,
+};
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+@group(0) @binding(2) var<uniform> u: Knobs;
 
-// i: this copy (0 first), n: how many, t: seconds, k: its knobs. Return what changes: x y z size rotate opacity…
-function each(i, n, t, k) { return {}; }
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let c = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
+  return mix(c, vec4<f32>(c.a - c.rgb, c.a), u.amount);
+}
 ''';
 
-/// Puts an empty effect on the selected layer, or an empty expression if [expression], with its code open.
+const _js = '''// Motion: procedural JS each(i, n, t, k, at) — audio / stage / layer() available
+// --track@amp:Amount,-1,1,0,0.01
+
+// i: copy/child index, n: count, t: seconds, k: knobs. Return x y z size rotate opacity…
+function each(i, n, t, k, at) {
+  return { y: Math.sin(t * 2 * Math.PI) * k.amp };
+}
+''';
+
+/// Puts an empty effect (WGSL when [wgsl], else ISF), or an empty JS expression if [expression], with its code open.
 /// With no layer selected it goes on a new layer, as the shelf's other effects do. [told] receives the reason it
 /// was refused, or '' once it was taken.
 void emptyPut(
   WorkspaceController ws, {
   required bool expression,
+  bool wgsl = false,
   void Function(String why)? told,
 }) {
   if (!projectOpen(ws)) return;
   final dir =
-          '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
-      file = '$dir/${expression ? 'empty.js' : 'Empty.fs'}';
+      '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  final file = expression
+      ? '$dir/motion.js'
+      : (wgsl ? '$dir/shader.wgsl' : '$dir/Empty.fs');
   makeFolder(dir);
-  writeText(file, expression ? _js : _isf);
+  writeText(file, expression ? _js : (wgsl ? _wgsl : _isf));
   putEffectFile(ws, file, expression: expression, told: told, open: true);
 }
 

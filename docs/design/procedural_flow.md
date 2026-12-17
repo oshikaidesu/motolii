@@ -31,9 +31,9 @@ Motolii が目指す「ユーザーによる未知の拡張性（レイヤー・
               └─▶ 質感・操作盤を足す (WGSL + Vism)
 ```
 
-## 4. 整頓ロードマップ
+## 4. 整頓の実装状況
 
-1. **Step 1（例外フロア撤廃・UI 統一）**：複合軸 `.x/.y` と `compact` の Signal 開放、通常カード Signal フッターのインライン展開編集、`Group(Each)` への非破壊 `Delay / From` 統一。
-2. **Step 2（二重パース解体）**：`signals_eval.cpp` ↔ `signal_pipes.dart` の二重文法をエンジン正本へ統合し、`ease=`・`pulse`・`@` スイッチをスキーマ駆動で通す。
-3. **Step 3（意図制御への昇格）**：Signal / Group から JS 制御セルへの昇格導線と、JS 出力口の拡張（動的数・表示・輪郭・構造データ出力）。
-4. **Step 4（入口・GPU 配管隠蔽）**：`+ New` / Code タブの 2 本柱整理と、Feedback Pass / FFT 配列 / 2D メッシュ配管のエンジン隠蔽。
+1. **Step 1（完了）**：複合軸 `.x/.y` と `compact` の Signal 開放、通常カード Signal フッターのインライン展開編集、`Group(Each)` への非破壊 `Delay / From` 統一。
+2. **Step 2（完了）**：`signals_eval.cpp` へ `ease=<spec>`（オーバーシュート非クランプ）と 1 フレ立ち上がり `pulse=<thr>` を追加し、`motolii_schema_json().signals` を唯一の正本スキーマとして UI へ同期（FFI 増分 0）。
+3. **Step 3（完了）**：通常カードの Signal 展開行に `JS ↗` 昇格、`Group(Each)` に `JS Motion ↗` を追加し、Signal → JS `each()` への非破壊昇格動線を開通。
+4. **Step 4（入口完了・GPU 配管は継続）**：Code タブの新規作成を `JS Motion`＋`WGSL Shader` の 2 本柱へ統一。次の残課題は Feedback Pass / FFT 配列 / 2D メッシュ配管のエンジン隠蔽および `Text Mask: Contour`。

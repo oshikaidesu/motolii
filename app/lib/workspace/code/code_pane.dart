@@ -239,11 +239,12 @@ class _CodePaneState extends State<CodePane> {
           src;
     }();
     final lists = ws.viewOf('code.functions', false);
-    void add() {
+    void add({bool wgsl = false}) {
       setState(() => _why = '');
       emptyPut(
         ws,
-        expression: true,
+        expression: !wgsl,
+        wgsl: wgsl,
         told: (why) {
           if (mounted) setState(() => _why = why);
         },
@@ -401,11 +402,10 @@ class _CodePaneState extends State<CodePane> {
                       ),
                       if (!isLocked)
                         _AddRow(
-                          layer == null
-                              ? 'New expression layer'
-                              : 'New expression',
+                          layer == null ? 'New JS layer' : 'JS Motion',
                           _why,
-                          add,
+                          () => add(),
+                          onAddShader: () => add(wgsl: true),
                         ),
                     ],
                   ),
@@ -1339,37 +1339,61 @@ class _CodeCellFileStripState extends State<CodeCellFileStrip> {
   }
 }
 
-/// The row under the cells that starts an empty expression on the layer; [why] is why the last try was refused.
+/// The row under the cells that starts Motolii's two native code pillars (JS Motion + WGSL Shader); [why] is why the last try was refused.
 class _AddRow extends StatelessWidget {
-  const _AddRow(this.label, this.why, this.onTap);
+  const _AddRow(this.label, this.why, this.onTap, {this.onAddShader});
   final String label, why;
   final VoidCallback onTap;
+  final VoidCallback? onAddShader;
+
   @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    builder: (_, hot) => Container(
-      key: const ValueKey('code-new-expression'),
-      height: Shape.z(26),
-      padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: WindowTokens.line)),
-      ),
-      child: Row(
-        children: [
-          Text('+  $label', style: TextStyles.label(hot ? Grey.g95 : Grey.g63)),
-          if (why.isNotEmpty) ...[
-            SizedBox(width: Shape.s(8)),
-            Expanded(
+  Widget build(BuildContext context) => Container(
+    height: Shape.z(26),
+    padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
+    decoration: BoxDecoration(
+      border: Border(top: BorderSide(color: WindowTokens.line)),
+    ),
+    child: Row(
+      children: [
+        Pressable(
+          key: const ValueKey('code-new-expression'),
+          tip: 'Attach a procedural JS each() motion cell',
+          onTap: onTap,
+          builder: (_, hot) => Padding(
+            padding: EdgeInsets.symmetric(vertical: Shape.s(4)),
+            child: Text(
+              '+  $label',
+              style: TextStyles.label(hot ? Grey.g95 : Grey.g63),
+            ),
+          ),
+        ),
+        if (onAddShader != null) ...[
+          SizedBox(width: Shape.s(14)),
+          Pressable(
+            key: const ValueKey('code-new-shader'),
+            tip: 'Attach a native WebGPU WGSL pixel shader cell',
+            onTap: onAddShader,
+            builder: (_, hot) => Padding(
+              padding: EdgeInsets.symmetric(vertical: Shape.s(4)),
               child: Text(
-                why,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.label(Role.error),
+                '+  WGSL Shader',
+                style: TextStyles.label(hot ? Grey.g95 : Grey.g63),
               ),
             ),
-          ],
+          ),
         ],
-      ),
+        if (why.isNotEmpty) ...[
+          SizedBox(width: Shape.s(8)),
+          Expanded(
+            child: Text(
+              why,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.label(Role.error),
+            ),
+          ),
+        ],
+      ],
     ),
   );
 }
