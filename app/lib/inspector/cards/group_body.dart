@@ -271,7 +271,9 @@ class _GroupBodyState extends State<GroupBody> {
             // Click-to-Pick property linking trigger (matches AddEffectRow / PathsPicker).
             _GroupPickPropButton(
               picking: picking,
+              eachMode: applyIdx == 1,
               onTap: doc.actions.onTogglePickProp,
+              onAddJsMotion: doc.actions.onAddGroupMotionJs,
             ),
           ],
         );
@@ -387,58 +389,95 @@ class _GroupDelaySection extends StatelessWidget {
 }
 
 class _GroupPickPropButton extends StatelessWidget {
-  const _GroupPickPropButton({required this.picking, required this.onTap});
+  const _GroupPickPropButton({
+    required this.picking,
+    required this.eachMode,
+    required this.onTap,
+    this.onAddJsMotion,
+  });
   final bool picking;
+  final bool eachMode;
   final VoidCallback? onTap;
+  final VoidCallback? onAddJsMotion;
 
   @override
-  Widget build(BuildContext context) => Pressable(
-    key: const ValueKey('group-pick-prop'),
-    tactile: true,
-    tip: picking
-        ? 'Click any numeric property to link (⇧Click for multiple, Esc to cancel)'
-        : 'Click, then click any numeric property to add a Scatter / Noise row',
-    onTap: onTap,
-    builder: (_, hot) => Container(
-      height: Shape.z(24),
-      margin: EdgeInsets.only(top: Shape.s(4)),
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: picking ? Accent.fill : (hot ? Grey.g15 : InspectorSkin.well),
-        borderRadius: Shape.round(4),
-        border: Border.all(
-          color: picking ? Accent.fill : (hot ? Grey.g38 : Grey.g20),
+  Widget build(BuildContext context) {
+    final pickBtn = Pressable(
+      key: const ValueKey('group-pick-prop'),
+      tactile: true,
+      tip: picking
+          ? 'Click any numeric property to link (⇧Click for multiple, Esc to cancel)'
+          : 'Click, then click any numeric property to add a Scatter / Noise row',
+      onTap: onTap,
+      builder: (_, hot) => Container(
+        height: Shape.z(24),
+        margin: EdgeInsets.only(top: Shape.s(4)),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: picking ? Accent.fill : (hot ? Grey.g15 : InspectorSkin.well),
+          borderRadius: Shape.round(4),
+          border: Border.all(
+            color: picking ? Accent.fill : (hot ? Grey.g38 : Grey.g20),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (!picking) ...[
+              Glyph(
+                AppGlyphs.plus,
+                size: Shape.z(10),
+                color: hot ? Grey.g100 : Grey.g63,
+              ),
+              SizedBox(width: Shape.s(5)),
+            ],
+            Flexible(
+              child: Text(
+                picking ? 'Click any property to link · Esc' : 'Link property…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    TextStyles.micro(
+                      picking ? Accent.on : (hot ? Grey.g100 : Grey.g76),
+                    ).copyWith(
+                      fontWeight: picking ? FontWeight.w600 : FontWeight.w500,
+                    ),
+              ),
+            ),
+          ],
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (!picking) ...[
-            Glyph(
-              AppGlyphs.plus,
-              size: Shape.z(10),
-              color: hot ? Grey.g100 : Grey.g63,
+    );
+    if (!eachMode || onAddJsMotion == null) return pickBtn;
+    return Row(
+      children: [
+        Expanded(child: pickBtn),
+        SizedBox(width: Shape.s(4)),
+        Pressable(
+          key: const ValueKey('group-add-js-motion'),
+          tactile: true,
+          tip: 'Add procedural JS each() motion for this Group in Code',
+          onTap: onAddJsMotion,
+          builder: (_, hot) => Container(
+            height: Shape.z(24),
+            margin: EdgeInsets.only(top: Shape.s(4)),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: hot ? Grey.g15 : InspectorSkin.well,
+              borderRadius: Shape.round(4),
+              border: Border.all(color: hot ? Grey.g38 : Grey.g20),
             ),
-            SizedBox(width: Shape.s(5)),
-          ],
-          Flexible(
             child: Text(
-              picking ? 'Click any property to link · Esc' : 'Link property…',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  TextStyles.micro(
-                    picking ? Accent.on : (hot ? Grey.g100 : Grey.g76),
-                  ).copyWith(
-                    fontWeight: picking ? FontWeight.w600 : FontWeight.w500,
-                  ),
+              'JS Motion ↗',
+              style: TextStyles.micro(hot ? Grey.g100 : Grey.g76),
             ),
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      ],
+    );
+  }
 }
 
 class _LinkedMemberRow extends StatelessWidget {

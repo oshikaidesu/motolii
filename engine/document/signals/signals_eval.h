@@ -29,6 +29,12 @@ double apply_pipes_num(Doc& d, int layer, const char* name,
 
 bool has_active_num_pipe(const DocValueCache::SignalPipeList& pipes);
 
+// Canonical Signal schema lists exposed via motolii_schema_json() so UI stays in sync.
+std::vector<const char*> doc_signal_schema_sources();
+std::vector<const char*> doc_signal_schema_ops();
+std::vector<const char*> doc_signal_schema_audio_bands();
+std::vector<const char*> doc_signal_schema_easings();
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_SIGNALS_SIGNALS_EVAL_H_

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/file_read.h"
 #include "base/text_util.h"
 #include "core/layer_traits.h"
 #include "document/document.h"
@@ -23,6 +24,9 @@
 #include "media/midi/midi_notes.h"
 #include "media/audio/sound_level.h"
 #include "media/audio/sound_lipsync.h"
+#include "motion/easing_curves.h"
+#include "motion/easing_names.h"
+#include "shelf/shelf_folders.h"
 
 namespace motolii {
 
@@ -197,18 +201,40 @@ bool parse_pipe_op(std::istringstream& in, std::string opTok,
   return false;
 }
 
+bool parse_signal_modifier(const std::string& tok, SignalPipe& pipe) {
+  if (tok.starts_with("min=") && tok.size() > 4) {
+    pipe.min_prop = tok.substr(4);
+    return true;
+  }
+  if (tok.starts_with("amt=") && tok.size() > 4) {
+    pipe.amt_prop = tok.substr(4);
+    return true;
+  }
+  if (tok.starts_with("phase=") && tok.size() > 6) {
+    pipe.phase_prop = tok.substr(6);
+    return true;
+  }
+  if (tok.starts_with("ease=") && tok.size() > 5) {
+    pipe.ease = tok.substr(5);
+    return true;
+  }
+  if (tok.starts_with("pulse=") && tok.size() > 6) {
+    char* end = nullptr;
+    const double v = std::strtod(tok.c_str() + 6, &end);
+    if (end && *end == '\0' && std::isfinite(v)) {
+      pipe.pulse_threshold = std::clamp(v, 0.0, 1.0);
+      return true;
+    }
+  }
+  return false;
+}
+
 bool parse_signal_line(const std::string& line, std::string& prop,
                        SignalPipe& pipe) {
   std::string cleaned;
   std::istringstream tokIn(line);
   for (std::string tok; tokIn >> tok;) {
-    if (tok.starts_with("min=") && tok.size() > 4)
-      pipe.min_prop = tok.substr(4);
-    else if (tok.starts_with("amt=") && tok.size() > 4)
-      pipe.amt_prop = tok.substr(4);
-    else if (tok.starts_with("phase=") && tok.size() > 6)
-      pipe.phase_prop = tok.substr(6);
-    else {
+    if (!parse_signal_modifier(tok, pipe)) {
       if (!cleaned.empty()) cleaned.push_back(' ');
       cleaned += tok;
     }
@@ -777,6 +803,79 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
   return std::isfinite(raw) ? std::clamp(raw, 0.0, 1.0) : 0.0;
 }
 
+std::string resolve_signal_ease_alias(const std::string& spec) {
+  if (spec == "outBack") return "Overshoot";
+  if (spec == "elastic") return "SpringOut";
+  if (spec == "smallElastic") return "SmallSpringOut";
+  if (spec == "bounce") return "BounceOut";
+  if (spec == "outCubic") return "SlowOut";
+  if (spec == "inCubic") return "SlowIn";
+  if (spec == "inOutCubic") return "SlowInSlowOut";
+  return spec;
+}
+
+bool read_way_expression(const std::string& spec, std::string& exprOut) {
+  auto load = [&](const std::string& path) -> bool {
+    const std::string raw = read_text(path);
+    if (raw.empty()) return false;
+    std::istringstream in(raw);
+    std::string body;
+    for (std::string line; std::getline(in, line);) {
+      const std::string t = trim_ascii(line);
+      if (t.empty() || t.starts_with("//")) continue;
+      if (!body.empty()) body.push_back(' ');
+      body += t;
+    }
+    if (body.empty()) return false;
+    exprOut = std::move(body);
+    return true;
+  };
+  if (load(spec)) return true;
+  for (const auto& dir : doc_folders("ease")) {
+    const std::string stem = spec.ends_with(".way") ? spec : spec + ".way";
+    if (load((dir / stem).generic_string())) return true;
+  }
+  return false;
+}
+
+// Evaluates `ease=<spec>` without clamping overshoot so Back/Elastic bounce past [0, 1].
+double eval_signal_ease(Doc& d, const std::string& spec, double sig) {
+  if (spec.empty() || spec == "linear" || spec == "Linear") return sig;
+  const std::string resolved = resolve_signal_ease_alias(spec);
+  if (doc_easing_has_named(d, resolved)) {
+    const double v = doc_went_by(d, resolved, sig, sig, 1.0, 0.0, 1.0);
+    return std::isfinite(v) ? v : sig;
+  }
+  Interp interp;
+  if (interp_said(resolved, &interp) == 1) {
+    const double v = interp_ease(interp, sig);
+    return std::isfinite(v) ? v : sig;
+  }
+  std::string wayExpr;
+  if (read_way_expression(spec, wayExpr)) {
+    double out = sig;
+    if (doc_easing_eval(d, wayExpr, sig, sig, 1.0, 0.0, 1.0, nullptr, out) &&
+        std::isfinite(out))
+      return out;
+  }
+  return sig;
+}
+
+double eval_signal_shaped(Doc& d, int layer, const char* owner_prop,
+                          const SignalPipe& pipe, const EvalCtx& ctx) {
+  double sig = eval_signal_source(d, layer, owner_prop, pipe, ctx);
+  if (pipe.pulse_threshold >= 0.0) {
+    const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0.0, 60.0));
+    EvalCtx prevCtx = ctx;
+    prevCtx.time = ctx.time - (1.0 / fps);
+    const double prev = eval_signal_source(d, layer, owner_prop, pipe, prevCtx);
+    sig = (sig >= pipe.pulse_threshold && prev < pipe.pulse_threshold) ? 1.0
+                                                                       : 0.0;
+  }
+  if (!pipe.ease.empty()) sig = eval_signal_ease(d, pipe.ease, sig);
+  return std::isfinite(sig) ? sig : 0.0;
+}
+
 double map_pipe_value(Doc& d, int layer, const SignalPipe& pipe, double sig,
                       double time) {
   if (!pipe.min_prop.empty() && !pipe.amt_prop.empty()) {
@@ -839,7 +938,7 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
   using Op = SignalPipe::Op;
   for (const auto& pipe : pipes) {
     if (pipe.muted) continue;
-    const double sig = eval_signal_source(d, layer, prop_name, pipe, ctx);
+    const double sig = eval_signal_shaped(d, layer, prop_name, pipe, ctx);
     const double mapped = map_pipe_value(d, layer, pipe, sig, ctx.time);
     if (!std::isfinite(mapped)) continue;
     if (pipe.op == Op::Switch) {
@@ -902,6 +1001,27 @@ bool has_active_num_pipe(const DocValueCache::SignalPipeList& pipes) {
         (p.op == Op::Add || p.op == Op::Multiply || p.op == Op::Replace))
       return true;
   return false;
+}
+
+std::vector<const char*> doc_signal_schema_sources() {
+  return {kSignalSourceNames.begin(), kSignalSourceNames.end()};
+}
+
+std::vector<const char*> doc_signal_schema_ops() {
+  return {"+", "*", "=", "~", "@"};
+}
+
+std::vector<const char*> doc_signal_schema_audio_bands() {
+  return {"rms", "bass", "low_mid", "high_mid", "treble", "energy", "onset"};
+}
+
+std::vector<const char*> doc_signal_schema_easings() {
+  std::vector<const char*> out = {
+      "linear", "outBack", "elastic", "bounce", "outCubic", "inCubic",
+      "inOutCubic",
+  };
+  for (const auto& w : named_ways) out.push_back(w.name);
+  return out;
 }
 
 }  // namespace motolii

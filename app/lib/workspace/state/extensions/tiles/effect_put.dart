@@ -6,6 +6,8 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart' show isRegexRule;
+import 'package:motolii/inspector/signal_pipes.dart'
+    show generateJsFromSignalPipe, parseSignalLines, updateSignalLine;
 import 'package:motolii/base/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
@@ -129,6 +131,68 @@ function textStyles(t, k, value) {
   final dir =
       '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   final file = '$dir/text_styles.js';
+  makeFolder(dir);
+  writeText(file, template);
+  putEffectFile(ws, file, expression: true, told: told, open: true);
+}
+
+/// Promotes the signal pipe at [lineIndex] on the selected layer into a clean JS `each()` cell,
+/// mutes the original signal line non-destructively, and opens the new cell in the Code tab.
+void promoteSignalToJs(
+  WorkspaceController ws,
+  int lineIndex,
+  String rawSignals, {
+  void Function(String why)? told,
+}) {
+  if (!projectOpen(ws)) return;
+  final m = ws.inside;
+  final t = ws.selected;
+  if (m == null || t == null) return;
+  final lines = parseSignalLines(rawSignals);
+  final match = lines.where((l) => l.index == lineIndex).firstOrNull;
+  final pipe = match?.pipe;
+  if (pipe == null) return;
+  final layerNames = {for (final l in ws.layers) l.id: l.name};
+  final code = generateJsFromSignalPipe(pipe, layerNames: layerNames);
+  final slug = pipe.prop.replaceAll(RegExp(r'[^a-zA-Z0-9_]+'), '_');
+  final dir =
+      '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  final file = '$dir/signal_$slug.js';
+  makeFolder(dir);
+  writeText(file, code);
+  final muted = updateSignalLine(
+    rawSignals,
+    lineIndex,
+    pipe.copyWith(muted: true),
+  );
+  m.later('say', layer: t, name: 'signals', word: muted);
+  putEffectFile(ws, file, expression: true, told: told, open: true);
+}
+
+/// Attaches a Group(Each) procedural JS motion template on the selected group and opens it in Code.
+void groupMotionExpressionPut(
+  WorkspaceController ws, {
+  void Function(String why)? told,
+}) {
+  if (!projectOpen(ws)) return;
+  const template =
+      '''// Group Motion: procedural each(i, n, t, k, at) over child layers
+// --track@amp:Amount,-1,1,0.18,0.01
+// --track@step:Step,0,2,0.15,0.01
+// --track@speed:Speed,0,4,1.0,0.05
+
+function each(i, n, t, k, at) {
+  const phase = t * k.speed - i * k.step;
+  const wave = Math.sin(2 * Math.PI * phase);
+  return {
+    y: wave * k.amp,
+    rotate: wave * 8,
+  };
+}
+''';
+  final dir =
+      '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  final file = '$dir/group_motion.js';
   makeFolder(dir);
   writeText(file, template);
   putEffectFile(ws, file, expression: true, told: told, open: true);

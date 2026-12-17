@@ -108,6 +108,8 @@ class CardActions {
     this.onLinkGroup,
     this.onUnlinkGroup,
     this.onPreviewSignals,
+    this.onPromoteSignalToJs,
+    this.onAddGroupMotionJs,
     this.baseValueOf,
     this.unitReadingOf,
     this.isCardPinned,
@@ -293,6 +295,12 @@ class CardActions {
 
   /// Live-previews a candidate `signals` string on hover without writing to SQLite; null ends preview.
   final void Function(String? previewSignals)? onPreviewSignals;
+
+  /// Promotes the signal line at [lineIndex] into an editable JS `each()` cell and opens it in Code.
+  final void Function(int lineIndex, String rawSignals)? onPromoteSignalToJs;
+
+  /// Attaches a fresh Group(Each) JS motion expression cell and opens it in Code.
+  final VoidCallback? onAddGroupMotionJs;
 
   /// Returns the pre-signal Base(t) value in inspector display units when [prop] has an active numeric signal pipe.
   final double? Function(String prop)? baseValueOf;

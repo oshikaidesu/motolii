@@ -36,14 +36,23 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
         isAgentCodeFile,
         isTemporaryCodeFile;
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
-    show hasTextStyleExpression, textStyleExpressionPut;
+    show
+        groupMotionExpressionPut,
+        hasTextStyleExpression,
+        promoteSignalToJs,
+        textStyleExpressionPut;
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart'
     show MultiKindBucket, setMultiKindFilter;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
-    show multiEditOpViewKey, previewSignalsOnLayer, signalBaseOf, unitReadingOf;
+    show
+        multiEditOpViewKey,
+        previewSignalsOnLayer,
+        signalBaseOf,
+        syncSignalSchemaFromEngine,
+        unitReadingOf;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
     show createLinkedGroup, setLayersLinkedToGroup;
@@ -97,6 +106,7 @@ class InspectorCardActionsInput {
 T? _when<T>(bool cond, T Function() make) => cond ? make() : null;
 
 CardActions buildInspectorCardActions(InspectorCardActionsInput input) {
+  syncSignalSchemaFromEngine();
   final ws = input.ws;
   final l = input.layer;
   final targetId = l?.id ?? 0;
@@ -297,6 +307,16 @@ CardActions buildInspectorCardActions(InspectorCardActionsInput input) {
           (groupId) => _unlinkGroup(ws, groupId, l!.id),
     ),
     onPreviewSignals: pin.onPreviewSignals,
+    onPromoteSignalToJs: _when(
+      singleOwnLayer,
+      () =>
+          (idx, raw) => promoteSignalToJs(ws, idx, raw),
+    ),
+    onAddGroupMotionJs: _when(
+      singleOwnLayer && l.kind == LayerKind.group,
+      () =>
+          () => groupMotionExpressionPut(ws),
+    ),
     baseValueOf: pin.baseValueOf,
     unitReadingOf: pin.unitReadingOf,
     isCardPinned: pin.isCardPinned,

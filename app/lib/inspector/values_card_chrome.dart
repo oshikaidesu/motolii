@@ -280,6 +280,30 @@ class _CardSignalFooterState extends State<CardSignalFooter> {
     _menu.currentState?.show(at, items, onClose: () => preview?.call(null));
   }
 
+  void _openEasePicker(Offset at, SignalLine line) {
+    final pipe = line.pipe!;
+    final raw = widget.rawSignals;
+    final preview = widget.doc.actions.onPreviewSignals;
+    final items = <ContextMenuItem>[
+      for (final name in SignalSchema.easings)
+        () {
+          final nextPipe = name == 'linear'
+              ? pipe.copyWith(clearEase: true)
+              : pipe.copyWith(ease: name);
+          final candidate = updateSignalLine(raw, line.index, nextPipe);
+          return ContextMenuItem(
+            name == 'linear' ? 'Linear (None)' : name,
+            () => _commit(candidate),
+            id: 'footer-ease-${line.index}-$name',
+            onHover: preview == null
+                ? null
+                : (on) => preview(on ? candidate : null),
+          );
+        }(),
+    ];
+    _menu.currentState?.show(at, items, onClose: () => preview?.call(null));
+  }
+
   void _openRefPropPicker(Offset at, SignalLine line) {
     final pipe = line.pipe!;
     final raw = widget.rawSignals;
@@ -687,6 +711,121 @@ class _CardSignalFooterState extends State<CardSignalFooter> {
     ],
   );
 
+  Widget _buildEditorShapingRow(SignalLine line, SignalPipe pipe) {
+    final easeLabel =
+        (pipe.ease == null || pipe.ease!.isEmpty || pipe.ease == 'linear')
+        ? 'Linear'
+        : pipe.ease!;
+    final hasPulse = pipe.pulse != null;
+    final onPromote = widget.doc.actions.onPromoteSignalToJs;
+    return Padding(
+      padding: EdgeInsets.only(top: Shape.s(4)),
+      child: Row(
+        children: [
+          Expanded(
+            child: Pressable(
+              key: ValueKey('card-signal-ease:${pipe.prop}:${line.index}'),
+              tip: 'Shape signal response with an easing curve (unclamped overshoot)',
+              onTap: () =>
+                  _openEasePicker(Offset(Shape.z(16), Shape.z(52)), line),
+              builder: (_, hot) => Container(
+                height: Shape.z(22),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                decoration: BoxDecoration(
+                  color: hot ? WindowTokens.raised : Grey.g15,
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Ease: $easeLabel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.micro(
+                          easeLabel == 'Linear'
+                              ? (hot ? Grey.g95 : Grey.g56)
+                              : (hot ? Grey.g95 : WindowTokens.accentInk),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: Shape.s(4)),
+                    DisclosureTriangle(
+                      open: true,
+                      size: Shape.z(6),
+                      color: hot ? Grey.g95 : Grey.g56,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: Shape.s(4)),
+          Pressable(
+            key: ValueKey('card-signal-pulse:${pipe.prop}:${line.index}'),
+            tip: hasPulse
+                ? '1-frame rising-edge pulse active · Click to disable'
+                : 'Fire 1-frame pulse when signal crosses threshold (0.5)',
+            onTap: () => _commit(
+              updateSignalLine(
+                widget.rawSignals,
+                line.index,
+                hasPulse
+                    ? pipe.copyWith(clearPulse: true)
+                    : pipe.copyWith(pulse: 0.5),
+              ),
+            ),
+            builder: (_, hot) => Container(
+              height: Shape.z(22),
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: hasPulse
+                    ? Accent.fill
+                    : (hot ? WindowTokens.raised : Grey.g15),
+                borderRadius: Shape.round(WindowTokens.chipRadius),
+              ),
+              child: Text(
+                '1f Pulse',
+                style: TextStyles.micro(
+                  hasPulse ? Accent.on : (hot ? Grey.g95 : Grey.g76),
+                ).copyWith(fontWeight: hasPulse ? FontWeight.w600 : null),
+              ),
+            ),
+          ),
+          if (onPromote != null) ...[
+            SizedBox(width: Shape.s(4)),
+            Pressable(
+              key: ValueKey('card-signal-promote:${pipe.prop}:${line.index}'),
+              tip: 'Promote this Signal into an editable JS expression in Code',
+              onTap: () {
+                setState(() {
+                  _expandedLine = null;
+                  _draftNums.clear();
+                });
+                onPromote(line.index, widget.rawSignals);
+              },
+              builder: (_, hot) => Container(
+                height: Shape.z(22),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: hot ? WindowTokens.raised : Grey.g15,
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                ),
+                child: Text(
+                  'JS ↗',
+                  style: TextStyles.micro(hot ? Grey.g95 : Grey.g76),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildInlineEditor(
     SignalLine line,
     Map<int, String> layerNames,
@@ -817,6 +956,7 @@ class _CardSignalFooterState extends State<CardSignalFooter> {
                   _openRefPropPicker(Offset(Shape.z(16), Shape.z(52)), line),
             ),
           ],
+          _buildEditorShapingRow(line, pipe),
         ],
       ),
     );

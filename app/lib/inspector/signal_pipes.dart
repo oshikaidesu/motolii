@@ -1,31 +1,86 @@
-// Pure parser, serializer, and preset helpers for Motolii's per-layer `signals` word pipe.
+// Pure parser, serializer, schema mirror, and JS-promotion helpers for Motolii's per-layer `signals` word pipe.
+import 'dart:convert' show jsonDecode;
 import 'dart:math' as math;
 
 import 'package:motolii/inspector/card_actions.dart' show MacroLayerChoice;
 
-const _knownSources = <String>{
-  'wave',
-  'audio',
-  'midi',
-  'osc',
-  'lipsync',
-  'ref',
-  'index',
-  'field',
-  'beat',
-  'solved',
-  'vision',
-};
+/// Engine-owned Signal schema synced from `motolii_schema_json().signals` (fallback only for headless tests).
+abstract final class SignalSchema {
+  static const _defaultSources = <String>{
+    'wave',
+    'audio',
+    'midi',
+    'osc',
+    'lipsync',
+    'ref',
+    'index',
+    'field',
+    'beat',
+    'solved',
+    'vision',
+  };
+  static const _defaultAudioBands = <String>{
+    'rms',
+    'bass',
+    'low_mid',
+    'high_mid',
+    'treble',
+    'energy',
+    'onset',
+  };
+  static const _defaultEasings = <String>[
+    'linear',
+    'outBack',
+    'elastic',
+    'bounce',
+    'outCubic',
+    'inCubic',
+    'inOutCubic',
+  ];
 
-const _audioBands = <String>{
-  'rms',
-  'bass',
-  'low_mid',
-  'high_mid',
-  'treble',
-  'energy',
-  'onset',
-};
+  static Set<String> _sources = _defaultSources;
+  static Set<String> _audioBands = _defaultAudioBands;
+  static List<String> _easings = _defaultEasings;
+  static String? _syncedRaw;
+
+  static Set<String> get sources => _sources;
+  static Set<String> get audioBands => _audioBands;
+  static List<String> get easings => _easings;
+
+  /// Restores built-in fallback schema lists (for isolated unit tests).
+  static void resetDefaults() {
+    _sources = _defaultSources;
+    _audioBands = _defaultAudioBands;
+    _easings = _defaultEasings;
+    _syncedRaw = null;
+  }
+
+  /// Syncs lists from `motolii_schema_json()` once per unique schema string.
+  static void syncFromSchemaJson(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty || rawJson == _syncedRaw) return;
+    _syncedRaw = rawJson;
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) return;
+      final sig = decoded['signals'];
+      if (sig is! Map<String, dynamic>) return;
+      List<String> strList(Object? raw) => raw is List
+          ? [
+              for (final e in raw)
+                if (e is String && e.isNotEmpty) e,
+            ]
+          : const [];
+      final s = strList(sig['sources']);
+      final b = strList(sig['audio_bands']);
+      final e = strList(sig['easings']);
+      if (s.isNotEmpty) _sources = Set<String>.unmodifiable(s);
+      if (b.isNotEmpty) _audioBands = Set<String>.unmodifiable(b);
+      if (e.isNotEmpty) _easings = List<String>.unmodifiable(e);
+    } catch (_) {
+      // Keep safe defaults if schema JSON is malformed.
+    }
+  }
+}
 
 const _numericOps = <String>{'+', '*', '='};
 
@@ -43,6 +98,8 @@ class SignalPipe {
     this.minProp,
     this.amtProp,
     this.phaseProp,
+    this.ease,
+    this.pulse,
   });
 
   final String prop;
@@ -56,6 +113,8 @@ class SignalPipe {
   final String? minProp;
   final String? amtProp;
   final String? phaseProp;
+  final String? ease;
+  final double? pulse;
 
   bool get isNumeric => _numericOps.contains(op);
 
@@ -63,7 +122,7 @@ class SignalPipe {
   int? get refLayerId {
     if (args.isEmpty) return null;
     if (source == 'audio') {
-      final idx = _audioBands.contains(args.first) ? 1 : 0;
+      final idx = SignalSchema.audioBands.contains(args.first) ? 1 : 0;
       if (idx < args.length) {
         final id = int.tryParse(args[idx]);
         if (id != null && id > 0) return id;
@@ -109,7 +168,8 @@ class SignalPipe {
       case 'beat':
         return args.isNotEmpty ? 'beat:${args.first}' : 'beat';
       case 'audio':
-        final band = args.isNotEmpty && _audioBands.contains(args.first)
+        final band =
+            args.isNotEmpty && SignalSchema.audioBands.contains(args.first)
             ? args.first
             : null;
         final id = refLayerId;
@@ -166,6 +226,8 @@ class SignalPipe {
       if (minProp != null && minProp!.isNotEmpty) 'min=$minProp',
       if (amtProp != null && amtProp!.isNotEmpty) 'amt=$amtProp',
       if (phaseProp != null && phaseProp!.isNotEmpty) 'phase=$phaseProp',
+      if (ease != null && ease!.isNotEmpty && ease != 'linear') 'ease=$ease',
+      if (pulse != null) 'pulse=${formatNumber(pulse!)}',
     ];
     return parts.join(' ');
   }
@@ -180,9 +242,13 @@ class SignalPipe {
     String? minProp,
     String? amtProp,
     String? phaseProp,
+    String? ease,
+    double? pulse,
     bool clearMinProp = false,
     bool clearAmtProp = false,
     bool clearPhaseProp = false,
+    bool clearEase = false,
+    bool clearPulse = false,
   }) => SignalPipe(
     prop: prop,
     muted: muted ?? this.muted,
@@ -195,6 +261,8 @@ class SignalPipe {
     minProp: clearMinProp ? null : (minProp ?? this.minProp),
     amtProp: clearAmtProp ? null : (amtProp ?? this.amtProp),
     phaseProp: clearPhaseProp ? null : (phaseProp ?? this.phaseProp),
+    ease: clearEase ? null : (ease ?? this.ease),
+    pulse: clearPulse ? null : (pulse ?? this.pulse),
   );
 }
 
@@ -247,7 +315,7 @@ SignalPipe? parseSignalLine(String raw) {
       hi == null ||
       !lo.isFinite ||
       !hi.isFinite ||
-      !_knownSources.contains(source)) {
+      !SignalSchema.sources.contains(source)) {
     return null;
   }
   final rawArgs = i + 3 < tokens.length
@@ -256,6 +324,8 @@ SignalPipe? parseSignalLine(String raw) {
   String? minProp;
   String? amtProp;
   String? phaseProp;
+  String? ease;
+  double? pulse;
   final args = <String>[];
   for (final tok in rawArgs) {
     if (tok.startsWith('min=') && tok.length > 4) {
@@ -264,6 +334,11 @@ SignalPipe? parseSignalLine(String raw) {
       amtProp = tok.substring(4);
     } else if (tok.startsWith('phase=') && tok.length > 6) {
       phaseProp = tok.substring(6);
+    } else if (tok.startsWith('ease=') && tok.length > 5) {
+      ease = tok.substring(5);
+    } else if (tok.startsWith('pulse=') && tok.length > 6) {
+      final v = double.tryParse(tok.substring(6));
+      if (v != null && v.isFinite) pulse = v.clamp(0.0, 1.0);
     } else {
       args.add(tok);
     }
@@ -280,6 +355,8 @@ SignalPipe? parseSignalLine(String raw) {
     minProp: minProp,
     amtProp: amtProp,
     phaseProp: phaseProp,
+    ease: ease,
+    pulse: pulse,
   );
 }
 
@@ -339,7 +416,8 @@ String repairSignalLayerRef(
     final p = l.pipe;
     if (p != null && p.refLayerId == brokenLayerId && p.args.isNotEmpty) {
       final nextArgs = List<String>.of(p.args);
-      if (p.source == 'audio' && _audioBands.contains(nextArgs.first)) {
+      if (p.source == 'audio' &&
+          SignalSchema.audioBands.contains(nextArgs.first)) {
         if (nextArgs.length > 1) nextArgs[1] = '$replacementLayerId';
       } else if (p.source == 'field') {
         for (var i = 0; i < nextArgs.length; i++) {
@@ -668,7 +746,13 @@ String formatSignalChipLabel(
   final src = pipe.shortSource(layerNames);
   if (pipe.isBroken(existingIds)) return '⚠ $propLabel · $src (Fix)';
   final range = '${pipe.formatNumber(pipe.lo)}..${pipe.formatNumber(shownHi)}';
-  return '${pipe.muted ? '!' : ''}$propLabel ${pipe.op}$src $range';
+  final mods = [
+    if (pipe.pulse != null) '[1f]',
+    if (pipe.ease != null && pipe.ease!.isNotEmpty && pipe.ease != 'linear')
+      pipe.ease!,
+  ].join(' ');
+  final suffix = mods.isEmpty ? '' : ' $mods';
+  return '${pipe.muted ? '!' : ''}$propLabel ${pipe.op}$src $range$suffix';
 }
 
 /// Canonical keyframeable Amount / Evolution property names for a signal target or grouped axis key (`position`, `scale`, `rotate`, etc.).
@@ -848,7 +932,8 @@ List<SignalArgField> signalArgFieldsOf(SignalPipe pipe) {
       ];
     case 'audio':
       final hasBand =
-          pipe.args.isNotEmpty && _audioBands.contains(pipe.args.first);
+          pipe.args.isNotEmpty &&
+          SignalSchema.audioBands.contains(pipe.args.first);
       final gainIdx = hasBand ? 2 : 1;
       final smoothIdx = gainIdx + 1;
       return [
@@ -935,7 +1020,7 @@ SignalPipe updateSignalArg(SignalPipe pipe, int argIndex, double value) {
   final defaults = switch (pipe.source) {
     'wave' => const ['sine', '1', '0', '0'],
     'audio' =>
-      (args.isNotEmpty && _audioBands.contains(args.first))
+      (args.isNotEmpty && SignalSchema.audioBands.contains(args.first))
           ? const ['bass', '0', '1.5', '0.05']
           : const ['0', '1.5', '0.05'],
     'beat' => const ['pulse', '1', '0', '4'],
@@ -990,4 +1075,95 @@ String upsertNoiseModPipes({
     );
   }
   return serializeSignalLines(nextLines);
+}
+
+String _signalJsRawExpr(SignalPipe pipe) {
+  switch (pipe.source) {
+    case 'audio':
+      final hasBand =
+          pipe.args.isNotEmpty &&
+          SignalSchema.audioBands.contains(pipe.args.first);
+      final band = hasBand ? pipe.args.first : 'rms';
+      final jsBand = switch (band) {
+        'low_mid' => 'lowMid',
+        'high_mid' => 'highMid',
+        'onset' || 'energy' => 'rms',
+        _ => band,
+      };
+      final gainIdx = hasBand ? 2 : 1;
+      final gain = gainIdx < pipe.args.length ? pipe.args[gainIdx] : '1.5';
+      return 'Math.min(1, Math.max(0, audio.$jsBand * $gain))';
+    case 'beat':
+      final div = pipe.args.length >= 2 ? pipe.args[1] : '1';
+      return 'Math.pow(1 - ((stage.beat * $div) % 1 + 1) % 1, 3)';
+    case 'wave':
+      final shape = pipe.args.isNotEmpty ? pipe.args.first : 'sine';
+      final hz = pipe.args.length >= 2 ? pipe.args[1] : '1';
+      final ph = pipe.args.length >= 3 ? pipe.args[2] : '0';
+      if (shape == 'saw') return '((t * $hz + $ph) % 1 + 1) % 1';
+      if (shape == 'square') {
+        return '(((t * $hz + $ph) % 1 + 1) % 1) < 0.5 ? 1 : 0';
+      }
+      return '0.5 + 0.5 * Math.sin(2 * Math.PI * (t * $hz + $ph))';
+    case 'index':
+      return 'n > 1 ? i / (n - 1) : 0';
+    case 'ref':
+      final refId = pipe.refLayerId;
+      final refProp = pipe.args.length >= 2 ? pipe.args[1] : 'x';
+      final refExpr = refId == null ? 'stage.self' : 'layer($refId)';
+      return 'Math.min(1, Math.max(0, $refExpr.get(\'$refProp\')))';
+    default:
+      return '0.5 + 0.5 * Math.sin(2 * Math.PI * t)';
+  }
+}
+
+String _signalJsReturnLine(SignalPipe pipe) {
+  const additiveProps = {'x', 'y', 'z', 'rotate', 'rotate_x', 'rotate_y'};
+  const multProps = {'size', 'scale_x', 'scale_y', 'scale_z', 'opacity'};
+  if (additiveProps.contains(pipe.prop)) {
+    return '  return { ${pipe.prop}: v };';
+  }
+  if (multProps.contains(pipe.prop)) {
+    return '  return { ${pipe.prop}: ${pipe.op == '*' ? 'v' : '1 + v'} };';
+  }
+  return '  // Promoted from `${pipe.prop}`: map `v` onto x / y / z / rotate / size / opacity\n  return { y: v };';
+}
+
+/// Promotes a [SignalPipe] into a concise, editable Motolii JS `each()` expression
+/// so users can step smoothly from declarative Signals into procedural intent.
+String generateJsFromSignalPipe(
+  SignalPipe pipe, {
+  Map<int, String> layerNames = const {},
+}) {
+  final title = 'Signal ${propDisplayLabel(pipe.prop)}';
+  final srcDesc = pipe.shortSource(layerNames);
+  final loStr = pipe.formatNumber(pipe.lo);
+  final hiStr = pipe.formatNumber(pipe.hi);
+  final span = math.max(1.0, (pipe.hi - pipe.lo).abs() * 2.0);
+  final loBound = pipe.formatNumber(math.min(pipe.lo, pipe.hi) - span);
+  final hiBound = pipe.formatNumber(math.max(pipe.lo, pipe.hi) + span);
+  final easeName = switch (pipe.ease) {
+    'outBack' => 'Overshoot',
+    'elastic' => 'SpringOut',
+    'bounce' => 'BounceOut',
+    'outCubic' => 'SlowOut',
+    'inCubic' => 'SlowIn',
+    'inOutCubic' => 'SlowInSlowOut',
+    final other? when other.isNotEmpty && other != 'linear' => other,
+    _ => null,
+  };
+  final shapedLine = easeName == null
+      ? '  const sig = raw;'
+      : "  const sig = ease('$easeName', raw);";
+  return '''// $title: promoted from Signal ($srcDesc)
+// --track@lo:Lo,$loBound,$hiBound,$loStr,0.01
+// --track@hi:Hi,$loBound,$hiBound,$hiStr,0.01
+
+function each(i, n, t, k, at) {
+  const raw = ${_signalJsRawExpr(pipe)};
+$shapedLine
+  const v = k.lo + (k.hi - k.lo) * sig;
+${_signalJsReturnLine(pipe)}
+}
+''';
 }

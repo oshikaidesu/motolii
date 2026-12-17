@@ -139,6 +139,7 @@ void main() {
       addTearDown(live.dispose);
 
       final writes = <Map<String, String>>[];
+      final promoted = <(int, String)>[];
       const pRadius = Parameter(
         id: 'radius',
         label: 'Radius',
@@ -159,6 +160,9 @@ void main() {
             words: {'v_signals': 'radius + 0 12 wave sine 1 0 0'},
           ),
           live: live,
+          actions: CardActions(
+            onPromoteSignalToJs: (idx, raw) => promoted.add((idx, raw)),
+          ),
           edits: _edits(onWords: writes.add),
           child: SingleChildScrollView(child: ValuesCard(card)),
         ),
@@ -198,7 +202,35 @@ void main() {
         InspectorKey.value('signals'): 'radius * 0 12 wave sine 1 0 0',
       });
 
-      // Removing clears the signal and folds the editor.
+      // Toggling 1f Pulse writes the pulse modifier and Ease/JS buttons are present.
+      expect(
+        find.byKey(const ValueKey('card-signal-ease:radius:0')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('card-signal-pulse:radius:0')),
+      );
+      await tester.pump();
+      expect(writes.last, {
+        InspectorKey.value('signals'):
+            'radius * 0 12 wave sine 1 0 0 pulse=0.5',
+      });
+
+      // Promoting to JS invokes the host callback and closes the inline fold.
+      await tester.tap(
+        find.byKey(const ValueKey('card-signal-promote:radius:0')),
+      );
+      await tester.pump();
+      expect(promoted.length, 1);
+      expect(promoted.single.$1, 0);
+      expect(
+        find.byKey(const ValueKey('card-signal-editor:radius:0')),
+        findsNothing,
+      );
+
+      // Re-open and remove clears the signal cleanly.
+      await tester.tap(chip);
+      await tester.pump();
       await tester.tap(
         find.byKey(const ValueKey('card-signal-remove:radius:0')),
       );
@@ -218,6 +250,7 @@ void main() {
       addTearDown(live.dispose);
 
       final numWrites = <Map<String, double>>[];
+      var addedJsMotion = 0;
       final groupCard = CardDeclaration.fromParams('Group', const [
         Parameter(
           id: 'group_apply',
@@ -262,6 +295,7 @@ void main() {
             },
           ),
           live: live,
+          actions: CardActions(onAddGroupMotionJs: () => addedJsMotion++),
           edits: _edits(onValues: numWrites.add),
           child: SingleChildScrollView(child: ValuesCard(groupCard)),
         ),
@@ -269,17 +303,23 @@ void main() {
 
       // Hidden in Composite mode.
       expect(find.byKey(const ValueKey('group-stagger-delay')), findsNothing);
+      expect(find.byKey(const ValueKey('group-add-js-motion')), findsNothing);
 
-      // Switching to Each reveals Delay, Total/Step, and From.
+      // Switching to Each reveals Delay, Total/Step, From, and JS Motion trigger.
       await tester.tap(find.byKey(const ValueKey('group-apply-each')));
       await tester.pump();
       expect(find.byKey(const ValueKey('group-stagger-delay')), findsOneWidget);
       expect(find.byKey(const ValueKey('group-stagger-step')), findsOneWidget);
       expect(find.byKey(const ValueKey('group-stagger-from')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-add-js-motion')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('group-stagger-step')));
       await tester.pump();
       expect(numWrites.any((m) => m['v_stagger_mode'] == 1.0), isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('group-add-js-motion')));
+      await tester.pump();
+      expect(addedJsMotion, 1);
     },
   );
 }

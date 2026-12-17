@@ -12,6 +12,7 @@
 
 #include "document/cards.h"
 #include "document/kinds.h"
+#include "document/signals/signals_eval.h"
 #include "document/edit/arrange.h"
 #include "document/edit/fx_put.h"
 #include "document/edit/layer_edit.h"
@@ -510,6 +511,20 @@ const char* motolii_schema_json() {
       w.EndObject();
     }
     w.EndArray();
+    w.Key("signals");
+    w.StartObject();
+    auto writeStrList = [&](const char* key,
+                            const std::vector<const char*>& items) {
+      w.Key(key);
+      w.StartArray();
+      for (const char* s : items) w.String(s);
+      w.EndArray();
+    };
+    writeStrList("sources", doc_signal_schema_sources());
+    writeStrList("ops", doc_signal_schema_ops());
+    writeStrList("audio_bands", doc_signal_schema_audio_bands());
+    writeStrList("easings", doc_signal_schema_easings());
+    w.EndObject();
     w.EndObject();
     return std::string(buf.GetString(), buf.GetSize());
   }();

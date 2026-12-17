@@ -10,7 +10,8 @@ import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_state.dart' show MultiEditOp;
-import 'package:motolii/inspector/signal_pipes.dart' show parseSignalLines;
+import 'package:motolii/inspector/signal_pipes.dart'
+    show SignalSchema, parseSignalLines;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
@@ -19,6 +20,10 @@ import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
+
+/// Syncs UI Signal schema (sources, audio bands, easings) from the engine's canonical schema JSON.
+void syncSignalSchemaFromEngine() =>
+    SignalSchema.syncFromSchemaJson(Motolii.liveSchemaJson);
 
 /// View key storing the explicit multi-select numeric edit mode (`delta` or `set`).
 const multiEditOpViewKey = 'inspector.multiOp';

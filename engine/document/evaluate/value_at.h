@@ -99,6 +99,8 @@ struct DocValueCache {
     std::string min_prop;
     std::string amt_prop;
     std::string phase_prop;
+    std::string ease;
+    double pulse_threshold = -1.0;
   };
   using SignalPipeList = std::shared_ptr<const std::vector<SignalPipe>>;
   using LayerPipes =

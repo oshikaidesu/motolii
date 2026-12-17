@@ -1927,5 +1927,33 @@ TEST(Cards, GroupEachDelayAndFromStagger) {
   EXPECT_NEAR(doc_number(*doc.d, 4, "x", 0.5, 0.0), 5.0, 1e-6);
 }
 
+TEST(Cards, SignalsEaseOvershootAndOneFramePulse) {
+  Layer doc("shape");
+  ASSERT_TRUE(doc_set(*doc.d, 0, "frame_rate", 60.0));
+  ASSERT_TRUE(doc_set(*doc.d, 1, "scale_x", 1.0));
+  ASSERT_TRUE(doc_set(*doc.d, 1, "opacity", 0.0));
+
+  // 1. ease=outBack overshoots past [0, 1] without clamping (wave saw: u = t).
+  ASSERT_TRUE(doc_say(*doc.d, 1, "signals",
+                      "scale_x + 0 1 wave saw 1 0 0 ease=outBack\n"
+                      "opacity = 0 1 wave saw 1 0 0 pulse=0.5"));
+  // At t = 0.6, Overshoot(0.6) > 1.08 -> scale_x = 1.0 + (> 1.08) > 2.05.
+  const double easedAtMid = doc_number(*doc.d, 1, "scale_x", 0.6, 1.0);
+  EXPECT_GT(easedAtMid, 2.05);
+  // At t = 0.0 (u = 0), Overshoot(0) == 0 -> exact base 1.0.
+  EXPECT_NEAR(doc_number(*doc.d, 1, "scale_x", 0.0, 1.0), 1.0, 1e-5);
+
+  // 2. 1-frame rising-edge pulse fires only on the frame crossing 0.5.
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", 0.48, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", 0.505, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", 0.53, 0.0), 0.0, 1e-6);
+
+  // 3. Canonical signal schema lists stay populated from signals_eval.cpp.
+  const auto sources = doc_signal_schema_sources();
+  const auto easings = doc_signal_schema_easings();
+  EXPECT_FALSE(sources.empty());
+  EXPECT_FALSE(easings.empty());
+}
+
 }  // namespace
 }  // namespace motolii

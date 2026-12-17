@@ -261,5 +261,34 @@ unknown_syntax_kept_verbatim
         'scale_x + 0 0.4 audio bass 2 1.5 0.12',
       );
     });
+
+    test('round-trips ease=, pulse, syncs schema JSON, and promotes to JS', () {
+      const raw =
+          'scale_x + 0 0.5 audio bass 0 1.5 0.05 ease=outBack pulse=0.5';
+      final pipe = parseSignalLine(raw)!;
+      expect(pipe.ease, 'outBack');
+      expect(pipe.pulse, 0.5);
+      expect(pipe.serialize(), raw);
+
+      final customPulse = pipe.copyWith(pulse: 0.75);
+      expect(
+        customPulse.serialize(),
+        'scale_x + 0 0.5 audio bass 0 1.5 0.05 ease=outBack pulse=0.75',
+      );
+      expect(parseSignalLine(customPulse.serialize())?.pulse, 0.75);
+
+      addTearDown(SignalSchema.resetDefaults);
+      SignalSchema.syncFromSchemaJson(
+        '{"signals":{"sources":["wave","audio","custom_src"],"audio_bands":["rms","bass"],"easings":["linear","outBack","elastic"]}}',
+      );
+      expect(SignalSchema.sources, contains('custom_src'));
+      expect(SignalSchema.easings, contains('outBack'));
+
+      final js = generateJsFromSignalPipe(pipe);
+      expect(js, contains('function each(i, n, t, k, at)'));
+      expect(js, contains('audio.bass'));
+      expect(js, contains("ease('Overshoot', raw)"));
+      expect(js, contains('scale_x: 1 + v'));
+    });
   });
 }
