@@ -660,8 +660,6 @@ double doc_eval_held_target(Doc& d, int layer, const core::Property* p, double a
   return (double)std::llround(held);
 }
 
-double doc_stage_now(const Doc& d) { return d.stage ? d.stage->now : 0.0; }
-
 double doc_cel(Doc& d, int layer, double at) {
   const core::Property* p = doc_prop_of(d, layer, "cel");
   return (p && p->hasNumeric) ? eval_step_held_int(*p, at) : 1.0;

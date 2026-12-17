@@ -115,7 +115,8 @@ target_include_directories(video_flash_check PRIVATE ${IRIS}/IRIS/include ${IRIS
 # Shaders inspected by Filament's glslang + Dawn Tint (AviUtl2 HLSL -> WGSL).
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE
-  ENABLE_HLSL TINT_BUILD_SPV_READER=1 TINT_BUILD_WGSL_WRITER=1 TINT_BUILD_WGSL_READER=1)
+  ENABLE_HLSL TINT_BUILD_SPV_READER=1 TINT_BUILD_WGSL_WRITER=1 TINT_BUILD_WGSL_READER=1
+  $<$<PLATFORM_ID:Windows>:NOMINMAX WIN32_LEAN_AND_MEAN>)
 target_include_directories(aviutl_translation PRIVATE
   ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include ${SQLITE_INCLUDE}
   ${FILAMENT}/third_party/glslang ${FILAMENT}/third_party/spirv-tools/include ${FILAMENT}/libs/filamat/src
@@ -236,6 +237,7 @@ add_library(motolii_base STATIC
   base/dynamic_module.cpp
   base/runtime_errors.cpp
   base/subprocess.cpp
+  base/text_util.cpp
   base/worker_proc.cpp)
 target_link_libraries(motolii_base PUBLIC motolii_flags)
 
