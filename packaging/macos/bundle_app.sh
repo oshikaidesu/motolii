@@ -108,6 +108,7 @@ python3 - "$DST_APP" "$REPO_ROOT" "$GST_PLUGINS_SRC" "$MANIFEST" <<'PY'
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -206,6 +207,51 @@ if gst_dst_dir.is_dir():
     for plugin in sorted(gst_dst_dir.glob("*.dylib")):
         queue.append((plugin, gst_orig_dir, True))
 
+macho_magics = {
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf",
+}
+
+def is_macho(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) in macho_magics
+    except OSError:
+        return False
+
+def strip_non_relative_rpaths(binary: Path) -> None:
+    # Strip non-relative build-machine LC_RPATH entries while keeping @-relative and system paths.
+    lc_out = subprocess.check_output(["otool", "-arch", "all", "-l", str(binary)], text=True)
+    lines = lc_out.splitlines()
+    rpaths: list[str] = []
+    seen: set[str] = set()
+    for idx, line in enumerate(lines):
+        if "cmd LC_RPATH" in line:
+            for sub in lines[idx + 1 : idx + 5]:
+                s = sub.strip()
+                if s.startswith("path "):
+                    rp = s[5:].rsplit(" (offset ", 1)[0]
+                    keep = rp.startswith("@") or rp.startswith("/System/") or rp.startswith("/usr/lib/")
+                    if not keep and rp not in seen:
+                        seen.add(rp)
+                        rpaths.append(rp)
+                    break
+    if not rpaths:
+        return
+    # Keep u+w on modified binaries so Step 5 inside-out codesign can re-sign them.
+    orig_mode = stat.S_IMODE(binary.stat().st_mode)
+    if not (orig_mode & 0o200):
+        os.chmod(binary, orig_mode | 0o200)
+    for rp in rpaths:
+        subprocess.run(["install_name_tool", "-delete_rpath", rp, str(binary)], check=True)
+
 processed: set[Path] = set()
 
 while queue:
@@ -251,18 +297,12 @@ while queue:
                 check=True,
             )
 
-    # Strip non-relative build-machine LC_RPATH entries so bundles stay relocatable.
-    lc_out = subprocess.check_output(["otool", "-l", str(target)], text=True)
-    lines = lc_out.splitlines()
-    for idx, line in enumerate(lines):
-        if "cmd LC_RPATH" in line:
-            for sub in lines[idx + 1 : idx + 5]:
-                s = sub.strip()
-                if s.startswith("path "):
-                    rp = s[5:].split(" (offset", 1)[0]
-                    if not rp.startswith("@"):
-                        subprocess.run(["install_name_tool", "-delete_rpath", rp, str(target)], check=True)
-                    break
+    strip_non_relative_rpaths(target)
+
+# Also strip leaked LC_RPATHs (e.g. /usr/local/lib/.) from embedded Flutter/plugin frameworks.
+for fw_bin in sorted(frameworks.rglob("*")):
+    if is_macho(fw_bin) and fw_bin.resolve() not in processed:
+        strip_non_relative_rpaths(fw_bin)
 
 print(f"Bundled and rewritten {len(processed)} Mach-O binaries (Frameworks: {len(list(frameworks.glob('*.dylib')))} dylibs)")
 PY
@@ -367,13 +407,13 @@ for root in scan_roots:
                 target = (path.parent / dep[len("@loader_path/"):]).resolve()
                 if not target.exists():
                     missing_relocated.append(f"  {rel_bin} -> {dep} (missing: {target})")
-        lc_lines = subprocess.check_output(["otool", "-l", str(path)], text=True).splitlines()
+        lc_lines = subprocess.check_output(["otool", "-arch", "all", "-l", str(path)], text=True).splitlines()
         for idx, l in enumerate(lc_lines):
             if "cmd LC_RPATH" in l:
                 for sub in lc_lines[idx + 1 : idx + 5]:
                     s = sub.strip()
                     if s.startswith("path "):
-                        rp = s[5:].split(" (offset", 1)[0]
+                        rp = s[5:].rsplit(" (offset ", 1)[0]
                         if leak_re.search(rp):
                             leaks.append(f"  {rel_bin} -> LC_RPATH {rp}")
                         break
