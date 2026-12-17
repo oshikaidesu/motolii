@@ -149,6 +149,20 @@ TEST_HYGIENE_RULES: list[
     ),
 ]
 
+# Cross-platform C++ header hygiene rules (does NOT skip lines starting with '#').
+HEADER_HYGIENE_RULES: list[
+    tuple[str, str, re.Pattern[str], str, list[str], tuple[str, ...]]
+] = [
+    (
+        "windows_h_in_engine_header",
+        "CRITICAL",
+        re.compile(r"^#\s*include\s*[<\"](?:windows|winsock2|wingdi)\.h[>\"]", re.IGNORECASE),
+        "Windows SDK header included from shared engine header (leaks OPAQUE/min/max/far macros; isolate in .cpp)",
+        ["engine"],
+        (".h", ".hpp"),
+    ),
+]
+
 # Strict ceilings enforced in --ratchet mode (may only go DOWN, never up).
 RATCHET_CEILINGS: dict[str, int] = {
     "forbidden_dart_flag_whitelist": 0,
@@ -156,6 +170,7 @@ RATCHET_CEILINGS: dict[str, int] = {
     "test_static_golden_or_skip_gate": 0,
     "test_wall_clock_threshold": 0,
     "test_hardcoded_personal_path": 0,
+    "windows_h_in_engine_header": 0,
     "zero_gate_doc_on": 5,
     "working_camera_leak": 3,
     "implicit_lighting_or_bevel": 20,
@@ -245,6 +260,30 @@ def scan() -> list[Arrest]:
                     or stripped.startswith("*")
                     or stripped.startswith("#")
                 ):
+                    continue
+                if rx.search(stripped):
+                    key = (category, rel, lineno)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    arrests.append(
+                        Arrest(
+                            category=category,
+                            severity=severity,
+                            path=rel,
+                            line=lineno,
+                            code=stripped[:120],
+                            reason=reason,
+                        )
+                    )
+    for category, severity, rx, reason, dirs, suffixes in HEADER_HYGIENE_RULES:
+        for path in iter_test_files(dirs, suffixes):
+            rel = path.relative_to(ROOT).as_posix()
+            for lineno, raw in enumerate(
+                path.read_text(errors="ignore").splitlines(), start=1
+            ):
+                stripped = raw.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
                     continue
                 if rx.search(stripped):
                     key = (category, rel, lineno)

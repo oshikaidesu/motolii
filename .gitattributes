@@ -1,0 +1,53 @@
+# Pin LF across macOS and Windows so MSYS2/POSIX shell scripts never fail with CR
+# errors and Flutter Windows codegen does not create CRLF-only diffs.
+* text=auto eol=lf
+*.sh text eol=lf
+*.patch text eol=lf
+
+# Windows batch scripts require CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets and native build outputs.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.wav binary
+*.mp3 binary
+*.aac binary
+*.ogg binary
+*.mp4 binary
+*.mov binary
+*.webm binary
+*.mkv binary
+*.filamat binary
+*.ktx binary
+*.ktx2 binary
+*.glb binary
+*.wasm binary
+*.zip binary
+*.gz binary
+*.xz binary
+*.7z binary
+*.tar binary
+*.motolii binary
+*.dll binary
+*.exe binary
+*.lib binary
+*.a binary
+*.so binary
+*.dylib binary
+*.node binary
+*.o binary
+*.pdb binary
+*.sqlite binary
+*.db binary
