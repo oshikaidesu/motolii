@@ -46,9 +46,9 @@ function ConvertTo-ShortPosixPath {
 function Test-MsvcX64Active {
     if (-not $env:VCToolsRedistDir) { return $false }
     if ($env:VSCMD_ARG_TGT_ARCH -and $env:VSCMD_ARG_TGT_ARCH -ne 'x64') { return $false }
-    $cl = Get-Command "cl.exe" -CommandType Application -ErrorAction SilentlyContinue
+    $cl = Get-Command "cl.exe" -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
     if (-not $cl) { return $false }
-    return ($cl.Source -match '(?i)\\x64\\cl\.exe$')
+    return ([string]$cl.Source -match '(?i)\\x64\\cl\.exe$')
 }
 
 function Import-MsvcX64Environment {
@@ -276,9 +276,12 @@ $PythonDirs = @()
 $pyProbe = "import os, sys; print(os.path.dirname(os.path.realpath(sys.executable)))"
 $pyDir = $null
 foreach ($candName in @("python", "python3")) {
-    $cmd = Get-Command $candName -CommandType Application -ErrorAction SilentlyContinue
-    if ($cmd -and $cmd.Source -notmatch '(?i)\\Microsoft\\WindowsApps\\') {
-        $out = (& $cmd.Source -c $pyProbe 2>$null)
+    foreach ($cmd in @(Get-Command $candName -CommandType Application -ErrorAction SilentlyContinue)) {
+        $src = [string]$cmd.Source
+        if (-not $src -or $src -match '(?i)\\Microsoft\\WindowsApps\\') { continue }
+        # Skip extensionless POSIX shims (e.g. pyenv-win/shims/python) that PowerShell cannot invoke directly.
+        if (-not [System.IO.Path]::GetExtension($src)) { continue }
+        $out = (& $src -c $pyProbe 2>$null)
         if ($LASTEXITCODE -eq 0 -and $out) {
             $candDir = ($out | Where-Object { $_ -and $_.Trim() -ne '' } | Select-Object -Last 1)
             if ($candDir -and (Test-Path -LiteralPath $candDir.Trim() -PathType Container)) {
@@ -287,11 +290,12 @@ foreach ($candName in @("python", "python3")) {
             }
         }
     }
+    if ($pyDir) { break }
 }
 if (-not $pyDir) {
-    $pyLauncher = Get-Command "py.exe" -CommandType Application -ErrorAction SilentlyContinue
+    $pyLauncher = Get-Command "py.exe" -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
     if ($pyLauncher) {
-        $out = (& $pyLauncher.Source -3 -c $pyProbe 2>$null)
+        $out = (& ([string]$pyLauncher.Source) -3 -c $pyProbe 2>$null)
         if ($LASTEXITCODE -eq 0 -and $out) {
             $candDir = ($out | Where-Object { $_ -and $_.Trim() -ne '' } | Select-Object -Last 1)
             if ($candDir -and (Test-Path -LiteralPath $candDir.Trim() -PathType Container)) {
