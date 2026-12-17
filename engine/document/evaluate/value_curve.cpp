@@ -23,6 +23,7 @@
 #include "community/quickjs/script.h"
 #include "core/layer_traits.h"
 #include "document/document.h"
+#include "document/evaluate/relations.h"
 #include "motion/easing_curves.h"
 #include "motion/easing_names.h"
 #include "shelf/shelf_folders.h"
@@ -436,6 +437,7 @@ double doc_element_now(Doc& d, int layer, double at) {
 double doc_layer_time(Doc& d, int layer, double at) {
   if (layer <= 0) return at;
   at = doc_element_now(d, layer, at);
+  at -= doc_each_group_delay(d, layer, at);
   int rateLayer = 0;
   double r = 0.0;
   for (int cur = layer, depth = 0; cur > 0 && depth < 64; ++depth) {

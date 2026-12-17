@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 

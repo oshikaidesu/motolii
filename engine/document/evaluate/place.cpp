@@ -543,7 +543,7 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
       const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
       for (const EachGroupMember& gm : gms) {
         EvalCtx gctx;
-        gctx.time = now;
+        gctx.time = now - doc_each_group_member_delay(d, gm.group, gm.index, gm.count, now);
         gctx.index = gm.index;
         gctx.count = gm.count;
         gctx.x = memberPos.x;

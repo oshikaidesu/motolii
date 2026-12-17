@@ -34,8 +34,8 @@ struct DocCard {
 inline const DocCard doc_cards[] = {
     // Group application mode ("composite" vs "each") and non-hierarchical linked
     // members sit above Transform on Group layers so the Group card is naturally first.
-    {"Group", "group_apply group_mask group_links", "shape", "null", false,
-     false, 0, false},
+    {"Group", "group_apply group_mask group_links stagger stagger_mode stagger_from",
+     "shape", "null", false, false, 0, false},
     {"Transform",
      "space post_process parent anchor_x anchor_y anchor_z x y z scale_x "
      "scale_y scale_z rotate_x rotate_y rotate opacity",

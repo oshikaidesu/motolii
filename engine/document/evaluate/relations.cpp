@@ -319,6 +319,8 @@ EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now) {
   if (owner <= 0 || member <= 0 || owner == member) return ctx;
   for (const EachGroupMember& gm : doc_each_group_members_ref(d, member)) {
     if (gm.group == owner) {
+      ctx.time =
+          now - doc_each_group_member_delay(d, owner, gm.index, gm.count, now);
       ctx.index = gm.index;
       ctx.count = gm.count;
       const math::double3 worldPos =
@@ -344,10 +346,13 @@ double doc_group_opacity(Doc& d, int layer, double now) {
        up && n < 64 && k > 0.0;
        cur = up, up = (int)doc_number(d, up, "parent", 0, 0), ++n)
     if (doc_word_ref(d, up, "shape") == "null") {
-      seen.push_back(up);
-      k *= doc_number(d, up, "visible", 0, 1) > 0.5
-               ? std::clamp(doc_number(d, up, "opacity", now, 1), 0.0, 1.0)
-               : 0.0;
+      // Each-mode parent groups evaluate opacity with per-member index/delay below.
+      if (!doc_group_is_each(d, up)) {
+        seen.push_back(up);
+        k *= doc_number(d, up, "visible", 0, 1) > 0.5
+                 ? std::clamp(doc_number(d, up, "opacity", now, 1), 0.0, 1.0)
+                 : 0.0;
+      }
       if (ScriptCopy grpCopy; doc_group_array_copy(d, cur, now, &grpCopy))
         k *= std::clamp(grpCopy.opacity, 0.0, 1.0);
     }
@@ -386,13 +391,12 @@ int doc_members(Doc& d, int layer) {
   return std::max(1, (int)std::lround(doc_number(d, layer, "copies", now, 1)));
 }
 
-double doc_delay(Doc& d, int layer, int nth) {
-  const double now = doc_stage_now(d);
-  const double stagger = doc_number(d, layer, "stagger", now, 0);
-  const int n = doc_members(d, layer);
+namespace {
+
+double compute_stagger_offset(double stagger, const std::string& mode,
+                              const std::string& from, int nth, int n) {
   if (stagger <= 0.0 || n < 2) return 0.0;
-  const std::string from = doc_word_at(d, layer, "stagger_from", now);
-  if (doc_word_at(d, layer, "stagger_mode", now) == "step") {
+  if (mode == "step") {
     const double mid = 0.5 * (double)(n - 1);
     const double dist = std::fabs((double)nth - mid);
     return stagger * (from == "centre"  ? dist
@@ -406,6 +410,51 @@ double doc_delay(Doc& d, int layer, int nth) {
                     : from == "end"   ? 1.0 - along
                     : from == "edges" ? 1.0 - centre
                                       : along);
+}
+
+}  // namespace
+
+double doc_delay(Doc& d, int layer, int nth) {
+  const double now = doc_stage_now(d);
+  const double stagger = doc_number(d, layer, "stagger", now, 0);
+  const int n = doc_members(d, layer);
+  if (stagger <= 0.0 || n < 2) return 0.0;
+  return compute_stagger_offset(stagger,
+                                doc_word_at(d, layer, "stagger_mode", now),
+                                doc_word_at(d, layer, "stagger_from", now),
+                                nth, n);
+}
+
+double doc_each_group_member_delay(Doc& d, int group, int index, int count,
+                                   double now) {
+  if (group <= 0 || count < 2) return 0.0;
+  static thread_local bool in_group_delay = false;
+  if (in_group_delay) return 0.0;
+  in_group_delay = true;
+  const double stagger = doc_number(d, group, "stagger", now, 0.0);
+  double delay = 0.0;
+  if (stagger > 0.0) {
+    delay = compute_stagger_offset(
+        stagger, doc_word_at(d, group, "stagger_mode", now),
+        doc_word_at(d, group, "stagger_from", now), index, count);
+  }
+  in_group_delay = false;
+  return delay;
+}
+
+double doc_each_group_delay(Doc& d, int layer, double now) {
+  if (layer <= 0 || !doc_has_any_each_groups(d)) return 0.0;
+  static thread_local bool in_each_delay = false;
+  if (in_each_delay) return 0.0;
+  const auto& gms = doc_each_group_members_ref(d, layer);
+  if (gms.empty()) return 0.0;
+  in_each_delay = true;
+  double total = 0.0;
+  for (const EachGroupMember& gm : gms) {
+    total += doc_each_group_member_delay(d, gm.group, gm.index, gm.count, now);
+  }
+  in_each_delay = false;
+  return total;
 }
 
 math::mat4 doc_above(Doc& d, int layer, double now, int deeper) {

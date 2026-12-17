@@ -69,10 +69,23 @@ class _ValuesCardState extends State<ValuesCard> {
           ?InspectorKey.stripValue(vid): p,
       },
     };
-    final cardSignals = [
-      for (final line in parseSignalLines(rawSignals))
-        if (line.pipe != null && cardProps.containsKey(line.pipe!.prop)) line,
-    ];
+    Parameter? paramForProp(String prop) {
+      if (cardProps[prop] case final p?) return p;
+      if (prop.endsWith('.x') || prop.endsWith('.y')) {
+        return cardProps[prop.substring(0, prop.length - 2)];
+      }
+      return null;
+    }
+
+    final cardSignals = <SignalLine>[];
+    for (final line in parseSignalLines(rawSignals)) {
+      final pipe = line.pipe;
+      if (pipe == null) continue;
+      if (paramForProp(pipe.prop) case final p?) {
+        cardProps.putIfAbsent(pipe.prop, () => p);
+        cardSignals.add(line);
+      }
+    }
     // On a Group layer, modulator pipes with amt= live inside the Group card itself.
     final footerSignals = [
       for (final line in cardSignals)

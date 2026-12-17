@@ -154,7 +154,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   String? get _propName {
     final name = InspectorKey.stripValue(widget.id);
-    if (name == null || name.contains('.')) return null;
+    if (name == null || name.isEmpty) return null;
     return name;
   }
 
@@ -331,9 +331,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   bool _inSignalDot(Offset p) =>
       _isPickableProp &&
-      (!widget.compact || _signalLines(_x.doc, _propName!).isNotEmpty) &&
       p.dx <= Shape.z(10) &&
-      p.dy <= Shape.z(18);
+      p.dy <= Shape.z(widget.compact ? 24 : 18);
 
   bool _ownsPointer(Offset p, double w) => _inGlyph(p, w) || _inSignalDot(p);
 
@@ -763,8 +762,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    final showSignalDot =
-        _isPickableProp && (!widget.compact || sigLines.isNotEmpty);
+    final showSignalDot = _isPickableProp;
     final Widget body = !isModified && !showSignalDot
         ? field
         : Stack(
@@ -772,7 +770,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
               field,
               if (showSignalDot && propName != null)
                 Positioned(
-                  top: Shape.s(1),
+                  top: widget.compact ? Shape.s(2) : Shape.s(1),
                   left: -Shape.s(2),
                   child: _SignalSocketDot(
                     key: ValueKey('signal-dot:${widget.id}'),

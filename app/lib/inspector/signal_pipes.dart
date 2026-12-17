@@ -804,6 +804,152 @@ SignalPipe buildNoiseModPipe({
   );
 }
 
+/// One editable numeric argument inside a [SignalPipe]'s `args` list.
+typedef SignalArgField = ({
+  String key,
+  String label,
+  int argIndex,
+  double value,
+  double min,
+  double perPx,
+  double step,
+  int dec,
+});
+
+/// Returns inline-editable numeric arguments for [pipe]'s source (e.g. Hz/Phase, Gain/Smooth, Div/Phase).
+List<SignalArgField> signalArgFieldsOf(SignalPipe pipe) {
+  double numAt(int i, double fallback) => i < pipe.args.length
+      ? (double.tryParse(pipe.args[i]) ?? fallback)
+      : fallback;
+
+  switch (pipe.source) {
+    case 'wave':
+      return [
+        (
+          key: 'hz',
+          label: 'Hz',
+          argIndex: 1,
+          value: numAt(1, 1.0),
+          min: 0.0,
+          perPx: 0.02,
+          step: 0.05,
+          dec: 2,
+        ),
+        (
+          key: 'phase',
+          label: 'Phase',
+          argIndex: 2,
+          value: numAt(2, 0.0),
+          min: double.negativeInfinity,
+          perPx: 0.01,
+          step: 0.05,
+          dec: 2,
+        ),
+      ];
+    case 'audio':
+      final hasBand =
+          pipe.args.isNotEmpty && _audioBands.contains(pipe.args.first);
+      final gainIdx = hasBand ? 2 : 1;
+      final smoothIdx = gainIdx + 1;
+      return [
+        (
+          key: 'gain',
+          label: 'Gain',
+          argIndex: gainIdx,
+          value: numAt(gainIdx, 1.5),
+          min: 0.0,
+          perPx: 0.02,
+          step: 0.1,
+          dec: 2,
+        ),
+        (
+          key: 'smooth',
+          label: 'Smooth',
+          argIndex: smoothIdx,
+          value: numAt(smoothIdx, 0.05),
+          min: 0.0,
+          perPx: 0.002,
+          step: 0.01,
+          dec: 3,
+        ),
+      ];
+    case 'beat':
+      return [
+        (
+          key: 'div',
+          label: 'Div',
+          argIndex: 1,
+          value: numAt(1, 1.0),
+          min: 0.0625,
+          perPx: 0.02,
+          step: 0.25,
+          dec: 2,
+        ),
+        (
+          key: 'phase',
+          label: 'Phase',
+          argIndex: 2,
+          value: numAt(2, 0.0),
+          min: double.negativeInfinity,
+          perPx: 0.01,
+          step: 0.05,
+          dec: 2,
+        ),
+      ];
+    case 'index':
+      return [
+        (
+          key: 'step',
+          label: 'Step',
+          argIndex: 1,
+          value: numAt(1, 0.1),
+          min: double.negativeInfinity,
+          perPx: 0.005,
+          step: 0.05,
+          dec: 2,
+        ),
+      ];
+    case 'field':
+      final hasLayer = pipe.args.any((a) => a.startsWith('layer:'));
+      final radIdx = hasLayer ? 2 : 3;
+      return [
+        (
+          key: 'radius',
+          label: 'Radius',
+          argIndex: radIdx,
+          value: numAt(radIdx, 1.0),
+          min: 0.01,
+          perPx: 0.02,
+          step: 0.1,
+          dec: 2,
+        ),
+      ];
+    default:
+      return const [];
+  }
+}
+
+/// Returns a copy of [pipe] with numeric argument at [argIndex] replaced by [value], padding defaults if needed.
+SignalPipe updateSignalArg(SignalPipe pipe, int argIndex, double value) {
+  final args = List<String>.of(pipe.args);
+  final defaults = switch (pipe.source) {
+    'wave' => const ['sine', '1', '0', '0'],
+    'audio' =>
+      (args.isNotEmpty && _audioBands.contains(args.first))
+          ? const ['bass', '0', '1.5', '0.05']
+          : const ['0', '1.5', '0.05'],
+    'beat' => const ['pulse', '1', '0', '4'],
+    'index' => const ['stagger', '0.1', '1'],
+    'field' => const ['radial', '0', '0', '1'],
+    _ => const <String>[],
+  };
+  while (args.length <= argIndex) {
+    args.add(args.length < defaults.length ? defaults[args.length] : '0');
+  }
+  args[argIndex] = pipe.formatNumber(value);
+  return pipe.copyWith(args: args);
+}
+
 /// Replaces or removes every Noise modulator pipe targeting [clearProps] (default [props])
 /// and writes synchronized Noise pipes for [props], preserving all other signal lines untouched.
 String upsertNoiseModPipes({

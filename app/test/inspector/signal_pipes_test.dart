@@ -238,5 +238,28 @@ unknown_syntax_kept_verbatim
       );
       expect(wigglePipe.shortSource(), 'wiggle');
     });
+
+    test('round-trips compound .x/.y axes and updates source args cleanly', () {
+      const raw = 'center.x + 0 0.5 wave sine 1.5 0.25 0';
+      final pipe = parseSignalLine(raw)!;
+      expect(pipe.prop, 'center.x');
+      expect(pipe.serialize(), raw);
+
+      final waveArgs = signalArgFieldsOf(pipe);
+      expect(waveArgs.map((a) => a.key).toList(), ['hz', 'phase']);
+      expect(waveArgs[0].value, 1.5);
+      expect(waveArgs[1].value, 0.25);
+
+      final faster = updateSignalArg(pipe, waveArgs[0].argIndex, 3.0);
+      expect(faster.serialize(), 'center.x + 0 0.5 wave sine 3 0.25 0');
+
+      final bass = parseSignalLine('scale_x + 0 0.4 audio bass 2 1.5 0.05')!;
+      final bassArgs = signalArgFieldsOf(bass);
+      expect(bassArgs.map((a) => a.key).toList(), ['gain', 'smooth']);
+      expect(
+        updateSignalArg(bass, bassArgs[1].argIndex, 0.12).serialize(),
+        'scale_x + 0 0.4 audio bass 2 1.5 0.12',
+      );
+    });
   });
 }

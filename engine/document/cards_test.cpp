@@ -1869,5 +1869,63 @@ TEST(Cards, SpecFixesSolidDefault3DUnlitOptOutShapeDefaultsAndPerspectiveContinu
   doc.d->stage = nullptr;
 }
 
+TEST(Cards, GroupEachDelayAndFromStagger) {
+  Layer doc("shape");
+  doc.Say("shape", "null", 1);
+  doc.Say("group_apply", "each", 1);
+
+  // Three child layers keyed linearly from x = 0 at t = 0 to x = 10 at t = 1.
+  for (int i = 0; i < 3; ++i) {
+    const int id = 2 + i;
+    doc.Say("kind", "shape", id);
+    doc.Say("shape", "rect", id);
+    ASSERT_TRUE(doc_set(*doc.d, id, "parent", 1.0));
+    ASSERT_TRUE(doc_key(*doc.d, id, "x", 0.0, 0.0));
+    ASSERT_TRUE(doc_key(*doc.d, id, "x", 1.0, 10.0));
+  }
+
+  // Group card exposes Delay / Timing / From properties.
+  const std::string cards = doc_cards_of(*doc.d, 1);
+  EXPECT_NE(cards.find("stagger"), std::string::npos);
+  EXPECT_NE(cards.find("stagger_mode"), std::string::npos);
+  EXPECT_NE(cards.find("stagger_from"), std::string::npos);
+
+  // Invariant: stagger = 0 matches untouched member evaluation identically.
+  EXPECT_NEAR(doc_number(*doc.d, 2, "x", 0.5, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 3, "x", 0.5, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 4, "x", 0.5, 0.0), 5.0, 1e-6);
+
+  // Step mode from Start: member delays are 0.0s, 0.1s, 0.2s.
+  ASSERT_TRUE(doc_set(*doc.d, 1, "stagger", 0.1));
+  ASSERT_TRUE(doc_say(*doc.d, 1, "stagger_mode", "step"));
+  ASSERT_TRUE(doc_say(*doc.d, 1, "stagger_from", "start"));
+  EXPECT_NEAR(doc_number(*doc.d, 2, "x", 0.5, 0.0), 5.0, 1e-5);
+  EXPECT_NEAR(doc_number(*doc.d, 3, "x", 0.5, 0.0), 4.0, 1e-5);
+  EXPECT_NEAR(doc_number(*doc.d, 4, "x", 0.5, 0.0), 3.0, 1e-5);
+
+  // Edges mode: outer members (0, 2) lead (0.0s delay), middle lags (0.1s).
+  ASSERT_TRUE(doc_say(*doc.d, 1, "stagger_from", "edges"));
+  EXPECT_NEAR(doc_number(*doc.d, 2, "x", 0.5, 0.0), 5.0, 1e-5);
+  EXPECT_NEAR(doc_number(*doc.d, 3, "x", 0.5, 0.0), 4.0, 1e-5);
+  EXPECT_NEAR(doc_number(*doc.d, 4, "x", 0.5, 0.0), 5.0, 1e-5);
+
+  // Group's own keyed Each transform also receives the per-member delay.
+  ASSERT_TRUE(doc_key(*doc.d, 1, "y", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(*doc.d, 1, "y", 1.0, 2.0));
+  ASSERT_TRUE(doc_say(*doc.d, 1, "stagger_from", "start"));
+  const auto p0 = doc_place(*doc.d, 2, 0.5);
+  const auto p1 = doc_place(*doc.d, 3, 0.5);
+  const auto p2 = doc_place(*doc.d, 4, 0.5);
+  EXPECT_NEAR(p0[3].y, 1.0, 1e-5);
+  EXPECT_NEAR(p1[3].y, 0.8, 1e-5);
+  EXPECT_NEAR(p2[3].y, 0.6, 1e-5);
+
+  // Returning stagger to 0 restores original synchronized values cleanly.
+  ASSERT_TRUE(doc_set(*doc.d, 1, "stagger", 0.0));
+  EXPECT_NEAR(doc_number(*doc.d, 2, "x", 0.5, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 3, "x", 0.5, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*doc.d, 4, "x", 0.5, 0.0), 5.0, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

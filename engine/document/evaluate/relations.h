@@ -64,6 +64,9 @@ double doc_group_opacity(Doc& d, int layer, double now);
 double doc_absent_opacity(Doc& d, int layer, double now);
 int doc_members(Doc& d, int layer);
 double doc_delay(Doc& d, int layer, int nth);
+double doc_each_group_member_delay(Doc& d, int group, int index, int count,
+                                   double now);
+double doc_each_group_delay(Doc& d, int layer, double now);
 // Returns identity for 2D layers parented to a camera (doc_place already attaches them).
 filament::math::mat4 doc_above(Doc& d, int layer, double now, int deeper = 0);
 double doc_letter_middle(Doc& d, int layer, int copy);
