@@ -126,6 +126,7 @@ struct ScreenFx {
   unsigned layered = 0;
   unsigned depthMask = 0;
   int historyFrames = 0, head = -1;
+  int feedbackWindow = 0;
   double historyShare = 1;
   WGPUTexture history = nullptr;
   std::vector<std::string> others;

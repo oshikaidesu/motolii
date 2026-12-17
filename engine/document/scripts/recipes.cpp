@@ -70,7 +70,8 @@ std::string doc_wgsl_tags(const std::filesystem::path& file) {
             colon != std::string::npos && line.compare(colon + 1, 1, "1") == 0)
           feedback = true;
       }
-      feedback = feedback || line.find("--history@") != std::string::npos;
+      feedback = feedback || line.find("--history@") != std::string::npos ||
+                 line.rfind("// --feedback", 0) == 0;
       image = image || line.find("--picture@") != std::string::npos;
       if (line.rfind("// --tag:", 0) == 0)
         said += (said.empty() ? "" : " ") + line.substr(9);

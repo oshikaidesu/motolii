@@ -743,9 +743,28 @@ void reflect_program(const tint::Program& program, WgslReflection& out) {
   }
 }
 
+std::set<std::string> collect_wrapped_textures(const tint::Program& prog,
+                                               uint32_t wrapTexMask) {
+  std::vector<std::pair<int, std::string>> sampledTex;
+  for (const auto* var : prog.AST().GlobalVariables()) {
+    const auto* gv = prog.Sem().Get<sem::GlobalVariable>(var);
+    if (!gv || !gv->Attributes().binding_point.has_value()) continue;
+    const auto* st = gv->Type()->UnwrapRef()->As<ty::SampledTexture>();
+    if (st && st->Dim() == ty::TextureDimension::k2d)
+      sampledTex.emplace_back((int)gv->Attributes().binding_point->binding,
+                              var->name->symbol.Name());
+  }
+  std::stable_sort(sampledTex.begin(), sampledTex.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::set<std::string> names;
+  for (size_t i = 0; i < sampledTex.size() && i < 32; ++i)
+    if ((wrapTexMask >> i) & 1u) names.insert(sampledTex[i].second);
+  return names;
+}
+
 }  // namespace
 
-void wgsl_frame_wrap(std::string& code) {
+void wgsl_frame_wrap(std::string& code, uint32_t wrapTexMask) {
   if (code.find("texture_2d_array") != std::string::npos) return;
   ParsedWgsl parsed;
   if (!parse_wgsl(code, parsed)) return;
@@ -753,16 +772,13 @@ void wgsl_frame_wrap(std::string& code) {
   const LineIndex idx(code);
 
   const ast::Variable* uniformVarNode = nullptr;
-  std::string uniformVarName, uniformStructName, primaryTexName;
+  std::string uniformVarName, uniformStructName;
   for (const auto* var : prog.AST().GlobalVariables()) {
     const auto* gv = prog.Sem().Get<sem::GlobalVariable>(var);
     if (!gv) continue;
     const auto* t = gv->Type()->UnwrapRef();
     if (const auto* st = t->As<ty::SampledTexture>()) {
       if (st->Dim() == ty::TextureDimension::k2dArray) return;
-      const auto bp = gv->Attributes().binding_point;
-      if (bp.has_value() && bp->binding == 0 && primaryTexName.empty())
-        primaryTexName = var->name->symbol.Name();
     } else if (gv->AddressSpace() == tint::core::AddressSpace::kUniform && !uniformVarNode) {
       if (const auto* s = t->As<ty::Struct>()) {
         uniformVarNode = var;
@@ -771,6 +787,8 @@ void wgsl_frame_wrap(std::string& code) {
       }
     }
   }
+  const std::set<std::string> wrappedTexNames =
+      collect_wrapped_textures(prog, wrapTexMask);
   if (!uniformVarNode || uniformStructName.empty()) return;
 
   const ast::Function* fragFn = nullptr;
@@ -852,7 +870,9 @@ void wgsl_frame_wrap(std::string& code) {
     if (!isSample && !isLevel) continue;
     // Skip calls with optional `offset` argument (`frame_sample`/`frame_level` take 3/4 args).
     if (call->args.Length() != (isLevel ? 4u : 3u)) continue;
-    if (!primaryTexName.empty() && ident_name(call->args[0]) != primaryTexName) continue;
+    if (!wrappedTexNames.empty() &&
+        wrappedTexNames.count(ident_name(call->args[0])) == 0)
+      continue;
     auto [tb, te] = idx.span(call->target->source.range);
     edits.push_back({tb, te, isLevel ? "frame_level" : "frame_sample"});
   }

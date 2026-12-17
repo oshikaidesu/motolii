@@ -40,6 +40,7 @@ Motolii は独自言語仕様を作りません。**外部フォーマットの�
 ファイル先頭のパイプライン設定コメント：
 - `// 名前: 説明`、`// --label:カテゴリ`、`// --about:説明`、`// --tag:タグ1 タグ2`
 - `// --spill`（領域外描画許可） / `// --alpha`（アルファ置換） / `// --pad:<指定>` / `// --bypass:<パラメータ>`
+- `// --feedback[:N]`（前フレーム永続 RGBA16F バッファを `@binding(2)` へ供給。`:N` はシーク時の因果ロールアップ窓）
 - `// --pass@名前:persistent,fine,幅,高さ`（マルチパス。`fine=1` は RGBA16F、`s0.5` は相対倍率、名前空欄が最終出力）
 - `// --picture@名前:ラベル`、`// --image@名前:ファイル`、`// --history@枚数:倍率`、`// --sound@audioLink:AudioLink,audiolink,128`
 - `// --compute[:N]`（コンピュートパス。頂点変形 `@compute` のバッファ番号は [`shelves/README.ja.md`](../shelves/README.ja.md) 参照）

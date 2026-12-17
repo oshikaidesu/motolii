@@ -103,6 +103,29 @@ TEST(ScreenFuse, AuthorDirectivesAndModernShelfShadersWork) {
   ASSERT_EQ(al.sounds.size(), 1u);
   EXPECT_TRUE(al.sounds[0].audioLink);
 
+  // Single-line `// --feedback[:N]` WGSL directive builds a persistent RGBA16F
+  // ping-pong target, disables pointwise fusion, and wraps both input & prev
+  // texture reads through `frameRect` so padded layers stay aligned.
+  {
+    ScreenFx fb;
+    fb.file = effect_path("stylize/Feedback Echo.wgsl");
+    ASSERT_FALSE(fb.file.empty());
+    std::string fbCode;
+    ASSERT_TRUE(screen_read(fb, fbCode)) << fb.trouble;
+    screen_analyze_pointwise(fb, fbCode);
+    ASSERT_EQ(fb.targets.size(), 1u);
+    EXPECT_EQ(fb.targets[0].name, "prev");
+    EXPECT_TRUE(fb.targets[0].persistent);
+    EXPECT_TRUE(fb.targets[0].fine);
+    ASSERT_EQ(fb.passes.size(), 1u);
+    EXPECT_EQ(fb.passes[0], 0);
+    EXPECT_EQ(fb.feedbackWindow, 60);
+    EXPECT_FALSE(fb.pointwise);
+    EXPECT_GE(fb.bypassField, 0);
+    EXPECT_NE(fbCode.find("frame_level(image,"), std::string::npos);
+    EXPECT_NE(fbCode.find("frame_level(prev,"), std::string::npos);
+  }
+
   // Plain user-written WGSL (rewritten by screen_framed) fuses automatically
   // and detects zero-alpha preservation without any special directives.
   {

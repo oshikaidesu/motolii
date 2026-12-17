@@ -36,8 +36,9 @@ struct WgslAnalysis {
 };
 
 // Rewrites a WGSL fragment shader that does not declare `frameRect`/`layerRect`
-// so UVs and primary texture (binding 0) sampling go through `frameRect`.
-void wgsl_frame_wrap(std::string& code);
+// so UVs and selected 2D textures (bit k = k-th 2D texture by binding) go
+// through `frameRect`.
+void wgsl_frame_wrap(std::string& code, uint32_t wrapTexMask = 1u);
 
 // Normalizes `@group/@binding` declarations to Motolii's packed layout (textures
 // at 2k, samplers at 2k+1, uniform after them) and renames `fn fs_main` -> `main`.

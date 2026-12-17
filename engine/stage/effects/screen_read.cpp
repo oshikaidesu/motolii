@@ -63,6 +63,66 @@ bool parse_common_directive(ScreenFx& fx, const std::string& line) {
   return matched;
 }
 
+// Returns the position right after a leading `// --feedback` directive, or npos.
+size_t match_feedback_directive(const std::string& line) {
+  if (line.rfind("//", 0) != 0) return std::string::npos;
+  size_t i = 2;
+  while (i < line.size() && std::isspace((unsigned char)line[i])) ++i;
+  if (line.compare(i, 10, "--feedback") != 0) return std::string::npos;
+  const size_t after = i + 10;
+  if (after < line.size() && line[after] != ':' &&
+      !std::isspace((unsigned char)line[after]))
+    return std::string::npos;
+  return after;
+}
+
+bool has_feedback_directive(const std::string& code) {
+  std::istringstream lines(code);
+  for (std::string line;
+       std::getline(lines, line) && line.rfind("//", 0) == 0;)
+    if (match_feedback_directive(line) != std::string::npos) return true;
+  return false;
+}
+
+// Sugar for a persistent full-res RGBA16F previous-frame buffer (`// --feedback[:N]`).
+bool parse_feedback_directive(ScreenFx& fx, const std::string& line) {
+  const size_t after = match_feedback_directive(line);
+  if (after == std::string::npos) return false;
+  if (after < line.size() && line[after] == ':') {
+    const int win = std::atoi(line.c_str() + after + 1);
+    if (win > 0) fx.feedbackWindow = win;
+  }
+  int target = -1;
+  for (size_t k = 0; k < fx.targets.size(); ++k)
+    if (fx.targets[k].name == "prev") target = (int)k;
+  if (target < 0) {
+    ScreenFx::Target t;
+    t.name = "prev", t.persistent = true, t.fine = true;
+    t.share[0] = 1.0, t.share[1] = 1.0;
+    fx.targets.push_back(t);
+    target = (int)fx.targets.size() - 1;
+  }
+  fx.passes.push_back(target);
+  return true;
+}
+
+bool parse_fragment_header_directive(ScreenFx& fx, const std::string& line) {
+  // `// --history@frames:share`
+  if (const size_t h = line.find("--history@"); h != std::string::npos) {
+    fx.historyFrames = std::max(2, std::atoi(line.c_str() + h + 10));
+    if (const size_t c = line.find(':', h); c != std::string::npos)
+      fx.historyShare = std::clamp(std::atof(line.c_str() + c + 1), 0.05, 1.0);
+    return true;
+  }
+  return parse_feedback_directive(fx, line) || parse_common_directive(fx, line);
+}
+
+void maybe_frame_wrap(std::string& code) {
+  if (code.find("layerRect") == std::string::npos &&
+      code.find("frameRect") == std::string::npos)
+    wgsl_frame_wrap(code, has_feedback_directive(code) ? 3u : 1u);
+}
+
 }  // namespace
 
 std::filesystem::file_time_type screen_stamp(const std::string& file) {
@@ -128,9 +188,7 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
     declared.insert(declared.end(), attrParams.begin(), attrParams.end());
     out = code;
   } else {
-  if (code.find("layerRect") == std::string::npos &&
-      code.find("frameRect") == std::string::npos)
-    wgsl_frame_wrap(code);
+  maybe_frame_wrap(code);
   WgslBindingLayout layout;
   std::string bindErr;
   if (!wgsl_rebind_and_normalize(code, layout, out, bindErr))
@@ -151,15 +209,7 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
   std::istringstream lines(code);
   for (std::string line;
        std::getline(lines, line) && line.rfind("//", 0) == 0;) {
-    // `// --history@frames:share`
-    if (const size_t h = line.find("--history@"); h != std::string::npos) {
-      fx.historyFrames = std::max(2, std::atoi(line.c_str() + h + 10));
-      if (const size_t c = line.find(':', h); c != std::string::npos)
-        fx.historyShare =
-            std::clamp(std::atof(line.c_str() + c + 1), 0.05, 1.0);
-      continue;
-    }
-    if (parse_common_directive(fx, line)) continue;
+    if (parse_fragment_header_directive(fx, line)) continue;
     const size_t p = line.find("--pass@"), colon = line.find(':', p);
     if (p == std::string::npos || colon == std::string::npos) continue;
     const std::string name = line.substr(p + 7, colon - p - 7);

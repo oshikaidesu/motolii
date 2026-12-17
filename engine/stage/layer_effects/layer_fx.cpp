@@ -3,6 +3,7 @@
 #include "stage/layer_effects/layer_fx_internal.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "base/hash.h"
 #include "stage/canvas/canvas_cache.h"
@@ -58,12 +59,31 @@ class GpuShaderPlugin final : public FxPlugin {
     c.gpuShader = c.cacheable = true;
     if (fx_) {
       c.needsDepth = fx_->depthMask != 0;
+      const bool persistent =
+          fx_->historyFrames > 0 ||
+          std::any_of(fx_->targets.begin(), fx_->targets.end(),
+                      [](const ScreenFx::Target& t) { return t.persistent; });
+      if (persistent) {
+        c.needsFeedback = true;
+        c.cacheable = false;
+        c.feedbackWindow =
+            fx_->feedbackWindow > 0 ? fx_->feedbackWindow : fx_->historyFrames;
+      }
       for (const std::string& nm : fx_->others) {
         if (nm == "backdrop") c.readsBehind = c.readsBackdropDirect = true;
         else if (nm == "endImage") c.readsBehind = c.hasEndImage = true;
       }
     }
     return c;
+  }
+  bool hasCachedFrame(const Stage& s, int frame) const override {
+    return lastFeedbackFrame(s) == frame;
+  }
+  int lastFeedbackFrame(const Stage& s) const override {
+    if (!fx_ || fx_->lastNow < -1e8) return -1;
+    const double fps = screen_rate(s);
+    return fps > 0.0 ? (int)std::llround(std::max(0.0, fx_->lastNow) * fps)
+                     : -1;
   }
   void refresh(Stage& s) override { if (fx_) screen_fresh(s, *fx_); }
   void process(const FxProcessContext& ctx) override {

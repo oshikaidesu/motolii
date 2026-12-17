@@ -49,6 +49,7 @@
 #include "stage/render/gltf_model.h"
 #include "stage/layer_effects/fx_kind.h"
 #include "document/scripts/expressions.h"
+#include "document/signals/signals_eval.h"
 
 namespace motolii {
 namespace {
