@@ -1,14 +1,12 @@
 #include "flutter_window.h"
 
-#include <flutter/method_channel.h>
-#include <flutter/standard_method_codec.h>
-#include <shlobj.h>
+#include <shellapi.h>
 
 #include <optional>
-#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "live_texture.h"
+#include "platform_channels.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -32,21 +30,9 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   AttachLiveTextures(flutter_controller_->engine());
-  // An opened document joins the system's recent documents (Explorer's Recent, a taskbar Jump List), as the Mac's
-  // RecentDocuments in MainFlutterWindow.swift: channel "motolii/recent", method "note" (its path).
-  static flutter::MethodChannel<flutter::EncodableValue> recent(
-      flutter_controller_->engine()->messenger(), "motolii/recent", &flutter::StandardMethodCodec::GetInstance());
-  recent.SetMethodCallHandler([](const auto& call, auto result) {
-    const auto* path = std::get_if<std::string>(call.arguments());
-    if (call.method_name() != "note" || !path) return result->NotImplemented();
-    int len = MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, nullptr, 0);
-    if (len > 0) {
-      std::wstring wide((size_t)len, L'\0');
-      MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, wide.data(), len);
-      SHAddToRecentDocs(SHARD_PATHW, wide.c_str());
-    }
-    result->Success();
-  });
+  AttachPlatformChannels(flutter_controller_->engine(), GetHandle());
+  DragAcceptFiles(GetHandle(), TRUE);
+  ApplyWindowShade(GetHandle(), false);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -62,6 +48,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  DetachPlatformChannels();
   DetachLiveTextures();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -85,6 +72,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DROPFILES:
+      HandleDropFiles(hwnd, reinterpret_cast<HDROP>(wparam));
+      return 0;
     case WM_FONTCHANGE:
       if (flutter_controller_ && flutter_controller_->engine()) {
         flutter_controller_->engine()->ReloadSystemFonts();

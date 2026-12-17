@@ -286,11 +286,10 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
     Finished(nullptr);  // (a picture finished before the listener above was set would otherwise wait for the next one)
     result->Success(flutter::EncodableValue(id));
   });
-  // The live glass study and the screen's eyedropper are the Mac's alone so far.
-  for (const char* name : {"motolii/glass", "motolii/sampler"}) {
-    static std::map<std::string, std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>> others;
-    others[name] = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-        engine->messenger(), name, &flutter::StandardMethodCodec::GetInstance());
-    others[name]->SetMethodCallHandler([](const auto&, auto result) { result->NotImplemented(); });
-  }
+  // The live glass study is macOS-only; motolii/sampler is handled by platform_channels.cpp.
+  static flutter::MethodChannel<flutter::EncodableValue> glass(
+      engine->messenger(), "motolii/glass",
+      &flutter::StandardMethodCodec::GetInstance());
+  glass.SetMethodCallHandler(
+      [](const auto&, auto result) { result->NotImplemented(); });
 }

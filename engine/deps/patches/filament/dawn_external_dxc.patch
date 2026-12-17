@@ -1,0 +1,26 @@
+diff --git a/third_party/dawn/src/dawn/native/CMakeLists.txt b/third_party/dawn/src/dawn/native/CMakeLists.txt
+index 11111111..22222222 100644
+--- a/third_party/dawn/src/dawn/native/CMakeLists.txt
++++ b/third_party/dawn/src/dawn/native/CMakeLists.txt
+@@ -985,6 +985,9 @@ if (DAWN_ENABLE_D3D12)
+         target_compile_definitions(dawn_native PRIVATE "DAWN_USE_BUILT_DXC")
+         target_compile_definitions(dawn_native_objects PRIVATE "DAWN_USE_BUILT_DXC")
+         add_dependencies(dawn_native copy_dxil_dll)
++    elseif (MOTOLII_DAWN_EXTERNAL_DXC)
++        target_compile_definitions(dawn_native PRIVATE "DAWN_USE_BUILT_DXC")
++        target_compile_definitions(dawn_native_objects PRIVATE "DAWN_USE_BUILT_DXC")
+     endif()
+     if (DAWN_USE_AGILITY_SDK)
+         target_compile_definitions(dawn_native PRIVATE "DAWN_USE_AGILITY_SDK")
+diff --git a/third_party/dawn/src/dawn/platform/CMakeLists.txt b/third_party/dawn/src/dawn/platform/CMakeLists.txt
+index 33333333..44444444 100644
+--- a/third_party/dawn/src/dawn/platform/CMakeLists.txt
++++ b/third_party/dawn/src/dawn/platform/CMakeLists.txt
+@@ -51,6 +51,6 @@ if(BUILD_SHARED_LIBS)
+   target_compile_definitions(dawn_platform PUBLIC "DAWN_PLATFORM_SHARED_LIBRARY")
+ endif()
+ 
+-if (DAWN_USE_BUILT_DXC)
++if (DAWN_USE_BUILT_DXC OR MOTOLII_DAWN_EXTERNAL_DXC)
+   target_compile_definitions(dawn_platform PRIVATE "DAWN_USE_BUILT_DXC")
+ endif()

@@ -116,12 +116,64 @@ foreach ($room in $IblRooms) {
   }
 }
 
+# Copy Windows SDK DXC (dxil.dll + dxcompiler.dll) so Dawn D3D12 compiles SM 6.x shaders instead of falling back to FXC.
+$DxcDir = $null
+if ((Test-Path (Join-Path $EngineOut "dxcompiler.dll")) -and (Test-Path (Join-Path $EngineOut "dxil.dll"))) {
+  $DxcDir = $EngineOut
+} else {
+  $SdkRoots = @()
+  if ($env:WindowsSdkDir) { $SdkRoots += $env:WindowsSdkDir.TrimEnd('\', '/') }
+  $SdkRoots += "C:\Program Files (x86)\Windows Kits\10"
+  foreach ($sdkRoot in $SdkRoots) {
+    $binGlob = Join-Path $sdkRoot "bin\*\x64"
+    $DxcDir = Get-ChildItem -Path $binGlob -Directory -ErrorAction SilentlyContinue |
+      Where-Object { (Test-Path (Join-Path $_.FullName "dxcompiler.dll")) -and (Test-Path (Join-Path $_.FullName "dxil.dll")) } |
+      Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if ($DxcDir) { break }
+  }
+}
+if (-not $DxcDir) {
+  throw "Windows SDK dxil.dll / dxcompiler.dll not found (required by Dawn D3D12 DXC)"
+}
+foreach ($dxcDll in @("dxil.dll", "dxcompiler.dll")) {
+  $src = Join-Path $DxcDir $dxcDll
+  Copy-Item -Force $src $DstDir
+  Copy-Item -Force $src $DstEngineOut
+}
+
 foreach ($ffBin in @("ffmpeg.exe", "ffprobe.exe")) {
   $ffSrc = Join-Path $RepoRoot "engine/third_party/ffmpeg_lgpl/bin/$ffBin"
   if (Test-Path $ffSrc) {
     $ffDst = Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin"
     New-Item -ItemType Directory -Path $ffDst -Force | Out-Null
     Copy-Item -Force $ffSrc $ffDst
+  }
+}
+# Keep ffmpeg.exe / ffprobe.exe self-contained beside their own LGPL DLLs and VC++ CRT.
+$FfDstDir = Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin"
+if (Test-Path $FfDstDir) {
+  $FfSrcBin = Join-Path $RepoRoot "engine/third_party/ffmpeg_lgpl/bin"
+  if (Test-Path $FfSrcBin) {
+    Get-ChildItem -Path $FfSrcBin -Filter "*.dll" -File | ForEach-Object {
+      Copy-Item -Force $_.FullName $FfDstDir
+    }
+  }
+  foreach ($pat in @("av*.dll", "sw*.dll")) {
+    Get-ChildItem -Path $EngineOut -Filter $pat -File -ErrorAction SilentlyContinue | ForEach-Object {
+      $dstFf = Join-Path $FfDstDir $_.Name
+      if (-not (Test-Path $dstFf)) { Copy-Item -Force $_.FullName $dstFf }
+    }
+  }
+  foreach ($dllName in @(
+    "vcruntime140.dll", "vcruntime140_1.dll",
+    "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+    "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
+    "concrt140.dll"
+  )) {
+    $cand = Join-Path $VcRedistDir $dllName
+    if (Test-Path $cand) {
+      Copy-Item -Force $cand $FfDstDir
+    }
   }
 }
 
@@ -274,32 +326,37 @@ Get-ChildItem -Path $DstDir -Filter "*.dll" -File | ForEach-Object {
   $BundledDllPaths[$_.Name] = [System.IO.Path]::GetFullPath($_.FullName)
 }
 
-$AuditQueue = [System.Collections.Generic.Queue[string]]::new()
+$AuditQueue = [System.Collections.Generic.Queue[hashtable]]::new()
 $AuditVisited = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $EnqueueAuditTarget = {
-  param([string]$Path)
+  param([string]$Path, [bool]$AllowRootFallback)
   if (Test-Path -LiteralPath $Path -PathType Leaf) {
     $full = [System.IO.Path]::GetFullPath($Path)
-    if ($AuditVisited.Add($full)) {
-      $AuditQueue.Enqueue($full)
+    $key = "$full|$AllowRootFallback"
+    if ($AuditVisited.Add($key)) {
+      $AuditQueue.Enqueue(@{ Path = $full; AllowRootFallback = $AllowRootFallback })
     }
   }
 }
 
-$AuditSeeds = @(
+foreach ($seed in @(
   (Join-Path $DstDir "libmotolii.dll"),
-  (Join-Path $DstDir "motolii.exe")
-) + @($AuxBins | ForEach-Object { Join-Path $DstEngineOut $_ }) + @(
-  (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffmpeg.exe"),
-  (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffprobe.exe")
-)
-foreach ($seed in $AuditSeeds) {
-  & $EnqueueAuditTarget $seed
+  (Join-Path $DstDir "motolii.exe"),
+  (Join-Path $DstDir "dxil.dll"),
+  (Join-Path $DstDir "dxcompiler.dll")
+)) {
+  & $EnqueueAuditTarget $seed $true
+}
+foreach ($auxBin in ($AuxBins + @("dxil.dll", "dxcompiler.dll"))) {
+  & $EnqueueAuditTarget (Join-Path $DstEngineOut $auxBin) $false
+}
+foreach ($ffBin in @("ffmpeg.exe", "ffprobe.exe")) {
+  & $EnqueueAuditTarget (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/$ffBin") $false
 }
 $GstPluginDstDir = Join-Path $DstDir "gstreamer-1.0"
 if (Test-Path $GstPluginDstDir) {
   Get-ChildItem -Path $GstPluginDstDir -Filter "*.dll" -File | ForEach-Object {
-    & $EnqueueAuditTarget $_.FullName
+    & $EnqueueAuditTarget $_.FullName $true
   }
 }
 
@@ -307,7 +364,9 @@ $MissingDlls = New-Object System.Collections.Generic.List[string]
 $MissingSeen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $AuditedCount = 0
 while ($AuditQueue.Count -gt 0) {
-  $current = $AuditQueue.Dequeue()
+  $item = $AuditQueue.Dequeue()
+  $current = $item.Path
+  $allowRoot = [bool]$item.AllowRootFallback
   $AuditedCount++
   $currentDir = Split-Path $current -Parent
   $relName = if ($current.StartsWith($DstDirFull, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -324,7 +383,7 @@ while ($AuditQueue.Count -gt 0) {
     $sameDirCand = Join-Path $currentDir $imp
     if (Test-Path -LiteralPath $sameDirCand -PathType Leaf) {
       $resolved = [System.IO.Path]::GetFullPath($sameDirCand)
-    } elseif (-not $isNodeAddon -and $BundledDllPaths.ContainsKey($imp)) {
+    } elseif ($allowRoot -and -not $isNodeAddon -and $BundledDllPaths.ContainsKey($imp)) {
       $resolved = $BundledDllPaths[$imp]
     }
     if (-not $resolved) {
@@ -332,8 +391,8 @@ while ($AuditQueue.Count -gt 0) {
       if ($MissingSeen.Add($entry)) {
         $MissingDlls.Add($entry)
       }
-    } elseif ($AuditVisited.Add($resolved)) {
-      $AuditQueue.Enqueue($resolved)
+    } else {
+      & $EnqueueAuditTarget $resolved ($allowRoot -and -not $isNodeAddon)
     }
   }
 }
@@ -341,6 +400,57 @@ if ($MissingDlls.Count -gt 0) {
   throw ("Missing non-system imported DLLs in ${DstDir}:`n" + ($MissingDlls -join "`n"))
 }
 Write-Host ("OK: transitively audited {0} PE binaries, 0 missing non-system DLLs." -f $AuditedCount)
+
+# 3b. Standalone GStreamer plugin smoke audit (matches macOS bundle_app.sh Step 6)
+if ($env:MOTOLII_SKIP_GST_AUDIT -ne "1" -and (Test-Path $GstPluginDstDir) -and $env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
+  $GstInspect = Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 "bin/gst-inspect-1.0.exe"
+  if (Test-Path $GstInspect) {
+    Write-Host "==> Auditing bundled GStreamer plugins in $GstPluginDstDir"
+    $GstPluginAbs = [System.IO.Path]::GetFullPath($GstPluginDstDir)
+    $TmpRegDir = Join-Path ([System.IO.Path]::GetTempPath()) ("motolii-gst-audit-" + [System.Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $TmpRegDir -Force | Out-Null
+    $TmpReg = Join-Path $TmpRegDir "registry.bin"
+    $AuditElems = @($Manifest.gstreamer_audit_elements | ForEach-Object {
+      if ($_ -eq "osxaudiosink") { "wasapi2sink" } else { $_ }
+    })
+    $MissingElems = New-Object System.Collections.Generic.List[string]
+    # Copy gst-inspect-1.0.exe into an empty temp dir so Windows never resolves DLLs from the host GStreamer bin dir.
+    $TmpInspect = Join-Path $TmpRegDir "gst-inspect-1.0.exe"
+    Copy-Item -Force $GstInspect $TmpInspect
+    $prevPath = $env:PATH
+    $prevPlugin = $env:GST_PLUGIN_PATH_1_0
+    $prevSysPlugin = $env:GST_PLUGIN_SYSTEM_PATH_1_0
+    $prevFork = $env:GST_REGISTRY_FORK
+    $prevReg = $env:GST_REGISTRY_1_0
+    $prevErr = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = "Continue"
+      $env:PATH = "$DstDirFull;C:\Windows\System32;C:\Windows"
+      $env:GST_PLUGIN_PATH_1_0 = $GstPluginAbs
+      $env:GST_PLUGIN_SYSTEM_PATH_1_0 = $GstPluginAbs
+      $env:GST_REGISTRY_FORK = "no"
+      $env:GST_REGISTRY_1_0 = $TmpReg
+      foreach ($elem in $AuditElems) {
+        $out = & $TmpInspect $elem 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0 -or $out.IndexOf($GstPluginAbs, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+          $MissingElems.Add($elem)
+        }
+      }
+    } finally {
+      $ErrorActionPreference = $prevErr
+      $env:PATH = $prevPath
+      $env:GST_PLUGIN_PATH_1_0 = $prevPlugin
+      $env:GST_PLUGIN_SYSTEM_PATH_1_0 = $prevSysPlugin
+      $env:GST_REGISTRY_FORK = $prevFork
+      $env:GST_REGISTRY_1_0 = $prevReg
+      Remove-Item -Recurse -Force $TmpRegDir -ErrorAction SilentlyContinue
+    }
+    if ($MissingElems.Count -gt 0) {
+      throw ("Bundled GStreamer plugins failed smoke audit for elements: " + ($MissingElems -join " "))
+    }
+    Write-Host ("OK: all {0} critical GStreamer elements loaded strictly from {1}." -f $AuditElems.Count, $GstPluginAbs)
+  }
+}
 
 # 4. Optional Authenticode signing when PFX or certificate thumbprint is configured
 if ($env:MOTOLII_WIN_PFX -or $env:MOTOLII_WIN_CERT_THUMBPRINT) {

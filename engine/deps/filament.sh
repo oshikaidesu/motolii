@@ -6,6 +6,7 @@
 # Called by build.sh (the build); by hand only to build Filament alone:   ./deps/filament.sh
 set -e
 cd "$(dirname "$0")/.."
+ENGINE_OUT="$PWD/out"
 source tools/build_lock.sh; build_lock "$@"   # (the machine's one build lock, taken here: tools/build_lock.sh)
 GPU="$PWD/gpu"   # (gpu/CMakeLists.txt: what of ours Filament's own build builds, MOTOLII_PROBE_DIR below)
 SRC="$PWD/third_party/filament_src"
@@ -93,16 +94,44 @@ WINDOWS=()
 if [[ $OSTYPE == (msys|cygwin)* ]]; then
     # (Dawn on D3D12 and the DXGI handles the live frames and videos are shared by: stage/live_shared_windows.cpp)
     (cd "$SRC" && { git apply --ignore-whitespace --reverse --check "$P/filament/filament_webgpu_windows.patch" 2>/dev/null || git apply --ignore-whitespace "$P/filament/filament_webgpu_windows.patch"; })
+    # (Enable Dawn D3D12 DXC shader compiler via external Windows SDK dxil.dll + dxcompiler.dll so SM 6.x shaders never fall back to FXC E_FAIL)
+    (cd "$SRC" && { git apply --ignore-whitespace --reverse --check "$P/filament/dawn_external_dxc.patch" 2>/dev/null || git apply --ignore-whitespace "$P/filament/dawn_external_dxc.patch"; })
     # Filament builds on Windows with MSVC alone, and refuses MSYS2's environment; the runtime DLL, as the engine's.
-    # (Dawn loads d3dcompiler_47.dll from System32: the engine is a DLL the app copies about, out/live/)
-    WINDOWS=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DUSE_STATIC_CRT=OFF -DDAWN_FORCE_SYSTEM_COMPONENT_LOAD=ON)
+    # (Dawn loads d3dcompiler_47.dll from System32 as fallback; dxil.dll + dxcompiler.dll are loaded from the app/module dir.)
+    WINDOWS=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DUSE_STATIC_CRT=OFF -DDAWN_FORCE_SYSTEM_COMPONENT_LOAD=ON -DMOTOLII_DAWN_EXTERNAL_DXC=ON)
     GPU=$(cygpath -m "$GPU")
     unset MSYSTEM
 fi
 mkdir -p "$SRC/out/wgpu"
 cd "$SRC/out/wgpu"
-[ -f build.ninja ] || cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DFILAMENT_SUPPORTS_WEBGPU=ON -DFILAMENT_SKIP_SAMPLES=ON \
+NEED_CMAKE=0
+if [ ! -f build.ninja ]; then
+    NEED_CMAKE=1
+elif [[ $OSTYPE == (msys|cygwin)* ]] && ! grep -q "MOTOLII_DAWN_EXTERNAL_DXC.*=ON" CMakeCache.txt 2>/dev/null; then
+    NEED_CMAKE=1
+fi
+[ "$NEED_CMAKE" = "1" ] && cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DFILAMENT_SUPPORTS_WEBGPU=ON -DFILAMENT_SKIP_SAMPLES=ON \
     -DFILAMENT_BUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=../wgpu_install -DMOTOLII_PROBE_DIR="$GPU" $WINDOWS ../..
 ninja matc
 ninja motolii_interop > /dev/null
 ninja install > /dev/null   # (the headers and libraries the renderer builds against: ../wgpu_install, CMAKE_INSTALL_PREFIX above)
+if [[ $OSTYPE == (msys|cygwin)* ]]; then
+    # Stage Windows SDK dxil.dll + dxcompiler.dll into engine/out for Dawn D3D12 DXC (SM 6.x).
+    mkdir -p "$ENGINE_OUT"
+    SDK_BIN=""
+    SDK_ROOTS=("/c/Program Files (x86)/Windows Kits/10")
+    if [ -n "${WindowsSdkDir:-}" ]; then
+        SDK_ROOTS=("$(cygpath -u "$WindowsSdkDir")" "${SDK_ROOTS[@]}")
+    fi
+    for sdk_root in "${SDK_ROOTS[@]}"; do
+        for cand in "${sdk_root%/}/bin/"*/x64(N); do
+            [ -f "$cand/dxcompiler.dll" ] && [ -f "$cand/dxil.dll" ] && SDK_BIN="$cand"
+        done
+        [ -n "$SDK_BIN" ] && break
+    done
+    if [ -z "$SDK_BIN" ]; then
+        echo "error: Windows SDK dxil.dll / dxcompiler.dll not found (required for Dawn D3D12 DXC)" >&2
+        exit 1
+    fi
+    cp -f "$SDK_BIN/dxil.dll" "$SDK_BIN/dxcompiler.dll" "$ENGINE_OUT/"
+fi

@@ -27,6 +27,7 @@ const defaultKeys = <(String, String)>[
   ('shift+e', 'file.exportFrame'), // Premiere Pro's Export Frame.
   ('cmd+z', 'edit.undo'),
   ('cmd+shift+z', 'edit.redo'),
+  ('cmd+y', 'edit.redo'),
   ('cmd+x', 'edit.cut'),
   ('cmd+c', 'edit.copy'),
   ('cmd+v', 'edit.paste'),
