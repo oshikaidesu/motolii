@@ -71,6 +71,7 @@ double doc_each_group_delay(Doc& d, int layer, double now);
 filament::math::mat4 doc_above(Doc& d, int layer, double now, int deeper = 0);
 double doc_letter_middle(Doc& d, int layer, int copy);
 double doc_line_middle(Doc& d, int layer, int copy, double now = -1.0);
+filament::math::double3 doc_contour_shift(Doc& d, int layer, int copy);
 bool doc_staggered(Doc& d, int layer, double now);
 }  // namespace motolii
 

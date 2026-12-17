@@ -488,16 +488,22 @@ double doc_letter_middle(Doc& d, int layer, int copy) {
   if (copy < 0 || sh == d.on_stage.shown.end() || !sh->second.drawn ||
       copy >= (int)sh->second.drawn->letters.size())
     return 0.0;
+  const Canvas2D& drawn = *sh->second.drawn;
+  if (!drawn.contourOffsets.empty()) {
+    const double stripHalfX = 0.5 * (double)drawn.sheetHigh * (double)drawn.wideBy;
+    const float2 l = drawn.letters[(size_t)copy];
+    return ((double)(l.x + l.y) * 0.5 - 0.5) * 2.0 * stripHalfX;
+  }
   float2 half{0.5f};
   float deep = 0.f;
   doc_half(d, layer, &half, &deep);
   // A line's middle across is the middle of its own box.
-  if (sh->second.drawn->lettersDown) {
-    if ((size_t)copy >= sh->second.drawn->boxes.size()) return 0.0;
-    const float2 b = sh->second.drawn->boxes[(size_t)copy];
+  if (drawn.lettersDown) {
+    if ((size_t)copy >= drawn.boxes.size()) return 0.0;
+    const float2 b = drawn.boxes[(size_t)copy];
     return ((double)b.x + (double)b.y * 0.5 - 0.5) * 2.0 * half.x;
   }
-  const float2 l = sh->second.drawn->letters[(size_t)copy];
+  const float2 l = drawn.letters[(size_t)copy];
   return ((double)(l.x + l.y) * 0.5 - 0.5) * 2.0 * half.x;
 }
 
@@ -510,6 +516,15 @@ double doc_line_middle(Doc& d, int layer, int copy, double now) {
   const double at = now >= 0.0 ? now : doc_stage_now(d);
   const double piv =
       std::clamp(doc_literal(d, layer, "text_pivot", at, 0.0), -1.0, 1.0);
+  if ((size_t)copy < drawn.contourYBounds.size()) {
+    const float2 yb = drawn.contourYBounds[(size_t)copy];
+    double down = 0.5 * ((double)yb.x + (double)yb.y);
+    if (std::fabs(piv) > 1e-6) {
+      down = piv > 0.0 ? down + piv * ((double)yb.x - down)
+                       : down + (-piv) * ((double)yb.y - down);
+    }
+    return (0.5 - down) * (double)drawn.sheetHigh;
+  }
   if (!drawn.lettersDown) {
     if (std::fabs(piv) <= 1e-6) return 0.0;
     float2 half{0.5f};
@@ -531,6 +546,17 @@ double doc_line_middle(Doc& d, int layer, int copy, double now) {
                      : down + (-piv) * ((double)slice.y - down);
   }
   return (0.5 - down) * 2.0 * half.y;
+}
+
+math::double3 doc_contour_shift(Doc& d, int layer, int copy) {
+  const auto sh = d.on_stage.shown.find(layer);
+  if (copy < 0 || sh == d.on_stage.shown.end() || !sh->second.drawn ||
+      (size_t)copy >= sh->second.drawn->contourOffsets.size())
+    return math::double3{0.0};
+  const Canvas2D& drawn = *sh->second.drawn;
+  const float2 off = drawn.contourOffsets[(size_t)copy];
+  return math::double3{(double)off.x * (double)drawn.sheetHigh,
+                       (double)off.y * (double)drawn.sheetHigh, 0.0};
 }
 
 bool doc_staggered(Doc& d, int layer, double now) {

@@ -229,7 +229,7 @@ inline const DocValue doc_values[] = {
     {"text_bg_pad_x", "text", 0, 3, true, nullptr},
     {"text_bg_pad_y", "text", 0, 3, true, nullptr},
     {"text_bg_radius", "text", 0, 2, true, nullptr},
-    {"split", "text", 0, 0, false, "none letters words lines"},
+    {"split", "text", 0, 0, false, "none letters words lines contours"},
     {"letter_spacing", "text", -1000, 10000, true, nullptr},
     {"line_spacing", "text", 0, 1e4, true, nullptr},
     {"italic", "text", -90, 90, true, nullptr},

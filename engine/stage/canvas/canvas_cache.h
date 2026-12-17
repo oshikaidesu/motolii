@@ -39,6 +39,7 @@ struct Canvas2DFx {
   bool split = false;
   bool splitWords = false;
   bool splitLines = false;
+  bool splitContours = false;
   // Single instanced draw; copies cannot have per-copy color or opacity.
   bool together = false;
   bool thick = false;
@@ -175,6 +176,9 @@ struct Canvas2D {
   bool lettersDown = false;
   float linePitch = 0.f;
   std::vector<filament::math::float2> boxes;
+  std::vector<filament::math::float2> contourOffsets;
+  std::vector<filament::math::float2> contourYBounds;
+  float layoutWideBy = 0.f;
   std::vector<std::array<float, 4>> glyphBoxes;
   float tallBy = 1.f;
   // em: fraction of height; line: ascent..descent.

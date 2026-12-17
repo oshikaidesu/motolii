@@ -104,6 +104,18 @@ BodyBox doc_body_box(Doc& d, int layer, int copy) {
   const auto& drawn = *shown->second.drawn;
   if (copy < 0 || (size_t)copy >= drawn.letters.size()) return b;
   const math::float2 cut = drawn.letters[(size_t)copy];
+  if ((size_t)copy < drawn.contourOffsets.size() &&
+      (size_t)copy < drawn.contourYBounds.size()) {
+    const double stripHalfX =
+        0.5 * (double)drawn.sheetHigh * (double)drawn.wideBy;
+    const math::double3 cShift = doc_contour_shift(d, layer, copy);
+    b.about_x = doc_letter_middle(d, layer, copy) + cShift.x;
+    b.about_y = doc_line_middle(d, layer, copy) + cShift.y;
+    b.half_wide = (double)(cut.y - cut.x) * stripHalfX;
+    const math::float2 yb = drawn.contourYBounds[(size_t)copy];
+    b.half_high = 0.5 * (double)(yb.y - yb.x) * (double)drawn.sheetHigh;
+    return b;
+  }
   b.about_x = doc_letter_middle(d, layer, copy);
   b.about_y = doc_line_middle(d, layer, copy);
   if (!drawn.lettersDown) {

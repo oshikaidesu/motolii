@@ -46,8 +46,11 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
   if (!m || m->pos.empty()) return false;
   float3 most{0.f};
   for (const float3& p : m->pos) most = max(most, abs(p));
-  // Tightens padded sheet quad to measured outline bounds (allows bent overflow).
-  if (math::float4 b; t.drawn && t.drawn->read_bent(b)) {
+  if (t.drawn && t.drawn->layoutWideBy > 0.f && t.drawn->ownHalf.x > 0.f &&
+      t.drawn->ownHalf.y > 0.f) {
+    most.x = t.drawn->ownHalf.x, most.y = t.drawn->ownHalf.y;
+  } else if (math::float4 b; t.drawn && t.drawn->read_bent(b)) {
+    // Tightens padded sheet quad to measured outline bounds (allows bent overflow).
     most.x *= std::max(std::fabs(2.f * b.x - 1.f), std::fabs(2.f * b.z - 1.f));
     most.y *= std::max(std::fabs(1.f - 2.f * b.y), std::fabs(1.f - 2.f * b.w));
   }

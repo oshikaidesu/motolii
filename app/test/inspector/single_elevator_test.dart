@@ -7,12 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/cards/text/text_typeset_bar.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
@@ -322,4 +324,49 @@ void main() {
       expect(addedJsMotion, 1);
     },
   );
+
+  testWidgets('TextDetailsPopover exposes Contours split option (index 4)', (
+    tester,
+  ) async {
+    final live = _Live((const {}, const {}));
+    addTearDown(live.dispose);
+
+    final numWrites = <Map<String, double>>[];
+    const splitParam = Parameter(
+      id: 'split',
+      label: 'Split',
+      look: ParameterLook.choice,
+      options: ['None', 'Letters', 'Words', 'Lines', 'Contours'],
+    );
+    final textCard = CardDeclaration.fromParams('Text', const [
+      splitParam,
+    ], toneOf: () => const Color(0xFF7799CC));
+
+    await tester.pumpWidget(
+      _wrapHost(
+        layer: InspectedLayer(kind: LayerKind.text, cards: [textCard]),
+        snapshot: const InspectorSnapshot(numbers: {'v_split': 0.0}),
+        live: live,
+        edits: _edits(onValues: numWrites.add),
+        child: Builder(
+          builder: (context) => TextDetailsPopover(
+            doc: InspectorScope.of(context).doc,
+            layer: const {'split': splitParam},
+            scoped: false,
+            supportedFeatures: const {},
+            featureNames: const {},
+            fontFamily: null,
+            fontFile: '',
+            onClose: () {},
+          ),
+        ),
+      ),
+    );
+
+    final contoursBtn = find.byKey(const ValueKey('text:split:4'));
+    expect(contoursBtn, findsOneWidget);
+    await tester.tap(contoursBtn);
+    await tester.pump();
+    expect(numWrites.any((m) => m['v_split'] == 4.0), isTrue);
+  });
 }

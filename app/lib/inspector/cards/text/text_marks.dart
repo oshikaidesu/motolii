@@ -474,7 +474,7 @@ void drawSmartArrowMark(Canvas c, Size s, Color ink) {
     ..drawLine(Offset(s.width - 4.6, cy + 2.6), Offset(s.width - 1.8, cy), p);
 }
 
-/// Split granularity icons: 0=None, 1=Letters, 2=Words, 3=Lines.
+/// Split granularity icons: 0=None, 1=Letters, 2=Words, 3=Lines, 4=Contours.
 void drawSplitMark(Canvas c, Size s, Color ink, int mode) {
   final p = Paint()
     ..color = ink
@@ -496,10 +496,20 @@ void drawSplitMark(Canvas c, Size s, Color ink, int mode) {
       c
         ..drawLine(Offset(1.6, cy), Offset(s.width * 0.42, cy), p)
         ..drawLine(Offset(s.width * 0.58, cy), Offset(s.width - 1.6, cy), p);
-    default:
+    case 3:
       c
         ..drawLine(Offset(1.8, cy - 2.4), Offset(s.width - 1.8, cy - 2.4), p)
         ..drawLine(Offset(1.8, cy + 2.4), Offset(s.width - 3.6, cy + 2.4), p);
+    default:
+      final r = Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15;
+      final cx = s.width * 0.5;
+      c
+        ..drawRect(Rect.fromLTWH(2.0, cy - 3.0, cx - 3.2, 2.4), r)
+        ..drawRect(Rect.fromLTWH(2.0, cy + 0.6, cx - 3.2, 2.4), r)
+        ..drawRect(Rect.fromLTWH(cx + 1.2, cy - 3.0, cx - 3.2, 6.0), r);
   }
 }
 

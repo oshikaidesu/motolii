@@ -36,4 +36,4 @@ Motolii が目指す「ユーザーによる未知の拡張性（レイヤー・
 1. **Step 1（完了）**：複合軸 `.x/.y` と `compact` の Signal 開放、通常カード Signal フッターのインライン展開編集、`Group(Each)` への非破壊 `Delay / From` 統一。
 2. **Step 2（完了）**：`signals_eval.cpp` へ `ease=<spec>`（オーバーシュート非クランプ）と 1 フレ立ち上がり `pulse=<thr>` を追加し、`motolii_schema_json().signals` を唯一の正本スキーマとして UI へ同期（FFI 増分 0）。
 3. **Step 3（完了）**：通常カードの Signal 展開行に `JS ↗` 昇格、`Group(Each)` に `JS Motion ↗` を追加し、Signal → JS `each()` への非破壊昇格動線を開通。
-4. **Step 4（入口完了・GPU 配管は継続）**：Code タブの新規作成を `JS Motion`＋`WGSL Shader` の 2 本柱へ統一。次の残課題は Feedback Pass / FFT 配列 / 2D メッシュ配管のエンジン隠蔽および `Text Mask: Contour`。
+4. **Step 4（完了）**：Code タブの新規作成を `JS Motion`＋`WGSL Shader` の 2 本柱へ統一し、WGSL 1 行ディレクティブ `// --feedback[:N]`（永続 RGBA16F 前フレームバッファ＋因果ロールアップ＋`frameRect` 自動整合）と `Text` の非破壊 `split: contours`（外輪郭＋穴ペアリングによる部首・画数単位分解、`Delay / From`・`Signals`・`each()`・3D 押し出し・Jolt 物理と共通経路で連動）を開通。

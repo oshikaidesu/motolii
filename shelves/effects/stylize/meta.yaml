@@ -160,6 +160,14 @@ am_voronoicells:
 
     - `Intensity`: Controls how strongly the audio pulse paints over the image.
     - `Wave Spread` / `Beat Flash`: Shapes how far radial waves travel and how hard beat flashes hit.
+"Feedback Echo":
+  author: "Motolii"
+  license: MIT
+  guide: |
+    Trails the previous frame behind the live layer with smooth zoom, spin, and drift using Motolii's single-line `// --feedback` WGSL buffer.
+
+    - `decay`: Sets how long previous frames persist (`0` leaves the layer untouched).
+    - `zoom` / `spin` / `shiftX` / `shiftY`: Scales, rotates, and drifts each trailing echo step.
 aura:
   guide: |
     Adds a soft colored halo and gentle bloom lift around elements for glowing accents, energy looks, and dreamy highlights.

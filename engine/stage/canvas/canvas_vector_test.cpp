@@ -266,6 +266,70 @@ TEST(VectorContinuous, TextZoom15xGradientAndSplitLettersAllBright) {
     canvas_off(s, t);
   }
 
+  // 3) Contour split ("i=O"): pairs O's hole into 1 part while splitting
+  // vertically stacked contours (i's dot + stem, ='s two bars) into 5 parts.
+  {
+    Canvas2DFx plainFx;
+    Canvas2D* plain = type(s, "i=O", font.c_str(), "", mat4f{}, 0.8f,
+                           float3{1.f}, nullptr, float4{0.f}, 0.f, plainFx);
+    ASSERT_NE(plain, nullptr);
+    const filament::math::float2 plainHalf = plain->ownHalf;
+    const auto plainPic = render_rgba(s);
+    const int plainInk = count_bright_pixels(plainPic, 0, 0, s.w, s.h, s.w);
+    canvas_off(s, plain);
+
+    Canvas2DFx cfx;
+    cfx.split = true;
+    cfx.splitContours = true;
+    Canvas2D* t = type(s, "i=O", font.c_str(), "", mat4f{}, 0.8f, float3{1.f},
+                       nullptr, float4{0.f}, 0.f, cfx);
+    ASSERT_NE(t, nullptr);
+    ASSERT_NE(t->vector, nullptr);
+    EXPECT_EQ(t->letters.size(), 5u);
+    EXPECT_EQ(t->contourOffsets.size(), t->letters.size());
+    EXPECT_EQ(t->contourYBounds.size(), t->letters.size());
+    EXPECT_GT(t->layoutWideBy, 0.f);
+    EXPECT_NEAR(t->ownHalf.x, plainHalf.x, 1e-4f);
+    EXPECT_NEAR(t->ownHalf.y, plainHalf.y, 1e-4f);
+    for (size_t k = 0; k < t->letters.size(); ++k) {
+      EXPECT_LT(t->letters[k].x, t->letters[k].y);
+      if (k > 0) EXPECT_LE(t->letters[k - 1].y, t->letters[k].x + 1e-5f);
+    }
+
+    auto& rm = s.engine->getRenderableManager();
+    std::vector<mat4f> places(t->letters.size(), mat4f{});
+    for (size_t k = 0; k < t->letters.size(); ++k) {
+      places[k] = mat4f::translation(float3{
+          t->contourOffsets[k].x * t->sheetHigh,
+          t->contourOffsets[k].y * t->sheetHigh, 0.f});
+    }
+    for (const Stage::Renderable& r : s.renderables) {
+      if (r.of != t->sheet || r.nth < 0 || r.nth >= (int)t->letters.size())
+        continue;
+      if (auto ri = rm.getInstance(r.thing)) {
+        if (auto* baseMi = rm.getMaterialInstanceAt(ri, 0)) {
+          auto* ownMi =
+              r.nth == 0 ? baseMi : filament::MaterialInstance::duplicate(baseMi);
+          ownMi->setParameter(
+              "window",
+              float4{t->letters[(size_t)r.nth].x, t->letters[(size_t)r.nth].y,
+                     1.f, 0.f});
+          if (r.nth > 0) rm.setMaterialInstanceAt(ri, 0, ownMi);
+        }
+      }
+    }
+    move(s, t->sheet, [&](int nth, const mat4f&) {
+      return nth >= 0 && (size_t)nth < places.size() ? places[(size_t)nth]
+                                                     : mat4f{};
+    });
+    const auto contourPic = render_rgba(s);
+    const int contourInk = count_bright_pixels(contourPic, 0, 0, s.w, s.h, s.w);
+    EXPECT_GT(contourInk, 400);
+    EXPECT_NEAR((double)contourInk, (double)plainInk,
+                std::max(100.0, 0.15 * (double)plainInk));
+    canvas_off(s, t);
+  }
+
   close_stage(s);
 }
 

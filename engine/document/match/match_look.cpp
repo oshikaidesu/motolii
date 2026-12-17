@@ -192,6 +192,14 @@ void look_copies(LayerBuild& build) {
                 !staggeredFade;
 }
 
+bool apply_explicit_text_split(Canvas2DFx& fx, const std::string& split) {
+  fx.splitWords = split == "words";
+  fx.splitLines = split == "lines";
+  fx.splitContours = split == "contours";
+  return split == "letters" || fx.splitWords || fx.splitLines ||
+         fx.splitContours;
+}
+
 void look_text(LayerBuild& build) {
   Doc& d = build.d;
   const int layer = build.layer;
@@ -202,7 +210,7 @@ void look_text(LayerBuild& build) {
   };
   fx.wrapWidth = num("wrap_at", 0);
   const std::string split = build.word("split"), script = build.word("script");
-  fx.splitWords = split == "words", fx.splitLines = split == "lines";
+  const bool explicitSplit = apply_explicit_text_split(fx, split);
   // Split per letter automatically when scripts/expressions drive per-copy placement.
   const auto exprs = doc_expressions_fx(d, layer);
   const bool exprSplits = std::any_of(
@@ -233,7 +241,7 @@ void look_text(LayerBuild& build) {
     fx.splitLines = true;
   const bool wantsSplit =
       hasCopyOn || textClip == "line" || textClip == "letter";
-  fx.split = split == "letters" || fx.splitWords || fx.splitLines ||
+  fx.split = explicitSplit ||
              (defaultSplit && (scriptSplits || exprSplits || wantsSplit));
   const std::string w = build.word("wrap");
   fx.wrap = w == "character" || w == "vertical" ? 1

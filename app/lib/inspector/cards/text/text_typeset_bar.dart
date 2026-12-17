@@ -30,6 +30,14 @@ import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
+const _kSplitTips = <String>[
+  'Split: Whole text',
+  'Split: Letters',
+  'Split: Words',
+  'Split: Lines',
+  'Split: Contours (radicals & strokes)',
+];
+
 /// Available tabs inside the floating `Type Details` popover.
 enum TextDetailsTab { type, flow, openType, glyphs }
 
@@ -364,8 +372,8 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
     );
 
     if (slant.abs() >= 0.1) out.add('${slant.round()}°');
-    if (layer.containsKey('split') && split > 0 && split < 4) {
-      out.add(const ['', 'Letters', 'Words', 'Lines'][split]);
+    if (layer.containsKey('split') && split > 0 && split < 5) {
+      out.add(const ['', 'Letters', 'Words', 'Lines', 'Contours'][split]);
     }
     if (layer.containsKey('metrics') && metrics > 0 && metrics < 3) {
       out.add(const ['', 'palt', 'halt'][metrics]);
@@ -764,7 +772,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
     final smartType = doc.flags['text.smart'] ?? false;
     final split = (doc.get(InspectorKey.value('split')) ?? 0).round().clamp(
       0,
-      3,
+      4,
     );
     final locale = (doc.get(InspectorKey.value('text_locale')) ?? 0)
         .round()
@@ -905,14 +913,9 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                   groupKey: const ValueKey('text:split'),
                   itemKeyPrefix: 'text:split',
                   index: split,
-                  tips: const [
-                    'Split: Whole text',
-                    'Split: Letters',
-                    'Split: Words',
-                    'Split: Lines',
-                  ],
+                  tips: _kSplitTips,
                   painters: [
-                    for (var i = 0; i < 4; i++)
+                    for (var i = 0; i < _kSplitTips.length; i++)
                       (c, s, ink) => drawSplitMark(c, s, ink, i),
                   ],
                   onChanged: (i) =>

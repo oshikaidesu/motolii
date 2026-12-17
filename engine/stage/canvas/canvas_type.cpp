@@ -226,6 +226,288 @@ void slice_split_items(const std::string& lineStr,
     was = cut;
   }
 }
+struct ContourLoop {
+  size_t cmdStart = 0, cmdEnd = 0, ptStart = 0, ptEnd = 0;
+  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  float absArea = 0.f;
+  std::vector<std::pair<float, float>> poly;
+};
+
+bool contour_point_in_poly(float px, float py,
+                           const std::vector<std::pair<float, float>>& poly) {
+  bool inside = false;
+  const size_t n = poly.size();
+  for (size_t i = 0, j = n - 1; i < n; j = i++) {
+    const float xi = poly[i].first, yi = poly[i].second;
+    const float xj = poly[j].first, yj = poly[j].second;
+    if (((yi > py) != (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12f) + xi))
+      inside = !inside;
+  }
+  return inside;
+}
+
+std::vector<ContourLoop> extract_contour_loops(
+    const std::vector<tvg::PathCommand>& cmds,
+    const std::vector<tvg::Point>& pts) {
+  std::vector<ContourLoop> loops;
+  for (size_t c = 0, p = 0; c < cmds.size();) {
+    if (cmds[c] != tvg::PathCommand::MoveTo) {
+      ++c;
+      continue;
+    }
+    ContourLoop lp;
+    lp.cmdStart = c, lp.ptStart = p;
+    float curX = 0.f, curY = 0.f;
+    const auto pushPt = [&](float x, float y) {
+      lp.x0 = std::min(lp.x0, x), lp.x1 = std::max(lp.x1, x);
+      lp.y0 = std::min(lp.y0, y), lp.y1 = std::max(lp.y1, y);
+      lp.poly.emplace_back(x, y);
+    };
+    for (bool first = true; c < cmds.size(); first = false) {
+      const tvg::PathCommand cmd = cmds[c];
+      if (!first && cmd == tvg::PathCommand::MoveTo) break;
+      ++c;
+      if (cmd == tvg::PathCommand::MoveTo || cmd == tvg::PathCommand::LineTo) {
+        if (p < pts.size()) {
+          curX = pts[p].x, curY = pts[p].y;
+          pushPt(curX, curY);
+          ++p;
+        }
+      } else if (cmd == tvg::PathCommand::CubicTo) {
+        if (p + 2 < pts.size()) {
+          const float x0 = curX, y0 = curY;
+          const float x1 = pts[p].x, y1 = pts[p].y;
+          const float x2 = pts[p + 1].x, y2 = pts[p + 1].y;
+          const float x3 = pts[p + 2].x, y3 = pts[p + 2].y;
+          for (int s = 1; s <= 4; ++s) {
+            const float u = 0.25f * (float)s, v = 1.f - u;
+            const float bx = v * v * v * x0 + 3.f * v * v * u * x1 +
+                             3.f * v * u * u * x2 + u * u * u * x3;
+            const float by = v * v * v * y0 + 3.f * v * v * u * y1 +
+                             3.f * v * u * u * y2 + u * u * u * y3;
+            pushPt(bx, by);
+          }
+          curX = x3, curY = y3;
+          p += 3;
+        }
+      } else if (cmd == tvg::PathCommand::Close) {
+        break;
+      }
+    }
+    lp.cmdEnd = c, lp.ptEnd = p;
+    if (lp.poly.size() >= 3 && lp.x1 > lp.x0 && lp.y1 > lp.y0) {
+      double area2 = 0.0;
+      for (size_t i = 0, n = lp.poly.size(); i < n; ++i) {
+        const auto& a = lp.poly[i];
+        const auto& b = lp.poly[(i + 1) % n];
+        area2 += (double)a.first * b.second - (double)b.first * a.second;
+      }
+      lp.absArea = (float)std::fabs(0.5 * area2);
+      if (lp.absArea > 1e-4f) loops.push_back(std::move(lp));
+    }
+  }
+  return loops;
+}
+
+// Splits text outlines into independent contour parts (outer loop + inner
+// holes) laid out onto a non-overlapping X strip so even vertically stacked or
+// nested kanji radicals separate cleanly without modifying flat.mat.
+void slice_text_contours(VectorTextSpec& spec, float outline) {
+  auto loops = extract_contour_loops(spec.cmds, spec.pts);
+  if (loops.empty()) return;
+  std::sort(loops.begin(), loops.end(),
+            [](const ContourLoop& a, const ContourLoop& b) {
+              return a.absArea > b.absArea;
+            });
+
+  struct ContourPart {
+    std::vector<const ContourLoop*> loops;
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  };
+  std::vector<ContourPart> parts;
+  std::vector<int> owner(loops.size(), -1);
+  for (size_t i = 0; i < loops.size(); ++i) {
+    const float px = loops[i].poly[0].first, py = loops[i].poly[0].second;
+    int depth = 0, nearestOuter = -1;
+    for (size_t j = 0; j < i; ++j) {
+      if (px < loops[j].x0 || px > loops[j].x1 || py < loops[j].y0 ||
+          py > loops[j].y1)
+        continue;
+      if (contour_point_in_poly(px, py, loops[j].poly))
+        ++depth, nearestOuter = (int)j;
+    }
+    const int gi = ((depth % 2) == 1 && nearestOuter >= 0 &&
+                    owner[(size_t)nearestOuter] >= 0)
+                       ? owner[(size_t)nearestOuter]
+                       : (int)parts.size();
+    if (gi == (int)parts.size()) parts.emplace_back();
+    owner[i] = gi;
+    ContourPart& dst = parts[(size_t)gi];
+    dst.loops.push_back(&loops[i]);
+    dst.x0 = std::min(dst.x0, loops[i].x0);
+    dst.y0 = std::min(dst.y0, loops[i].y0);
+    dst.x1 = std::max(dst.x1, loops[i].x1);
+    dst.y1 = std::max(dst.y1, loops[i].y1);
+  }
+  if (parts.empty()) return;
+
+  // Left-to-right (8px quantized columns), top-to-bottom within each column.
+  std::sort(parts.begin(), parts.end(),
+            [](const ContourPart& a, const ContourPart& b) {
+              const float ax = 0.5f * (a.x0 + a.x1), bx = 0.5f * (b.x0 + b.x1);
+              const float ay = 0.5f * (a.y0 + a.y1), by = 0.5f * (b.y0 + b.y1);
+              const int colA = (int)std::floor(ax / 8.f),
+                        colB = (int)std::floor(bx / 8.f);
+              if (colA != colB) return colA < colB;
+              return ay != by ? ay < by : ax < bx;
+            });
+  constexpr size_t kMaxContourParts = 256;
+  if (parts.size() > kMaxContourParts) {
+    ContourPart& tail = parts[kMaxContourParts - 1];
+    for (size_t i = kMaxContourParts; i < parts.size(); ++i) {
+      tail.loops.insert(tail.loops.end(), parts[i].loops.begin(),
+                        parts[i].loops.end());
+      tail.x0 = std::min(tail.x0, parts[i].x0);
+      tail.y0 = std::min(tail.y0, parts[i].y0);
+      tail.x1 = std::max(tail.x1, parts[i].x1);
+      tail.y1 = std::max(tail.y1, parts[i].y1);
+    }
+    parts.resize(kMaxContourParts);
+  }
+
+  const float origW = spec.w;
+  const float origH = std::max(spec.h, 1e-6f);
+  const float pad = 0.5f * std::max(0.f, outline) + 2.f;
+
+  struct PlacedPart {
+    float slotLeft = 0.f, slotRight = 0.f;
+    float dstX0 = 0.f, pw = 0.f, origX0 = 0.f;
+    float y0 = 0.f, y1 = 0.f;
+  };
+  std::vector<PlacedPart> placed;
+  placed.reserve(parts.size());
+  std::vector<tvg::PathCommand> newCmds;
+  std::vector<tvg::Point> newPts;
+  newCmds.reserve(spec.cmds.size());
+  newPts.reserve(spec.pts.size());
+
+  float cursor = 0.f;
+  for (const ContourPart& part : parts) {
+    const float pw = std::max(part.x1 - part.x0, 1.f);
+    const float slotLeft = cursor;
+    const float dstX0 = cursor + pad;
+    const float slotRight = dstX0 + pw + pad;
+    const float shiftX = dstX0 - part.x0;
+    for (const ContourLoop* lp : part.loops) {
+      newCmds.insert(newCmds.end(), spec.cmds.begin() + (ptrdiff_t)lp->cmdStart,
+                     spec.cmds.begin() + (ptrdiff_t)lp->cmdEnd);
+      for (size_t pi = lp->ptStart; pi < lp->ptEnd; ++pi)
+        newPts.push_back({spec.pts[pi].x + shiftX, spec.pts[pi].y});
+    }
+    placed.push_back(
+        {slotLeft, slotRight, dstX0, pw, part.x0, part.y0, part.y1});
+    cursor = slotRight;
+  }
+
+  const float stripW = std::max(cursor, 2.f);
+  spec.layoutWideBy = origW / origH;
+  spec.w = stripW;
+  spec.cmds = std::move(newCmds);
+  spec.pts = std::move(newPts);
+  spec.letters.clear();
+  spec.boxes.clear();
+  spec.contourOffsets.clear();
+  spec.contourYBounds.clear();
+  spec.letters.reserve(placed.size());
+  spec.boxes.reserve(placed.size());
+  spec.contourOffsets.reserve(placed.size());
+  spec.contourYBounds.reserve(placed.size());
+  for (const PlacedPart& pl : placed) {
+    spec.letters.push_back({pl.slotLeft / stripW, pl.slotRight / stripW});
+    spec.boxes.push_back({pl.dstX0 / stripW, pl.pw / stripW});
+    const float dxOverH =
+        ((pl.origX0 - pl.dstX0) + 0.5f * (stripW - origW)) / origH;
+    spec.contourOffsets.push_back({dxOverH, 0.f});
+    spec.contourYBounds.push_back(
+        {std::clamp(pl.y0 / origH, 0.f, 1.f),
+         std::clamp(pl.y1 / origH, 0.f, 1.f)});
+  }
+  spec.lettersDown = false;
+}
+
+void populate_text_splits(const Canvas2DFx& fx, const std::string& lineStr,
+                          const std::vector<std::array<float, 5>>& lined,
+                          const std::vector<std::array<float, 5>>& rawLetters,
+                          const std::vector<std::array<float, 4>>& rawYs,
+                          float emPx, float outline, VectorTextSpec& spec) {
+  if (!fx.split) return;
+  if (fx.splitContours && !spec.cmds.empty()) {
+    slice_text_contours(spec, outline);
+    return;
+  }
+  if (fx.splitLines && !lined.empty()) {
+    const size_t many = lined.size();
+    if (fx.column) {
+      for (size_t k = 0; k < many; ++k) {
+        const float x0 =
+            std::clamp((lined[k][3] + spec.dx - 0.5f * outline) / spec.w, 0.f,
+                       1.f);
+        const float x1 = std::clamp(
+            (lined[k][3] + lined[k][4] + spec.dx + 0.5f * outline) / spec.w, x0,
+            1.f);
+        spec.letters.push_back({x0, x1});
+        spec.boxes.push_back({x0, std::max(0.f, x1 - x0)});
+      }
+      spec.lettersDown = false;
+      spec.linePitch =
+          (many > 1 ? std::fabs(lined[0][3] - lined[1][3]) : emPx * fx.lines) /
+          spec.w;
+    } else {
+      float was = 0.f;
+      for (size_t k = 0; k < many; ++k) {
+        const float cut =
+            k + 1 < many
+                ? std::clamp((0.5f * (lined[k][0] + lined[k][2] +
+                                      lined[k + 1][0] - lined[k + 1][1]) +
+                              spec.dy) /
+                                 spec.h,
+                             was, 1.f)
+                : 1.f;
+        spec.letters.push_back({was, cut});
+        spec.boxes.push_back(
+            {std::max(0.f, (lined[k][3] + spec.dx - 0.5f * outline) / spec.w),
+             std::min(1.f, (lined[k][4] + outline) / spec.w)});
+        was = cut;
+      }
+      spec.lettersDown = true;
+      spec.linePitch =
+          (many > 1 ? lined[1][0] - lined[0][0] : emPx * fx.lines) / spec.h;
+    }
+    return;
+  }
+  if (!fx.splitLines && lineStr.find('\n') == std::string::npos &&
+      fx.wrapWidth <= 0.f) {
+    if (fx.column) {
+      slice_split_items(lineStr, rawYs, fx.splitWords, spec.dy, spec.h,
+                        outline, spec,
+                        [](const auto&, const auto&) { return float2{0.f, 1.f}; });
+      spec.lettersDown = true;
+      spec.linePitch =
+          spec.letters.empty()
+              ? 1.f
+              : 1.f / (float)std::max<size_t>(1, spec.letters.size());
+    } else {
+      slice_split_items(
+          lineStr, rawLetters, fx.splitWords, spec.dx, spec.w, outline, spec,
+          [&](const auto& first, const auto& last) {
+            return float2{(first[0] + spec.dx) / spec.w,
+                          (last[0] + last[1] - first[0]) / spec.w};
+          });
+    }
+  }
+}
+
 }  // namespace
 
 std::string type_lacks(const std::string& fontFile, const std::string& words) {
@@ -518,45 +800,6 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   }
   while (!lineStr.empty() && (lineStr.back() == '\n' || lineStr.back() == '\r'))
     lineStr.pop_back();
-  if (fx.split && fx.splitLines && !lined.empty()) {
-    const size_t many = lined.size();
-    if (fx.column) {
-      for (size_t k = 0; k < many; ++k) {
-        const float x0 =
-            std::clamp((lined[k][3] + spec.dx - 0.5f * outline) / spec.w, 0.f,
-                       1.f);
-        const float x1 = std::clamp(
-            (lined[k][3] + lined[k][4] + spec.dx + 0.5f * outline) / spec.w, x0,
-            1.f);
-        spec.letters.push_back({x0, x1});
-        spec.boxes.push_back({x0, std::max(0.f, x1 - x0)});
-      }
-      spec.lettersDown = false;
-      spec.linePitch =
-          (many > 1 ? std::fabs(lined[0][3] - lined[1][3]) : emPx * fx.lines) /
-          spec.w;
-    } else {
-      float was = 0.f;
-      for (size_t k = 0; k < many; ++k) {
-        const float cut =
-            k + 1 < many
-                ? std::clamp((0.5f * (lined[k][0] + lined[k][2] +
-                                      lined[k + 1][0] - lined[k + 1][1]) +
-                              spec.dy) /
-                                 spec.h,
-                             was, 1.f)
-                : 1.f;
-        spec.letters.push_back({was, cut});
-        spec.boxes.push_back(
-            {std::max(0.f, (lined[k][3] + spec.dx - 0.5f * outline) / spec.w),
-             std::min(1.f, (lined[k][4] + outline) / spec.w)});
-        was = cut;
-      }
-      spec.lettersDown = true;
-      spec.linePitch =
-          (many > 1 ? lined[1][0] - lined[0][0] : emPx * fx.lines) / spec.h;
-    }
-  }
   const auto rawLetters = layout.get<5>(motolii_text_letters);
   const auto rawYs = layout.get<4>(motolii_text_letter_ys);
   const size_t glyphN = std::min(rawLetters.size(), rawYs.size());
@@ -573,26 +816,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
                                (gx1 + spec.dx) / spec.w,
                                (gy1 + spec.dy) / spec.h});
   }
-  if (fx.split && !fx.splitLines && lineStr.find('\n') == std::string::npos &&
-      fx.wrapWidth <= 0.f) {
-    if (fx.column) {
-      slice_split_items(lineStr, rawYs, fx.splitWords, spec.dy, spec.h,
-                        outline, spec,
-                        [](const auto&, const auto&) { return float2{0.f, 1.f}; });
-      spec.lettersDown = true;
-      spec.linePitch =
-          spec.letters.empty()
-              ? 1.f
-              : 1.f / (float)std::max<size_t>(1, spec.letters.size());
-    } else {
-      slice_split_items(
-          lineStr, rawLetters, fx.splitWords, spec.dx, spec.w, outline, spec,
-          [&](const auto& first, const auto& last) {
-            return float2{(first[0] + spec.dx) / spec.w,
-                          (last[0] + last[1] - first[0]) / spec.w};
-          });
-    }
-  }
+  populate_text_splits(fx, lineStr, lined, rawLetters, rawYs, emPx, outline,
+                       spec);
   float bandAcc = 0.f;
   int bandCnt = 0;
   const auto pushBand = [&](float w) {

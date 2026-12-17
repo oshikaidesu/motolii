@@ -202,6 +202,9 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
   d->line = spec.line;
   d->letters = std::move(spec.letters);
   d->boxes = std::move(spec.boxes);
+  d->contourOffsets = std::move(spec.contourOffsets);
+  d->contourYBounds = std::move(spec.contourYBounds);
+  d->layoutWideBy = spec.layoutWideBy;
   d->glyphBoxes = std::move(spec.glyphBoxes);
   d->lettersDown = spec.lettersDown;
   d->linePitch = spec.linePitch;
@@ -216,8 +219,13 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
       fn(d, now);
     };
   }
-  return vector_detail::finish_vector_canvas(
+  Canvas2D* built = vector_detail::finish_vector_canvas(
       s, d, std::move(v), place, high * d->tallBy, true, lay, fx);
+  if (built && built->layoutWideBy > 0.f) {
+    built->ownHalf = {0.5f * built->sheetHigh * built->layoutWideBy,
+                      0.5f * built->sheetHigh};
+  }
+  return built;
 }
 
 Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,

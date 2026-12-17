@@ -360,6 +360,15 @@ std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said) {
 }
 
 namespace {
+void apply_member_pivot(Doc& d, int layer, int copy,
+                        const math::double3& middle, math::mat4& own) {
+  const math::double3 contourShift = doc_contour_shift(d, layer, copy);
+  if (middle.x != 0.0 || middle.y != 0.0 || contourShift.x != 0.0 ||
+      contourShift.y != 0.0)
+    own = math::mat4::translation(middle + contourShift) * own *
+          math::mat4::translation(-middle);
+}
+
 math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
                           bool member, bool restOnly) {
   doc_register_eval_host();
@@ -682,9 +691,7 @@ math::mat4 doc_place_impl(Doc& d, int layer, double now, int deeper, int copy,
       }
     }
   }
-  if (member && !copiedOn && (middle.x != 0.0 || middle.y != 0.0))
-    own = math::mat4::translation(middle) * own *
-          math::mat4::translation(-middle);
+  if (member && !copiedOn) apply_member_pivot(d, layer, copy, middle, own);
   math::mat4 place =
       there * math::mat4::translation(eachShift) * helped *
       turned("rotate", {0, 0, 1}) * turned("rotate_y", {0, 1, 0}) *
