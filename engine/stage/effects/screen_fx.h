@@ -154,6 +154,17 @@ bool screen_read(ScreenFx& fx, std::string& code,
                  WgslAnalysis* analysisOut = nullptr,
                  bool* analysisValid = nullptr);
 
+// Spec-compliant WGSL uniform struct field layout for GPU compute shaders.
+struct ScreenUniformField {
+  std::string name;
+  uint32_t offset = 0;
+  uint32_t count = 1;
+  bool isInt = false;
+};
+bool screen_reflect_uniform(const std::string& wgsl,
+                            std::vector<ScreenUniformField>& fields,
+                            uint32_t& bytes);
+
 struct StepComposite {
   enum MaskMode : uint8_t { MaskNone = 0, MaskSelf = 1, MaskExternal = 2 };
   enum OutputMode : uint8_t {

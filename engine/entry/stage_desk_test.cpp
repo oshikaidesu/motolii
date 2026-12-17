@@ -1231,5 +1231,53 @@ TEST(StageDesk, SplitTextAnimatedStrokeRebuildsWithoutClipping) {
       << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
+TEST(StageDesk, StatefulClothAndWaterRippleDeformFlatShapeMeshCleanly) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+
+  const uint64_t errBefore = runtime_error_count();
+  const int rect = doc_add(d, "shape", "rect");
+  ASSERT_GT(rect, 0);
+  doc_say(d, rect, "fill", "40a0ff");
+  doc_set(d, rect, "wide", 1.5);
+  doc_set(d, rect, "size", 1.2);
+  doc_set(d, rect, "rotate_y", 28.0);
+
+  for (const char* rel : {
+           "shelves/effects/geometry/cloth_wind_points.wgsl",
+           "shelves/effects/geometry/water_ripple_points.wgsl",
+       }) {
+    const std::string fxPath = find_repo_file(env.cwd.prev, rel);
+    ASSERT_FALSE(fxPath.empty()) << rel;
+    ASSERT_TRUE(doc_say(d, rect, "fx", fxPath.c_str())) << rel;
+
+    std::vector<uint8_t> pic;
+    for (int f = 0; f < 4; ++f) {
+      env.Sync((double)f / 60.0);
+      ASSERT_TRUE(draw(s, &pic, true)) << rel;
+    }
+    const auto fxIt = d.effects.layerFx.find(rect);
+    ASSERT_NE(fxIt, d.effects.layerFx.end()) << rel;
+    ASSERT_NE(fxIt->second.solid, nullptr) << rel;
+    EXPECT_GT(fxIt->second.solid->pos.size(), 100u) << rel;
+    ASSERT_EQ(fxIt->second.pointsSteps.size(), 1u) << rel;
+    EXPECT_NEAR(fxIt->second.pointsSteps[0].grid[0], 65.f, 0.5f) << rel;
+    EXPECT_NEAR(fxIt->second.pointsSteps[0].grid[1], 65.f, 0.5f) << rel;
+
+    // Same-timestamp redraw stays idempotent without runtime errors.
+    env.Sync(3.0 / 60.0);
+    ASSERT_TRUE(draw(s, &pic, true)) << rel;
+    int bright = 0;
+    for (size_t i = 0; i + 3 < pic.size(); i += 4)
+      if (pic[i + 2] > 80) ++bright;
+    EXPECT_GT(bright, 200) << rel;
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
+}
+
 }  // namespace
 }  // namespace motolii

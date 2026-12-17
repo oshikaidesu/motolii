@@ -10,6 +10,7 @@
 
 #include "base/color.h"
 #include "community/three/solid_three.h"
+#include "core/layer_traits.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
@@ -17,6 +18,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/scripts/scripts.h"
+#include "media/audio/sound_level.h"
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/effects/viewer_settings.h"
@@ -366,23 +368,68 @@ bool doc_own_fx(Doc& d, int layer) {
            doc_extruded(d, layer, d.stage ? d.stage->now : 0.0)));
 }
 
+namespace {
+
+// Samples live 4-band audio + beat onset across active audio layers for GPU
+// vertex deformers (`@auto audio: vec4f`, `@auto beat: f32`).
+void sample_stage_audio_for_points(Doc& d, double now, float audio[4],
+                                   float& beat) {
+  audio[0] = audio[1] = audio[2] = audio[3] = 0.f;
+  beat = 0.f;
+  for (const int t : doc_laid(d)) {
+    if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
+    double sampleAt = 0.0, vol = 0.0;
+    if (!doc_audio_sample_time(d, t, now, &sampleAt, &vol) || vol <= 0.0)
+      continue;
+    const std::string heard = doc_resolve_file(d, doc_word(d, t, "file"));
+    const SoundRead* read = heard.empty() ? nullptr : sound_of(heard);
+    if (!read) continue;
+    const SoundAudioBands b = sound_audio_bands(read, sampleAt);
+    const SoundAudioBands prev =
+        sound_audio_bands(read, std::max(0.0, sampleAt - 0.04));
+    const float v = (float)vol;
+    audio[0] = std::max(audio[0], b.bass * v);
+    audio[1] = std::max(audio[1], b.low_mid * v);
+    audio[2] = std::max(audio[2], b.high_mid * v);
+    audio[3] = std::max(audio[3], b.treble * v);
+    const float onset =
+        std::clamp((b.energy - prev.energy) * 5.0f, 0.0f, 1.0f) * v;
+    beat = std::max(beat, onset);
+  }
+}
+
+}  // namespace
+
 std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   std::vector<PointsStep> out;
   const double now = d.stage ? d.stage->now : 0.0;
+  float stageAudio[4] = {0.f, 0.f, 0.f, 0.f};
+  float stageBeat = 0.f;
+  bool audioSampled = false;
   const auto collectFrom = [&](int owner) {
     const EvalCtx ctx = doc_each_eval_ctx(d, owner, layer, now);
     for (const std::string& entry : doc_fx_entries(d, owner)) {
       const std::string path = fx_entry_path(entry);
       const DocScript* sc = points_is(path) ? doc_script_of(d, path) : nullptr;
       if (!sc) continue;
+      if (!audioSampled) {
+        sample_stage_audio_for_points(d, now, stageAudio, stageBeat);
+        audioSampled = true;
+      }
       const std::string id = doc_fx_values_id(d, entry);
-      PointsStep st{path, {}};
+      PointsStep st;
+      st.file = path;
+      std::copy(stageAudio, stageAudio + 4, st.audio);
+      st.beat = stageBeat;
       st.knobs.reserve(sc->parameters.size());
       for (size_t i = 0; i < sc->parameters.size(); ++i)
-        if (sc->parameters[i].kind != "select")
-          st.knobs.push_back((float)doc_number(
+        if (sc->parameters[i].kind != "select") {
+          const float val = (float)doc_number(
               d, owner, moment_fx_step_prop_key(id, sc->names[i].c_str()).c_str(),
-              ctx, sc->parameters[i].usual));
+              ctx, sc->parameters[i].usual);
+          st.knobs.push_back(val);
+          st.namedKnobs[sc->parameters[i].name] = val;
+        }
       out.push_back(std::move(st));
     }
   };

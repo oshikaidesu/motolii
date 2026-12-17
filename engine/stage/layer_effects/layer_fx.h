@@ -52,6 +52,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, filament::View* v,
 struct PointsStep {
   std::string file;
   std::vector<float> knobs;
+  std::map<std::string, float> namedKnobs;
+  float audio[4] = {0.f, 0.f, 0.f, 0.f};  // bass, low_mid, high_mid, treble
+  float beat = 0.f;
+  float grid[2] = {0.f, 0.f};  // Plane.js vertex grid (cols, rows), 0 if non-grid
 };
 
 struct ThingFx {

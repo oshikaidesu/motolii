@@ -475,4 +475,19 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
   return true;
 }
 
+bool screen_reflect_uniform(const std::string& wgsl,
+                            std::vector<ScreenUniformField>& fields,
+                            uint32_t& bytes) {
+  fields.clear();
+  bytes = 0;
+  WgslReflection refl;
+  std::string err;
+  if (!wgsl_reflect(wgsl, refl, err) || refl.uniformBytes == 0) return false;
+  bytes = refl.uniformBytes;
+  fields.reserve(refl.fields.size());
+  for (const WgslFieldInfo& fi : refl.fields)
+    fields.push_back({fi.name, fi.offset, fi.count, fi.isInt});
+  return true;
+}
+
 }  // namespace motolii

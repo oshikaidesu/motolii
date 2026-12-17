@@ -44,7 +44,7 @@
 - 裸の p5.js スケッチは QuickJS-ng 上の本家 p5.js で 60 fps 実行（`loadImage` は隣接 `<スケッチ名>/` を参照、`p5.sound.min.js` は `engine/third_party/js/p5/addons/` 配置で有効）。
 
 ### `@compute` 頂点変形シェーダー（`effects/*.wgsl`）
-レイヤーの `solids/` メッシュ（平面は自動で `solids/Plane.js`）を `@compute @workgroup_size(64)`（`global_invocation_id.x` = 頂点番号）で毎フレーム変形します。使用する Group 0 バインディングのみ宣言可能：`0` uniform 構造体（`time`＋パラメータ）、`2` 元頂点（`array<f32>`, xyz）、`4` UV、`6` 出力頂点、`8` 元法線、`10` 出力法線、`12` 元接線（xyzw）。実例：`effects/geometry/tg_simple_points.wgsl`。
+レイヤーの `solids/` メッシュ（画像・動画・テキスト・図形などの平面は自動で `solids/Plane.js` 64×64 メッシュ化）を `@compute @workgroup_size(64)`（`global_invocation_id.x` = 頂点番号）で毎フレーム変形します。使用する Group 0 バインディングのみ宣言可能：`0` uniform 構造体（`@auto`: `time`, `dt`, `frame`, `vertexCount`, `reset`, `audio: vec4f`, `beat: f32`, `grid: vec2f` ＋ `@range` / `@point` / `@toggle` 等の任意パラメータ）、`2` 元頂点（`array<f32>`, xyz）、`4` UV、`6` 出力頂点、`8` 元法線、`10` 出力法線、`12` 元接線（xyzw）、`14` 永続頂点状態（`array<vec4f>`, `// --stateful`）、`16` 前フレーム状態（`array<vec4f>`, 近傍参照ピンポン）。実例：`effects/geometry/cloth_wind_points.wgsl`・`water_ripple_points.wgsl`。
 
 ---
 

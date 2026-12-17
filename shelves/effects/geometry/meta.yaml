@@ -5,6 +5,22 @@
 
     - `X rotate` / `Y rotate` / `Z rotate`: Tilts the image up/down, turns it left/right, or spins it flat like a wheel.
     - `Zoom Level`: Pulls the view closer or farther back after rotating.
+cloth_wind_points:
+  author: "Motolii"
+  license: MIT
+  guide: |
+    Turns any image, video, text, or 3D mesh into wind-blown cloth using neighbor-coupled GPU springs and live audio gusts.
+
+    - `Wind` / `Turbulence` / `Audio Gust`: Drives cloth ripples with continuous wind and bass audio bursts.
+    - `Stiffness` / `Damping` / `Pin Top`: Tunes fabric tension, decay, and whether the top edge stays pinned.
+water_ripple_points:
+  author: "Motolii"
+  license: MIT
+  guide: |
+    Propagates real 2D water ripples across any image, video, text, or mesh from an interactive drop point and live audio beats.
+
+    - `Strength` / `Wave Speed` / `Damping`: Controls displacement height, ripple propagation speed, and decay.
+    - `Drop Center` / `Pulse Rate` / `Audio Drop`: Places the wave source and triggers drops periodically or on audio beats.
 "Basic Shape":
   author: VIDVOX
   guide: |

@@ -151,6 +151,13 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
       e.contoursKey = h;
     }
     thing_fx_solid(s, e, false);
+    if (const auto ac = e.parameters.find("across"),
+        dn = e.parameters.find("down");
+        ac != e.parameters.end() && dn != e.parameters.end()) {
+      const float cols = (float)(std::max(1, (int)std::lround(ac->second)) + 1);
+      const float rows = (float)(std::max(1, (int)std::lround(dn->second)) + 1);
+      for (PointsStep& ps : e.pointsSteps) ps.grid[0] = cols, ps.grid[1] = rows;
+    }
   } else if (e.solid) {
     take_off(s, e.solid), delete e.solid, e.solid = nullptr, e.solidSaid.clear();
   }

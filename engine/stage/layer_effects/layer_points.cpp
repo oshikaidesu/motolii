@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -15,6 +16,7 @@
 #include "shelf/wgsl_attributes.h"
 #include "gpu/compute_interop.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_fx.h"
 #include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
@@ -53,7 +55,11 @@ struct CompiledPoints {
   bool compiled = false;
   bool writesNormals = false;
   bool stateful = false;
+  bool pingPongState = false;
   bool usesTime = false;
+  bool usesAudio = false;
+  std::vector<ScreenUniformField> uniformFields;
+  uint32_t uniformBytes = 0;
 };
 
 std::mutex& points_cache_lock() {
@@ -95,16 +101,24 @@ CompiledPoints points_program(Stage& s, const std::string& file) {
     entry.generation = nextGen++;
     entry.stamp = stamp;
     const std::string text = points_text(file);
-    entry.stateful = text.find("--stateful") != std::string::npos ||
+    entry.pingPongState = text.find("@binding(16)") != std::string::npos;
+    entry.stateful = entry.pingPongState ||
+                     text.find("--stateful") != std::string::npos ||
                      text.find("@binding(14)") != std::string::npos;
     entry.usesTime = wgsl_uses_time(text);
+    entry.usesAudio = text.find(".audio") != std::string::npos ||
+                      text.find(".beat") != std::string::npos;
+    entry.uniformFields.clear();
+    entry.uniformBytes = 0;
+    screen_reflect_uniform(text, entry.uniformFields, entry.uniformBytes);
     using interop::Kind;
-    const Kind slots[8] = {Kind::UNIFORM, Kind::STORAGE, Kind::STORAGE,
+    const Kind slots[9] = {Kind::UNIFORM, Kind::STORAGE, Kind::STORAGE,
                            Kind::STORAGE, Kind::STORAGE, Kind::STORAGE,
-                           Kind::STORAGE, Kind::STORAGE};
+                           Kind::STORAGE, Kind::STORAGE, Kind::STORAGE};
+    const int slotCount = entry.pingPongState ? 9 : (entry.stateful ? 8 : 7);
     if (s.dawn && s.dawn->validate_wgsl(text.c_str())) {
-      entry.program = interop::program(s.engine, "points", text.c_str(), slots,
-                                       entry.stateful ? 8 : 7);
+      entry.program =
+          interop::program(s.engine, "points", text.c_str(), slots, slotCount);
     }
     entry.writesNormals = text.find("@binding(10)") != std::string::npos;
   }
@@ -133,6 +147,8 @@ struct PointsSlot {
   interop::Buffer* outPos = nullptr;
   interop::Buffer* inNrm = nullptr;
   interop::Buffer* outNrm = nullptr;
+  interop::Buffer* curState = nullptr;
+  interop::Buffer* prevState = nullptr;
   interop::Set* set = nullptr;
   std::vector<float> knobBuf;
   std::vector<float> lastKnobs;
@@ -142,6 +158,75 @@ struct ActivePointsStep {
   CompiledPoints compiled;
   const PointsStep* step = nullptr;
 };
+
+// Packs uniform fields using Tint-reflected offsets so vec2/vec4/auto fields
+// (time, dt, frame, vertexCount, reset, audio, beat, grid) stay spec-aligned.
+void pack_points_knobs(const Stage& s, const CompiledPoints& cp,
+                       const PointsStep& st, uint32_t n, float dt,
+                       bool resetState, std::vector<float>& out) {
+  out.clear();
+  if (cp.uniformBytes == 0 || cp.uniformFields.empty()) {
+    if (cp.stateful) {
+      out.push_back((float)s.now);
+      out.push_back(dt);
+      out.push_back((float)n);
+      out.push_back(resetState ? 1.f : 0.f);
+    } else {
+      out.push_back((float)s.now);
+    }
+    out.insert(out.end(), st.knobs.begin(), st.knobs.end());
+    out.resize((out.size() + 3) / 4 * 4, 0.f);
+    return;
+  }
+  const size_t nFloats = ((cp.uniformBytes + 15u) & ~15u) / sizeof(float);
+  out.assign(nFloats, 0.f);
+  const auto writeSlot = [&](size_t idx, float val, bool isInt) {
+    if (idx >= out.size()) return;
+    if (isInt) {
+      const int32_t iv = (int32_t)std::lround(val);
+      std::memcpy(&out[idx], &iv, sizeof(iv));
+    } else {
+      out[idx] = val;
+    }
+  };
+  const double fps = screen_rate(s);
+  const float frameNum = (float)std::llround(std::max(0.0, s.now) * fps);
+  size_t posCursor = 0;
+  for (const ScreenUniformField& f : cp.uniformFields) {
+    const size_t base = f.offset / sizeof(float);
+    if (f.name == "time") {
+      writeSlot(base, (float)s.now, f.isInt);
+    } else if (f.name == "dt") {
+      writeSlot(base, dt, f.isInt);
+    } else if (f.name == "frame") {
+      writeSlot(base, frameNum, f.isInt);
+    } else if (f.name == "vertexCount") {
+      writeSlot(base, (float)n, f.isInt);
+    } else if (f.name == "reset") {
+      writeSlot(base, resetState ? 1.f : 0.f, f.isInt);
+    } else if (f.name == "beat") {
+      writeSlot(base, st.beat, f.isInt);
+    } else if (f.name == "audio") {
+      for (uint32_t c = 0; c < f.count && c < 4; ++c)
+        writeSlot(base + c, st.audio[c], f.isInt);
+    } else if (f.name == "grid") {
+      for (uint32_t c = 0; c < f.count && c < 2; ++c)
+        writeSlot(base + c, st.grid[c], f.isInt);
+    } else {
+      static constexpr char kAxes[4] = {'x', 'y', 'z', 'w'};
+      for (uint32_t c = 0; c < f.count && c < 4; ++c) {
+        const std::string key =
+            f.count == 1 ? f.name : f.name + "_" + kAxes[c];
+        float v = 0.f;
+        if (const auto it = st.namedKnobs.find(key); it != st.namedKnobs.end())
+          v = it->second;
+        else if (posCursor < st.knobs.size())
+          v = st.knobs[posCursor++];
+        writeSlot(base + c, v, f.isInt);
+      }
+    }
+  }
+}
 
 }  // namespace
 
@@ -154,7 +239,8 @@ struct PointsFx {
   interop::Buffer *posA = nullptr, *posB = nullptr;
   interop::Buffer *nrmA = nullptr, *nrmB = nullptr;
   interop::Buffer* tangents = nullptr;
-  interop::Buffer* stateBuf = nullptr;
+  interop::Buffer *stateA = nullptr, *stateB = nullptr;
+  int stateFront = 0;
   interop::Buffer *meshPos = nullptr, *meshFrames = nullptr, *meshUvs = nullptr;
   interop::Set *framesA = nullptr, *framesB = nullptr;
   filament::VertexBuffer* vb = nullptr;
@@ -185,7 +271,9 @@ struct PointsFx {
     interop::free_buffer(engine, nrmA, true), nrmA = nullptr;
     interop::free_buffer(engine, nrmB, true), nrmB = nullptr;
     interop::free_buffer(engine, tangents, true), tangents = nullptr;
-    interop::free_buffer(engine, stateBuf, true), stateBuf = nullptr;
+    interop::free_buffer(engine, stateA, true), stateA = nullptr;
+    interop::free_buffer(engine, stateB, true), stateB = nullptr;
+    stateFront = 0;
     interop::free_buffer(engine, meshPos, false), meshPos = nullptr;
     interop::free_buffer(engine, meshFrames, false), meshFrames = nullptr;
     interop::free_buffer(engine, meshUvs, false), meshUvs = nullptr;
@@ -252,6 +340,104 @@ void mesh_points_restore(Stage& s, Mesh* m, PointsFx*& state) {
   state->deformed = false;
 }
 
+void ensure_points_buffers(Stage& s, Mesh* m, PointsFx& p, uint32_t cap) {
+  using interop::Kind;
+  p.releaseGpu();
+  p.meshPos = interop::buffer(s.engine, m->object[0]);
+  p.meshFrames = interop::buffer(s.engine, m->object[1]);
+  p.meshUvs = interop::buffer(s.engine, m->object[2]);
+  const uint32_t three = cap * 3 * (uint32_t)sizeof(float);
+  p.srcPos = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.srcNrm = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.nrmB = interop::buffer(s.engine, Kind::STORAGE, three);
+  p.tangents = interop::buffer(s.engine, Kind::STORAGE,
+                               cap * 4 * (uint32_t)sizeof(float));
+  p.stateA = interop::buffer(s.engine, Kind::STORAGE,
+                             cap * 4 * (uint32_t)sizeof(float));
+  p.stateB = interop::buffer(s.engine, Kind::STORAGE,
+                             cap * 4 * (uint32_t)sizeof(float));
+  p.stateFront = 0;
+  if (interop::Program* fp = frames_program(s)) {
+    interop::Buffer* const twoA[2] = {p.nrmA, p.meshFrames};
+    interop::Buffer* const twoB[2] = {p.nrmB, p.meshFrames};
+    p.framesA = interop::set(s.engine, fp, twoA);
+    p.framesB = interop::set(s.engine, fp, twoB);
+  }
+  p.vb = m->vb;
+  p.meshRev = UINT64_MAX;
+  p.stateInit = false;
+  p.lastTime = -1.0;
+}
+
+void upload_points_source(Stage& s, Mesh* m, PointsFx& p, uint32_t n) {
+  p.tangentsCpu.resize((size_t)n * 4);
+  for (uint32_t i = 0; i < n; ++i) {
+    const filament::math::quatf q =
+        i < m->quat.size() ? m->quat[i]
+                           : filament::math::quatf{1.f, 0.f, 0.f, 0.f};
+    p.tangentsCpu[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
+    p.tangentsCpu[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
+    p.tangentsCpu[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
+    p.tangentsCpu[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
+  }
+  interop::write(s.engine, p.srcPos, m->pos.data(), n * 3 * sizeof(float));
+  if (m->nrm.size() >= n) {
+    interop::write(s.engine, p.srcNrm, m->nrm.data(), n * 3 * sizeof(float));
+  } else {
+    std::vector<filament::math::float3> padded(n, {0.f, 0.f, 1.f});
+    std::copy(m->nrm.begin(), m->nrm.end(), padded.begin());
+    interop::write(s.engine, p.srcNrm, padded.data(), n * 3 * sizeof(float));
+  }
+  interop::write(s.engine, p.tangents, p.tangentsCpu.data(),
+                 n * 4 * sizeof(float));
+  p.meshRev = m->revision;
+}
+
+void dispatch_points_step(Stage& s, PointsFx& p, PointsSlot& slot,
+                          const CompiledPoints& cp, const PointsStep& st,
+                          uint32_t n, float dt, bool resetState, bool sameTime,
+                          interop::Buffer* curPos, interop::Buffer* outPos,
+                          interop::Buffer* curNrm, interop::Buffer* outNrm) {
+  auto& knobs = slot.knobBuf;
+  pack_points_knobs(s, cp, st, n, dt, resetState, knobs);
+  const uint32_t knobBytes = (uint32_t)(knobs.size() * sizeof(float));
+  if (!slot.knobs || slot.knobBytes != knobBytes) {
+    interop::free_buffer(s.engine, slot.knobs, true);
+    interop::free_set(s.engine, slot.set);
+    slot.knobs = interop::buffer(s.engine, interop::Kind::UNIFORM, knobBytes);
+    slot.knobBytes = knobBytes;
+    slot.set = nullptr;
+  }
+  interop::Buffer* const prevSt = p.stateFront == 0 ? p.stateA : p.stateB;
+  interop::Buffer* const curSt =
+      cp.pingPongState ? (p.stateFront == 0 ? p.stateB : p.stateA) : prevSt;
+  if (!slot.set || slot.program != cp.program ||
+      slot.programGen != cp.generation || slot.inPos != curPos ||
+      slot.outPos != outPos || slot.inNrm != curNrm || slot.outNrm != outNrm ||
+      slot.curState != curSt || slot.prevState != prevSt) {
+    interop::free_set(s.engine, slot.set);
+    interop::Buffer* const all[9] = {slot.knobs, curPos,  p.meshUvs,
+                                     outPos,     curNrm,  outNrm,
+                                     p.tangents, curSt,   prevSt};
+    slot.set = interop::set(s.engine, cp.program, all);
+    slot.program = cp.program;
+    slot.programGen = cp.generation;
+    slot.inPos = curPos;
+    slot.outPos = outPos;
+    slot.inNrm = curNrm;
+    slot.outNrm = outNrm;
+    slot.curState = curSt;
+    slot.prevState = prevSt;
+  }
+  interop::write(s.engine, slot.knobs, knobs.data(), knobBytes);
+  interop::run(s.engine, cp.program, slot.set, (n + 63) / 64);
+  if (cp.pingPongState && !sameTime) p.stateFront = 1 - p.stateFront;
+  slot.lastKnobs = st.knobs;
+}
+
 void mesh_points_deform(Stage& s, Mesh* m,
                         const std::vector<PointsStep>& steps,
                         PointsFx*& state) {
@@ -270,8 +456,6 @@ void mesh_points_deform(Stage& s, Mesh* m,
     p.seen = m->vb;
     return;
   }
-  // Collect valid compiled steps first so the last active step writes directly
-  // into the mesh's GPU position buffer (m->object[0]).
   auto& active = p.active;
   active.clear();
   for (const PointsStep& st : steps) {
@@ -283,7 +467,6 @@ void mesh_points_deform(Stage& s, Mesh* m,
     mesh_points_restore(s, m, state);
     return;
   }
-  using interop::Kind;
   const uint32_t n = (uint32_t)m->pos.size();
   const uint32_t cap = std::max(m->vbRoom, n);
   if (cap == 0) return;
@@ -292,11 +475,12 @@ void mesh_points_deform(Stage& s, Mesh* m,
   const bool anyStateful = std::any_of(
       active.begin(), active.end(),
       [](const ActivePointsStep& a) { return a.compiled.stateful; });
+  const bool anyAudio = std::any_of(
+      active.begin(), active.end(),
+      [](const ActivePointsStep& a) { return a.compiled.usesAudio; });
 
-  // Skip all GPU uploads and compute dispatches when geometry, stack, knobs,
-  // and (for time-dependent shaders) stage time are unchanged.
   if (!vbChanged && p.deformed && p.meshRev == m->revision && p.lastN == n &&
-      !anyStateful && p.lastStepCount == active.size() &&
+      !anyStateful && !anyAudio && p.lastStepCount == active.size() &&
       p.slots.size() >= active.size()) {
     bool unchanged = true;
     for (size_t k = 0; k < active.size(); ++k) {
@@ -315,74 +499,31 @@ void mesh_points_deform(Stage& s, Mesh* m,
     }
   }
 
-  if (vbChanged) {
-    p.releaseGpu();
-    p.meshPos = interop::buffer(s.engine, m->object[0]);
-    p.meshFrames = interop::buffer(s.engine, m->object[1]);
-    p.meshUvs = interop::buffer(s.engine, m->object[2]);
-    const uint32_t three = cap * 3 * (uint32_t)sizeof(float);
-    p.srcPos = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.srcNrm = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.nrmB = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.tangents = interop::buffer(s.engine, Kind::STORAGE, cap * 4 * (uint32_t)sizeof(float));
-    p.stateBuf = interop::buffer(s.engine, Kind::STORAGE,
-                                 cap * 4 * (uint32_t)sizeof(float));
-    if (interop::Program* fp = frames_program(s)) {
-      interop::Buffer* const twoA[2] = {p.nrmA, p.meshFrames};
-      interop::Buffer* const twoB[2] = {p.nrmB, p.meshFrames};
-      p.framesA = interop::set(s.engine, fp, twoA);
-      p.framesB = interop::set(s.engine, fp, twoB);
-    }
-    p.vb = m->vb;
-    p.meshRev = UINT64_MAX;
-    p.stateInit = false;
-    p.lastTime = -1.0;
-  }
-  interop::Buffer* const meshPos = p.meshPos;
-  interop::Buffer* const meshUvs = p.meshUvs;
+  if (vbChanged) ensure_points_buffers(s, m, p, cap);
   if (p.slots.size() < active.size()) p.slots.resize(active.size());
 
   const bool resetState =
       !p.stateInit || p.lastTime < 0.0 || s.now <= 0.001 || s.now < p.lastTime - 0.001;
+  const bool sameTime =
+      !resetState && p.lastTime >= 0.0 && std::fabs(s.now - p.lastTime) < 1e-6;
   const float dt =
-      (p.lastTime >= 0.0 && s.now > p.lastTime)
-          ? (float)std::clamp(s.now - p.lastTime, 1.0 / 240.0, 0.1)
-          : (float)(1.0 / std::max(1.0, s.frames > 0.0 ? s.frames : 60.0));
+      sameTime
+          ? 0.f
+          : (p.lastTime >= 0.0 && s.now > p.lastTime)
+                ? (float)std::clamp(s.now - p.lastTime, 1.0 / 240.0, 0.1)
+                : (float)(1.0 / std::max(1.0, s.frames > 0.0 ? s.frames : 60.0));
   p.lastTime = s.now;
   if (anyStateful && resetState) {
     std::vector<float> zeros((size_t)n * 4, 0.f);
-    interop::write(s.engine, p.stateBuf, zeros.data(),
+    interop::write(s.engine, p.stateA, zeros.data(),
                    n * 4 * (uint32_t)sizeof(float));
+    interop::write(s.engine, p.stateB, zeros.data(),
+                   n * 4 * (uint32_t)sizeof(float));
+    p.stateFront = 0;
     p.stateInit = true;
   }
 
-  // Upload undeformed source positions, normals, and tangent frames only when
-  // the base mesh buffers were created or reshaped.
-  if (vbChanged || p.meshRev != m->revision) {
-    p.tangentsCpu.resize((size_t)n * 4);
-    for (uint32_t i = 0; i < n; ++i) {
-      const filament::math::quatf q =
-          i < m->quat.size() ? m->quat[i] : filament::math::quatf{1.f, 0.f, 0.f, 0.f};
-      p.tangentsCpu[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
-      p.tangentsCpu[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
-      p.tangentsCpu[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
-      p.tangentsCpu[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
-    }
-    interop::write(s.engine, p.srcPos, m->pos.data(), n * 3 * sizeof(float));
-    if (m->nrm.size() >= n) {
-      interop::write(s.engine, p.srcNrm, m->nrm.data(), n * 3 * sizeof(float));
-    } else {
-      std::vector<filament::math::float3> padded(n, {0.f, 0.f, 1.f});
-      std::copy(m->nrm.begin(), m->nrm.end(), padded.begin());
-      interop::write(s.engine, p.srcNrm, padded.data(), n * 3 * sizeof(float));
-    }
-    interop::write(s.engine, p.tangents, p.tangentsCpu.data(),
-                   n * 4 * sizeof(float));
-    p.meshRev = m->revision;
-  }
+  if (vbChanged || p.meshRev != m->revision) upload_points_source(s, m, p, n);
 
   interop::Buffer* curPos = p.srcPos;
   interop::Buffer* curNrm = p.srcNrm;
@@ -390,55 +531,12 @@ void mesh_points_deform(Stage& s, Mesh* m,
 
   for (size_t k = 0; k < active.size(); ++k) {
     const CompiledPoints& cp = active[k].compiled;
-    const PointsStep& st = *active[k].step;
-    PointsSlot& slot = p.slots[k];
-
-    auto& knobs = slot.knobBuf;
-    knobs.clear();
-    if (cp.stateful) {
-      knobs.push_back((float)s.now);
-      knobs.push_back(dt);
-      knobs.push_back((float)n);
-      knobs.push_back(resetState ? 1.f : 0.f);
-    } else {
-      knobs.push_back((float)s.now);
-    }
-    knobs.insert(knobs.end(), st.knobs.begin(), st.knobs.end());
-    knobs.resize((knobs.size() + 3) / 4 * 4, 0.f);
-    const uint32_t knobBytes = (uint32_t)(knobs.size() * sizeof(float));
-    if (!slot.knobs || slot.knobBytes != knobBytes) {
-      interop::free_buffer(s.engine, slot.knobs, true);
-      interop::free_set(s.engine, slot.set);
-      slot.knobs = interop::buffer(s.engine, Kind::UNIFORM, knobBytes);
-      slot.knobBytes = knobBytes;
-      slot.set = nullptr;
-    }
     interop::Buffer* const outPos =
-        (k + 1 == active.size()) ? meshPos
+        (k + 1 == active.size()) ? p.meshPos
                                  : (curPos == p.posA ? p.posB : p.posA);
     interop::Buffer* const outNrm = (curNrm == p.nrmA ? p.nrmB : p.nrmA);
-
-    if (!slot.set || slot.program != cp.program ||
-        slot.programGen != cp.generation || slot.inPos != curPos ||
-        slot.outPos != outPos || slot.inNrm != curNrm ||
-        slot.outNrm != outNrm) {
-      interop::free_set(s.engine, slot.set);
-      interop::Buffer* const all[8] = {slot.knobs, curPos,   meshUvs,
-                                       outPos,     curNrm,   outNrm,
-                                       p.tangents, p.stateBuf};
-      slot.set = interop::set(s.engine, cp.program, all);
-      slot.program = cp.program;
-      slot.programGen = cp.generation;
-      slot.inPos = curPos;
-      slot.outPos = outPos;
-      slot.inNrm = curNrm;
-      slot.outNrm = outNrm;
-    }
-
-    interop::write(s.engine, slot.knobs, knobs.data(), knobBytes);
-    interop::run(s.engine, cp.program, slot.set, (n + 63) / 64);
-    slot.lastKnobs = st.knobs;
-
+    dispatch_points_step(s, p, p.slots[k], cp, *active[k].step, n, dt,
+                         resetState, sameTime, curPos, outPos, curNrm, outNrm);
     curPos = outPos;
     if (cp.writesNormals) {
       curNrm = outNrm;

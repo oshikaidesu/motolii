@@ -53,6 +53,49 @@ struct Knobs {
 }
 ''';
 
+const _wgslMesh = '''// Mesh Deform: GPU @compute vertex deformer (auto-subdivides 2D image/video/text)
+// --stateful
+struct Knobs {
+  @auto time: f32,
+  @auto dt: f32,
+  @auto vertexCount: f32,
+  @auto reset: f32,
+  @auto audio: vec4f,
+  @auto grid: vec2f,
+  @range(0, 0.5, 0.005, 0.08) wave: f32,
+  @range(0, 6, 0.05, 2.5) speed: f32,
+  @range(0, 2, 0.01, 0.3) audioBoost: f32,
+};
+@group(0) @binding(0) var<uniform> k: Knobs;
+@group(0) @binding(2) var<storage, read_write> shape_points: array<f32>;
+@group(0) @binding(4) var<storage, read_write> shape_uvs: array<f32>;
+@group(0) @binding(6) var<storage, read_write> points: array<f32>;
+@group(0) @binding(8) var<storage, read_write> shape_normals: array<f32>;
+@group(0) @binding(10) var<storage, read_write> normals: array<f32>;
+@group(0) @binding(12) var<storage, read_write> shape_tangents: array<f32>;
+@group(0) @binding(14) var<storage, read_write> state: array<vec4f>;
+@group(0) @binding(16) var<storage, read_write> prev_state: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (3u * i + 2u >= arrayLength(&points)) { return; }
+  let p = vec3f(shape_points[3u * i], shape_points[3u * i + 1u], shape_points[3u * i + 2u]);
+  let n = vec3f(shape_normals[3u * i], shape_normals[3u * i + 1u], shape_normals[3u * i + 2u]);
+  let uv = vec2f(shape_uvs[2u * i], shape_uvs[2u * i + 1u]);
+  let amp = k.wave + k.audio.x * k.audioBoost * 0.15;
+  let disp = sin(uv.x * 8.0 + k.time * k.speed) * cos(uv.y * 6.0 - k.time * k.speed * 0.7) * amp;
+  let outP = p + n * disp;
+  points[3u * i] = outP.x;
+  points[3u * i + 1u] = outP.y;
+  points[3u * i + 2u] = outP.z;
+  normals[3u * i] = n.x;
+  normals[3u * i + 1u] = n.y;
+  normals[3u * i + 2u] = n.z;
+  state[i] = vec4f(disp, prev_state[i].x, 0.0, 0.0);
+}
+''';
+
 const _js = '''// Motion: procedural JS each(i, n, t, k, at) — audio / stage / layer() available
 // --track@amp:Amount,-1,1,0,0.01
 
@@ -62,13 +105,16 @@ function each(i, n, t, k, at) {
 }
 ''';
 
-/// Puts an empty effect (WGSL when [wgsl], else ISF), or an empty JS expression if [expression], with its code open.
-/// With no layer selected it goes on a new layer, as the shelf's other effects do. [told] receives the reason it
-/// was refused, or '' once it was taken.
+/// Puts an empty effect (WGSL pixel shader when [wgsl], GPU mesh deformer when
+/// [wgsl] && [mesh], else ISF), or an empty JS expression if [expression], with
+/// its code open. With no layer selected it goes on a new layer, as the shelf's
+/// other effects do. [told] receives the reason it was refused, or '' once it
+/// was taken.
 void emptyPut(
   WorkspaceController ws, {
   required bool expression,
   bool wgsl = false,
+  bool mesh = false,
   void Function(String why)? told,
 }) {
   if (!projectOpen(ws)) return;
@@ -76,9 +122,14 @@ void emptyPut(
       '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   final file = expression
       ? '$dir/motion.js'
-      : (wgsl ? '$dir/shader.wgsl' : '$dir/Empty.fs');
+      : (wgsl
+            ? '$dir/${mesh ? 'mesh_points.wgsl' : 'shader.wgsl'}'
+            : '$dir/Empty.fs');
   makeFolder(dir);
-  writeText(file, expression ? _js : (wgsl ? _wgsl : _isf));
+  writeText(
+    file,
+    expression ? _js : (wgsl ? (mesh ? _wgslMesh : _wgsl) : _isf),
+  );
   putEffectFile(ws, file, expression: expression, told: told, open: true);
 }
 

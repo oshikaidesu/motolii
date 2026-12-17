@@ -10,6 +10,7 @@
 #include "community/isf/isf.h"
 #include "community/isf/wgsl_frontend.h"
 #include "shelf/shelf_folders.h"
+#include "shelf/wgsl_attributes.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
 
@@ -124,6 +125,38 @@ TEST(ScreenFuse, AuthorDirectivesAndModernShelfShadersWork) {
     EXPECT_GE(fb.bypassField, 0);
     EXPECT_NE(fbCode.find("frame_level(image,"), std::string::npos);
     EXPECT_NE(fbCode.find("frame_level(prev,"), std::string::npos);
+  }
+
+  // Stateful ping-pong @compute vertex deformers reflect spec-aligned vec2/vec4
+  // uniforms (audio, grid, center) cleanly via Tint.
+  for (const char* rel : {
+           "geometry/cloth_wind_points.wgsl",
+           "geometry/water_ripple_points.wgsl",
+       }) {
+    const std::string path = effect_path(rel);
+    ASSERT_FALSE(path.empty()) << rel;
+    std::ifstream in(path);
+    const std::string raw((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    const std::string stripped = wgsl_strip_ui_attributes(raw);
+    std::vector<ScreenUniformField> fields;
+    uint32_t bytes = 0;
+    ASSERT_TRUE(screen_reflect_uniform(stripped, fields, bytes)) << rel;
+    EXPECT_GT(bytes, 0u) << rel;
+    bool hasAudio = false, hasGrid = false;
+    for (const auto& f : fields) {
+      if (f.name == "audio") {
+        hasAudio = true;
+        EXPECT_EQ(f.count, 4u) << rel;
+        EXPECT_EQ(f.offset % 16u, 0u) << rel;
+      } else if (f.name == "grid") {
+        hasGrid = true;
+        EXPECT_EQ(f.count, 2u) << rel;
+        EXPECT_EQ(f.offset % 8u, 0u) << rel;
+      }
+    }
+    EXPECT_TRUE(hasAudio) << rel;
+    EXPECT_TRUE(hasGrid) << rel;
   }
 
   // Plain user-written WGSL (rewritten by screen_framed) fuses automatically

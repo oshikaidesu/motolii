@@ -155,6 +155,23 @@ class _CodePaneState extends State<CodePane> {
         }
       });
 
+  void _addCode(
+    WorkspaceController ws, {
+    bool wgsl = false,
+    bool mesh = false,
+  }) {
+    setState(() => _why = '');
+    emptyPut(
+      ws,
+      expression: !wgsl,
+      wgsl: wgsl,
+      mesh: mesh,
+      told: (why) {
+        if (mounted) setState(() => _why = why);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // The cells are the picked layer's cards and their code: words, not numbers.
@@ -239,17 +256,6 @@ class _CodePaneState extends State<CodePane> {
           src;
     }();
     final lists = ws.viewOf('code.functions', false);
-    void add({bool wgsl = false}) {
-      setState(() => _why = '');
-      emptyPut(
-        ws,
-        expression: !wgsl,
-        wgsl: wgsl,
-        told: (why) {
-          if (mounted) setState(() => _why = why);
-        },
-      );
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,8 +410,9 @@ class _CodePaneState extends State<CodePane> {
                         _AddRow(
                           layer == null ? 'New JS layer' : 'JS Motion',
                           _why,
-                          () => add(),
-                          onAddShader: () => add(wgsl: true),
+                          () => _addCode(ws),
+                          onAddShader: () => _addCode(ws, wgsl: true),
+                          onAddMesh: () => _addCode(ws, wgsl: true, mesh: true),
                         ),
                     ],
                   ),
@@ -1341,10 +1348,17 @@ class _CodeCellFileStripState extends State<CodeCellFileStrip> {
 
 /// The row under the cells that starts Motolii's two native code pillars (JS Motion + WGSL Shader); [why] is why the last try was refused.
 class _AddRow extends StatelessWidget {
-  const _AddRow(this.label, this.why, this.onTap, {this.onAddShader});
+  const _AddRow(
+    this.label,
+    this.why,
+    this.onTap, {
+    this.onAddShader,
+    this.onAddMesh,
+  });
   final String label, why;
   final VoidCallback onTap;
   final VoidCallback? onAddShader;
+  final VoidCallback? onAddMesh;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1377,6 +1391,21 @@ class _AddRow extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: Shape.s(4)),
               child: Text(
                 '+  WGSL Shader',
+                style: TextStyles.label(hot ? Grey.g95 : Grey.g63),
+              ),
+            ),
+          ),
+        ],
+        if (onAddMesh != null) ...[
+          SizedBox(width: Shape.s(14)),
+          Pressable(
+            key: const ValueKey('code-new-mesh'),
+            tip: 'Attach a GPU @compute WGSL vertex deformer (auto-subdivides 2D layers into a mesh)',
+            onTap: onAddMesh,
+            builder: (_, hot) => Padding(
+              padding: EdgeInsets.symmetric(vertical: Shape.s(4)),
+              child: Text(
+                '+  WGSL Mesh',
                 style: TextStyles.label(hot ? Grey.g95 : Grey.g63),
               ),
             ),
