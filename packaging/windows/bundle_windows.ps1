@@ -79,20 +79,27 @@ foreach ($auxBin in $AuxBins) {
   }
 }
 
-# Copy MSVC runtime DLLs so users without the VC++ Redistributable can launch immediately
-$VcRedistDirs = @()
+# Copy MSVC runtime DLLs from a single CRT directory so minor versions never mix
+$VcRedistDir = $null
 if ($env:VCToolsRedistDir) {
-  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC143.CRT"
-  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC142.CRT"
+  $VcRedistDir = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC14*.CRT" -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
-$VcRedistDirs += "C:\Windows\System32"
-foreach ($dllName in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")) {
-  foreach ($dir in $VcRedistDirs) {
-    $cand = Join-Path $dir $dllName
-    if (Test-Path $cand) {
-      Copy-Item -Force $cand $DstDir
-      break
-    }
+if (-not $VcRedistDir) {
+  Write-Warning "VCToolsRedistDir CRT directory not found; falling back to C:\Windows\System32"
+  $VcRedistDir = "C:\Windows\System32"
+}
+foreach ($dllName in @(
+  "vcruntime140.dll", "vcruntime140_1.dll",
+  "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+  "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
+  "concrt140.dll"
+)) {
+  $cand = Join-Path $VcRedistDir $dllName
+  if (Test-Path $cand) {
+    Copy-Item -Force $cand $DstDir
+    # dawn.node / angle.node are loaded by external node.exe with LOAD_WITH_ALTERED_SEARCH_PATH from engine/out.
+    Copy-Item -Force $cand $DstEngineOut
   }
 }
 
@@ -246,7 +253,7 @@ foreach ($sysDll in @(
   "ksuser.dll", "dnsapi.dll", "ncrypt.dll", "mswsock.dll", "msimg32.dll",
   "oleacc.dll", "uiautomationcore.dll", "d3d9.dll", "dxva2.dll",
   "winhttp.dll", "normaliz.dll", "mpr.dll", "wtsapi32.dll", "gdiplus.dll",
-  "combase.dll"
+  "combase.dll", "avicap32.dll"
 )) {
   $null = $SystemDllExact.Add($sysDll)
 }
