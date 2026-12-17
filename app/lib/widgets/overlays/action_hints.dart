@@ -1237,6 +1237,7 @@ class ActionHintsController extends ChangeNotifier {
   bool _notifyScheduled = false;
 
   void _notify() {
+    if (!hasListeners) return;
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks ||
         phase == SchedulerPhase.midFrameMicrotasks) {

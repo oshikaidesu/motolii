@@ -1,4 +1,5 @@
 // Pure-Dart unit tests for ActionHint 7-language lexicon, Vism node hints JSON parsing, and PaneSummary.
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/widgets/overlays/action_hints.dart';
@@ -92,6 +93,26 @@ void main() {
         fallbackAbout: 'Fallback EN',
       );
       expect(vismKnown.resolve('ja'), contains('歌詞'));
+    });
+
+    test('bindLanguage before SchedulerBinding init updates language without throwing', () {
+      final revision = ValueNotifier<int>(0);
+      var lang = 'ja';
+      addTearDown(() {
+        ActionHintsController.bindLanguage(
+          resolve: () => 'en',
+          revision: ValueNotifier<int>(0),
+        );
+        revision.dispose();
+      });
+      ActionHintsController.bindLanguage(
+        resolve: () => lang,
+        revision: revision,
+      );
+      expect(ActionHintsController.instance.language.value, 'ja');
+      lang = 'en';
+      revision.value++;
+      expect(ActionHintsController.instance.language.value, 'en');
     });
   });
 }

@@ -54,15 +54,6 @@ void main() {
     log('$error', name: 'platform', error: error, stackTrace: stack);
     return false; // Let the platform also handle it (crash reporter etc.).
   };
-  ColorTheme.bindSettings(get: WindowFile.get, set: WindowFile.set);
-  ColorTheme.setSkinRoots(shelves: motoliiShelves, own: motoliiOwn);
-  ActionHintsController.bindLanguage(
-    resolve: GuideTranslator.targetLanguage,
-    revision: WindowFile.languageRevision,
-  );
-  bindRelativePanelImageLoader(relativeImageProvider);
-  bindFontFileReader(readBytesAsync);
-  ExternalWorkers.syncSavedOverrides((id) => WindowFile.get('WorkerPath_$id'));
   runZonedGuarded(
     () {
       if (kDebugMode) {
@@ -72,6 +63,17 @@ void main() {
       } else {
         WidgetsFlutterBinding.ensureInitialized();
       }
+      ColorTheme.bindSettings(get: WindowFile.get, set: WindowFile.set);
+      ColorTheme.setSkinRoots(shelves: motoliiShelves, own: motoliiOwn);
+      ActionHintsController.bindLanguage(
+        resolve: GuideTranslator.targetLanguage,
+        revision: WindowFile.languageRevision,
+      );
+      bindRelativePanelImageLoader(relativeImageProvider);
+      bindFontFileReader(readBytesAsync);
+      ExternalWorkers.syncSavedOverrides(
+        (id) => WindowFile.get('WorkerPath_$id'),
+      );
       // Size decoded image cache to hold ~150 concurrently animated 16-frame
       // 192px tiles without LRU eviction thrashing while browsing large shelves.
       PaintingBinding.instance.imageCache
