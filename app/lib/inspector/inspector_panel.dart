@@ -42,8 +42,15 @@ int _addAt(InspectorValues doc) {
 }
 
 /// The Add Effect row under a layer's effects. It opens the shelf of effects with search ready.
-class AddEffectRow extends StatelessWidget {
+class AddEffectRow extends StatefulWidget {
   const AddEffectRow({super.key});
+  @override
+  State<AddEffectRow> createState() => _AddEffectRowState();
+}
+
+class _AddEffectRowState extends State<AddEffectRow> {
+  bool _hovered = false;
+
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
@@ -63,67 +70,91 @@ class AddEffectRow extends StatelessWidget {
         look: ChipLook.word,
       ),
     );
-    return Padding(
-      padding: EdgeInsets.only(bottom: InspectorSkin.gap),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final compact = box.maxWidth < 260;
-          return Row(
-            children: [
-              Expanded(
-                child: Pressable(
-                  key: const ValueKey('add-effect'),
-                  onTap: doc.actions.onAddEffect,
-                  builder: (_, h) => Container(
-                    height: InspectorSkin.cell,
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: h ? Grey.g20 : InspectorSkin.well,
-                      borderRadius: Shape.round(6),
-                    ),
-                    child: Text(
-                      compact ? '+ Effect' : '+ Add Effect',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: InspectorSkin.gap),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final compact = box.maxWidth < 260;
+            final showCopy =
+                !compact &&
+                doc.layer.movable.isNotEmpty &&
+                doc.actions.onCardCopy != null;
+            final showPaste = !compact && doc.actions.onCardPaste != null;
+            return Row(
+              children: [
+                Expanded(
+                  child: Pressable(
+                    key: const ValueKey('add-effect'),
+                    onTap: doc.actions.onAddEffect,
+                    builder: (_, h) => Container(
+                      height: InspectorSkin.cell,
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: h ? Grey.g20 : InspectorSkin.well,
+                        borderRadius: Shape.round(6),
+                      ),
+                      child: Text(
+                        compact ? '+ Effect' : '+ Add Effect',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              // + Stroke lives inside the Fill card when present; fall back here only
-              // for layers that accept strokes without a Fill card.
-              if (!compact &&
-                  doc.actions.onAddStroke != null &&
-                  !doc.cards.any((c) => c.name == 'Fill'))
-                word('add-stroke', '+ Stroke', doc.actions.onAddStroke),
-              // Copy and paste the whole effect stack with its parameters
-              if (!compact &&
-                  doc.layer.movable.isNotEmpty &&
-                  doc.actions.onCardCopy != null)
-                word(
-                  'effects-copy',
-                  'Copy all',
-                  () => doc.actions.onCardCopy!(names),
-                ),
-              if (!compact && doc.actions.onCardPaste != null)
-                word('effects-paste', 'Paste', doc.actions.onCardPaste),
-              if (doc.layer.moreCards.isNotEmpty &&
-                  doc.actions.onMoreCard != null) ...[
-                //, only the cards for the layer's kind show by default. The rest are listed by name here.
-                SizedBox(width: Shape.s(compact ? 6 : 10)),
-                CardMore(
-                  name: 'More',
-                  word: 'More',
-                  items: [
-                    for (final title in doc.layer.moreCards)
-                      (title, title, () => doc.actions.onMoreCard!(title)),
-                  ],
-                ),
+                // + Stroke lives inside the Fill card when present; fall back here only
+                // for layers that accept strokes without a Fill card.
+                if (!compact &&
+                    doc.actions.onAddStroke != null &&
+                    !doc.cards.any((c) => c.name == 'Fill'))
+                  word('add-stroke', '+ Stroke', doc.actions.onAddStroke),
+                // Copy/Paste reveal dynamically on row hover so the resting desk stays calm.
+                if (showCopy || showPaste)
+                  AnimatedSize(
+                    duration: Motion.durOf(context, Motion.spatialFastDur),
+                    curve: Motion.curveOf(context, Motion.spatialFastCurve),
+                    alignment: Alignment.centerRight,
+                    child: _hovered
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (showCopy)
+                                word(
+                                  'effects-copy',
+                                  'Copy all',
+                                  () => doc.actions.onCardCopy!(names),
+                                ),
+                              if (showPaste)
+                                word(
+                                  'effects-paste',
+                                  'Paste',
+                                  doc.actions.onCardPaste,
+                                ),
+                            ],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                if (doc.layer.moreCards.isNotEmpty &&
+                    doc.actions.onMoreCard != null) ...[
+                  //, only the cards for the layer's kind show by default. The rest are listed by name here.
+                  SizedBox(width: Shape.s(compact ? 6 : 10)),
+                  CardMore(
+                    name: 'More',
+                    word: 'More',
+                    items: [
+                      for (final title in doc.layer.moreCards)
+                        (title, title, () => doc.actions.onMoreCard!(title)),
+                    ],
+                  ),
+                ],
               ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -206,6 +237,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
   InspectorValues? _doc;
   Object? _stateKey;
   String _filter = '';
+  bool _searchOpen = false;
 
   @override
   void initState() {
@@ -255,6 +287,94 @@ class _InspectorPanelState extends State<InspectorPanel> {
     if (k != null) _memory.saveFilter(k, value);
     setState(() => _filter = value);
   }
+
+  void _toggleFilter(bool currentlyOpen) {
+    setState(() {
+      if (currentlyOpen) {
+        _searchOpen = false;
+        if (_filter.isNotEmpty) _setFilter('');
+      } else {
+        _searchOpen = true;
+      }
+    });
+  }
+
+  Widget _buildFilterRow(InspectorValues doc, {required bool allFolded}) =>
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+          InspectorSkin.gap,
+          Shape.s(6),
+          InspectorSkin.gap,
+          0,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: Shape.z(22),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(
+                  color: InspectorSkin.well,
+                  borderRadius: Shape.round(4),
+                  border: Border.all(
+                    color: _filter.isNotEmpty
+                        ? WindowTokens.accent.withValues(alpha: 0.55)
+                        : Grey.g20,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TypedField(
+                        key: const ValueKey('inspector-card-filter'),
+                        text: _filter,
+                        standing: true,
+                        placeholder: 'Filter ${doc.cards.length} cards…',
+                        style: TextStyles.micro(Grey.g95),
+                        cursor: WindowTokens.accent,
+                        escapes: true,
+                        onPick: (v) => _setFilter(v.text),
+                        onDone: (v) {
+                          if (v == null) _setFilter('');
+                        },
+                      ),
+                    ),
+                    if (_filter.isNotEmpty)
+                      Pressable(
+                        tip: 'Clear filter',
+                        onTap: () => _setFilter(''),
+                        builder: (_, hot) => SizedBox(
+                          width: Shape.z(20),
+                          height: Shape.z(20),
+                          child: Center(
+                            child: Glyph(
+                              AppGlyphs.close,
+                              size: Shape.z(10),
+                              color: hot ? Grey.g95 : Grey.g56,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(width: Shape.s(6)),
+            Chip(
+              key: const ValueKey('inspector-fold-all'),
+              label: allFolded ? 'Expand' : 'Fold all',
+              look: ChipLook.word,
+              onTap: () {
+                final fold = !allFolded;
+                doc.setFlags({
+                  for (final c in doc.cards) 'fold.${c.name}': fold,
+                });
+              },
+            ),
+          ],
+        ),
+      );
 
   @override
   void dispose() {
@@ -306,8 +426,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
     }
     final foreignPinned = doc.actions.foreignPinnedCards?.call() ?? const [];
     final hasPinnedDock = localPinned.isNotEmpty || foreignPinned.isNotEmpty;
-    final showTools =
+    final canFilter =
         k != null && (doc.cards.length >= 6 || _filter.isNotEmpty);
+    final showTools = k != null && (_searchOpen || _filter.isNotEmpty);
     final allFolded =
         doc.cards.isNotEmpty &&
         doc.cards.every((c) => doc.flags['fold.${c.name}'] ?? false);
@@ -358,85 +479,14 @@ class _InspectorPanelState extends State<InspectorPanel> {
                     InspectorSkin.gap,
                     0,
                   ),
-                  child: const InspectorHeader(),
-                ),
-              if (showTools)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    InspectorSkin.gap,
-                    Shape.s(6),
-                    InspectorSkin.gap,
-                    0,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: Shape.z(22),
-                          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                          alignment: Alignment.centerLeft,
-                          decoration: BoxDecoration(
-                            color: InspectorSkin.well,
-                            borderRadius: Shape.round(4),
-                            border: Border.all(
-                              color: _filter.isNotEmpty
-                                  ? WindowTokens.accent.withValues(alpha: 0.55)
-                                  : Grey.g20,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TypedField(
-                                  key: const ValueKey('inspector-card-filter'),
-                                  text: _filter,
-                                  standing: true,
-                                  placeholder:
-                                      'Filter ${doc.cards.length} cards…',
-                                  style: TextStyles.micro(Grey.g95),
-                                  cursor: WindowTokens.accent,
-                                  escapes: true,
-                                  onPick: (v) => _setFilter(v.text),
-                                  onDone: (v) {
-                                    if (v == null) _setFilter('');
-                                  },
-                                ),
-                              ),
-                              if (_filter.isNotEmpty)
-                                Pressable(
-                                  tip: 'Clear filter',
-                                  onTap: () => _setFilter(''),
-                                  builder: (_, hot) => SizedBox(
-                                    width: Shape.z(20),
-                                    height: Shape.z(20),
-                                    child: Center(
-                                      child: Glyph(
-                                        AppGlyphs.close,
-                                        size: Shape.z(10),
-                                        color: hot ? Grey.g95 : Grey.g56,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: Shape.s(6)),
-                      Chip(
-                        key: const ValueKey('inspector-fold-all'),
-                        label: allFolded ? 'Expand' : 'Fold all',
-                        look: ChipLook.word,
-                        onTap: () {
-                          final fold = !allFolded;
-                          doc.setFlags({
-                            for (final c in doc.cards) 'fold.${c.name}': fold,
-                          });
-                        },
-                      ),
-                    ],
+                  child: InspectorHeader(
+                    filterOpen: showTools,
+                    onToggleFilter: canFilter
+                        ? () => _toggleFilter(showTools)
+                        : null,
                   ),
                 ),
+              if (showTools) _buildFilterRow(doc, allFolded: allFolded),
               AnimatedSize(
                 duration: Motion.durOf(context, Motion.spatialDur),
                 curve: Motion.curveOf(context, Motion.spatialCurve),

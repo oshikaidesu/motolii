@@ -368,7 +368,14 @@ class SheetForms extends Forms {
             Positioned(
               top: 2,
               right: 2,
-              child: keyDiamond(n.keyDot!, empty: n.keyEmpty),
+              child: AnimatedOpacity(
+                opacity: (!n.keyEmpty || n.hot || n.live || n.editing)
+                    ? 1.0
+                    : 0.0,
+                duration: Motion.durOf(context, Motion.effectsFastDur),
+                curve: Motion.curveOf(context, Motion.effectsFastCurve),
+                child: keyDiamond(n.keyDot!, empty: n.keyEmpty),
+              ),
             ),
           if (n.fill != null)
             Positioned(

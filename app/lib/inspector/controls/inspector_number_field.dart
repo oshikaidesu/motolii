@@ -112,6 +112,7 @@ const unitMinWidth = 72.0, decimalsMinWidth = 60.0;
 /// The document side of a number field: read/write, range, multi-select, keyframe mark, right-click menu.
 class InspectorNumberFieldState extends State<InspectorNumberField> {
   final _menu = GlobalKey<ContextMenuState>();
+  bool _fieldHovered = false;
 
   InspectorScope get _x => InspectorScope.read(context);
   Parameter get _p => widget.p;
@@ -762,48 +763,79 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    final showSignalDot = _isPickableProp;
-    final Widget body = !isModified && !showSignalDot
-        ? field
-        : Stack(
-            children: [
-              field,
-              if (showSignalDot && propName != null)
-                Positioned(
-                  top: widget.compact ? Shape.s(2) : Shape.s(1),
-                  left: -Shape.s(2),
-                  child: _SignalSocketDot(
-                    key: ValueKey('signal-dot:${widget.id}'),
-                    count: sigLines.length,
-                    active: hasAnyActiveSignal,
-                    broken: hasBrokenSignal,
-                    onTap: () {
-                      if (HardwareKeyboard.instance.isAltPressed) {
-                        _quickConnectLastSignal(_x.doc, propName);
-                      } else {
-                        _openSignalMenu(Offset(Shape.z(8), Shape.z(22)));
-                      }
-                    },
-                  ),
-                ),
-              if (isModified)
-                Positioned(
-                  top: 4,
-                  right: revertRight,
-                  child: _RevertDot(
-                    key: ValueKey('revert:${widget.id}'),
-                    defaultLabel: formatNumber(_p.def, _p.dec),
-                    onReset: _reset,
-                  ),
-                ),
-            ],
-          );
+    final body = _wrapFieldOverlays(
+      field: field,
+      propName: propName,
+      sigLines: sigLines,
+      hasAnyActiveSignal: hasAnyActiveSignal,
+      hasBrokenSignal: hasBrokenSignal,
+      propPickActive: x.doc.actions.propPickActive,
+      isModified: isModified,
+      revertRight: revertRight,
+    );
 
     // While Click-to-Pick is armed on a Group card, highlight linkable numeric fields cleanly.
     if (!x.doc.actions.propPickActive || !_isPickableProp) return body;
     return _PropPickFrame(
       label: propDisplayLabel(propName!, fallback: _p.label),
       child: body,
+    );
+  }
+
+  Widget _wrapFieldOverlays({
+    required Widget field,
+    required String? propName,
+    required List<SignalLine> sigLines,
+    required bool hasAnyActiveSignal,
+    required bool hasBrokenSignal,
+    required bool propPickActive,
+    required bool isModified,
+    required double revertRight,
+  }) {
+    final showSignalDot = _isPickableProp;
+    if (!isModified && !showSignalDot) return field;
+    final signalVisible =
+        sigLines.isNotEmpty ||
+        hasBrokenSignal ||
+        _fieldHovered ||
+        propPickActive;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _fieldHovered = true),
+      onExit: (_) => setState(() => _fieldHovered = false),
+      child: Stack(
+        children: [
+          field,
+          if (showSignalDot && propName != null)
+            Positioned(
+              top: widget.compact ? Shape.s(2) : Shape.s(1),
+              left: -Shape.s(2),
+              child: _SignalSocketDot(
+                key: ValueKey('signal-dot:${widget.id}'),
+                count: sigLines.length,
+                active: hasAnyActiveSignal,
+                broken: hasBrokenSignal,
+                visible: signalVisible,
+                onTap: () {
+                  if (HardwareKeyboard.instance.isAltPressed) {
+                    _quickConnectLastSignal(_x.doc, propName);
+                  } else {
+                    _openSignalMenu(Offset(Shape.z(8), Shape.z(22)));
+                  }
+                },
+              ),
+            ),
+          if (isModified)
+            Positioned(
+              top: 4,
+              right: revertRight,
+              child: _RevertDot(
+                key: ValueKey('revert:${widget.id}'),
+                defaultLabel: formatNumber(_p.def, _p.dec),
+                onReset: _reset,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -847,12 +879,14 @@ class _SignalSocketDot extends StatelessWidget {
     required this.count,
     required this.active,
     required this.broken,
+    required this.visible,
     required this.onTap,
   });
 
   final int count;
   final bool active;
   final bool broken;
+  final bool visible;
   final VoidCallback onTap;
 
   @override
@@ -864,49 +898,56 @@ class _SignalSocketDot extends StatelessWidget {
         : active
         ? '$count active signal${count > 1 ? 's' : ''} · Click to edit'
         : '$count muted signal${count > 1 ? 's' : ''} · Click to edit';
-    return Pressable(
-      tip: tip,
-      onTap: onTap,
-      builder: (_, hot) {
-        final d = Shape.z(hot ? 5.0 : (count > 0 ? 4.0 : 3.5));
-        final Color fill;
-        final Border? border;
-        if (broken) {
-          fill = DarkGrey.transparent;
-          border = Border.all(color: Role.warning, width: 1.3);
-        } else if (active) {
-          fill = WindowTokens.accent;
-          border = count > 1
-              ? Border.all(color: Grey.g95.withValues(alpha: .75), width: 1)
-              : null;
-        } else if (count > 0) {
-          fill = DarkGrey.transparent;
-          border = Border.all(color: hot ? Grey.g95 : Grey.g56, width: 1.1);
-        } else {
-          // Faint hollow ring when unconnected so the entry point stays discoverable without visual noise.
-          fill = DarkGrey.transparent;
-          border = Border.all(
-            color: hot ? WindowTokens.accent : Grey.g56.withValues(alpha: .22),
-            width: 1.0,
-          );
-        }
-        return SizedBox(
-          width: Shape.z(14),
-          height: Shape.z(20),
-          child: Center(
-            child: AnimatedContainer(
-              duration: Motion.durOf(context, Motion.effectsDur),
-              width: d,
-              height: d,
-              decoration: BoxDecoration(
-                color: fill,
-                border: border,
-                shape: BoxShape.circle,
+    return AnimatedOpacity(
+      opacity: visible ? 1.0 : 0.0,
+      duration: Motion.durOf(context, Motion.effectsFastDur),
+      curve: Motion.curveOf(context, Motion.effectsFastCurve),
+      child: Pressable(
+        tip: tip,
+        onTap: onTap,
+        builder: (_, hot) {
+          final d = Shape.z(hot ? 5.0 : (count > 0 ? 4.0 : 3.5));
+          final Color fill;
+          final Border? border;
+          if (broken) {
+            fill = DarkGrey.transparent;
+            border = Border.all(color: Role.warning, width: 1.3);
+          } else if (active) {
+            fill = WindowTokens.accent;
+            border = count > 1
+                ? Border.all(color: Grey.g95.withValues(alpha: .75), width: 1)
+                : null;
+          } else if (count > 0) {
+            fill = DarkGrey.transparent;
+            border = Border.all(color: hot ? Grey.g95 : Grey.g56, width: 1.1);
+          } else {
+            // Subtle hollow ring shown on field hover / pick mode so the entry point stays calm at rest.
+            fill = DarkGrey.transparent;
+            border = Border.all(
+              color: hot
+                  ? WindowTokens.accent
+                  : Grey.g56.withValues(alpha: .48),
+              width: 1.0,
+            );
+          }
+          return SizedBox(
+            width: Shape.z(14),
+            height: Shape.z(20),
+            child: Center(
+              child: AnimatedContainer(
+                duration: Motion.durOf(context, Motion.effectsDur),
+                width: d,
+                height: d,
+                decoration: BoxDecoration(
+                  color: fill,
+                  border: border,
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

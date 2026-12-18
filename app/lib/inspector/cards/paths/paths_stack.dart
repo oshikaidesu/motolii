@@ -103,7 +103,7 @@ class PathsStack extends StatelessWidget {
 
 /// One slim 32px row on the operator stack: vector 6-dot grip, capitalized
 /// label, compact number field, and vector × matching Fill's stroke rows.
-class PathsStackItem extends StatelessWidget {
+class PathsStackItem extends StatefulWidget {
   const PathsStackItem({
     required this.index,
     required this.id,
@@ -121,10 +121,17 @@ class PathsStackItem extends StatelessWidget {
   final VoidCallback onRemove;
   final bool isSub;
 
+  @override
+  State<PathsStackItem> createState() => _PathsStackItemState();
+}
+
+class _PathsStackItemState extends State<PathsStackItem> {
+  bool _hovered = false;
+
   String _labelOf(Parameter p) {
     if (p.label.isNotEmpty) return p.label;
-    final (_, base) = splitPathOpId(id);
-    final raw = isSub
+    final (_, base) = splitPathOpId(widget.id);
+    final raw = widget.isSub
         ? base.split('_').skip(1).join(' ')
         : base.replaceAll('_', ' ');
     return raw.isEmpty ? raw : '${raw[0].toUpperCase()}${raw.substring(1)}';
@@ -132,81 +139,102 @@ class PathsStackItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = param;
+    final p = widget.param;
     if (p == null) return const SizedBox.shrink();
     final label = _labelOf(p);
-    return Container(
-      height: Shape.z(32),
-      margin: EdgeInsets.only(bottom: Shape.s(2)),
-      padding: EdgeInsets.only(right: Shape.s(2)),
-      decoration: BoxDecoration(color: Grey.g10, borderRadius: Shape.round(6)),
-      child: Row(
-        children: [
-          if (isSub)
-            SizedBox(width: Shape.z(24))
-          else
-            ReorderableDragStartListener(
-              index: index,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.grab,
-                child: SizedBox(
-                  width: Shape.z(24),
-                  height: Shape.z(32),
-                  child: Center(
-                    child: CustomPaint(
-                      size: const Size(6, 10),
-                      painter: Draw(
-                        (c, s) => _drawGripDots(c, s, Grey.g44),
-                        index,
+    final fadeDur = Motion.durOf(context, Motion.effectsFastDur);
+    final fadeCurve = Motion.curveOf(context, Motion.effectsFastCurve);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Container(
+        height: Shape.z(32),
+        margin: EdgeInsets.only(bottom: Shape.s(2)),
+        padding: EdgeInsets.only(right: Shape.s(2)),
+        decoration: BoxDecoration(
+          color: Grey.g10,
+          borderRadius: Shape.round(6),
+        ),
+        child: Row(
+          children: [
+            if (widget.isSub)
+              SizedBox(width: Shape.z(24))
+            else
+              ReorderableDragStartListener(
+                index: widget.index,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: AnimatedOpacity(
+                    opacity: _hovered ? 1.0 : 0.0,
+                    duration: fadeDur,
+                    curve: fadeCurve,
+                    child: SizedBox(
+                      width: Shape.z(24),
+                      height: Shape.z(32),
+                      child: Center(
+                        child: CustomPaint(
+                          size: const Size(6, 10),
+                          painter: Draw(
+                            (c, s) => _drawGripDots(c, s, Grey.g44),
+                            widget.index,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          SizedBox(
-            width: Shape.z(72),
-            child: Padding(
-              padding: EdgeInsets.only(left: isSub ? Shape.s(8) : 0),
-              child: Text(
-                label,
-                style: TextStyles.label(isSub ? Grey.g56 : Grey.g76),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          Expanded(
-            child: RowInfo(
-              keys: doc.keys[InspectorKey.value(id)] ?? KeyframeState.off,
-              child: _buildControl(
-                context,
-                p,
-                doc,
-                InspectorKey.value(id),
-                label,
-              ),
-            ),
-          ),
-          if (isSub)
-            SizedBox(width: Shape.z(24))
-          else
-            Pressable(
-              key: ValueKey('paths-remove:$id'),
-              tip: 'Remove path',
-              onTap: onRemove,
-              builder: (_, hot) => SizedBox(
-                width: Shape.z(24),
-                height: Shape.z(24),
-                child: Center(
-                  child: Glyph(
-                    AppGlyphs.close,
-                    size: Shape.z(10),
-                    color: hot ? Grey.g91 : Grey.g44,
-                  ),
+            SizedBox(
+              width: Shape.z(72),
+              child: Padding(
+                padding: EdgeInsets.only(left: widget.isSub ? Shape.s(8) : 0),
+                child: Text(
+                  label,
+                  style: TextStyles.label(widget.isSub ? Grey.g56 : Grey.g76),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
-        ],
+            Expanded(
+              child: RowInfo(
+                keys:
+                    widget.doc.keys[InspectorKey.value(widget.id)] ??
+                    KeyframeState.off,
+                child: _buildControl(
+                  context,
+                  p,
+                  widget.doc,
+                  InspectorKey.value(widget.id),
+                  label,
+                ),
+              ),
+            ),
+            if (widget.isSub)
+              SizedBox(width: Shape.z(24))
+            else
+              AnimatedOpacity(
+                opacity: _hovered ? 1.0 : 0.0,
+                duration: fadeDur,
+                curve: fadeCurve,
+                child: Pressable(
+                  key: ValueKey('paths-remove:${widget.id}'),
+                  tip: 'Remove path',
+                  onTap: widget.onRemove,
+                  builder: (_, hot) => SizedBox(
+                    width: Shape.z(24),
+                    height: Shape.z(24),
+                    child: Center(
+                      child: Glyph(
+                        AppGlyphs.close,
+                        size: Shape.z(10),
+                        color: hot ? Grey.g91 : Grey.g44,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -250,7 +278,7 @@ class PathsStackItem extends StatelessWidget {
     }
     return InspectorNumberField(
       p,
-      key: ValueKey('paths:$id'),
+      key: ValueKey('paths:${widget.id}'),
       id: keyId,
       caption: label,
       compact: true,

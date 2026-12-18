@@ -62,18 +62,18 @@ class LinkLine extends StatelessWidget {
                     style: blockValue(Grey.g95),
                   ),
                 ),
-                if (showShelf) ...[
+                if (h && showShelf) ...[
                   SizedBox(width: Shape.s(4)),
                   Text(
                     to.shelf,
                     maxLines: 1,
-                    style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
+                    style: TextStyles.micro(Grey.g95),
                   ),
                 ],
                 SizedBox(width: Shape.s(3)),
                 glyph(
                   7,
-                  (c, s) => _drawLinkArrow(c, s, h ? Grey.g95 : Grey.g56),
+                  (c, s) => _drawLinkArrow(c, s, h ? Grey.g95 : Grey.g44),
                   h,
                 ),
               ],
@@ -205,9 +205,25 @@ class ColorLink extends StatelessWidget {
                       ).copyWith(fontStyle: isMixed ? FontStyle.italic : null),
                     ),
                   ),
-                Text(
-                  'Colors ↗',
-                  style: TextStyles.micro(hot ? Grey.g91 : Grey.g44),
+                AnimatedSize(
+                  duration: Motion.durOf(context, Motion.spatialFastDur),
+                  curve: Motion.curveOf(context, Motion.spatialFastCurve),
+                  alignment: Alignment.centerRight,
+                  child: hot
+                      ? Padding(
+                          padding: EdgeInsets.only(right: Shape.s(4)),
+                          child: Text(
+                            'Colors',
+                            maxLines: 1,
+                            style: TextStyles.micro(Grey.g91),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                glyph(
+                  7,
+                  (c, s) => _drawLinkArrow(c, s, hot ? Grey.g95 : Grey.g44),
+                  hot,
                 ),
               ],
             ),

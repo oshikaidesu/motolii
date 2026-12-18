@@ -14,7 +14,7 @@ import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/paint_helpers.dart'
     show Draw, drawWell;
 
-class PathsPreview extends StatelessWidget {
+class PathsPreview extends StatefulWidget {
   const PathsPreview({
     required this.round,
     required this.points,
@@ -39,52 +39,72 @@ class PathsPreview extends StatelessWidget {
   final VoidCallback? onToggleFillRule;
 
   @override
+  State<PathsPreview> createState() => _PathsPreviewState();
+}
+
+class _PathsPreviewState extends State<PathsPreview> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final h = height ?? Shape.z(52);
-    final isEvenOdd = evenOdd ?? false;
+    final h = widget.height ?? Shape.z(52);
+    final isEvenOdd = widget.evenOdd ?? false;
     final tipText = isEvenOdd ? 'Fill rule: Even-odd' : 'Fill rule: Nonzero';
-    return SizedBox(
-      height: h,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ClipRect(
-            child: CustomPaint(
-              key: const ValueKey('paths-preview'),
-              size: Size.fromHeight(h),
-              painter: _PreviewPaint(
-                round: round,
-                points: points,
-                inner: inner,
-                shape: shape,
-                svgPath: svgPath,
-                evenOdd: isEvenOdd,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: SizedBox(
+        height: h,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRect(
+              child: CustomPaint(
+                key: const ValueKey('paths-preview'),
+                size: Size.fromHeight(h),
+                painter: _PreviewPaint(
+                  round: widget.round,
+                  points: widget.points,
+                  inner: widget.inner,
+                  shape: widget.shape,
+                  svgPath: widget.svgPath,
+                  evenOdd: isEvenOdd,
+                ),
               ),
             ),
-          ),
-          if (evenOdd != null && onToggleFillRule != null)
-            Positioned(
-              right: compact ? 5 : 10,
-              bottom: compact ? 5 : 8,
-              child: Tip(
-                tipText,
-                child: compact
-                    ? _CompactFillRuleBadge(
-                        key: const ValueKey('paths-fill-rule'),
-                        evenOdd: isEvenOdd,
-                        onTap: onToggleFillRule!,
-                      )
-                    : WellPill(
-                        key: const ValueKey('paths-fill-rule'),
-                        label: isEvenOdd ? 'Even-odd' : 'Nonzero',
-                        active: isEvenOdd,
-                        icon: (c, s, col) =>
-                            _drawFillRuleGlyph(c, s, col, evenOdd: isEvenOdd),
-                        onTap: onToggleFillRule!,
-                      ),
+            if (widget.evenOdd != null && widget.onToggleFillRule != null)
+              Positioned(
+                right: widget.compact ? 5 : 10,
+                bottom: widget.compact ? 5 : 8,
+                child: AnimatedOpacity(
+                  opacity: isEvenOdd || _hovered ? 1.0 : 0.0,
+                  duration: Motion.durOf(context, Motion.effectsFastDur),
+                  curve: Motion.curveOf(context, Motion.effectsFastCurve),
+                  child: Tip(
+                    tipText,
+                    child: widget.compact
+                        ? _CompactFillRuleBadge(
+                            key: const ValueKey('paths-fill-rule'),
+                            evenOdd: isEvenOdd,
+                            onTap: widget.onToggleFillRule!,
+                          )
+                        : WellPill(
+                            key: const ValueKey('paths-fill-rule'),
+                            label: isEvenOdd ? 'Even-odd' : 'Nonzero',
+                            active: isEvenOdd,
+                            icon: (c, s, col) => _drawFillRuleGlyph(
+                              c,
+                              s,
+                              col,
+                              evenOdd: isEvenOdd,
+                            ),
+                            onTap: widget.onToggleFillRule!,
+                          ),
+                  ),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

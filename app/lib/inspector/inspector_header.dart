@@ -7,12 +7,15 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/inspector/inspected_layer.dart' show LinkedByGroup;
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable;
+import 'package:motolii/widgets/forms/base_controls.dart' show BaseControls;
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/primitives/switch_track.dart' show PopSwitch;
 import 'package:motolii/widgets/painting/glyphs.dart';
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
@@ -20,7 +23,78 @@ import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 /// The Inspector's header: the layer's kind icon, name and kind, and the Animate all switch.
 class InspectorHeader extends StatelessWidget {
-  const InspectorHeader({super.key});
+  const InspectorHeader({
+    super.key,
+    this.onToggleFilter,
+    this.filterOpen = false,
+  });
+
+  /// Optional search/filter trigger shown when the layer has many cards.
+  final VoidCallback? onToggleFilter;
+  final bool filterOpen;
+
+  Widget _buildFilterButton() => Padding(
+    padding: EdgeInsets.only(left: Shape.s(4)),
+    child: Pressable(
+      key: const ValueKey('inspector-filter-toggle'),
+      tip: filterOpen ? 'Hide card filter' : 'Filter cards',
+      onTap: onToggleFilter,
+      builder: (_, hot) => SizedBox(
+        width: Shape.z(22),
+        height: Shape.z(22),
+        child: Center(
+          child: Glyph(
+            AppGlyphs.search,
+            size: Shape.z(11),
+            color: filterOpen
+                ? InspectorSkin.accent
+                : (hot ? Grey.g95 : Grey.g56),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildAnimateAllToggle(InspectorValues doc, {required bool compact}) =>
+      Tip(
+        'Animate all',
+        keys: defaultTargetPlatform == TargetPlatform.macOS ? '⇧A' : 'Shift+A',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (doc.animateAll) ...[
+              Container(
+                width: Shape.z(6),
+                height: Shape.z(6),
+                decoration: BoxDecoration(
+                  color: InspectorSkin.alert,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              SizedBox(width: Shape.s(5)),
+            ],
+            Text(
+              compact ? 'Rec' : 'Animate all',
+              style: doc.animateAll
+                  ? TextStyles.label(InspectorSkin.alert)
+                        .copyWith(fontWeight: FontWeight.w600)
+                  : TextStyles.label(Grey.g63),
+            ),
+            SizedBox(width: Shape.s(6)),
+            BaseControls.toggle(
+              SwitchSpec(
+                on: doc.animateAll,
+                onChanged: (v) {
+                  doc.animateAll = v;
+                  doc.poke();
+                },
+              ),
+              (_) => PopSwitch(on: doc.animateAll),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
@@ -48,8 +122,6 @@ class InspectorHeader extends StatelessWidget {
               ? '${doc.layer.pickedCount}/${doc.layer.totalPickedCount} ${doc.layer.activeMultiKind}'
               : '${doc.layer.pickedCount} layers')
         : doc.name;
-    final showWord =
-        word.isNotEmpty && word.toLowerCase() != title.toLowerCase();
     final onMultiOp = multi ? doc.actions.onMultiOp : null;
     final onLinkGroup = multi ? doc.actions.onLinkGroup : null;
     final header = Container(
@@ -67,50 +139,41 @@ class InspectorHeader extends StatelessWidget {
                   : 260);
           return Row(
             children: [
-              Container(
-                width: Shape.z(22),
-                height: Shape.z(22),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: InspectorSkin.accent,
-                  borderRadius: Shape.round(6),
+              Tip(
+                word.isNotEmpty ? word : title,
+                child: Container(
+                  width: Shape.z(22),
+                  height: Shape.z(22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: InspectorSkin.accent,
+                    borderRadius: Shape.round(6),
+                  ),
+                  child: glyph == null
+                      ? null
+                      : Glyph(
+                          glyph,
+                          size: Shape.z(13),
+                          color: InspectorSkin.onAccent,
+                        ),
                 ),
-                child: glyph == null
-                    ? null
-                    : Glyph(
-                        glyph,
-                        size: Shape.z(13),
-                        color: InspectorSkin.onAccent,
-                      ),
               ),
               SizedBox(width: Shape.s(8)),
               Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Tip(
-                        title,
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyles.title(Grey.g100).copyWith(
-                            fontSize: TextStyles.px(13),
-                            fontWeight: FontWeight.w700,
-                            height: 1,
-                          ),
-                        ),
-                      ),
+                child: Tip(
+                  word.isNotEmpty && word.toLowerCase() != title.toLowerCase()
+                      ? '$title · $word'
+                      : title,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.title(Grey.g100).copyWith(
+                      fontSize: TextStyles.px(13),
+                      fontWeight: FontWeight.w700,
+                      height: 1,
                     ),
-                    if (!compact && showWord) ...[
-                      SizedBox(width: Shape.s(6)),
-                      Text(
-                        word,
-                        maxLines: 1,
-                        style: TextStyles.label(Grey.g56),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
               if (onLinkGroup != null) ...[
@@ -121,47 +184,9 @@ class InspectorHeader extends StatelessWidget {
                 SizedBox(width: Shape.s(4)),
                 _MultiOpToggle(value: doc.layer.multiOp, onChanged: onMultiOp),
               ],
+              if (onToggleFilter != null) _buildFilterButton(),
               SizedBox(width: Shape.s(8)),
-              Tip(
-                'Animate all',
-                keys: defaultTargetPlatform == TargetPlatform.macOS
-                    ? '⇧A'
-                    : 'Shift+A',
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (doc.animateAll) ...[
-                      Container(
-                        width: Shape.z(6),
-                        height: Shape.z(6),
-                        decoration: BoxDecoration(
-                          color: InspectorSkin.alert,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      SizedBox(width: Shape.s(5)),
-                    ],
-                    Text(
-                      compact ? 'Rec' : 'Animate all',
-                      style: doc.animateAll
-                          ? TextStyles.label(InspectorSkin.alert)
-                                .copyWith(fontWeight: FontWeight.w600)
-                          : TextStyles.label(Grey.g63),
-                    ),
-                    SizedBox(width: Shape.s(6)),
-                    Forms.worn.onOff(
-                      context,
-                      SwitchSpec(
-                        on: doc.animateAll,
-                        onChanged: (v) {
-                          doc.animateAll = v;
-                          doc.poke();
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _buildAnimateAllToggle(doc, compact: compact),
             ],
           );
         },
