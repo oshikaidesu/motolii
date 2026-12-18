@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
+import 'package:motolii/inspector/card_actions.dart' show MacroLayerChoice;
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/chooser.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
@@ -19,14 +20,17 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/paint_helpers.dart' show Draw;
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenuItem, MenuHost;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 
 const _applyId = '${InspectorKey.valuePrefix}group_apply';
+const _maskId = '${InspectorKey.valuePrefix}group_mask';
 const _linksId = '${InspectorKey.valuePrefix}group_links';
 const _signalsId = '${InspectorKey.valuePrefix}signals';
 const _staggerId = '${InspectorKey.valuePrefix}stagger';
@@ -57,6 +61,7 @@ class GroupBody extends StatefulWidget {
 
   static const drawn = {
     'group_apply',
+    'group_mask',
     'group_links',
     'stagger',
     'stagger_mode',
@@ -106,6 +111,46 @@ class _GroupBodyState extends State<GroupBody> {
     );
   }
 
+  static void _drawMaskOffGlyph(Canvas c, Paint p) {
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(2.5, 2.5, 11, 9),
+        const Radius.circular(2),
+      ),
+      p,
+    );
+  }
+
+  static void _drawMaskInGlyph(Canvas c, Paint p) {
+    // Filled circle clipped inside frame: top child reveals layers below.
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(2, 2.5, 12, 9),
+        const Radius.circular(2),
+      ),
+      p,
+    );
+    c.drawCircle(
+      const Offset(8, 7),
+      2.6,
+      Paint()
+        ..color = p.color
+        ..style = PaintingStyle.fill,
+    );
+  }
+
+  static void _drawMaskOutGlyph(Canvas c, Paint p) {
+    // Hollow circle punched out of frame: top child cuts a hole in layers below.
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(2, 2.5, 12, 9),
+        const Radius.circular(2),
+      ),
+      p,
+    );
+    c.drawCircle(const Offset(8, 7), 2.5, p);
+  }
+
   Parameter? _findParam(InspectorValues doc, String prop) {
     for (final c in doc.cards) {
       for (final p in c.params) {
@@ -121,11 +166,14 @@ class _GroupBodyState extends State<GroupBody> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         doc.watch(_applyId),
+        doc.watch(_maskId),
         doc.watch(_linksId),
         doc.watch(_signalsId),
       ]),
       builder: (context, _) {
         final applyIdx = (doc.get(_applyId) ?? 0).round().clamp(0, 1);
+        final hasMaskParam = _findParam(doc, 'group_mask') != null;
+        final maskIdx = (doc.get(_maskId) ?? 0).round().clamp(0, 2);
         final rawLinks = doc.strings[_linksId] ?? '';
         final rawSignals = doc.strings[_signalsId] ?? '';
         final linkedIds = parseGroupLinks(rawLinks);
@@ -150,136 +198,207 @@ class _GroupBodyState extends State<GroupBody> {
           doc.str(_linksId, formatGroupLinks(next));
         }
 
+        final maskActive = hasMaskParam && maskIdx > 0;
+        final showEachTools =
+            applyIdx == 1 ||
+            linkedIds.isNotEmpty ||
+            noiseProps.isNotEmpty ||
+            picking;
+
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Segmented(
-              items: const ['Composite', 'Each'],
-              glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
-              itemKeys: const [
-                ValueKey('group-apply-composite'),
-                ValueKey('group-apply-each'),
+            Row(
+              children: [
+                Expanded(
+                  child: Segmented(
+                    items: const ['Composite', 'Each'],
+                    glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
+                    itemKeys: const [
+                      ValueKey('group-apply-composite'),
+                      ValueKey('group-apply-each'),
+                    ],
+                    index: applyIdx,
+                    subtle: true,
+                    onChanged: (i) {
+                      if (i != applyIdx) doc.set(_applyId, i.toDouble());
+                    },
+                  ),
+                ),
+                if (hasMaskParam) ...[
+                  SizedBox(width: Shape.s(4)),
+                  _GroupMaskTrigger(
+                    active: maskActive,
+                    excluded: maskIdx == 2,
+                    onTap: () => doc.set(_maskId, maskActive ? 0.0 : 1.0),
+                  ),
+                ],
               ],
-              index: applyIdx,
-              subtle: true,
-              onChanged: (i) {
-                if (i != applyIdx) doc.set(_applyId, i.toDouble());
-              },
             ),
+            if (maskActive)
+              Padding(
+                padding: EdgeInsets.only(top: Shape.s(5)),
+                child: Tip(
+                  'Top child layer masks or excludes layers below inside this group',
+                  child: Segmented(
+                    items: const ['Off', 'Mask', 'Exclude'],
+                    glyphs: const [
+                      _drawMaskOffGlyph,
+                      _drawMaskInGlyph,
+                      _drawMaskOutGlyph,
+                    ],
+                    itemKeys: const [
+                      ValueKey('group-mask-none'),
+                      ValueKey('group-mask-mask'),
+                      ValueKey('group-mask-exclude'),
+                    ],
+                    index: maskIdx,
+                    subtle: true,
+                    onChanged: (i) {
+                      if (i != maskIdx) doc.set(_maskId, i.toDouble());
+                    },
+                  ),
+                ),
+              ),
             _GroupDelaySection(
               active: applyIdx == 1,
               findParam: (id) => _findParam(doc, id),
             ),
-            SizedBox(height: Shape.s(6)),
-            for (final id in linkedIds)
-              _LinkedMemberRow(
-                layerId: id,
-                name: namesById[id] ?? 'Layer #$id',
-                missing: choices.isNotEmpty && !namesById.containsKey(id),
-                onSelect: doc.actions.onSelectLayer == null
-                    ? null
-                    : () => doc.actions.onSelectLayer!(id),
-                onRemove: () => setLinks([
-                  for (final other in linkedIds)
-                    if (other != id) other,
-                ]),
+            if (showEachTools)
+              _buildEachTools(
+                doc: doc,
+                applyIdx: applyIdx,
+                linkedIds: linkedIds,
+                namesById: namesById,
+                choices: choices,
+                available: available,
+                noiseProps: noiseProps,
+                picking: picking,
+                setLinks: setLinks,
               ),
-            // Anchor the layer picker directly via MenuHost (NakedMenu) so placement and auto-flip need zero manual coordinates.
-            MenuHost(
-              controller: _linkMenu,
-              useRootOverlay: true,
-              width: Shape.z(Gestures.menuWidth),
-              positioning: OverlayPositionConfig(
-                side: OverlaySide.bottom,
-                alignment: OverlayAlignment.start,
-                sideOffset: Shape.s(2),
-              ),
-              items: [
-                for (final c in available)
-                  ContextMenuItem(
-                    c.name,
-                    () => setLinks([...linkedIds, c.id]),
-                    id: 'group-link-pick-${c.id}',
-                  ),
-              ],
-              child: Pressable(
-                key: const ValueKey('group-link-add'),
-                tip: available.isEmpty
-                    ? 'No other layers available to link'
-                    : 'Link a layer without moving it into this group',
-                onTap: available.isEmpty
-                    ? null
-                    : () => _linkMenu.isOpen
-                          ? _linkMenu.close()
-                          : _linkMenu.open(),
-                builder: (_, hot) => Container(
-                  height: Shape.z(24),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  decoration: BoxDecoration(
-                    color: hot && available.isNotEmpty ? Grey.g15 : null,
-                    border: Border(top: BorderSide(color: Grey.g20)),
-                  ),
-                  child: Row(
-                    children: [
-                      Glyph(
-                        AppGlyphs.plus,
-                        size: Shape.z(10),
-                        color: available.isEmpty
-                            ? Grey.g38
-                            : (hot ? Grey.g100 : Grey.g63),
-                      ),
-                      SizedBox(width: Shape.s(6)),
-                      Expanded(
-                        child: Text(
-                          linkedIds.isEmpty
-                              ? 'Link layer…'
-                              : 'Link another layer…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyles.micro(
-                            available.isEmpty
-                                ? Grey.g38
-                                : (hot ? Grey.g100 : Grey.g76),
-                          ),
-                        ),
-                      ),
-                      if (linkedIds.isNotEmpty)
-                        Text(
-                          '${linkedIds.length}',
-                          style: TextStyles.micro(Grey.g56),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // Integrated collapsible 1-property Scatter / Noise modulator rows.
-            for (final prop in noiseProps)
-              Builder(
-                builder: (_) {
-                  final param = _findParam(doc, prop);
-                  return InlineNoiseModulator(
-                    prop: prop,
-                    label: propDisplayLabel(prop, fallback: param?.label ?? ''),
-                    unit: param?.unit ?? '',
-                    min: param?.min,
-                    max: param?.max,
-                  );
-                },
-              ),
-            // Click-to-Pick property linking trigger (matches AddEffectRow / PathsPicker).
-            _GroupPickPropButton(
-              picking: picking,
-              eachMode: applyIdx == 1,
-              onTap: doc.actions.onTogglePickProp,
-              onAddJsMotion: doc.actions.onAddGroupMotionJs,
-            ),
           ],
         );
       },
     );
   }
+
+  Widget _buildEachTools({
+    required InspectorValues doc,
+    required int applyIdx,
+    required List<int> linkedIds,
+    required Map<int, String> namesById,
+    required List<MacroLayerChoice> choices,
+    required List<MacroLayerChoice> available,
+    required List<String> noiseProps,
+    required bool picking,
+    required void Function(List<int>) setLinks,
+  }) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(height: Shape.s(6)),
+      for (final id in linkedIds)
+        _LinkedMemberRow(
+          layerId: id,
+          name: namesById[id] ?? 'Layer #$id',
+          missing: choices.isNotEmpty && !namesById.containsKey(id),
+          onSelect: doc.actions.onSelectLayer == null
+              ? null
+              : () => doc.actions.onSelectLayer!(id),
+          onRemove: () => setLinks([
+            for (final other in linkedIds)
+              if (other != id) other,
+          ]),
+        ),
+      // Anchor the layer picker directly via MenuHost (NakedMenu) so placement and auto-flip need zero manual coordinates.
+      MenuHost(
+        controller: _linkMenu,
+        useRootOverlay: true,
+        width: Shape.z(Gestures.menuWidth),
+        positioning: OverlayPositionConfig(
+          side: OverlaySide.bottom,
+          alignment: OverlayAlignment.start,
+          sideOffset: Shape.s(2),
+        ),
+        items: [
+          for (final c in available)
+            ContextMenuItem(
+              c.name,
+              () => setLinks([...linkedIds, c.id]),
+              id: 'group-link-pick-${c.id}',
+            ),
+        ],
+        child: Pressable(
+          key: const ValueKey('group-link-add'),
+          tip: available.isEmpty
+              ? 'No other layers available to link'
+              : 'Link a layer without moving it into this group',
+          onTap: available.isEmpty
+              ? null
+              : () => _linkMenu.isOpen ? _linkMenu.close() : _linkMenu.open(),
+          builder: (_, hot) => Container(
+            height: Shape.z(24),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+            decoration: BoxDecoration(
+              color: hot && available.isNotEmpty ? Grey.g15 : null,
+              border: Border(top: BorderSide(color: Grey.g20)),
+            ),
+            child: Row(
+              children: [
+                Glyph(
+                  AppGlyphs.plus,
+                  size: Shape.z(10),
+                  color: available.isEmpty
+                      ? Grey.g38
+                      : (hot ? Grey.g100 : Grey.g63),
+                ),
+                SizedBox(width: Shape.s(6)),
+                Expanded(
+                  child: Text(
+                    linkedIds.isEmpty ? 'Link layer…' : 'Link another layer…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.micro(
+                      available.isEmpty
+                          ? Grey.g38
+                          : (hot ? Grey.g100 : Grey.g76),
+                    ),
+                  ),
+                ),
+                if (linkedIds.isNotEmpty)
+                  Text(
+                    '${linkedIds.length}',
+                    style: TextStyles.micro(Grey.g56),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      // Integrated collapsible 1-property Scatter / Noise modulator rows.
+      for (final prop in noiseProps)
+        Builder(
+          builder: (_) {
+            final param = _findParam(doc, prop);
+            return InlineNoiseModulator(
+              prop: prop,
+              label: propDisplayLabel(prop, fallback: param?.label ?? ''),
+              unit: param?.unit ?? '',
+              min: param?.min,
+              max: param?.max,
+            );
+          },
+        ),
+      // Click-to-Pick property linking trigger (matches AddEffectRow / PathsPicker).
+      _GroupPickPropButton(
+        picking: picking,
+        eachMode: applyIdx == 1,
+        onTap: doc.actions.onTogglePickProp,
+        onAddJsMotion: doc.actions.onAddGroupMotionJs,
+      ),
+    ],
+  );
 }
 
 class _GroupDelaySection extends StatelessWidget {
@@ -536,6 +655,54 @@ class _LinkedMemberRow extends StatelessWidget {
           onTap: onRemove,
         ),
       ],
+    ),
+  );
+}
+
+/// Compact Mask toggle sitting beside `Composite | Each`; unfolds `Off | Mask | Exclude` only when active.
+class _GroupMaskTrigger extends StatelessWidget {
+  const _GroupMaskTrigger({
+    required this.active,
+    required this.excluded,
+    required this.onTap,
+  });
+
+  final bool active;
+  final bool excluded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tip(
+    active
+        ? 'Disable Group Mask'
+        : 'Enable Group Mask (top child masks layers below)',
+    child: Pressable(
+      key: const ValueKey('group-mask-toggle'),
+      onTap: onTap,
+      builder: (_, hot) => Container(
+        width: Shape.z(28),
+        height: Shape.z(24),
+        decoration: BoxDecoration(
+          color: active ? Grey.g20 : (hot ? Grey.g15 : Grey.g10),
+          border: active ? Border.all(color: Grey.g38) : null,
+          borderRadius: Shape.round(6),
+        ),
+        alignment: Alignment.center,
+        child: CustomPaint(
+          size: const Size(16, 14),
+          painter: Draw((c, _) {
+            final p = Paint()
+              ..color = active ? Grey.g95 : (hot ? Grey.g91 : Grey.g56)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.3;
+            if (excluded) {
+              _GroupBodyState._drawMaskOutGlyph(c, p);
+            } else {
+              _GroupBodyState._drawMaskInGlyph(c, p);
+            }
+          }, (active, excluded, hot)),
+        ),
+      ),
     ),
   );
 }

@@ -18,6 +18,9 @@ import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/workspace/state/layer.dart' as ws_layer;
+import 'package:motolii/workspace/timeline/timeline_labels.dart';
+import 'package:motolii/workspace/timeline/timeline_paint.dart';
 
 const _filter = String.fromEnvironment('MOTOLII_SNAP');
 final _outDir = Directory('build/snap');
@@ -281,6 +284,201 @@ Widget _inspectorSample(
   child: const InspectorPanel(width: 380, height: 600),
 );
 
+List<CardDeclaration> _compositingCards({required double maskDefault}) => [
+  CardDeclaration.fromParams('Group', [
+    const Parameter(
+      id: 'group_apply',
+      label: 'Apply',
+      look: ParameterLook.choice,
+      min: 0,
+      max: 1,
+      def: 0,
+      options: ['composite', 'each'],
+    ),
+    Parameter(
+      id: 'group_mask',
+      label: 'Mask',
+      look: ParameterLook.choice,
+      min: 0,
+      max: 2,
+      def: maskDefault,
+      options: const ['none', 'mask', 'exclude'],
+    ),
+    const Parameter(
+      id: 'group_links',
+      label: 'Links',
+      look: ParameterLook.choice,
+      min: 0,
+      max: 0,
+      def: 0,
+    ),
+  ], toneOf: () => Grey.g56),
+  CardDeclaration.fromParams('Fill', const [
+    Parameter(
+      id: 'fill',
+      label: 'Fill',
+      look: ParameterLook.color,
+      unit: 'colours',
+      defaultColor: '#3B82F6',
+    ),
+    Parameter(
+      id: 'stroke',
+      label: 'Stroke',
+      look: ParameterLook.color,
+      unit: 'colours',
+      defaultColor: '#FFFFFF',
+    ),
+    Parameter(
+      id: 'stroke_width',
+      label: 'Stroke width',
+      look: ParameterLook.bar,
+      min: 0,
+      max: 16,
+      def: 2,
+      unit: 'px',
+    ),
+  ], toneOf: () => Grey.g56),
+];
+
+InspectorEdits _noopEdits() => InspectorEdits(
+  onValues: (_, {required live}) {},
+  onDrop: () {},
+  onKey: (_, _) {},
+  onWords: (_, {required live}) => true,
+  onAnimateAll: (_) {},
+  together: (tells) => tells(),
+  onRoute: (_) {},
+  onAim: (_) {},
+);
+
+Widget _compositingRestSample(
+  ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)> live,
+) => InspectorHost(
+  layer: InspectedLayer(
+    kind: LayerKind.shape,
+    title: 'Clean Desk (Resting)',
+    cards: _compositingCards(maskDefault: 0),
+  ),
+  snapshot: const InspectorSnapshot(
+    numbers: {'v_group_apply': 0, 'v_group_mask': 0, 'v_stroke_width': 2},
+    words: {'v_fill': '#3b82f6', 'v_stroke': '1e2430'},
+  ),
+  actions: const CardActions(),
+  edits: _noopEdits(),
+  live: live,
+  child: const InspectorPanel(width: 380, height: 340),
+);
+
+Widget _compositingActiveSample(
+  ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)> live,
+) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Expanded(
+      child: InspectorHost(
+        layer: InspectedLayer(
+          kind: LayerKind.shape,
+          title: 'Lens & Group',
+          cards: _compositingCards(maskDefault: 1),
+        ),
+        snapshot: const InspectorSnapshot(
+          numbers: {'v_group_apply': 0, 'v_group_mask': 1, 'v_stroke_width': 2},
+          words: {'v_fill': 'behind', 'v_stroke': '1e2430'},
+        ),
+        actions: const CardActions(),
+        edits: _noopEdits(),
+        live: live,
+        child: const InspectorPanel(width: 380, height: 340),
+      ),
+    ),
+    Container(
+      color: Grey.g10,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TimelineLabelRow(
+            index: 0,
+            depth: 0,
+            row: const TimelineRow(
+              id: 1,
+              name: 'Title Mask',
+              kind: ws_layer.LayerKind.group,
+              inF: 0,
+              outF: 120,
+              keys: [],
+              picked: {},
+              groupCount: 2,
+              groupRole: 'Mask',
+              selected: true,
+            ),
+            hidden: false,
+            solo: false,
+            lanes: true,
+            onLanes: () {},
+            onSelect: () {},
+            onEye: () {},
+            onSolo: () {},
+            onLock: () {},
+            clip: false,
+            onClip: () {},
+          ),
+          TimelineLabelRow(
+            index: 1,
+            depth: 1,
+            row: const TimelineRow(
+              id: 2,
+              name: 'Wave Lens',
+              kind: ws_layer.LayerKind.shape,
+              form: 'circle',
+              copyBehind: true,
+              inF: 0,
+              outF: 120,
+              keys: [],
+              picked: {},
+            ),
+            hidden: false,
+            solo: false,
+            lanes: null,
+            onLanes: () {},
+            onSelect: () {},
+            onEye: () {},
+            onSolo: () {},
+            onLock: () {},
+            clip: false,
+            onClip: () {},
+          ),
+          TimelineLabelRow(
+            index: 2,
+            depth: 0,
+            row: const TimelineRow(
+              id: 3,
+              name: 'Badges',
+              kind: ws_layer.LayerKind.group,
+              inF: 0,
+              outF: 120,
+              keys: [],
+              picked: {},
+              groupCount: 3,
+              groupRole: 'Each',
+            ),
+            hidden: false,
+            solo: false,
+            lanes: false,
+            onLanes: () {},
+            onSelect: () {},
+            onEye: () {},
+            onSolo: () {},
+            onLock: () {},
+            clip: false,
+            onClip: () {},
+          ),
+        ],
+      ),
+    ),
+  ],
+);
+
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -302,6 +500,40 @@ void main() {
         size: const Size(380, 600),
         shade: shade,
         child: _inspectorSample(live),
+      );
+    });
+
+    final compRest = 'compositing_rest_${shade.name}';
+    testWidgets('snap $compRest', (tester) async {
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+      await _capture(
+        tester,
+        name: compRest,
+        size: const Size(380, 340),
+        shade: shade,
+        child: _compositingRestSample(live),
+      );
+    });
+
+    final compName = 'compositing_${shade.name}';
+    testWidgets('snap $compName', (tester) async {
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+      await _capture(
+        tester,
+        name: compName,
+        size: const Size(380, 480),
+        shade: shade,
+        child: _compositingActiveSample(live),
       );
     });
   }

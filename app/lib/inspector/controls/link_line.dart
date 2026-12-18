@@ -129,20 +129,24 @@ class ColorLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMixed = doc.layer.mixed.contains(id);
-    final isNone = !isMixed && raw.trim().toLowerCase() == 'none';
-    final rampHex = (isMixed || isNone)
+    final lower = raw.trim().toLowerCase();
+    final isNone = !isMixed && lower == 'none';
+    final isBehind = !isMixed && lower == 'behind';
+    final rampHex = (isMixed || isNone || isBehind)
         ? const <String>[]
         : parseColorTokens(raw);
     final hasColor = rampHex.isNotEmpty;
     final summary = isMixed
         ? 'Mixed'
-        : (isNone
-              ? 'Transparent'
-              : (rampHex.length > 1
-                    ? '${rampHex.length} colors'
-                    : (hasColor
-                          ? rampHex.first.toUpperCase()
-                          : (emptyText ?? '—'))));
+        : (isBehind
+              ? 'Copy BG'
+              : (isNone
+                    ? 'Transparent'
+                    : (rampHex.length > 1
+                          ? '${rampHex.length} colors'
+                          : (hasColor
+                                ? rampHex.first.toUpperCase()
+                                : (emptyText ?? '—')))));
     final swatch = Swatch(
       hasColor ? rampHex.first : null,
       ramp: rampHex.length > 1 ? rampHex : null,
@@ -183,6 +187,7 @@ class ColorLink extends StatelessWidget {
                     child: _InlineFillSwatchBar(
                       raw: isMixed ? '' : raw,
                       isNone: isNone,
+                      isBehind: isBehind,
                       hot: hot,
                     ),
                   ),
@@ -239,16 +244,20 @@ class _InlineFillSwatchBar extends StatelessWidget {
   const _InlineFillSwatchBar({
     required this.raw,
     required this.isNone,
+    this.isBehind = false,
     required this.hot,
   });
 
   final String raw;
   final bool isNone;
+  final bool isBehind;
   final bool hot;
 
   @override
   Widget build(BuildContext context) {
-    final ramp = isNone ? const <String>[] : parseColorTokens(raw);
+    final ramp = (isNone || isBehind)
+        ? const <String>[]
+        : parseColorTokens(raw);
     final colors = [for (final h in ramp) ?colorOfHex(h)];
     return ClipRRect(
       borderRadius: Shape.round(4),
@@ -258,6 +267,7 @@ class _InlineFillSwatchBar extends StatelessWidget {
           painter: _FillBarPainter(
             colors: colors,
             isNone: isNone,
+            isBehind: isBehind,
             borderColor: hot ? Grey.g56 : Grey.g26,
           ),
         ),
@@ -270,11 +280,13 @@ class _FillBarPainter extends CustomPainter {
   const _FillBarPainter({
     required this.colors,
     required this.isNone,
+    this.isBehind = false,
     required this.borderColor,
   });
 
   final List<Color> colors;
   final bool isNone;
+  final bool isBehind;
   final Color borderColor;
 
   @override
@@ -290,13 +302,27 @@ class _FillBarPainter extends CustomPainter {
         }
       }
     }
-    if (!isNone && colors.length >= 2) {
+    if (!isNone && !isBehind && colors.length >= 2) {
       c.drawRect(
         rect,
         Paint()..shader = LinearGradient(colors: colors).createShader(rect),
       );
-    } else if (!isNone && colors.isNotEmpty) {
+    } else if (!isNone && !isBehind && colors.isNotEmpty) {
       c.drawRect(rect, Paint()..color = colors.first);
+    } else if (isBehind) {
+      // Subtle translucent glass sheen + inner sample frame indicating live backdrop sampling.
+      final sheen = Paint()
+        ..color = Grey.g95.withValues(alpha: 0.14)
+        ..style = PaintingStyle.fill;
+      c.drawRect(rect, sheen);
+      final line = Paint()
+        ..color = Grey.g76.withValues(alpha: 0.55)
+        ..strokeWidth = 1.1
+        ..strokeCap = StrokeCap.round;
+      final cx = s.width * 0.5;
+      c
+        ..drawLine(Offset(cx - 7, s.height - 4), Offset(cx - 1, 4), line)
+        ..drawLine(Offset(cx + 1, s.height - 4), Offset(cx + 7, 4), line);
     } else if (isNone) {
       c.drawLine(
         Offset(2, s.height - 2),
@@ -318,6 +344,7 @@ class _FillBarPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FillBarPainter o) =>
       o.isNone != isNone ||
+      o.isBehind != isBehind ||
       o.borderColor != borderColor ||
       o.colors.length != colors.length ||
       [for (var i = 0; i < colors.length; i++) o.colors[i] == colors[i]]

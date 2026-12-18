@@ -24,11 +24,13 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
         cameraReleaseTarget,
         cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart' show sayWord;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show isGroupLayer, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 
 /// The context menu for layer [l], opened by a right-click on its bar, its row or the stage.
@@ -74,6 +76,7 @@ List<ContextMenuItem> layerContextMenu(
         },
         keys: keys('thing.isolate'),
       ),
+      ?_groupApplyMenuItem(ws, l),
       const ContextMenuItem.rule(),
     ],
     if (l.kind != LayerKind.camera) ...[
@@ -116,34 +119,15 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('thing.duplicateLinked'),
     ),
     const ContextMenuItem.rule(),
-    ContextMenuItem(
-      'Group',
-      () => say('thing.group'),
-      keys: keys('thing.group'),
+    ..._groupAndMaskMenuItems(
+      ws,
+      l,
+      say: say,
+      keys: keys,
+      pickedIds: pickedIds,
+      canUngroup: canUngroup,
+      linkableGroups: linkableGroups,
     ),
-    ContextMenuItem(
-      'Link as Group',
-      () => say('thing.linkGroup'),
-      keys: keys('thing.linkGroup'),
-    ),
-    for (final g in linkableGroups.take(3))
-      ContextMenuItem(
-        'Link to ${g.name}',
-        () => setLayersLinkedToGroup(
-          ws,
-          groupId: g.id,
-          memberIds: pickedIds,
-          linked: true,
-          groupName: g.name,
-        ),
-      ),
-    ContextMenuItem('Group and Mask', () => say('thing.groupMask')),
-    if (canUngroup)
-      ContextMenuItem(
-        'Ungroup',
-        () => say('thing.ungroup'),
-        keys: keys('thing.ungroup'),
-      ),
     ContextMenuItem('Save to My Elements', () => say('thing.saveElement')),
     const ContextMenuItem.rule(),
     ContextMenuItem(
@@ -360,3 +344,67 @@ List<ContextMenuItem> layerLinkMenu(WorkspaceController ws, Layer l) {
     (c) => keyLabel(keymap?.menuKeyOf(c)),
   );
 }
+
+ContextMenuItem? _groupApplyMenuItem(WorkspaceController ws, Layer l) {
+  if (l.kind != LayerKind.group) return null;
+  final each = layerWord(ws, l.id, 'group_apply') == 'each';
+  return ContextMenuItem(
+    each ? 'Switch to Composite Group' : 'Switch to Each Group',
+    () {
+      final next = each ? 'composite' : 'each';
+      ws.after(sayWord(ws, l.id, 'group_apply', next), (_, _) => ws.reread());
+      ws.notice = each ? '${l.name}: Composite mode' : '${l.name}: Each mode';
+    },
+  );
+}
+
+ContextMenuItem? _clipLayerMenuItem(WorkspaceController ws, Layer l) {
+  if (l.kind == LayerKind.group ||
+      l.kind == LayerKind.camera ||
+      l.kind == LayerKind.audio ||
+      l.kind == LayerKind.light ||
+      l.kind == LayerKind.environment) {
+    return null;
+  }
+  return ContextMenuItem(
+    l.clipped ? 'Release Clipping Mask' : 'Clip to Layer Below',
+    () => RowFlags(ws).toggleClipped(l.id),
+  );
+}
+
+List<ContextMenuItem> _groupAndMaskMenuItems(
+  WorkspaceController ws,
+  Layer l, {
+  required void Function(String) say,
+  required String Function(String) keys,
+  required Set<int> pickedIds,
+  required bool canUngroup,
+  required List<Layer> linkableGroups,
+}) => [
+  ContextMenuItem('Group', () => say('thing.group'), keys: keys('thing.group')),
+  ContextMenuItem(
+    'Link as Group',
+    () => say('thing.linkGroup'),
+    keys: keys('thing.linkGroup'),
+  ),
+  for (final g in linkableGroups.take(3))
+    ContextMenuItem(
+      'Link to ${g.name}',
+      () => setLayersLinkedToGroup(
+        ws,
+        groupId: g.id,
+        memberIds: pickedIds,
+        linked: true,
+        groupName: g.name,
+      ),
+    ),
+  ?_clipLayerMenuItem(ws, l),
+  ContextMenuItem('Group and Mask', () => say('thing.groupMask')),
+  ContextMenuItem('Group and Exclude', () => say('thing.groupExclude')),
+  if (canUngroup)
+    ContextMenuItem(
+      'Ungroup',
+      () => say('thing.ungroup'),
+      keys: keys('thing.ungroup'),
+    ),
+];

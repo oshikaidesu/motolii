@@ -323,60 +323,167 @@ class _FillRow extends StatefulWidget {
 
 class _FillRowState extends State<_FillRow> {
   String _lastFilled = 'ffffff';
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final trimmed = widget.fillRaw.trim();
-    final isNone = trimmed.toLowerCase() == 'none';
-    if (!isNone && trimmed.isNotEmpty) _lastFilled = trimmed;
+    final lower = trimmed.toLowerCase();
+    final isNone = lower == 'none';
+    final isBehind = lower == 'behind';
+    if (!isNone && !isBehind && trimmed.isNotEmpty) _lastFilled = trimmed;
+    final showBehind = _hovered || isBehind;
+    final showNone = _hovered || isNone;
+    final spatialDur = Motion.durOf(context, Motion.spatialFastDur);
+    final spatialCurve = Motion.curveOf(context, Motion.spatialFastCurve);
 
-    return Row(
-      children: [
-        Expanded(
-          child: ColorLink(
-            doc: widget.doc,
-            id: InspectorKey.value('fill'),
-            raw: widget.fillRaw,
-            label: 'Fill',
-            trailingHint: true,
-            showSwatch: false,
-            fillBar: widget.inlineBar,
-          ),
-        ),
-        SizedBox(width: Shape.s(4)),
-        Tip(
-          isNone ? 'Restore fill color' : 'Transparent (no fill)',
-          child: Pressable(
-            key: const ValueKey('fill:transparent'),
-            onTap: () => widget.doc.str(
-              InspectorKey.value('fill'),
-              isNone ? _lastFilled : 'none',
-            ),
-            builder: (_, hot) => Container(
-              width: Shape.z(28),
-              height: Shape.z(32),
-              decoration: BoxDecoration(
-                color: isNone ? Grey.g20 : (hot ? Grey.g15 : Grey.g10),
-                borderRadius: Shape.round(6),
-              ),
-              alignment: Alignment.center,
-              child: CustomPaint(
-                size: const Size(12, 12),
-                painter: Draw(
-                  (c, s) => _drawTransparentGlyph(
-                    c,
-                    s,
-                    isNone ? Grey.g95 : (hot ? Grey.g91 : Grey.g56),
-                  ),
-                  (isNone, hot),
-                ),
-              ),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Row(
+        children: [
+          Expanded(
+            child: ColorLink(
+              doc: widget.doc,
+              id: InspectorKey.value('fill'),
+              raw: widget.fillRaw,
+              label: 'Fill',
+              trailingHint: true,
+              showSwatch: false,
+              fillBar: widget.inlineBar,
             ),
           ),
-        ),
-      ],
+          AnimatedSize(
+            duration: spatialDur,
+            curve: spatialCurve,
+            alignment: Alignment.centerRight,
+            child: (showBehind || showNone)
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showBehind) ...[
+                        SizedBox(width: Shape.s(4)),
+                        Tip(
+                          isBehind
+                              ? 'Restore fill color'
+                              : 'Copy Background (sample layers behind)',
+                          child: Pressable(
+                            key: const ValueKey('fill:behind'),
+                            onTap: () => widget.doc.str(
+                              InspectorKey.value('fill'),
+                              isBehind ? _lastFilled : 'behind',
+                            ),
+                            builder: (_, hot) => Container(
+                              width: Shape.z(28),
+                              height: Shape.z(32),
+                              decoration: BoxDecoration(
+                                color: isBehind
+                                    ? Grey.g20
+                                    : (hot ? Grey.g15 : Grey.g10),
+                                border: isBehind
+                                    ? Border.all(color: Grey.g38)
+                                    : null,
+                                borderRadius: Shape.round(6),
+                              ),
+                              alignment: Alignment.center,
+                              child: CustomPaint(
+                                size: const Size(12, 12),
+                                painter: Draw(
+                                  (c, s) => _drawCopyBehindGlyph(
+                                    c,
+                                    s,
+                                    isBehind
+                                        ? Grey.g95
+                                        : (hot ? Grey.g91 : Grey.g56),
+                                  ),
+                                  (isBehind, hot),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (showNone) ...[
+                        SizedBox(width: Shape.s(4)),
+                        Tip(
+                          isNone
+                              ? 'Restore fill color'
+                              : 'Transparent (no fill)',
+                          child: Pressable(
+                            key: const ValueKey('fill:transparent'),
+                            onTap: () => widget.doc.str(
+                              InspectorKey.value('fill'),
+                              isNone ? _lastFilled : 'none',
+                            ),
+                            builder: (_, hot) => Container(
+                              width: Shape.z(28),
+                              height: Shape.z(32),
+                              decoration: BoxDecoration(
+                                color: isNone
+                                    ? Grey.g20
+                                    : (hot ? Grey.g15 : Grey.g10),
+                                border: isNone
+                                    ? Border.all(color: Grey.g38)
+                                    : null,
+                                borderRadius: Shape.round(6),
+                              ),
+                              alignment: Alignment.center,
+                              child: CustomPaint(
+                                size: const Size(12, 12),
+                                painter: Draw(
+                                  (c, s) => _drawTransparentGlyph(
+                                    c,
+                                    s,
+                                    isNone
+                                        ? Grey.g95
+                                        : (hot ? Grey.g91 : Grey.g56),
+                                  ),
+                                  (isNone, hot),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
     );
   }
+}
+
+void _drawCopyBehindGlyph(Canvas c, Size s, Color col) {
+  final back = Paint()
+    ..color = col.withValues(alpha: 0.55)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.15;
+  final front = Paint()
+    ..color = col
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3;
+  c
+    ..drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(1.2, 1.2, s.width * 0.56, s.height * 0.56),
+        const Radius.circular(1.8),
+      ),
+      back,
+    )
+    ..drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          s.width * 0.34,
+          s.height * 0.34,
+          s.width * 0.56,
+          s.height * 0.56,
+        ),
+        const Radius.circular(1.8),
+      ),
+      front,
+    );
 }
 
 void _drawTransparentGlyph(Canvas c, Size s, Color col) {

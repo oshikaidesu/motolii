@@ -546,6 +546,8 @@ class TimelineRows extends ChangeNotifier {
             !linkedGhost &&
             ws.groupOpen(l.id) &&
             lastRowOfGroup.containsKey(l.id),
+        groupRole: _groupRoleOf(ws, l, linkedGhost: linkedGhost),
+        copyBehind: _isCopyBehindLayer(ws, l),
         groupRails: railsFor(rowIdx),
         linkedGroupColors: [
           for (final g in groupsByMember[l.id] ?? const <Layer>[]) g.tone,
@@ -848,3 +850,23 @@ class TimelineRows extends ChangeNotifier {
     }
   }
 }
+
+/// Concise compositing role badge for Group rows in the Timeline (`Mask`, `Excl`, `Each`, or `''`).
+String _groupRoleOf(
+  WorkspaceController ws,
+  Layer l, {
+  required bool linkedGhost,
+}) {
+  if (l.kind != LayerKind.group || linkedGhost) return '';
+  final mask = layerWord(ws, l.id, 'group_mask').trim().toLowerCase();
+  if (mask == 'mask') return 'Mask';
+  if (mask == 'exclude') return 'Excl';
+  if (layerWord(ws, l.id, 'group_apply').trim().toLowerCase() == 'each') {
+    return 'Each';
+  }
+  return '';
+}
+
+bool _isCopyBehindLayer(WorkspaceController ws, Layer l) =>
+    l.kind == LayerKind.shape &&
+    layerWord(ws, l.id, 'fill').trim().toLowerCase() == 'behind';

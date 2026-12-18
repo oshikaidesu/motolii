@@ -1,5 +1,7 @@
 // Core Fill card contracts: @advanced(Gradient) fold sync (hidden when solid, inline when gradient)
 // and preview angle handle drag -> v_gradient_angle. Needs no engine.
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,6 +43,7 @@ void main() {
     Map<String, double> numbers = const {},
     Map<String, String> words = const {},
     void Function(Map<String, double>)? onValues,
+    void Function(Map<String, String>)? onWords,
   }) async {
     tester.view.physicalSize = const Size(372, 900);
     tester.view.devicePixelRatio = 1;
@@ -70,7 +73,10 @@ void main() {
               onValues: (changed, {required live}) => onValues?.call(changed),
               onDrop: () {},
               onKey: (_, _) {},
-              onWords: (_, {required live}) => true,
+              onWords: (changed, {required live}) {
+                onWords?.call(changed);
+                return true;
+              },
               onAnimateAll: (_) {},
               together: (tells) => tells(),
               onRoute: (_) {},
@@ -120,4 +126,46 @@ void main() {
     await tester.pump();
     expect(told.any((m) => m.containsKey('v_gradient_angle')), isTrue);
   });
+
+  testWidgets(
+    'Fill row stays uncluttered at rest, reveals Copy BG / Transparent on hover, and restores prior color',
+    (tester) async {
+      final wordsWritten = <Map<String, String>>[];
+      await mount(
+        tester,
+        words: const {'v_fill': '#3b82f6'},
+        onWords: (m) => wordsWritten.add(Map.of(m)),
+      );
+      expect(find.text('#3B82F6'), findsOneWidget);
+      // Subtractive desk at rest: secondary mode buttons stay hidden until hovered or active.
+      expect(find.byKey(const ValueKey('fill:behind')), findsNothing);
+      expect(find.byKey(const ValueKey('fill:transparent')), findsNothing);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('#3B82F6')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('fill:behind')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fill:transparent')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('fill:behind')));
+      await tester.pumpAndSettle();
+      expect(wordsWritten.last['v_fill'], 'behind');
+      expect(find.text('Copy BG'), findsOneWidget);
+
+      // Moving pointer away keeps active Copy BG pinned while hiding inactive Transparent.
+      await mouse.moveTo(const Offset(0, 800));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fill:behind')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fill:transparent')), findsNothing);
+
+      // Tapping active Copy Background restores the original hex color, not 'behind'.
+      await tester.tap(find.byKey(const ValueKey('fill:behind')));
+      await tester.pumpAndSettle();
+      expect(wordsWritten.last['v_fill'], '#3b82f6');
+      expect(find.text('#3B82F6'), findsOneWidget);
+    },
+  );
 }

@@ -207,14 +207,7 @@ class _LabelRowState extends State<TimelineLabelRow> {
           dim: r.dim,
           hot: _h,
           onSelect: widget.onSelect,
-          badge: isGroup && r.groupCount > 0
-              ? Text(
-                  '${r.groupCount}',
-                  key: ValueKey('ws-tl-group-count-${r.id}'),
-                  style: TextStyles.micro(Grey.g44)
-                      .copyWith(fontSize: TextStyles.px(9)),
-                )
-              : null,
+          badge: _rowBadge(r, isGroup: isGroup),
           kind: Row(
             // Quiet 1px tree guides sit inside the indent column without competing with layer names.
             mainAxisSize: MainAxisSize.min,
@@ -604,4 +597,18 @@ class GroupBracketPainter extends CustomPainter {
       o.rails.length != rails.length ||
       [for (var i = 0; i < rails.length; i++) o.rails[i] == rails[i]]
           .any((same) => !same);
+}
+
+Widget? _rowBadge(TimelineRow r, {required bool isGroup}) {
+  if (!isGroup) return null;
+  final role = r.groupRole;
+  final count = r.groupCount;
+  if (role.isEmpty && count <= 0) return null;
+  final text = role.isEmpty ? '$count' : (count > 0 ? '$role · $count' : role);
+  return Text(
+    text,
+    key: ValueKey('ws-tl-group-count-${r.id}'),
+    style: TextStyles.micro(role.isNotEmpty ? Grey.g63 : Grey.g44)
+        .copyWith(fontSize: TextStyles.px(9)),
+  );
 }

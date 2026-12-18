@@ -58,6 +58,8 @@ class TimelineRow {
     this.groupClips = const [],
     this.groupCount = 0,
     this.groupOpen = false,
+    this.groupRole = '',
+    this.copyBehind = false,
     this.groupRails = const [],
     this.linkedGroupColors = const [],
     this.linkedMemberCount = 0,
@@ -103,6 +105,10 @@ class TimelineRow {
   final List<GroupPreviewClip> groupClips;
   final int groupCount;
   final bool groupOpen;
+
+  /// Quiet role badge on Group rows (`'Mask'`, `'Excl'`, or `'Each'`) and backdrop-sampling shape flag.
+  final String groupRole;
+  final bool copyBehind;
   final List<GroupRail> groupRails;
 
   /// Label tones of linked groups affecting this row, linked member count (for groups), and active link-selection highlight.
@@ -116,6 +122,17 @@ class TimelineRow {
   /// Opacity fade-in / fade-out durations in frames derived directly from the
   /// layer's `opacity` keyframes (used for cameras and all visible layers).
   final int fadeIn, fadeOut;
+  bool _sameGroupState(TimelineRow other) =>
+      other.groupCount == groupCount &&
+      other.groupOpen == groupOpen &&
+      other.groupRole == groupRole &&
+      other.copyBehind == copyBehind &&
+      listEquals(other.groupRails, groupRails) &&
+      listEquals(other.linkedGroupColors, linkedGroupColors) &&
+      other.linkedMemberCount == linkedMemberCount &&
+      other.linkHighlight == linkHighlight &&
+      other.linkedGhost == linkedGhost;
+
   @override
   bool operator ==(Object other) =>
       other is TimelineRow &&
@@ -145,13 +162,7 @@ class TimelineRow {
       listEquals(other.lane, lane) &&
       listEquals(other.laneWays, laneWays) &&
       setEquals(other.laneOn, laneOn) &&
-      other.groupCount == groupCount &&
-      other.groupOpen == groupOpen &&
-      listEquals(other.groupRails, groupRails) &&
-      listEquals(other.linkedGroupColors, linkedGroupColors) &&
-      other.linkedMemberCount == linkedMemberCount &&
-      other.linkHighlight == linkHighlight &&
-      other.linkedGhost == linkedGhost &&
+      _sameGroupState(other) &&
       other.fadeIn == fadeIn &&
       other.fadeOut == fadeOut &&
       other.groupClips.length == groupClips.length &&
@@ -172,7 +183,7 @@ class TimelineRow {
               other.stretches[i].way == stretches[i].way,
       ].every((same) => same);
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     name,
     kind,
@@ -188,12 +199,14 @@ class TimelineRow {
     audioMuted,
     groupCount,
     groupOpen,
+    groupRole,
+    copyBehind,
     groupClips.length,
     groupRails.length,
     linkedGhost,
     fadeIn,
     fadeOut,
-  );
+  ]);
 }
 
 /// The width of a marker's flag on the ruler, which holds its name. Used both to draw the flag and to hit-test it.
@@ -399,6 +412,7 @@ class TimelineThumbnail extends StatelessWidget {
               alpha: r.dim ? .35 : 1,
             ),
             outline: r.outline,
+            copyBehind: r.copyBehind,
           ),
         ),
       );
@@ -408,12 +422,54 @@ class TimelineThumbnail extends StatelessWidget {
 }
 
 class _FormPainter extends CustomPainter {
-  const _FormPainter(this.form, this.ink, {this.outline = false});
+  const _FormPainter(
+    this.form,
+    this.ink, {
+    this.outline = false,
+    this.copyBehind = false,
+  });
   final String form;
   final Color ink;
   final bool outline;
+  final bool copyBehind;
   @override
   void paint(Canvas c, Size s) {
+    if (copyBehind) {
+      final back = Paint()
+        ..color = Grey.g63.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1;
+      final front = Paint()
+        ..color = Grey.g91
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.25;
+      c
+        ..drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              s.width * 0.14,
+              s.height * 0.14,
+              s.width * 0.50,
+              s.height * 0.50,
+            ),
+            const Radius.circular(1.8),
+          ),
+          back,
+        )
+        ..drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              s.width * 0.36,
+              s.height * 0.36,
+              s.width * 0.50,
+              s.height * 0.50,
+            ),
+            const Radius.circular(1.8),
+          ),
+          front,
+        );
+      return;
+    }
     final b = (Offset.zero & s).deflate(s.width * .16),
         st = Paint()
           ..color = ink
@@ -453,7 +509,10 @@ class _FormPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FormPainter o) =>
-      o.form != form || o.ink != ink || o.outline != outline;
+      o.form != form ||
+      o.ink != ink ||
+      o.outline != outline ||
+      o.copyBehind != copyBehind;
 }
 
 /// A layer's kind: a small square of its colour with the kind's mark drawn in dark ink.
