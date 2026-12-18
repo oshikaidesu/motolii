@@ -247,15 +247,7 @@ extension EditCommands on WorkspaceState {
             if (await pasteFiles()) return;
             return own();
           }
-          ws.after(adaptCode(ws, ws.selected ?? 0, code), (done, why) async {
-            if (done || !mounted || !projectOpen(ws)) return;
-            if (why.contains('not code')) {
-              if (await pasteFiles()) return;
-              own();
-            } else {
-              ws.notice = 'Not taken: $why';
-            }
-          }, (made) => made > 0 ? ws.select(made) : null);
+          _adaptPastedCode(code: code, pasteFiles: pasteFiles, own: own);
         });
       },
       'edit.copyStyle': () => copy(style: true),
@@ -330,5 +322,32 @@ extension EditCommands on WorkspaceState {
       },
       'edit.clampToggle': () => toggleWorkClamp(ws),
     };
+  }
+
+  void _adaptPastedCode({
+    required String code,
+    required Future<bool> Function() pasteFiles,
+    required VoidCallback own,
+  }) {
+    final targetId = ws.selected ?? 0;
+    final targetName = targetId > 0
+        ? (ws.layers.where((l) => l.id == targetId).firstOrNull?.name.trim() ??
+              '')
+        : '';
+    ws.after(adaptCode(ws, targetId, code), (done, why) async {
+      if (!mounted || !projectOpen(ws)) return;
+      if (done) {
+        ws.notice = targetId > 0
+            ? 'Applied pasted code to ${targetName.isEmpty ? 'selected layer' : targetName}'
+            : 'Added layer from pasted code';
+        return;
+      }
+      if (why.contains('not code')) {
+        if (await pasteFiles()) return;
+        own();
+      } else {
+        ws.notice = 'Not taken: $why';
+      }
+    }, (made) => made > 0 ? ws.select(made) : null);
   }
 }

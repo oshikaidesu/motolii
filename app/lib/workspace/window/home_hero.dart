@@ -65,7 +65,7 @@ class HomeHero extends StatelessWidget {
                           Grey.g100,
                           34,
                           FontWeight.w800,
-                        ).copyWith(letterSpacing: -1.2),
+                        ).copyWith(letterSpacing: -1.2, height: 1.18),
                       ),
                     ),
                   ),

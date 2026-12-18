@@ -130,7 +130,7 @@ bool compile_run(AngleHost& angle, AnglePluginRun& run) {
     }
   }
   if (run.prep.is_shadertoy &&
-      run.prep.source.find("iChannel0") != std::string::npos) {
+      raw_fs.find("iChannel0") != std::string::npos) {
     run.has_image_inputs = true;
   }
 

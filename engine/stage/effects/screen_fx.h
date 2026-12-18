@@ -260,6 +260,19 @@ struct ScreenStack {
     return false;
   }
   bool hasExternalSteps() const { return anyCap(&FxCaps::gpuShader, false); }
+  bool externalStepsWorldEligible() const {
+    bool sawExternal = false;
+    for (const auto& p : rack) {
+      if (!p) continue;
+      const FxCaps c = p->caps();
+      if (c.gpuShader) continue;
+      sawExternal = true;
+      if (!c.opaqueGenerator || c.wide || c.readsBehind ||
+          c.readsBackdropDirect || c.needsDepth || c.needsMesh || c.needsScene)
+        return false;
+    }
+    return sawExternal;
+  }
   bool needsDepth() const { return anyCap(&FxCaps::needsDepth); }
   bool needsMesh() const { return anyCap(&FxCaps::needsMesh); }
   bool allExternalCacheable() const {

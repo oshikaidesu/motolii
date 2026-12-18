@@ -35,6 +35,7 @@ class WorkerPlugin final : public FxPlugin {
       c.wide = outDepth;
       c.needsDepth = run_->desc.needs_depth;
       c.needsMesh = run_->desc.needs_mesh;
+      c.needsScene = run_->desc.needs_scene;
       c.opaqueGenerator = !run_->desc.needs_input;
       c.needsFeedback = run_->desc.needs_feedback;
       c.feedbackWindow = run_->desc.feedback_window;

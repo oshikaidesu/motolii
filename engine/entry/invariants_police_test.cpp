@@ -2994,6 +2994,107 @@ TEST_F(InvariantPolice, WhiteBackgroundCompositionInvariants) {
     EXPECT_GE(fxCorner[2], 253);
   }
 
+  // 4. Partial opacity over flat #FFFFFF white backdrop uses perceptual sRGB over
+  //    (no HDR 23.6 toneKeep washout at opacity 0.50 or 0.92).
+  {
+    SCOPED_TRACE("partial_opacity_over_white_backdrop_is_perceptual_srgb");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int dark = doc_add(d, "shape", "rect");
+    ASSERT_GT(dark, 0);
+    doc_say(d, dark, "fill", "000000");
+    doc_say(d, dark, "stroke", "");
+    doc_set(d, dark, "size", 0.6);
+
+    doc_set(d, dark, "opacity", 0.5);
+    const auto half = rig.Render(0.0);
+    const auto halfCenter = pxAt(half, cx, cy);
+    const auto halfCorner = pxAt(half, 8, 8);
+    EXPECT_NEAR(halfCenter[0], 128, 10);
+    EXPECT_NEAR(halfCenter[1], 128, 10);
+    EXPECT_NEAR(halfCenter[2], 128, 10);
+    EXPECT_GE(halfCorner[0], 253);
+
+    doc_set(d, dark, "opacity", 0.92);
+    const auto nearOpaque = rig.Render(0.0);
+    const auto nearCenter = pxAt(nearOpaque, cx, cy);
+    EXPECT_NEAR(nearCenter[0], 20, 10);
+    EXPECT_NEAR(nearCenter[1], 20, 10);
+    EXPECT_NEAR(nearCenter[2], 20, 10);
+  }
+
+  // 5. Pasted verbatim Three.js TSL scene moves directly via host `x` transform
+  //    while keeping flat #FFFFFF white backdrop intact.
+  {
+    SCOPED_TRACE("pasted_verbatim_three_tsl_moves_via_host_transform");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const std::string tslSrc =
+        "import * as THREE from 'three/webgpu';\n"
+        "import { color } from 'three/tsl';\n"
+        "const camera = new THREE.PerspectiveCamera(45, 16/9, 0.1, 50);\n"
+        "camera.position.set(0, 0, 4.0);\n"
+        "const scene = new THREE.Scene();\n"
+        "scene.background = new THREE.Color(0x0b1026);\n"
+        "const mat = new THREE.MeshBasicNodeMaterial();\n"
+        "mat.colorNode = color(0xe02424);\n"
+        "scene.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), mat));\n"
+        "const renderer = new THREE.WebGPURenderer({ antialias: true });\n"
+        "renderer.setSize(window.innerWidth, window.innerHeight);\n"
+        "renderer.setAnimationLoop(() => renderer.render(scene, camera));\n";
+    const int tslLayer = doc_door(d, tslSrc, 0);
+    ASSERT_GT(tslLayer, 0) << d.error;
+    trackFxFiles(d, tslLayer);
+
+    // At x = 0: red cube sits in center, left side is white #FFFFFF.
+    const auto centered = rig.Render(0.0);
+    EXPECT_GT(pxAt(centered, cx, cy)[0], 180);
+    EXPECT_LT(pxAt(centered, cx, cy)[2], 90);
+    EXPECT_GE(pxAt(centered, 16, cy)[0], 250);
+    EXPECT_GE(pxAt(centered, 16, cy)[2], 250);
+
+    // Translate right via native host `x` (no lil-gui needed): center turns white, right side turns red.
+    doc_set(d, tslLayer, "x", 1.8);
+    const auto shifted = rig.Render(0.0);
+    EXPECT_GE(pxAt(shifted, cx, cy)[0], 245);
+    EXPECT_GE(pxAt(shifted, cx, cy)[1], 245);
+    EXPECT_GE(pxAt(shifted, cx, cy)[2], 245);
+    const int rightX = std::min(PoliceRig::kW - 16, cx + PoliceRig::kW / 3);
+    EXPECT_GT(pxAt(shifted, rightX, cy)[0], 170);
+    EXPECT_LT(pxAt(shifted, rightX, cy)[2], 100);
+  }
+
+  // 6. Pasted Shadertoy generator (no iChannel0 in user source) masks cleanly
+  //    to its target shape and preserves flat #FFFFFF white corners.
+  {
+    SCOPED_TRACE("pasted_shadertoy_generator_masks_to_shape_and_keeps_white_bg");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int circle = doc_add(d, "shape", "circle");
+    ASSERT_GT(circle, 0);
+    doc_say(d, circle, "fill", "ffffff");
+    doc_say(d, circle, "stroke", "");
+    doc_set(d, circle, "size", 0.55);
+    const std::string stSrc =
+        "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n"
+        "  fragColor = vec4(0.95, 0.25, 0.55, 1.0);\n"
+        "}\n";
+    const int applied = doc_door(d, stSrc, circle);
+    ASSERT_EQ(applied, circle) << d.error;
+    trackFxFiles(d, circle);
+    const auto frame = rig.Render(0.0);
+    const auto center = pxAt(frame, cx, cy);
+    const auto corner = pxAt(frame, 8, 8);
+    EXPECT_GT(center[0], 200);
+    EXPECT_LT(center[1], 100);
+    EXPECT_GE(corner[0], 253);
+    EXPECT_GE(corner[1], 253);
+    EXPECT_GE(corner[2], 253);
+  }
+
   for (const std::string& p : createdFiles) {
     std::error_code ec;
     std::filesystem::remove(p, ec);

@@ -13,6 +13,7 @@
 #include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/layer_fx.h"
+#include "stage/layer_effects/layer_fx_internal.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 namespace motolii {
@@ -129,15 +130,19 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   (void)seen;
   const double baseHigh = compHigh > 0.0 ? compHigh : (double)s.h;
   const double usual = stage_pixels_per_unit(baseHigh);
-  double roomPx = 128.0;
-  if (e.st.boundPadPx >= 0.0) {
-    if (e.st.boundPadPx <= 0.0) {
-      roomPx = e.st.hasEndImage ? 0.0 : 8.0;
-    } else if (!e.st.anyHasFrameRect) {
-      roomPx = std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0;
+  const bool externalGen =
+      e.st.hasExternalSteps() && layer_fx_is_step0_opaque_generator(e.st);
+  double roomPx = externalGen ? 0.0 : 128.0;
+  if (!externalGen) {
+    if (e.st.boundPadPx >= 0.0) {
+      if (e.st.boundPadPx <= 0.0) {
+        roomPx = e.st.hasEndImage ? 0.0 : 8.0;
+      } else if (!e.st.anyHasFrameRect) {
+        roomPx = std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0;
+      }
+    } else if (e.st.allPointwiseTight) {
+      roomPx = 8.0;
     }
-  } else if (e.st.allPointwiseTight) {
-    roomPx = 8.0;
   }
   const double room = roomPx / usual, sx = length(place[0].xyz),
                sy = length(place[1].xyz), wide = half.x * sx + room,
@@ -148,7 +153,21 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   std::copy(c, c + 4, e.ortho);
   const double point = std::min(usual, 4096.0 / std::max(across, tall));
   thing_fx_face(s, e, place, half, room, point, c);
-  e.box[0] = e.box[1] = 0, e.box[2] = across * point, e.box[3] = tall * point;
+  if (externalGen) {
+    // Keep external generator (e.g. Three.js TSL / WebGPU) render resolution aspect-matched
+    // and invariant across uniform live scale keyframes (no per-frame GPU surface reallocation).
+    const double quadAspect = std::clamp(
+        (half.x * sx) / std::max(1e-6, half.y * sy), 0.1, 10.0);
+    const double baseH = std::clamp(baseHigh, 64.0, 2160.0);
+    const double baseW = std::clamp(baseH * quadAspect, 64.0, 4096.0);
+    const double cap = std::min(1.0, 4096.0 / std::max(baseW, baseH));
+    e.box[0] = e.box[1] = 0, e.box[2] = baseW * cap, e.box[3] = baseH * cap;
+    stage_set_view_viewport(
+        e.view, {0, 0, (uint32_t)std::max(1L, std::lround(e.box[2])),
+                 (uint32_t)std::max(1L, std::lround(e.box[3]))});
+  } else {
+    e.box[0] = e.box[1] = 0, e.box[2] = across * point, e.box[3] = tall * point;
+  }
   std::copy(e.box, e.box + 4, e.st.box);
   e.st.frame[0] = (c[0] - wide) / across, e.st.frame[1] = (c[3] - high) / tall,
   e.st.frame[2] = 2 * wide / across, e.st.frame[3] = 2 * high / tall;

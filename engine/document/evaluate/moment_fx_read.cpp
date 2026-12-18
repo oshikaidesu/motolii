@@ -246,10 +246,38 @@ bool is_overlay_layer(Doc& d, Stage& s, int layer) {
   return ov;
 }
 
+bool layer_in_composite_group(Doc& d, int layer) {
+  for (int up = (int)std::lround(doc_number(d, layer, "parent", 0, 0)), n = 0;
+       up > 0 && n < 64;
+       up = (int)std::lround(doc_number(d, up, "parent", 0, 0)), ++n) {
+    if (doc_holds_fx(d, up)) return true;
+  }
+  return false;
+}
+
+// Semi-transparent unlit layers / FX sheets on an HDR toneKeep stage (where #FFFFFF is ~23.6
+// linear) wash out under hardware linear blending; route them through blend_way.glsl Normal sRGB over.
+bool layer_needs_srgb_opacity_blend(Doc& d, Stage& s, int layer) {
+  if (s.toneKeep <= 0.5f || is_overlay_layer(d, s, layer)) return false;
+  const DocShownLayer* sh = shown_of(d, layer);
+  if (!sh) return false;
+  if (layer_in_composite_group(d, layer)) return false;
+  const ThingFx* fx = layer_fx_of(d, layer);
+  if (!fx && sh->scene && sh->scene != s.scene) return false;
+  const bool lit3d =
+      sh->solid || sh->shape || !doc_sheet_material(d, layer).empty();
+  if (!fx && lit3d) return false;
+  const double op = doc_number(d, layer, "opacity", s.now, 1.0) *
+                    doc_group_opacity(d, layer, s.now);
+  return op > 1e-4 && op < 0.999;
+}
+
 bool layer_reads_behind(Doc& d, Stage& s, int layer, bool includeBlendReads) {
   const ThingFx* fx = layer_fx_of(d, layer);
   return (fx && fx->st.readsBehind) ||
-         (includeBlendReads && doc_blend_way_sample(d, layer, s.now) > 0.5f) ||
+         (includeBlendReads &&
+          (doc_blend_way_sample(d, layer, s.now) > 0.5f ||
+           layer_needs_srgb_opacity_blend(d, s, layer))) ||
          doc_word(d, layer, "fill") == "behind" ||
          doc_sheet_material(d, layer) == "glass";
 }
@@ -339,7 +367,10 @@ void doc_layers_read(Doc& d,
       const StageTargetSize tgt = stage_target_size(s);
       const uint32_t rw = tgt.w, rh = tgt.h;
       ensure_read_target(s, r, rw, rh);
-      const float way = doc_blend_way_sample(d, layer, s.now);
+      float way = doc_blend_way_sample(d, layer, s.now);
+      if (way < 0.5f && includeBlendReads &&
+          layer_needs_srgb_opacity_blend(d, s, layer))
+        way = 1024.f;  // kA=0 Normal sRGB over in blend_way.glsl
       ThingFx* fx = layer_fx_of(d, layer);
       if (fx) fx->st.backdropWgpu = r.seenWgpu;
       doc_reading(s, *laid[i].second, fx ? 0.f : way,
@@ -438,7 +469,8 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
       const double hy = half.y * length(place[1].xyz) + padWorld;
       for (int i = 0; i < 4; ++i)
         e.sides[i] = std::min(stageSides[i], i < 2 ? hx : hy);
-    } else if (e.st.boundPadPx == 0.0 || e.st.allPointwiseTight) {
+    } else if (e.st.boundPadPx == 0.0 || e.st.allPointwiseTight ||
+               (e.st.hasExternalSteps() && e.st.externalStepsWorldEligible())) {
       std::fill(e.sides, e.sides + 4, 0.0);
     } else {
       doc_fx_sides(d, place, seen, e.sides);

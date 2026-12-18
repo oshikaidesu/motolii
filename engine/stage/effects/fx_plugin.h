@@ -36,6 +36,7 @@ struct FxCaps {
   bool wide = false;
   bool needsDepth = false;
   bool needsMesh = false;
+  bool needsScene = false;
   bool opaqueGenerator = false;
   bool fillsAlpha = false;
   bool cacheable = false;

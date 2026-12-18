@@ -438,6 +438,16 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   return out;
 }
 
+bool layer_uses_comp_camera(Doc& d, int layer) {
+  const double now = d.stage ? d.stage->now : 0.0;
+  for (const std::string& entry : doc_fx_entries(d, layer)) {
+    const std::string key = doc_screen_parameter(
+        fx_entry_path(entry), "sync_camera", fx_entry_id(entry));
+    if (doc_number(d, layer, key.c_str(), now, 0.0) > 0.5) return true;
+  }
+  return false;
+}
+
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   std::string fxSpace = doc_word(d, layer, "effect_space");
   if (fxSpace.empty()) {
@@ -458,8 +468,11 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
     return false;
   thing_effects(*d.stage, e.st,
                 moment_fx_build_steps(d, layer, d.stage->now));
+  const bool externalBlocked =
+      e.st.hasExternalSteps() &&
+      (!e.st.externalStepsWorldEligible() || layer_uses_comp_camera(d, layer));
   if (e.st.readsBackdropDirect || (!forceObject && e.st.wide) ||
-      e.st.hasExternalSteps() || doc_holds_fx(d, layer) ||
+      externalBlocked || doc_holds_fx(d, layer) ||
       any_layer_fx_matches(d, layer, [](const std::string& w) {
         return solid_is(w) || points_is(w);
       }))
