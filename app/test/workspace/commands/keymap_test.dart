@@ -4,6 +4,7 @@
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/commands/command_actions.dart';
 import 'package:motolii/workspace/commands/keymap.dart';
@@ -20,9 +21,9 @@ void main() {
   test('a key is its modifiers, then the key, joined by +', () {
     expect(_read('cmd+shift+z'), (
       LogicalKeyboardKey.keyZ,
+      hostIsMacOS,
       true,
-      true,
-      false,
+      !hostIsMacOS,
       false,
     ));
     expect(_read('ctrl+alt+f5'), (

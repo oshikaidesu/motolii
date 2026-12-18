@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:motolii/base/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/overlays/modal_card.dart';
 
 class _Host extends StatefulWidget {
@@ -57,9 +58,12 @@ void main() {
 
   testWidgets('Cmd+. closes it', (tester) async {
     await _opened(tester);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+    final mod = hostIsMacOS
+        ? LogicalKeyboardKey.meta
+        : LogicalKeyboardKey.control;
+    await tester.sendKeyDownEvent(mod);
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+    await tester.sendKeyUpEvent(mod);
     await tester.pumpAndSettle();
     expect(find.text('inside'), findsNothing);
   });
