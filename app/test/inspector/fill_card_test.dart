@@ -27,6 +27,10 @@ struct Params {
   stroke: vec3<f32>,
   /// @label(Stroke width) @ui(bar) @range(0, 16) @unit(px) @default(0)
   stroke_width: f32,
+  /// @label(Align) @enum(center, inside, outside) @default(0)
+  stroke_align: u32,
+  /// @label(Cap) @enum(butt, round, square) @default(0)
+  cap: u32,
   // @advanced(Gradient)
   /// @label(Angle) @ui(angle) @range(-180, 180) @unit(°) @default(0)
   gradient_angle: f32,
@@ -42,6 +46,7 @@ void main() {
     WidgetTester tester, {
     Map<String, double> numbers = const {},
     Map<String, String> words = const {},
+    CardActions actions = const CardActions(),
     void Function(Map<String, double>)? onValues,
     void Function(Map<String, String>)? onWords,
   }) async {
@@ -68,7 +73,7 @@ void main() {
               ],
             ),
             snapshot: InspectorSnapshot(numbers: numbers, words: words),
-            actions: const CardActions(),
+            actions: actions,
             edits: InspectorEdits(
               onValues: (changed, {required live}) => onValues?.call(changed),
               onDrop: () {},
@@ -166,6 +171,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(wordsWritten.last['v_fill'], '#3b82f6');
       expect(find.text('#3B82F6'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Zero-width Stroke stays quiet at rest, reveals color/align/details on hover or when width > 0, and hides + Stroke until active',
+    (tester) async {
+      var addedStroke = false;
+      final actions = CardActions(onAddStroke: () => addedStroke = true);
+
+      await mount(
+        tester,
+        numbers: const {'v_stroke_width': 0},
+        words: const {'v_fill': '#3b82f6', 'v_stroke': '#ffffff'},
+        actions: actions,
+      );
+
+      // Direct width field is immediately reachable; noisy white swatch and secondary controls stay hidden.
+      expect(find.byKey(const ValueKey('fill:v_stroke_width')), findsOneWidget);
+      expect(find.text('#FFFFFF'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('stroke-align:v_stroke_align')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('stroke-more:v_stroke_width')),
+        findsNothing,
+      );
+      expect(find.text('+ Stroke'), findsNothing);
+
+      // Hovering the stroke row reveals color swatch, align, and details.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('fill:v_stroke_width'))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('#FFFFFF'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('stroke-align:v_stroke_align')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('stroke-more:v_stroke_width')),
+        findsOneWidget,
+      );
+
+      // With active stroke width > 0, color/align/details and + Stroke stay pinned without hover.
+      await mouse.moveTo(const Offset(0, 800));
+      await mount(
+        tester,
+        numbers: const {'v_stroke_width': 4},
+        words: const {'v_fill': '#3b82f6', 'v_stroke': '#ff3366'},
+        actions: actions,
+      );
+      expect(find.text('#FF3366'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('stroke-align:v_stroke_align')),
+        findsOneWidget,
+      );
+      expect(find.text('+ Stroke'), findsOneWidget);
+      await tester.tap(find.text('+ Stroke'));
+      expect(addedStroke, isTrue);
     },
   );
 }

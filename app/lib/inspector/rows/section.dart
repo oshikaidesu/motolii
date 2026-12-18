@@ -16,12 +16,13 @@ import 'package:motolii/widgets/forms/forms.dart';
 
 /// A card: a heading and its rows. Clicking the heading folds the card.
 /// Alt-click folds or opens every card of the document at once, like Option-click on a disclosure triangle in Finder's list view.
-class Section extends StatelessWidget {
+class Section extends StatefulWidget {
   const Section({
     super.key,
     required this.title,
     required this.children,
-    required this.trailing,
+    this.trailing,
+    this.trailingBuilder,
     required this.tone,
     this.surface,
     this.leading,
@@ -34,8 +35,11 @@ class Section extends StatelessWidget {
   /// The rows shown while the card is open.
   final List<Widget> children;
 
-  /// A widget placed at the right end of the heading.
+  /// A static widget placed at the right end of the heading.
   final Widget? trailing;
+
+  /// Hover-aware builder for the heading's trailing controls.
+  final Widget? Function(bool cardHovered)? trailingBuilder;
 
   /// The colour of the card's badge.
   final Color tone;
@@ -51,8 +55,17 @@ class Section extends StatelessWidget {
   final bool bypassed;
 
   @override
+  State<Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<Section> {
+  bool _cardHovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
+    final title = widget.title;
+    final bypassed = widget.bypassed;
     final open = !(doc.flags['fold.$title'] ?? false);
     void toggle() {
       if (!HardwareKeyboard.instance.isAltPressed) {
@@ -64,11 +77,13 @@ class Section extends StatelessWidget {
       doc.flag('fold.$title', open);
     }
 
-    final surf = ColorTheme.customCardSkins.value ? surface : null;
+    final surf = ColorTheme.customCardSkins.value ? widget.surface : null;
     final customFg = surf != null ? resolvePanelColor(surf.fg) : null;
     final customAccent = surf != null ? resolvePanelColor(surf.accent) : null;
-    final badgeTone = customAccent ?? tone;
+    final badgeTone = customAccent ?? widget.tone;
     final useMono = surf?.mono ?? false;
+    final trailingWidget =
+        widget.trailingBuilder?.call(_cardHovered) ?? widget.trailing;
 
     Widget headRow(bool h) => SizedBox(
       height: InspectorSkin.titleH,
@@ -79,7 +94,9 @@ class Section extends StatelessWidget {
           SizedBox(width: InspectorSkin.inset),
           Opacity(
             opacity: bypassed ? 0.4 : 1.0,
-            child: leading != null ? leading!(h) : layerBadge(badgeTone),
+            child: widget.leading != null
+                ? widget.leading!(h)
+                : layerBadge(badgeTone),
           ),
           SizedBox(width: Shape.s(6)),
           Expanded(
@@ -100,11 +117,11 @@ class Section extends StatelessWidget {
                   ),
             ),
           ),
-          ?trailing,
+          ?trailingWidget,
         ],
       ),
     );
-    final body = open ? children : const <Widget>[];
+    final body = open ? widget.children : const <Widget>[];
     final pad =
         surf?.resolvePadding() ??
         EdgeInsets.symmetric(
@@ -135,19 +152,20 @@ class Section extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(height: InspectorSkin.titleGap),
-                ...children,
+                ...widget.children,
               ],
             ),
           ),
         ),
       ),
     );
+    final Widget card;
     if (surf != null) {
       final inherited = const PanelThemeData().mergeStyle(surf);
       final bottomMargin = surf.shadow != null
           ? (InspectorSkin.gap + surf.shadow!.y.abs() + surf.shadow!.blur * 0.4)
           : InspectorSkin.gap;
-      return Padding(
+      card = Padding(
         padding: EdgeInsets.only(bottom: bottomMargin),
         child: Container(
           decoration: surf.toDecoration(
@@ -158,21 +176,27 @@ class Section extends StatelessWidget {
           child: PanelThemeScope(data: inherited, child: content),
         ),
       );
-    }
-    return Padding(
-      padding: EdgeInsets.only(bottom: InspectorSkin.gap),
-      child: Forms.worn.card(
-        context,
-        CardSpec(
-          title: title,
-          tone: tone,
-          open: open,
-          onToggle: toggle,
-          trailing: trailing,
-          body: body,
-          own: content,
+    } else {
+      card = Padding(
+        padding: EdgeInsets.only(bottom: InspectorSkin.gap),
+        child: Forms.worn.card(
+          context,
+          CardSpec(
+            title: title,
+            tone: widget.tone,
+            open: open,
+            onToggle: toggle,
+            trailing: trailingWidget,
+            body: body,
+            own: content,
+          ),
         ),
-      ),
+      );
+    }
+    return MouseRegion(
+      onEnter: (_) => setState(() => _cardHovered = true),
+      onExit: (_) => setState(() => _cardHovered = false),
+      child: card,
     );
   }
 }

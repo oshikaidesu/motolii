@@ -113,8 +113,9 @@ class _ValuesCardState extends State<ValuesCard> {
   List<Widget> _buildPinAndStatusIcons(
     InspectorValues doc,
     CardDeclaration card,
-    _CardSignalSummary sig,
-  ) {
+    _CardSignalSummary sig, {
+    required bool cardHovered,
+  }) {
     final isPinned = doc.actions.isCardPinned?.call(card.name) ?? false;
     final onTogglePin = doc.actions.onToggleCardPin;
     final pinnedSource = doc.actions.pinnedSource;
@@ -147,23 +148,26 @@ class _ValuesCardState extends State<ValuesCard> {
           ),
         ),
       if (onTogglePin != null)
-        Padding(
-          padding: EdgeInsets.only(right: Shape.s(2)),
-          child: Pressable(
-            key: ValueKey('card-pin:${card.name}'),
-            tip: isPinned
-                ? 'Unpin ${card.name} from top'
-                : 'Pin ${card.name} to top (stays visible across layers)',
-            onTap: () => onTogglePin(card.name),
-            builder: (_, h) => SizedBox(
-              width: Shape.z(20),
-              height: Shape.z(20),
-              child: Center(
-                child: Glyph(
-                  AppGlyphs.pin,
-                  size: 12,
-                  color: isPinned ? Accent.ink : (h ? Grey.g95 : Grey.g44),
-                  fade: !isPinned,
+        _HoverReveal(
+          visible: isPinned || cardHovered,
+          child: Padding(
+            padding: EdgeInsets.only(right: Shape.s(2)),
+            child: Pressable(
+              key: ValueKey('card-pin:${card.name}'),
+              tip: isPinned
+                  ? 'Unpin ${card.name} from top'
+                  : 'Pin ${card.name} to top (stays visible across layers)',
+              onTap: () => onTogglePin(card.name),
+              builder: (_, h) => SizedBox(
+                width: Shape.z(20),
+                height: Shape.z(20),
+                child: Center(
+                  child: Glyph(
+                    AppGlyphs.pin,
+                    size: 12,
+                    color: isPinned ? Accent.ink : (h ? Grey.g95 : Grey.g44),
+                    fade: !isPinned,
+                  ),
                 ),
               ),
             ),
@@ -233,51 +237,61 @@ class _ValuesCardState extends State<ValuesCard> {
     required bool bypassed,
     required VoidCallback? openGuide,
     required CardCustomContent? customContent,
+    required bool cardHovered,
   }) => [
     if (doc.actions.onCardEye != null)
-      Pressable(
-        key: ValueKey('card-${bypassed ? 'show' : 'hide'}:${card.name}'),
-        tip: bypassed ? 'Enable Effect' : 'Bypass Effect',
-        onTap: () => doc.actions.onCardEye!(card.name),
-        builder: (_, h) => Padding(
-          padding: EdgeInsets.only(right: Shape.s(6)),
-          child: Glyph(
-            bypassed ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-            size: 12,
-            color: h ? Grey.g95 : (bypassed ? Grey.g76 : Grey.g56),
-            fade: true,
+      _HoverReveal(
+        visible: bypassed || cardHovered,
+        child: Pressable(
+          key: ValueKey('card-${bypassed ? 'show' : 'hide'}:${card.name}'),
+          tip: bypassed ? 'Enable Effect' : 'Bypass Effect',
+          onTap: () => doc.actions.onCardEye!(card.name),
+          builder: (_, h) => Padding(
+            padding: EdgeInsets.only(right: Shape.s(6)),
+            child: Glyph(
+              bypassed ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+              size: 12,
+              color: h ? Grey.g95 : (bypassed ? Grey.g76 : Grey.g56),
+              fade: true,
+            ),
           ),
         ),
       ),
-    CardMore(
-      name: card.name,
-      items: [
-        (
-          'past',
-          past ? 'Stop at Range Ends' : 'Go Past Range Ends',
-          () => doc.flag('$flagKey.past', !past),
-        ),
-        if (openGuide != null)
-          ('info', 'Open Guide', openGuide)
-        else if (doc.actions.onCardInfo case final info?)
-          ('info', 'Effect Info', () => info(card.name)),
-        if (doc.actions.onCardReset case final reset?)
-          ('reset', 'Reset to Defaults', () => reset(paramIds)),
-        if (doc.actions.onCardDuplicate case final duplicate?)
-          ('duplicate', 'Duplicate', () => duplicate(card.name)),
-        if (doc.actions.onCardCopy case final copy?)
-          ('copy', 'Copy Effect', () => copy(paramIds)),
-        if (doc.actions.onCardPaste case final paste?)
-          ('paste', 'Paste Effect Values', paste),
-        if (customContent?.onSavePreset case final saveCustom?
-            when doc.actions.onCardSave == null)
-          ('vism_preset', 'Save as Preset', saveCustom),
-        if (doc.actions.onCardSave case final save?)
-          ('save', 'Save as Preset', () => save(card.name, paramIds)),
-      ],
+    _HoverReveal(
+      visible: cardHovered,
+      child: CardMore(
+        name: card.name,
+        items: [
+          (
+            'past',
+            past ? 'Stop at Range Ends' : 'Go Past Range Ends',
+            () => doc.flag('$flagKey.past', !past),
+          ),
+          if (openGuide != null)
+            ('info', 'Open Guide', openGuide)
+          else if (doc.actions.onCardInfo case final info?)
+            ('info', 'Effect Info', () => info(card.name)),
+          if (doc.actions.onCardReset case final reset?)
+            ('reset', 'Reset to Defaults', () => reset(paramIds)),
+          if (doc.actions.onCardDuplicate case final duplicate?)
+            ('duplicate', 'Duplicate', () => duplicate(card.name)),
+          if (doc.actions.onCardCopy case final copy?)
+            ('copy', 'Copy Effect', () => copy(paramIds)),
+          if (doc.actions.onCardPaste case final paste?)
+            ('paste', 'Paste Effect Values', paste),
+          if (customContent?.onSavePreset case final saveCustom?
+              when doc.actions.onCardSave == null)
+            ('vism_preset', 'Save as Preset', saveCustom),
+          if (doc.actions.onCardSave case final save?)
+            ('save', 'Save as Preset', () => save(card.name, paramIds)),
+        ],
+      ),
     ),
     if (doc.actions.onCardRemove != null)
-      _bin(doc.actions, card.name, paramIds),
+      _HoverReveal(
+        visible: cardHovered,
+        child: _bin(doc.actions, card.name, paramIds),
+      ),
   ];
 
   Widget? _buildTrailing({
@@ -295,6 +309,7 @@ class _ValuesCardState extends State<ValuesCard> {
     required VoidCallback? openGuide,
     required CardCustomContent? customContent,
     required _CardSignalSummary sig,
+    required bool cardHovered,
   }) {
     final hasAny =
         sig.hasSignals ||
@@ -311,38 +326,44 @@ class _ValuesCardState extends State<ValuesCard> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ..._buildPinAndStatusIcons(doc, card, sig),
+        ..._buildPinAndStatusIcons(doc, card, sig, cardHovered: cardHovered),
         if (canInlineGuide || openGuide != null)
-          Pressable(
-            key: ValueKey('card-guide:${card.name}'),
-            tip: canInlineGuide
-                ? (_guideOpen ? 'Hide Guide' : 'Show Guide')
-                : 'Open Guide in Code',
-            onTap: canInlineGuide
-                ? () => setState(() => _guideOpen = !_guideOpen)
-                : openGuide!,
-            builder: (_, h) => Padding(
-              padding: EdgeInsets.only(right: Shape.s(6)),
-              child: Glyph(
-                AppGlyphs.guideBook,
-                size: 13,
-                color: _guideOpen || h ? Grey.g95 : Grey.g56,
-                fade: true,
+          _HoverReveal(
+            visible: _guideOpen || cardHovered,
+            child: Pressable(
+              key: ValueKey('card-guide:${card.name}'),
+              tip: canInlineGuide
+                  ? (_guideOpen ? 'Hide Guide' : 'Show Guide')
+                  : 'Open Guide in Code',
+              onTap: canInlineGuide
+                  ? () => setState(() => _guideOpen = !_guideOpen)
+                  : openGuide!,
+              builder: (_, h) => Padding(
+                padding: EdgeInsets.only(right: Shape.s(6)),
+                child: Glyph(
+                  AppGlyphs.guideBook,
+                  size: 13,
+                  color: _guideOpen || h ? Grey.g95 : Grey.g56,
+                  fade: true,
+                ),
               ),
             ),
           ),
         if (editCode != null)
-          Pressable(
-            key: ValueKey('card-code-head:${card.name}'),
-            tip: 'Open in Code',
-            onTap: editCode,
-            builder: (_, h) => Padding(
-              padding: EdgeInsets.only(right: Shape.s(6)),
-              child: Text(
-                '</>',
-                style: TextStyles.micro(h ? Grey.g95 : Grey.g56).copyWith(
-                  fontSize: TextStyles.px(9),
-                  fontWeight: FontWeight.w600,
+          _HoverReveal(
+            visible: cardHovered,
+            child: Pressable(
+              key: ValueKey('card-code-head:${card.name}'),
+              tip: 'Open in Code',
+              onTap: editCode,
+              builder: (_, h) => Padding(
+                padding: EdgeInsets.only(right: Shape.s(6)),
+                child: Text(
+                  '</>',
+                  style: TextStyles.micro(h ? Grey.g95 : Grey.g56).copyWith(
+                    fontSize: TextStyles.px(9),
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -370,9 +391,16 @@ class _ValuesCardState extends State<ValuesCard> {
               ),
             ),
           ),
-        if (at < 0) _buildBuiltinMoreMenu(doc, card, paramIds, flagKey, past),
+        if (at < 0)
+          _HoverReveal(
+            visible: cardHovered,
+            child: _buildBuiltinMoreMenu(doc, card, paramIds, flagKey, past),
+          ),
         if (card.name == 'Script' && doc.actions.onCardRemove != null)
-          _bin(doc.actions, card.name, paramIds),
+          _HoverReveal(
+            visible: cardHovered,
+            child: _bin(doc.actions, card.name, paramIds),
+          ),
         if (at >= 0)
           ..._buildEffectTrailingControls(
             doc: doc,
@@ -383,16 +411,20 @@ class _ValuesCardState extends State<ValuesCard> {
             bypassed: bypassed,
             openGuide: openGuide,
             customContent: customContent,
+            cardHovered: cardHovered,
           ),
         if (at >= 0 &&
             doc.actions.onCardMove != null &&
             doc.layer.movable.length > 1)
-          Draggable<String>(
-            key: ValueKey('card-drag:${card.name}'),
-            data: card.name,
-            axis: Axis.vertical,
-            feedback: EffectDragGhost(card),
-            child: const CardGrip(),
+          _HoverReveal(
+            visible: cardHovered,
+            child: Draggable<String>(
+              key: ValueKey('card-drag:${card.name}'),
+              data: card.name,
+              axis: Axis.vertical,
+              feedback: EffectDragGhost(card),
+              child: const CardGrip(),
+            ),
           ),
       ],
     );
@@ -563,7 +595,7 @@ class _ValuesCardState extends State<ValuesCard> {
       surface: customContent?.surface,
       leading: doc.actions.cardPreview?.call(card.name, paramIds),
       bypassed: bypassed,
-      trailing: _buildTrailing(
+      trailingBuilder: (cardHovered) => _buildTrailing(
         doc: doc,
         card: card,
         paramIds: paramIds,
@@ -578,6 +610,7 @@ class _ValuesCardState extends State<ValuesCard> {
         openGuide: openGuide,
         customContent: customContent,
         sig: sig,
+        cardHovered: cardHovered,
       ),
       children: [
         if (temp != null && _savingTemp)
@@ -749,6 +782,22 @@ class CardBin extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// Smoothly hides quiet header utility chrome at rest and reveals it on card hover
+/// without shifting header layout or detaching interactive hit targets.
+class _HoverReveal extends StatelessWidget {
+  const _HoverReveal({required this.visible, required this.child});
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: visible ? 1.0 : 0.0,
+    duration: Motion.durOf(context, Motion.effectsFastDur),
+    curve: Motion.curveOf(context, Motion.effectsFastCurve),
+    child: child,
   );
 }
 

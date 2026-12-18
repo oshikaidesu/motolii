@@ -155,6 +155,14 @@ class FillBody extends StatelessWidget {
             );
         final hasRemovable =
             extraStrokes.isNotEmpty && doc.actions.onCardRemove != null;
+        final showAddStroke = _shouldShowAddStroke(
+          doc: doc,
+          strokeP: strokeP,
+          strokeWidthP: strokeWidthP,
+          strokeId: strokeId,
+          strokeWidthId: strokeWidthId,
+          extraStrokes: extraStrokes,
+        );
 
         return Padding(
           padding: EdgeInsets.only(bottom: Shape.s(6)),
@@ -261,14 +269,28 @@ class FillBody extends StatelessWidget {
                     reserveDetailsSlot: hasExtraDetails,
                     reserveRemoveSlot: hasRemovable,
                   ),
-                if (doc.actions.onAddStroke case final add?)
-                  _AddStrokeButton(onTap: add),
+                if (showAddStroke)
+                  _AddStrokeButton(onTap: doc.actions.onAddStroke!),
               ],
             ],
           ),
         );
       },
     );
+  }
+
+  static bool _shouldShowAddStroke({
+    required InspectorValues doc,
+    required Parameter? strokeP,
+    required Parameter? strokeWidthP,
+    required String strokeId,
+    required String strokeWidthId,
+    required List<CardDeclaration> extraStrokes,
+  }) {
+    if (doc.actions.onAddStroke == null) return false;
+    if (strokeP == null || extraStrokes.isNotEmpty) return true;
+    return strokeWidthP != null &&
+        _isStrokeActive(doc, strokeId, strokeWidthId, strokeWidthP.def);
   }
 
   static int _alignOf(Parameter? alignP, InspectorValues doc) {
@@ -587,8 +609,23 @@ class _StrokeLine extends StatefulWidget {
   State<_StrokeLine> createState() => _StrokeLineState();
 }
 
+bool _isStrokeActive(
+  InspectorValues doc,
+  String colorId,
+  String widthId,
+  double defWidth,
+) {
+  final width = doc.get(widthId) ?? defWidth;
+  if (width.abs() > 1e-4) return true;
+  if ((doc.keys[widthId] ?? KeyframeState.off) != KeyframeState.off) {
+    return true;
+  }
+  return doc.layer.mixed.contains(widthId) || doc.layer.mixed.contains(colorId);
+}
+
 class _StrokeLineState extends State<_StrokeLine> {
   bool _open = false;
+  bool _hovered = false;
 
   void _cycleAlign(int currentIdx, int count) {
     final id = widget.alignId;
@@ -597,9 +634,93 @@ class _StrokeLineState extends State<_StrokeLine> {
     widget.doc.set(id, next.toDouble());
   }
 
+  List<Widget> _buildTrailingActions(
+    Parameter? alignP,
+    List<String> alignOpts,
+    int alignIdx,
+    int alignCode,
+    String alignTip,
+  ) => [
+    if (alignP != null && alignOpts.length >= 2)
+      Tip(
+        alignTip,
+        child: Pressable(
+          key: ValueKey('stroke-align:${widget.alignId}'),
+          onTap: () => _cycleAlign(alignIdx, alignOpts.length),
+          builder: (_, hot) => SizedBox(
+            width: Shape.z(24),
+            height: Shape.z(24),
+            child: Center(
+              child: CustomPaint(
+                size: const Size(14, 14),
+                painter: Draw(
+                  (c, s) => _drawStrokeAlignGlyph(
+                    c,
+                    s,
+                    hot ? Grey.g95 : (alignCode == 0 ? Grey.g56 : Grey.g91),
+                    alignCode,
+                  ),
+                  (hot, alignCode),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+    else if (widget.reserveAlignSlot)
+      SizedBox(width: Shape.z(24)),
+    if (widget.details.isNotEmpty)
+      Pressable(
+        key: ValueKey('stroke-more:${widget.widthId}'),
+        tip: 'Stroke details',
+        onTap: () => setState(() => _open = !_open),
+        builder: (_, hot) => SizedBox(
+          width: Shape.z(22),
+          height: Shape.z(24),
+          child: Center(
+            child: Glyph(
+              AppGlyphs.more,
+              size: Shape.z(12),
+              color: _open || hot ? Grey.g91 : Grey.g44,
+            ),
+          ),
+        ),
+      )
+    else if (widget.reserveDetailsSlot)
+      SizedBox(width: Shape.z(22)),
+    if (widget.onRemove case final remove?)
+      Pressable(
+        key: ValueKey('stroke-remove:${widget.widthId}'),
+        tip: 'Remove stroke',
+        onTap: remove,
+        builder: (_, hot) => SizedBox(
+          width: Shape.z(22),
+          height: Shape.z(24),
+          child: Center(
+            child: Glyph(
+              AppGlyphs.close,
+              size: Shape.z(10),
+              color: hot ? Grey.g91 : Grey.g44,
+            ),
+          ),
+        ),
+      )
+    else if (widget.reserveRemoveSlot)
+      SizedBox(width: Shape.z(22)),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final raw = widget.doc.strings[widget.colorId] ?? '';
+    final active = _isStrokeActive(
+      widget.doc,
+      widget.colorId,
+      widget.widthId,
+      widget.widthParam.def,
+    );
+    // Keep zero-width primary strokes calm at rest (no bright #FFFFFF swatch or
+    // secondary buttons); hovering or raising width reveals them immediately.
+    final showChrome = active || _hovered || _open || widget.onRemove != null;
 
     final alignP = widget.alignParam;
     final alignOpts = alignP?.options ?? const <String>[];
@@ -621,124 +742,72 @@ class _StrokeLineState extends State<_StrokeLine> {
       _ => 'Stroke align: Center (both)',
     };
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: Shape.z(32),
-          margin: EdgeInsets.only(bottom: Shape.s(2)),
-          padding: EdgeInsets.only(left: Shape.s(8), right: Shape.s(4)),
-          decoration: BoxDecoration(
-            color: Grey.g10,
-            borderRadius: Shape.round(6),
-          ),
-          child: Row(
-            children: [
-              ColorLink(
-                doc: widget.doc,
-                id: widget.colorId,
-                raw: raw,
-                emptyText: widget.label,
-              ),
-              SizedBox(width: Shape.s(4)),
-              Expanded(
-                child: RowInfo(
-                  keys: widget.doc.keys[widget.widthId] ?? KeyframeState.off,
-                  child: InspectorNumberField(
-                    widget.widthParam,
-                    key: ValueKey('fill:${widget.widthId}'),
-                    id: widget.widthId,
-                    caption: widget.label,
-                    compact: true,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: showChrome ? Shape.z(32) : InspectorSkin.cell,
+            margin: EdgeInsets.only(bottom: Shape.s(2)),
+            padding: showChrome
+                ? EdgeInsets.only(left: Shape.s(8), right: Shape.s(4))
+                : EdgeInsets.zero,
+            decoration: showChrome
+                ? BoxDecoration(color: Grey.g10, borderRadius: Shape.round(6))
+                : null,
+            child: Row(
+              children: [
+                if (showChrome) ...[
+                  ColorLink(
+                    doc: widget.doc,
+                    id: widget.colorId,
+                    raw: raw,
+                    emptyText: widget.label,
+                  ),
+                  SizedBox(width: Shape.s(4)),
+                ],
+                Expanded(
+                  child: RowInfo(
+                    keys: widget.doc.keys[widget.widthId] ?? KeyframeState.off,
+                    child: InspectorNumberField(
+                      widget.widthParam,
+                      key: ValueKey('fill:${widget.widthId}'),
+                      id: widget.widthId,
+                      caption: widget.label,
+                      compact: true,
+                      showUnitWhenCompact: !showChrome,
+                    ),
                   ),
                 ),
+                if (showChrome)
+                  ..._buildTrailingActions(
+                    alignP,
+                    alignOpts,
+                    alignIdx,
+                    alignCode,
+                    alignTip,
+                  ),
+              ],
+            ),
+          ),
+          if (_open && widget.details.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(
+                left: Shape.s(8),
+                top: Shape.s(4),
+                bottom: Shape.s(6),
               ),
-              if (alignP != null && alignOpts.length >= 2)
-                Tip(
-                  alignTip,
-                  child: Pressable(
-                    key: ValueKey('stroke-align:${widget.alignId}'),
-                    onTap: () => _cycleAlign(alignIdx, alignOpts.length),
-                    builder: (_, hot) => SizedBox(
-                      width: Shape.z(24),
-                      height: Shape.z(24),
-                      child: Center(
-                        child: CustomPaint(
-                          size: const Size(14, 14),
-                          painter: Draw(
-                            (c, s) => _drawStrokeAlignGlyph(
-                              c,
-                              s,
-                              hot
-                                  ? Grey.g95
-                                  : (alignCode == 0 ? Grey.g56 : Grey.g91),
-                              alignCode,
-                            ),
-                            (hot, alignCode),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else if (widget.reserveAlignSlot)
-                SizedBox(width: Shape.z(24)),
-              if (widget.details.isNotEmpty)
-                Pressable(
-                  key: ValueKey('stroke-more:${widget.widthId}'),
-                  tip: 'Stroke details',
-                  onTap: () => setState(() => _open = !_open),
-                  builder: (_, hot) => SizedBox(
-                    width: Shape.z(22),
-                    height: Shape.z(24),
-                    child: Center(
-                      child: Glyph(
-                        AppGlyphs.more,
-                        size: Shape.z(12),
-                        color: _open || hot ? Grey.g91 : Grey.g44,
-                      ),
-                    ),
-                  ),
-                )
-              else if (widget.reserveDetailsSlot)
-                SizedBox(width: Shape.z(22)),
-              if (widget.onRemove case final remove?)
-                Pressable(
-                  key: ValueKey('stroke-remove:${widget.widthId}'),
-                  tip: 'Remove stroke',
-                  onTap: remove,
-                  builder: (_, hot) => SizedBox(
-                    width: Shape.z(22),
-                    height: Shape.z(24),
-                    child: Center(
-                      child: Glyph(
-                        AppGlyphs.close,
-                        size: Shape.z(10),
-                        color: hot ? Grey.g91 : Grey.g44,
-                      ),
-                    ),
-                  ),
-                )
-              else if (widget.reserveRemoveSlot)
-                SizedBox(width: Shape.z(22)),
-            ],
-          ),
-        ),
-        if (_open && widget.details.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(
-              left: Shape.s(8),
-              top: Shape.s(4),
-              bottom: Shape.s(6),
+              child: StrokeDetailsView(
+                doc: widget.doc,
+                colorId: widget.colorId,
+                details: widget.details,
+              ),
             ),
-            child: StrokeDetailsView(
-              doc: widget.doc,
-              colorId: widget.colorId,
-              details: widget.details,
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
