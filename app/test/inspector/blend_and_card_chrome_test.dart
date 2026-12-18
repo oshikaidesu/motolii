@@ -1,12 +1,13 @@
-// Subtractive dynamic UI contracts for BlendPreview (compact achromatic at normal,
-// full schematic when active/scrubbing) and ValuesCard header hover-reveal chrome.
-import 'dart:ui' show PointerDeviceKind;
+// Dynamic UI contracts for Blending (default-folded with quiet summary, full 52px
+// live thumbnail when opened/active), ValuesCard hover-reveal chrome, and card badges.
+import 'dart:ui' show PictureRecorder, PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/cards/blend_preview.dart';
+import 'package:motolii/inspector/inspector_badges.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -88,32 +89,41 @@ void main() {
   }
 
   testWidgets(
-    'BlendPreview rests compact at normal and expands to full schematic when non-normal or scrubbed',
+    'Blending starts folded at default with quiet summary, and shows full 52px visual thumbnail when opened or non-normal',
     (tester) async {
       final told = <Map<String, double>>[];
       await mount(
         tester,
-        numbers: const {'v_blend': 0},
+        numbers: const {'v_blend': 0, 'v_clip': 0},
         onValues: (m) => told.add(Map.of(m)),
       );
-      final preview = find.byKey(const ValueKey('blend-preview'));
-      expect(tester.getSize(preview).height, BlendPreview.compactHeight);
+      // Untouched default Blending stays quietly folded with inline summary.
+      expect(find.byKey(const ValueKey('blend-preview')), findsNothing);
       expect(find.text('normal'), findsOneWidget);
 
-      // Dragging the compact left glyph zone scrubs blend mode and expands live.
-      final leftZone = tester.getTopLeft(preview) + const Offset(16, 15);
+      // Tapping the card header opens Blending to its full 52px live thumbnail.
+      await tester.tap(find.text('Blending'));
+      await tester.pumpAndSettle();
+      final preview = find.byKey(const ValueKey('blend-preview'));
+      expect(preview, findsOneWidget);
+      expect(tester.getSize(preview).height, BlendPreview.height);
+
+      // Dragging the live thumbnail scrubs blend mode directly.
+      final leftZone = tester.getTopLeft(preview) + const Offset(24, 24);
       final gesture = await tester.startGesture(leftZone);
       await tester.pump();
-      expect(tester.getSize(preview).height, BlendPreview.height);
       await gesture.moveBy(const Offset(24, 0));
       await tester.pump();
       await gesture.up();
       await tester.pump();
       expect(told.any((m) => (m['v_blend'] ?? 0) > 0), isTrue);
 
-      // Non-normal blend mode stays expanded at full schematic height at rest.
-      await mount(tester, numbers: const {'v_blend': 1});
-      expect(tester.getSize(preview).height, BlendPreview.height);
+      // Non-normal blend mode starts automatically expanded at full 52px thumbnail height.
+      await mount(tester, numbers: const {'v_blend': 1, 'v_clip': 0});
+      expect(
+        tester.getSize(find.byKey(const ValueKey('blend-preview'))).height,
+        BlendPreview.height,
+      );
       expect(find.text('multiply'), findsOneWidget);
     },
   );
@@ -162,6 +172,10 @@ void main() {
         numbers: const {'v_blend': 0, 'v_clip': 0},
         onValues: (m) => told.add(Map.of(m)),
       );
+      // Open the folded default Blending card to interact with the full preview strip.
+      await tester.tap(find.text('Blending'));
+      await tester.pumpAndSettle();
+
       // No standalone Clip tile below the blend bar; compact clip button hides at rest.
       expect(find.text('Clip'), findsNothing);
       expect(find.byKey(const ValueKey('blend-clip')), findsNothing);
@@ -177,11 +191,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(told.last['v_clip'], 1.0);
 
-      // Active clip stays pinned even when pointer leaves the Blending bar.
+      // Active clip starts expanded and stays pinned even when pointer leaves the Blending bar.
       await mount(tester, numbers: const {'v_blend': 0, 'v_clip': 1});
       await mouse.moveTo(const Offset(0, 800));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('blend-clip')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'cardBadge renders distinct vector glyphs across built-in cards',
+    (tester) async {
+      const titles = [
+        'Transform',
+        'Blending',
+        'Fill',
+        'Stroke',
+        'Paths',
+        'Text',
+        'Group',
+        'Camera',
+        'Audio',
+        'Room',
+        'Lighting',
+        'Shine',
+        'Script',
+        'Element',
+        'Time Remap',
+        'Playback',
+        'Drawing',
+        'Data',
+        'Parent',
+        'Connect',
+        'Line',
+        'Bevel',
+        'Side',
+        'Surface',
+        'Datamosh',
+        'Points',
+        'Unknown Effect',
+      ];
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Wrap(
+            children: [
+              for (final title in titles)
+                cardBadge(title, const Color(0xFF5B9CF5)),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CustomPaint), findsAtLeastNWidgets(titles.length));
+      for (final title in titles) {
+        final rec = PictureRecorder();
+        drawCardMark(
+          title,
+          Canvas(rec),
+          const Size(16, 16),
+          const Color(0xFFFFFFFF),
+        );
+        final pic = rec.endRecording();
+        pic.dispose();
+      }
     },
   );
 }

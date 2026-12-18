@@ -589,129 +589,136 @@ class _ValuesCardState extends State<ValuesCard> {
     final hasControls =
         heroes.isNotEmpty || host != null || customContent != null;
 
-    final sect = Section(
-      title: card.name,
-      tone: card.tone,
-      surface: customContent?.surface,
-      leading: doc.actions.cardPreview?.call(card.name, paramIds),
-      bypassed: bypassed,
-      trailingBuilder: (cardHovered) => _buildTrailing(
-        doc: doc,
-        card: card,
-        paramIds: paramIds,
-        flagKey: k,
-        at: at,
-        past: past,
-        defaultPast: defaultPast,
+    final sect = _wrapDynamicSection(
+      doc: doc,
+      card: card,
+      host: host,
+      buildSection: (defaultFolded, collapsedSummary) => Section(
+        title: card.name,
+        tone: card.tone,
+        surface: customContent?.surface,
+        leading: doc.actions.cardPreview?.call(card.name, paramIds),
         bypassed: bypassed,
-        temp: temp,
-        editCode: editCode,
-        canInlineGuide: canInlineGuide,
-        openGuide: openGuide,
-        customContent: customContent,
-        sig: sig,
-        cardHovered: cardHovered,
-      ),
-      children: [
-        if (temp != null && _savingTemp)
-          AgentCodeSaveForm(
-            temp: temp,
-            onDismiss: () => setState(() => _savingTemp = false),
-          ),
-        CardMetaRow(
-          card.name,
-          meta: doc.actions.cardMeta?.call(card.name),
-          tagsListenable: doc.actions.cardTagsListenable,
-          ownTags: doc.actions.cardOwnTags,
-          onSetTags: doc.actions.onSetCardTags,
-          completeTags: doc.actions.completeCardTags,
-          padding: EdgeInsets.fromLTRB(
-            InspectorSkin.inset,
-            0,
-            InspectorSkin.inset,
-            InspectorSkin.titleGap,
-          ),
-          fieldKey: ValueKey('card-meta-tag:${card.name}'),
+        defaultFolded: defaultFolded,
+        collapsedSummary: collapsedSummary,
+        trailingBuilder: (cardHovered) => _buildTrailing(
+          doc: doc,
+          card: card,
+          paramIds: paramIds,
+          flagKey: k,
+          at: at,
+          past: past,
+          defaultPast: defaultPast,
+          bypassed: bypassed,
+          temp: temp,
+          editCode: editCode,
+          canInlineGuide: canInlineGuide,
+          openGuide: openGuide,
+          customContent: customContent,
+          sig: sig,
+          cardHovered: cardHovered,
         ),
-        if (ioSummary.isNotEmpty)
-          Padding(
+        children: [
+          if (temp != null && _savingTemp)
+            AgentCodeSaveForm(
+              temp: temp,
+              onDismiss: () => setState(() => _savingTemp = false),
+            ),
+          CardMetaRow(
+            card.name,
+            meta: doc.actions.cardMeta?.call(card.name),
+            tagsListenable: doc.actions.cardTagsListenable,
+            ownTags: doc.actions.cardOwnTags,
+            onSetTags: doc.actions.onSetCardTags,
+            completeTags: doc.actions.completeCardTags,
             padding: EdgeInsets.fromLTRB(
               InspectorSkin.inset,
               0,
               InspectorSkin.inset,
-              Shape.s(4),
+              InspectorSkin.titleGap,
             ),
-            child: Text(
-              ioSummary,
-              key: ValueKey('card-io:${card.name}'),
-              style: TextStyles.micro(Grey.g56),
+            fieldKey: ValueKey('card-meta-tag:${card.name}'),
+          ),
+          if (ioSummary.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                InspectorSkin.inset,
+                0,
+                InspectorSkin.inset,
+                Shape.s(4),
+              ),
+              child: Text(
+                ioSummary,
+                key: ValueKey('card-io:${card.name}'),
+                style: TextStyles.micro(Grey.g56),
+              ),
             ),
-          ),
-        if (_guideOpen && canInlineGuide)
-          Container(
-            key: ValueKey('card-guide-panel:${card.name}'),
-            margin: EdgeInsets.fromLTRB(
-              InspectorSkin.inset,
-              Shape.s(2),
-              InspectorSkin.inset,
-              Shape.s(6),
+          if (_guideOpen && canInlineGuide)
+            Container(
+              key: ValueKey('card-guide-panel:${card.name}'),
+              margin: EdgeInsets.fromLTRB(
+                InspectorSkin.inset,
+                Shape.s(2),
+                InspectorSkin.inset,
+                Shape.s(6),
+              ),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Grey.g20)),
+              ),
+              child: guideView(
+                card.name,
+                guide,
+                onOpenInCode: openGuide == null
+                    ? null
+                    : () {
+                        setState(() => _guideOpen = false);
+                        openGuide();
+                      },
+              ),
             ),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: Grey.g20)),
+          if (hint != null && hint.actions.isEmpty)
+            CardHintBar(
+              key: ValueKey('card-hint:${card.name}'),
+              hint: hint,
+              hasControls: hasControls,
             ),
-            child: guideView(
-              card.name,
-              guide,
-              onOpenInCode: openGuide == null
-                  ? null
-                  : () {
-                      setState(() => _guideOpen = false);
-                      openGuide();
-                    },
+          ?host?.body(card),
+          if (customContent != null) customContent.body,
+          if (heroes.isNotEmpty) ParameterGrid(heroes),
+          if (hint != null && hint.actions.isNotEmpty)
+            CardHintBar(
+              key: ValueKey('card-hint:${card.name}'),
+              hint: hint,
+              hasControls: hasControls,
             ),
-          ),
-        if (hint != null && hint.actions.isEmpty)
-          CardHintBar(
-            key: ValueKey('card-hint:${card.name}'),
-            hint: hint,
-            hasControls: hasControls,
-          ),
-        ?host?.body(card),
-        if (customContent != null) customContent.body,
-        if (heroes.isNotEmpty) ParameterGrid(heroes),
-        if (hint != null && hint.actions.isNotEmpty)
-          CardHintBar(
-            key: ValueKey('card-hint:${card.name}'),
-            hint: hint,
-            hasControls: hasControls,
-          ),
-        if (hiddenParams.isNotEmpty)
-          InspectorFold(
-            triggerKey: ValueKey('card-params:${card.name}'),
-            label: 'Parameters',
-            open: doc.flags['$k.params'] ?? false,
-            onChanged: (v) => doc.flag('$k.params', v),
-            panel: ParameterGrid(hiddenParams),
-          ),
-        ..._buildFoldSections(
-          doc: doc,
-          card: card,
-          hostFold: host?.fold,
-          flagKey: k,
-          adv: adv,
-          rest: rest,
-          folded: folded,
-        ),
-        if (sig.footerSignals.isNotEmpty)
-          CardSignalFooter(
-            key: ValueKey('card-signals:${card.name}'),
-            rawSignals: sig.rawSignals,
-            lines: sig.footerSignals,
-            paramsById: sig.cardProps,
-            layers: sig.signalLayers,
+          if (hiddenParams.isNotEmpty)
+            InspectorFold(
+              triggerKey: ValueKey('card-params:${card.name}'),
+              label: 'Parameters',
+              open: doc.flags['$k.params'] ?? false,
+              onChanged: (v) => doc.flag('$k.params', v),
+              panel: ParameterGrid(hiddenParams),
+            ),
+          ..._buildFoldSections(
             doc: doc,
+            card: card,
+            hostFold: host?.fold,
+            flagKey: k,
+            adv: adv,
+            rest: rest,
+            folded: folded,
           ),
-      ],
+          if (sig.footerSignals.isNotEmpty)
+            CardSignalFooter(
+              key: ValueKey('card-signals:${card.name}'),
+              rawSignals: sig.rawSignals,
+              lines: sig.footerSignals,
+              paramsById: sig.cardProps,
+              layers: sig.signalLayers,
+              doc: doc,
+            ),
+        ],
+      ),
     );
     final shown = PastRange(
       flag: '$k.past',
@@ -719,6 +726,32 @@ class _ValuesCardState extends State<ValuesCard> {
       child: sect,
     );
     return _wrapReorderTarget(doc, card, at, shown);
+  }
+
+  Widget _wrapDynamicSection({
+    required InspectorValues doc,
+    required CardDeclaration card,
+    required HostCardSpec? host,
+    required Widget Function(bool defaultFolded, Widget? collapsedSummary)
+    buildSection,
+  }) {
+    final foldFn = host?.defaultFolded;
+    final summaryFn = host?.collapsedSummary;
+    if (foldFn == null && summaryFn == null) {
+      return buildSection(false, null);
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        for (final p in card.params) ...[
+          doc.watch(InspectorKey.value(p.id)),
+          doc.watch(InspectorKey.keyed(InspectorKey.value(p.id))),
+        ],
+      ]),
+      builder: (_, _) => buildSection(
+        foldFn?.call(doc, card) ?? false,
+        summaryFn?.call(doc, card),
+      ),
+    );
   }
 }
 

@@ -27,6 +27,8 @@ class Section extends StatefulWidget {
     this.surface,
     this.leading,
     this.bypassed = false,
+    this.defaultFolded = false,
+    this.collapsedSummary,
   });
 
   /// The heading text. It also names the card's fold flag in the document.
@@ -54,6 +56,12 @@ class Section extends StatefulWidget {
   /// When true (effect bypassed via eye toggle), dims title and body for instant 0.1s clarity.
   final bool bypassed;
 
+  /// Default fold state when the user has not explicitly toggled `fold.<title>`.
+  final bool defaultFolded;
+
+  /// Quiet inline summary shown beside the title while the card is folded.
+  final Widget? collapsedSummary;
+
   @override
   State<Section> createState() => _SectionState();
 }
@@ -66,7 +74,7 @@ class _SectionState extends State<Section> {
     final doc = InspectorScope.of(context).doc;
     final title = widget.title;
     final bypassed = widget.bypassed;
-    final open = !(doc.flags['fold.$title'] ?? false);
+    final open = !(doc.flags['fold.$title'] ?? widget.defaultFolded);
     void toggle() {
       if (!HardwareKeyboard.instance.isAltPressed) {
         return doc.flag('fold.$title', open);
@@ -96,25 +104,35 @@ class _SectionState extends State<Section> {
             opacity: bypassed ? 0.4 : 1.0,
             child: widget.leading != null
                 ? widget.leading!(h)
-                : layerBadge(badgeTone),
+                : cardBadge(title, badgeTone),
           ),
           SizedBox(width: Shape.s(6)),
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  TextStyles.title(
-                    bypassed
-                        ? Grey.g56
-                        : (customFg ?? (h ? Grey.g100 : Grey.g95)),
-                  ).copyWith(
-                    fontSize: TextStyles.px(surf?.fontSize ?? 12),
-                    letterSpacing: surf?.letterSpacing ?? 0,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: useMono ? TextStyles.mono : null,
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyles.title(
+                          bypassed
+                              ? Grey.g56
+                              : (customFg ?? (h ? Grey.g100 : Grey.g95)),
+                        ).copyWith(
+                          fontSize: TextStyles.px(surf?.fontSize ?? 12),
+                          letterSpacing: surf?.letterSpacing ?? 0,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: useMono ? TextStyles.mono : null,
+                        ),
                   ),
+                ),
+                if (!open && widget.collapsedSummary != null) ...[
+                  SizedBox(width: Shape.s(8)),
+                  Flexible(child: widget.collapsedSummary!),
+                ],
+              ],
             ),
           ),
           ?trailingWidget,

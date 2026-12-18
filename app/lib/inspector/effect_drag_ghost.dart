@@ -18,7 +18,7 @@ class EffectDragGhost extends StatelessWidget {
     decoration: BoxDecoration(color: Grey.g20, boxShadow: WindowTokens.lift),
     child: Row(
       children: [
-        layerBadge(fx.tone),
+        cardBadge(fx.name, fx.tone),
         SizedBox(width: Shape.s(6)),
         Text(
           fx.name,

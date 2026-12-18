@@ -16,6 +16,7 @@ import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show WellPill;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart' show KeyframeState;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -44,8 +45,56 @@ class BlendPreview extends StatefulWidget {
   };
 
   static double get height => Shape.z(52);
-  static double get compactHeight => Shape.z(30);
   static double get matteHeight => InspectorSkin.tile;
+
+  /// True when Blending is untouched (normal, unclipped, unkeyed, unmixed),
+  /// so the card starts quietly folded without stripping its visual thumbnail.
+  static bool isDefault(InspectorValues doc, CardDeclaration card) {
+    final blendId = InspectorKey.value('blend');
+    final clipId = InspectorKey.value('clip');
+    if (doc.layer.mixed.contains(blendId) || doc.layer.mixed.contains(clipId)) {
+      return false;
+    }
+    if ((doc.keys[blendId] ?? KeyframeState.off) != KeyframeState.off ||
+        (doc.keys[clipId] ?? KeyframeState.off) != KeyframeState.off) {
+      return false;
+    }
+    final blendParam = card.params.where((p) => p.id == 'blend').firstOrNull;
+    final opts = blendParam?.options ?? const <String>[];
+    final blendI = (doc.get(blendId) ?? 0).round();
+    final isNormal =
+        opts.isEmpty ||
+        (blendI >= 0 &&
+            blendI < opts.length &&
+            opts[blendI].toLowerCase() == 'normal');
+    final clipped = (doc.get(clipId) ?? 0) > 0.5;
+    return isNormal && !clipped;
+  }
+
+  /// Quiet 1-line summary shown in the folded card header so default state reads at a glance.
+  static Widget? collapsedSummary(InspectorValues doc, CardDeclaration card) {
+    final blendId = InspectorKey.value('blend');
+    final clipId = InspectorKey.value('clip');
+    final blendParam = card.params.where((p) => p.id == 'blend').firstOrNull;
+    final opts = blendParam?.options ?? const <String>[];
+    final blendI = (doc.get(blendId) ?? 0).round();
+    final modeWord = (opts.isNotEmpty && blendI >= 0 && blendI < opts.length)
+        ? opts[blendI].replaceAll('_', ' ')
+        : '';
+    final clipped = (doc.get(clipId) ?? 0) > 0.5;
+    final active = !isDefault(doc, card);
+    final parts = <String>[
+      if (modeWord.isNotEmpty) modeWord,
+      if (clipped) 'Clip',
+    ];
+    if (parts.isEmpty) return null;
+    return Text(
+      parts.join(' · '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyles.micro(active ? Grey.g91 : Grey.g56),
+    );
+  }
 
   @override
   State<BlendPreview> createState() => _BlendPreviewState();
@@ -175,9 +224,10 @@ class _BlendPreviewState extends State<BlendPreview> {
     List<String> opts,
   ) => LayoutBuilder(
     builder: (context, box) {
-      final w = box.maxWidth;
+      final h = BlendPreview.height, w = box.maxWidth;
       final actualI = (doc.get(blendId) ?? 0).round().clamp(0, opts.length - 1);
-      final actualIsNormal = opts[actualI].toLowerCase() == 'normal';
+      // The schematic box ends here; the mode-name trigger starts.
+      final textLeft = 8.0 + h * 1.6 + 12.0;
 
       void scrub(double x) {
         // Wraps around so every mode is reachable by dragging.
@@ -191,13 +241,6 @@ class _BlendPreviewState extends State<BlendPreview> {
       return ValueListenableBuilder<int?>(
         valueListenable: _pending,
         builder: (_, pending, _) {
-          final isCompact = actualIsNormal && !_held && pending == null;
-          final h = isCompact
-              ? BlendPreview.compactHeight
-              : BlendPreview.height;
-          // Compact normal rest state uses a quiet 34px monochrome glyph zone;
-          // active or interacting states reveal the full 52px live blend schematic.
-          final textLeft = isCompact ? Shape.z(34) : 8.0 + h * 1.6 + 12.0;
           return SizedBox(
             width: w,
             height: h,
@@ -246,7 +289,6 @@ class _BlendPreviewState extends State<BlendPreview> {
                         painter: _BlendPaint(
                           word: opts[pending ?? actualI],
                           lit: _held || pending != null,
-                          compact: isCompact,
                         ),
                       ),
                     ),
@@ -754,45 +796,14 @@ Color exactBlendColor(String word, Color under, Color over) {
 }
 
 class _BlendPaint extends CustomPainter {
-  _BlendPaint({required this.word, required this.lit, required this.compact});
+  _BlendPaint({required this.word, required this.lit});
   final String word;
   final bool lit;
-  final bool compact;
 
   static const _bgLeft = InspectorSkin.blendWarmLeft;
   static const _bgRight = InspectorSkin.blendWarmRight;
   static const _discTop = InspectorSkin.blendCoolTop;
   static const _discBottom = InspectorSkin.blendCoolBottom;
-
-  void _drawCompactGlyph(Canvas c, Size s) {
-    final cy = s.height * 0.5;
-    final cx = Shape.z(17);
-    final r = Shape.z(4.6);
-    final offset = Shape.z(2.6);
-    final ink = lit ? Grey.g95 : Grey.g56;
-    c
-      ..drawCircle(
-        Offset(cx - offset, cy),
-        r,
-        Paint()
-          ..color = ink
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.25,
-      )
-      ..drawCircle(
-        Offset(cx + offset, cy),
-        r,
-        Paint()..color = ink.withValues(alpha: 0.34),
-      )
-      ..drawCircle(
-        Offset(cx + offset, cy),
-        r,
-        Paint()
-          ..color = ink
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.25,
-      );
-  }
 
   void _drawExactDisc(Canvas c, Rect box, Rect disc) {
     const n = 16;
@@ -833,10 +844,6 @@ class _BlendPaint extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     drawWell(c, s);
-    if (compact) {
-      _drawCompactGlyph(c, s);
-      return;
-    }
     // Schematic: warm gradient ground with a cool disc overlaid using the mode.
     final box = Rect.fromLTWH(8, 8, s.height * 1.6, s.height - 16);
     final r = RRect.fromRectAndRadius(box, const Radius.circular(6));
@@ -880,6 +887,5 @@ class _BlendPaint extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BlendPaint o) =>
-      o.word != word || o.lit != lit || o.compact != compact;
+  bool shouldRepaint(_BlendPaint o) => o.word != word || o.lit != lit;
 }
