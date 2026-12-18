@@ -37,6 +37,7 @@ struct FxCaps {
   bool needsDepth = false;
   bool needsMesh = false;
   bool opaqueGenerator = false;
+  bool fillsAlpha = false;
   bool cacheable = false;
   bool wantsBottomLeft = false;  // True for OpenGL/ANGLE plugins
   // Explicit temporal dependency contract (declared by the effect, never guessed).

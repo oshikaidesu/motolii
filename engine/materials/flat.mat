@@ -252,7 +252,9 @@ fragment {
         if (materialParams.behind > 0.5 && material.baseColor.a > 1e-4) {   // (its fill what is behind it, where it is: a copy of the background in its shape)
             highp vec4 seen = materialParams.behindEye * vec4(getUserWorldPosition(), 1.0);
             vec4 behind = textureLod(materialParams_backdrop, uvToRenderTargetUV(seen.xy / max(seen.w, 1e-6) * 0.5 + 0.5), 0.0);
-            material.baseColor.rgb = (behind.a > 1e-4 ? behind.rgb / behind.a : vec3(0.0)) * material.baseColor.a;
+            vec3 behindLin = behind.a > 1e-4 ? behind.rgb / behind.a : vec3(0.0);
+            if (materialParams.behind > 1.5) behindLin = undoToneKeepLinear(behindLin);
+            material.baseColor.rgb = behindLin * material.baseColor.a;
         }
         if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) {
             material.baseColor = wayLaid(material.baseColor);

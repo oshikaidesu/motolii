@@ -58,6 +58,18 @@ TEST(SiteAdapter, DetectsNativeWebGpuOverStaticTsl) {
       "import { sin, time } from 'three/tsl';\n"
       "material.colorNode = sin(time);\n";
   EXPECT_EQ(adapter_form(tsl_snippet), "tsl");
+
+  const std::string raw_wgsl_gen =
+      "// helper function comment should not fool detection\n"
+      "@fragment fn fragMain(@location(0) uv: vec2f) -> @location(0) vec4f {\n"
+      "  return vec4f(uv.x, uv.y, 0.5, 1.0);\n"
+      "}\n";
+  EXPECT_EQ(adapter_form(raw_wgsl_gen), "wgsl");
+  EXPECT_EQ(adapter_name("wgsl"), "WGSL");
+
+  const std::string raw_wgsl_compute =
+      "@compute @workgroup_size(8, 8) fn main() {}\n";
+  EXPECT_EQ(adapter_form(raw_wgsl_compute), "wgsl");
 }
 
 TEST(SiteAdapter, DetectsBlenderPythonUrlsAndBlendPaths) {

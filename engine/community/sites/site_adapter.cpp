@@ -266,6 +266,54 @@ bool has_paper_markers(std::string_view s) {
   return false;
 }
 
+std::string strip_strings_and_comments(std::string_view src) {
+  std::string out;
+  out.reserve(src.size());
+  for (size_t i = 0; i < src.size();) {
+    if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '/') {
+      while (i < src.size() && src[i] != '\n') ++i;
+      out.push_back(' ');
+    } else if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '*') {
+      i += 2;
+      while (i + 1 < src.size() && !(src[i] == '*' && src[i + 1] == '/')) ++i;
+      if (i + 1 < src.size()) i += 2;
+      out.push_back(' ');
+    } else if (src[i] == '\'' || src[i] == '"' || src[i] == '`') {
+      const char q = src[i++];
+      while (i < src.size() && src[i] != q) {
+        if (src[i] == '\\' && i + 1 < src.size()) ++i;
+        ++i;
+      }
+      if (i < src.size()) ++i;
+      out.push_back(' ');
+    } else {
+      out.push_back(src[i++]);
+    }
+  }
+  return out;
+}
+
+bool is_raw_wgsl_source(const std::string& t) {
+  const std::string code = strip_strings_and_comments(t);
+  return (adapter_has(code, "@fragment") || adapter_has(code, "@compute")) &&
+         has_word(code, {"fn"}) && !adapter_has(code, "function ") &&
+         !adapter_has(code, "import ") && !adapter_has(code, "export ");
+}
+
+std::string detect_gpu_form(const std::string& t) {
+  if (adapter_has(t, "three/webgpu") || adapter_has(t, "WebGPURenderer") ||
+      adapter_has(t, "navigator.gpu") ||
+      adapter_has(t, "createRenderPipeline") ||
+      adapter_has(t, "createComputePipeline") ||
+      adapter_has(t, "createShaderModule"))
+    return "webgpu";
+  if (adapter_has(t, "three/tsl") || adapter_has(t, "NodeMaterial") ||
+      adapter_has(t, "colorNode") || adapter_has(t, "positionNode"))
+    return "tsl";
+  if (is_raw_wgsl_source(t)) return "wgsl";
+  return "";
+}
+
 }  // namespace
 
 std::string adapter_name(const std::string& form) {
@@ -278,6 +326,7 @@ std::string adapter_name(const std::string& form) {
       {"after_effects", "After Effects"},
       {"webgpu", "WebGPU"},
       {"tsl", "TSL"},
+      {"wgsl", "WGSL"},
       {"tixy", "tixy"},
       {"turtle", "Turtletoy"},
       {"two", "Two.js"},
@@ -320,15 +369,7 @@ std::string adapter_form(const std::string& t) {
       !adapter_has(t, "function relate") && !adapter_has(t, "function force") &&
       !adapter_has(t, "function draw") && !adapter_has(t, "function setup"))
     return "after_effects";
-  if (adapter_has(t, "three/webgpu") || adapter_has(t, "WebGPURenderer") ||
-      adapter_has(t, "navigator.gpu") ||
-      adapter_has(t, "createRenderPipeline") ||
-      adapter_has(t, "createComputePipeline") ||
-      adapter_has(t, "createShaderModule"))
-    return "webgpu";
-  if (adapter_has(t, "three/tsl") || adapter_has(t, "NodeMaterial") ||
-      adapter_has(t, "colorNode") || adapter_has(t, "positionNode"))
-    return "tsl";
+  if (const std::string gpu = detect_gpu_form(t); !gpu.empty()) return gpu;
   if (adapter_has(t, "void mainImage") &&
       !adapter_has(t, "function draw") && !adapter_has(t, "function setup") &&
       !adapter_has(t, "createCanvas"))
@@ -341,32 +382,6 @@ std::string adapter_form(const std::string& t) {
     return "sandbox";
   // Strip comments and string literals before token heuristics like `THREE.`
   // so p5.js sketches displaying text such as "THREE.JS" aren't misclassified.
-  auto strip_strings_and_comments = [](std::string_view src) {
-    std::string out;
-    out.reserve(src.size());
-    for (size_t i = 0; i < src.size();) {
-      if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '/') {
-        while (i < src.size() && src[i] != '\n') ++i;
-        out.push_back(' ');
-      } else if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '*') {
-        i += 2;
-        while (i + 1 < src.size() && !(src[i] == '*' && src[i + 1] == '/')) ++i;
-        if (i + 1 < src.size()) i += 2;
-        out.push_back(' ');
-      } else if (src[i] == '\'' || src[i] == '"' || src[i] == '`') {
-        const char q = src[i++];
-        while (i < src.size() && src[i] != q) {
-          if (src[i] == '\\' && i + 1 < src.size()) ++i;
-          ++i;
-        }
-        if (i < src.size()) ++i;
-        out.push_back(' ');
-      } else {
-        out.push_back(src[i++]);
-      }
-    }
-    return out;
-  };
   const std::string codeOnly = strip_strings_and_comments(t);
   if (adapter_has(codeOnly, "THREE.") || adapter_has(t, "from 'three'") ||
       adapter_has(t, "from \"three\""))

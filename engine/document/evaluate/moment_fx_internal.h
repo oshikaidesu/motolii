@@ -43,6 +43,7 @@ bool moment_fx_layer_has_grade(Doc& d, int layer);
 struct FrameAimCache {
   std::unordered_map<int, int> belowMap;
   std::unordered_set<int> maskSources;
+  std::unordered_set<int> parentLayers;
 };
 
 inline void moment_fx_norm_rect(const double r[4], const double w[4],

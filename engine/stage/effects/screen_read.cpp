@@ -123,6 +123,19 @@ void maybe_frame_wrap(std::string& code) {
     wgsl_frame_wrap(code, has_feedback_directive(code) ? 3u : 1u);
 }
 
+bool validate_fragment_bindings(ScreenFx& fx, const WgslBindingLayout& layout) {
+  if (layout.textureCount < 0 || layout.samplerCount > layout.textureCount ||
+      layout.uniformCount > 1) {
+    fx.trouble =
+        "an effect reads zero or more textures, a sampler for each at most, "
+        "and one struct of parameters at most";
+    return false;
+  }
+  fx.textureCount = layout.textureCount;
+  if (layout.textureCount == 0) fx.source = true;
+  return true;
+}
+
 }  // namespace
 
 std::filesystem::file_time_type screen_stamp(const std::string& file) {
@@ -196,14 +209,8 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
   fx.layered = layout.layeredMask;
   fx.depthMask = layout.depthMask;
   parametersType = layout.parametersType;
-  const int textureCount = layout.textureCount;
-  if (textureCount < 1 || layout.samplerCount > textureCount ||
-      layout.uniformCount > 1)
-    return fx.trouble =
-               "an effect reads a texture or more, a sampler for each at most, "
-               "and one struct of parameters at most",
-           false;
-  fx.textureCount = textureCount;
+  if (!validate_fragment_bindings(fx, layout)) return false;
+  const int textureCount = fx.textureCount;
   // The passes, as declared in the leading comments: `//
   // --pass@target:persistent,fine,width,height`.
   std::istringstream lines(code);
@@ -487,6 +494,19 @@ bool screen_reflect_uniform(const std::string& wgsl,
   fields.reserve(refl.fields.size());
   for (const WgslFieldInfo& fi : refl.fields)
     fields.push_back({fi.name, fi.offset, fi.count, fi.isInt});
+  return true;
+}
+
+bool validate_fragment_bindings(ScreenFx& fx, const WgslBindingLayout& layout) {
+  if (layout.textureCount < 0 || layout.samplerCount > layout.textureCount ||
+      layout.uniformCount > 1) {
+    fx.trouble =
+        "an effect reads zero or more textures, a sampler for each at most, "
+        "and one struct of parameters at most";
+    return false;
+  }
+  fx.textureCount = layout.textureCount;
+  if (layout.textureCount == 0) fx.source = true;
   return true;
 }
 

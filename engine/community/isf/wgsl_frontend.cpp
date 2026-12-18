@@ -969,9 +969,21 @@ bool wgsl_rebind_and_normalize(const std::string& code, WgslBindingLayout& out,
       }
     }
   }
+  bool hasAnyMain = false;
+  const ast::Function* fsMainFrag = nullptr;
+  const ast::Function* firstFrag = nullptr;
   for (const auto* fn : prog.AST().Functions()) {
-    if (fn->name->symbol.Name() == "fs_main") {
-      auto [b, e] = idx.span(fn->name->source.range);
+    const std::string name = fn->name->symbol.Name();
+    if (name == "main") hasAnyMain = true;
+    if (fn->PipelineStage() == ast::PipelineStage::kFragment) {
+      if (!firstFrag) firstFrag = fn;
+      if (name == "fs_main") fsMainFrag = fn;
+    }
+  }
+  if (!hasAnyMain) {
+    const ast::Function* target = fsMainFrag ? fsMainFrag : firstFrag;
+    if (target) {
+      auto [b, e] = idx.span(target->name->source.range);
       edits.push_back({b, e, "main"});
     }
   }

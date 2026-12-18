@@ -6,6 +6,7 @@ typegpu                       # given by engine/community/quickjs/tgpu_compile.c
 typegpu/*                     # given by engine/community/quickjs/tgpu_compile.cpp (kTgpuPrelude), not a file
 three                         # given by shelves/runners/dawn_webgpu_runner.mjs (engine/third_party/js/three)
 three/*                       # given by shelves/runners/dawn_webgpu_runner.mjs (engine/third_party/js/three)
+motolii-internal:*            # internal virtual modules resolved by shelves/runners/dawn_webgpu_runner.mjs registerHooks
 */gsplat-shader-effect.mjs     # given by engine/community/playcanvas/splatfx.cpp (splatfx_base), beside the effect that names it
 engine/out/*                  # what the builder writes while it runs (AGENTS.md 構成の目標 4)
 qjs:*                         # QuickJS's own modules (qjs:std, qjs:os), in the runner, not files

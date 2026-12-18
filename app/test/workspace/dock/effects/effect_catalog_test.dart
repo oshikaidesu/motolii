@@ -9,6 +9,9 @@ import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
+import 'package:motolii/workspace/dock/effects/effect_commands.dart';
+import 'package:motolii/workspace/dock/effects/effects_controller.dart';
+import 'package:motolii/workspace/state/layer.dart' show Layer, LayerKind;
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -347,6 +350,104 @@ void main() {
         filterChipDisplayPriority('#blur'),
         lessThan(filterChipDisplayPriority('#time')),
       );
+    });
+  });
+
+  group('EffectCommands intent target menu', () {
+    test('exposes target layer name and Apply to Whole Screen for file effects when a layer is selected', () {
+      final tmp = Directory.systemTemp.createTempSync('motolii_fx_cmd_');
+      addTearDown(() {
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final wgsl = File('${tmp.path}/tint.wgsl')..writeAsStringSync('// wgsl');
+
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      ws.layers.add(Layer(7, 'Hero Group', LayerKind.group, 0, 120, const []));
+      ws.select(7);
+
+      final tags = ShelfTags();
+      final mem = ShelfMemory(fxOrderSeed: 1);
+      final c = ShelfContext('Effects', mem, '', ws, (_) {}, () {});
+      final ctrl = EffectsController(tags);
+      final cmds = EffectCommands(c, ctrl);
+      final entry = _entry(wgsl.path, 'Tint');
+      final listing = effectListing(
+        c: c,
+        tags: tags,
+        every: [entry],
+        seen: {wgsl.path: ShelfItem(wgsl.path, 'Tint', from: 'screen')},
+      );
+
+      final items = cmds.menuItems(
+        listing,
+        entry,
+        tags: () {},
+        rename: () {},
+        newDeck: (_) {},
+      );
+      final labels = items.map((m) => m.label).toList();
+      expect(labels, contains('Add to Hero Group'));
+      expect(labels, contains('Apply to Whole Screen'));
+
+      ws.select(null);
+      final unselectedLabels = cmds
+          .menuItems(
+            listing,
+            entry,
+            tags: () {},
+            rename: () {},
+            newDeck: (_) {},
+          )
+          .map((m) => m.label)
+          .toList();
+      expect(unselectedLabels, contains('Add to Whole Screen'));
+      expect(unselectedLabels, isNot(contains('Apply to Whole Screen')));
+
+      // Saved Look preset files must not expose "Apply to Whole Screen" and target "New Layer" when unselected.
+      final lookFile = File('${tmp.path}/cinematic.motolii')
+        ..writeAsStringSync('{}');
+      final lookEntry = _entry(lookFile.path, 'Cinematic', label: 'Look');
+      final thingEntry = _entry('blur', 'Blur', label: 'Layer');
+      ws.select(7);
+      final lookSelectedLabels = cmds
+          .menuItems(
+            listing,
+            lookEntry,
+            tags: () {},
+            rename: () {},
+            newDeck: (_) {},
+          )
+          .map((m) => m.label)
+          .toList();
+      expect(lookSelectedLabels, contains('Add to Hero Group'));
+      expect(lookSelectedLabels, isNot(contains('Apply to Whole Screen')));
+
+      ws.select(null);
+      final lookUnselectedLabels = cmds
+          .menuItems(
+            listing,
+            lookEntry,
+            tags: () {},
+            rename: () {},
+            newDeck: (_) {},
+          )
+          .map((m) => m.label)
+          .toList();
+      expect(lookUnselectedLabels, contains('Add to New Layer'));
+      final thingUnselectedLabels = cmds
+          .menuItems(
+            listing,
+            thingEntry,
+            tags: () {},
+            rename: () {},
+            newDeck: (_) {},
+          )
+          .map((m) => m.label)
+          .toList();
+      expect(thingUnselectedLabels, contains('Add to New Layer'));
     });
   });
 }

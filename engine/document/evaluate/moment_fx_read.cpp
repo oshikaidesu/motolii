@@ -343,7 +343,10 @@ void doc_layers_read(Doc& d,
       ThingFx* fx = layer_fx_of(d, layer);
       if (fx) fx->st.backdropWgpu = r.seenWgpu;
       doc_reading(s, *laid[i].second, fx ? 0.f : way,
-                  doc_word(d, layer, "fill") == "behind" ? 1.f : 0.f, r.seen);
+                  doc_word(d, layer, "fill") == "behind"
+                      ? (s.toneKeep > 0.5f ? 2.f : 1.f)
+                      : 0.f,
+                  r.seen);
       doc_sheet_reads(d, layer, way, r.seen);
       push_backdrop_capture(s,
                             std::vector<utils::Entity>(

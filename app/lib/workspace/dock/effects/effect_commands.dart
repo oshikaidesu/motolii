@@ -72,6 +72,24 @@ class EffectCommands {
         '${was ? 'Removed from' : 'Added to'} ${to?.name ?? 'Favorites'}';
   }
 
+  /// Whether [e] is a shader/file screen effect (not a Saved Look preset or built-in layer effect).
+  bool _isScreenEffect(EffectEntry e) =>
+      e.id != 'empty:effect' &&
+      e.label != 'Look' &&
+      _effectSourcePath(e.id) != null;
+
+  /// Whether [e] can also be applied to the whole screen via Copy Background while a layer is selected.
+  bool _canApplyWholeScreen(EffectEntry e) =>
+      ws.selected != null && _isScreenEffect(e);
+
+  String _targetLabel(EffectEntry e) {
+    final t = ws.selected;
+    if (t == null) return _isScreenEffect(e) ? 'Whole Screen' : 'New Layer';
+    final name =
+        ws.layers.where((l) => l.id == t).firstOrNull?.name.trim() ?? '';
+    return name.isEmpty ? 'Selected Layer' : name;
+  }
+
   // Actions on an effect are in its right-click menu and the footer's three-dot button
   // [tags] and [rename] open the tile's own field, and [newDeck] the list's name field; the shelf owns those.
   List<ContextMenuItem> menuItems(
@@ -82,10 +100,17 @@ class EffectCommands {
     required void Function(DeckThing thing) newDeck,
   }) => [
     if (off(e) case final o?) ...[
-      ContextMenuItem('Add Again', e.apply),
+      ContextMenuItem('Add Again to ${_targetLabel(e)}', e.apply),
       ContextMenuItem('Remove', o),
     ] else
-      ContextMenuItem(e.on ? 'Remove' : 'Add', e.apply),
+      ContextMenuItem(e.on ? 'Remove' : 'Add to ${_targetLabel(e)}', e.apply),
+    if (_canApplyWholeScreen(e))
+      ContextMenuItem('Apply to Whole Screen', () {
+        effects.tags.latch('Effects', c.query, e.id);
+        c.set(() => effectUsed(e.id, words: c.query, chip: c.chip));
+        ws.tryOn(null);
+        ws.adjustment(e.id);
+      }),
     const ContextMenuItem.rule(),
     ContextMenuItem(
       '${aimed(l, e) ? 'Remove from' : 'Add to'} ${aim(l) == null ? 'Favorites' : 'Target Deck'}',

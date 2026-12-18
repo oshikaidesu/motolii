@@ -18,6 +18,10 @@ function sendJson(obj) {
 }
 _proc.stdout.write = _proc.stderr.write.bind(_proc.stderr);
 console.log = (...args) => console.error(...args);
+// Prevent an unhandled async error in one multiplexed layer script from crashing the shared worker.
+_proc.on('unhandledRejection', (reason) => {
+  console.error('[motolii:dawn_worker] unhandledRejection:', reason && reason.stack ? reason.stack : reason);
+});
 
 // Resolve bare Three.js specifiers directly to Motolii's vendored engine/third_party/js/three/,
 // and block user scripts from importing Node.js built-in modules (fs, child_process, net, etc.).
@@ -42,14 +46,29 @@ const virtualOrbitSpecifiers = new Set([
 ]);
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === 'three/webgpu') {
+    if (specifier === 'motolii-internal:three-webgpu-raw' &&
+        context.parentURL === 'motolii-virtual:three-webgpu') {
       return { url: pathToFileURL(path.join(threeDir, 'three.webgpu.js')).href, shortCircuit: true };
     }
-    if (specifier === 'three/tsl') {
+    const isHttp = /^https?:\/\//i.test(specifier);
+    const cleanSpec = specifier.split(/[?#]/)[0];
+    if (specifier === 'three/webgpu' ||
+        (isHttp && /three\.webgpu(?:\.min)?\.js$/i.test(cleanSpec))) {
+      return { url: 'motolii-virtual:three-webgpu', shortCircuit: true };
+    }
+    if (specifier === 'three/tsl' ||
+        (isHttp && /three\.tsl(?:\.min)?\.js$/i.test(cleanSpec))) {
       return { url: pathToFileURL(path.join(threeDir, 'three.tsl.js')).href, shortCircuit: true };
     }
-    if (specifier === 'three') {
+    if (specifier === 'three' ||
+        (isHttp && /three\.(?:module|core)(?:\.min)?\.js$/i.test(cleanSpec))) {
       return { url: pathToFileURL(path.join(threeDir, 'three.core.js')).href, shortCircuit: true };
+    }
+    if ((isHttp || specifier.startsWith('three/')) && cleanSpec.endsWith('/BufferGeometryUtils.js')) {
+      return { url: pathToFileURL(path.join(threeDir, 'BufferGeometryUtils.js')).href, shortCircuit: true };
+    }
+    if ((isHttp || specifier.startsWith('three/')) && cleanSpec.endsWith('/RoundedBoxGeometry.js')) {
+      return { url: pathToFileURL(path.join(threeDir, 'RoundedBoxGeometry.js')).href, shortCircuit: true };
     }
     if (virtualGuiSpecifiers.has(specifier)) {
       return { url: 'motolii-virtual:gui', shortCircuit: true };
@@ -63,6 +82,59 @@ registerHooks({
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
+    if (url === 'motolii-virtual:three-webgpu') {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: `
+          export * from 'motolii-internal:three-webgpu-raw';
+          import { WebGPURenderer as _MotoliiBaseWebGPURenderer } from 'motolii-internal:three-webgpu-raw';
+          export class WebGPURenderer extends _MotoliiBaseWebGPURenderer {
+            constructor(params = {}) {
+              const hooks = globalThis.__motoliiThreeHooks;
+              const origAlpha = params && params.alpha;
+              const wrapped = Object.assign({}, params, {
+                canvas: (params && params.canvas) || (hooks ? hooks.getCanvas() : globalThis.canvas),
+                antialias: false,
+                alpha: true,
+              });
+              super(wrapped);
+              this.__motoliiScriptAlpha = origAlpha;
+              this.__motoliiInitPromise = null;
+              this.__motoliiInitPending = false;
+              this.__motoliiLoopCb = null;
+              this.__motoliiLastW = 0;
+              this.__motoliiLastH = 0;
+              if (hooks) hooks.registerRenderer(this);
+            }
+            init() {
+              if (!this.__motoliiInitPromise) {
+                this.__motoliiInitPending = true;
+                this.__motoliiInitPromise = super.init().then(
+                  (res) => { this.__motoliiInitPending = false; return res; },
+                  (err) => { this.__motoliiInitPending = false; this.__motoliiInitPromise = null; throw err; },
+                );
+              }
+              return this.__motoliiInitPromise;
+            }
+            setAnimationLoop(cb) {
+              this.__motoliiLoopCb = typeof cb === 'function' ? cb : null;
+              return Promise.resolve();
+            }
+            render(scene, camera) {
+              const hooks = globalThis.__motoliiThreeHooks;
+              const isMainPass = typeof this.getRenderTarget === 'function'
+                ? this.getRenderTarget() === null
+                : true;
+              if (!hooks || !isMainPass) {
+                return super.render(scene, camera);
+              }
+              return hooks.withRenderOverrides(this, scene, camera, () => super.render(scene, camera));
+            }
+          }
+        `,
+      };
+    }
     if (url === 'motolii-virtual:gui') {
       return {
         format: 'module',
@@ -144,6 +216,18 @@ if (!globalThis.GPURenderBundleEncoder) {
 }
 
 const { host: hostHandle, device } = dawn.createHostDevice();
+// Multiple layer instances share one WGPUDevice; prevent renderer.dispose() or user scripts from destroying it.
+if (device) {
+  try {
+    Object.defineProperty(device, 'destroy', {
+      value() {},
+      writable: false,
+      configurable: false,
+    });
+  } catch {
+    try { device.destroy = () => {}; } catch {}
+  }
+}
 if (device && typeof device.addEventListener === 'function') {
   device.addEventListener('uncapturederror', (ev) => {
     const msg = ev?.error?.message || String(ev?.error || ev);
@@ -305,6 +389,11 @@ function createInstance(id, scriptPath) {
     reloadSeq: 0,
     gui: new MotoliiGui(),
     rafQueue: [],
+    threeRenderers: [],
+    hasThreeScene: false,
+    currentParams: {},
+    currentSyncCamera: null,
+    isStandaloneLoop: false,
     currentOutputTexture: null,
     fallbackOutputTex: null,
     fallbackW: 0,
@@ -440,6 +529,86 @@ globalThis.removeEventListener = () => {};
 globalThis.canvas = activeInst.canvas;
 globalThis.MotoliiGui = MotoliiGui;
 globalThis.motoliiGui = activeInst.gui;
+Object.defineProperty(globalThis, '__motoliiThreeHooks', {
+  value: Object.freeze({
+    getCanvas() { return activeInst.canvas; },
+    registerRenderer(r) {
+      activeInst.hasThreeScene = true;
+      if (!activeInst.threeRenderers.includes(r)) {
+        activeInst.threeRenderers.push(r);
+      }
+    },
+    withRenderOverrides(renderer, scene, camera, doRender) {
+      const p = activeInst.currentParams || {};
+      const sceneBg = Number(p.scene_bg ?? 0);
+      const syncCam = Number(p.sync_camera ?? 0) > 0.5;
+      const prevBg = scene ? scene.background : undefined;
+      const prevBgNode = scene && 'backgroundNode' in scene ? scene.backgroundNode : undefined;
+      const hasClearAlpha = typeof renderer.getClearAlpha === 'function'
+        && typeof renderer.setClearAlpha === 'function';
+      const prevAlpha = hasClearAlpha ? renderer.getClearAlpha() : 1;
+
+      if (syncCam && activeInst.currentSyncCamera && camera) {
+        if (!camera.__motoliiSavedCam) {
+          camera.__motoliiSavedCam = {
+            matrixAutoUpdate: camera.matrixAutoUpdate,
+            matrix: camera.matrix?.clone ? camera.matrix.clone() : null,
+            matrixWorld: camera.matrixWorld?.clone ? camera.matrixWorld.clone() : null,
+            matrixWorldInverse: camera.matrixWorldInverse?.clone ? camera.matrixWorldInverse.clone() : null,
+            position: camera.position?.clone ? camera.position.clone() : null,
+            quaternion: camera.quaternion?.clone ? camera.quaternion.clone() : null,
+            projectionMatrix: camera.projectionMatrix?.clone ? camera.projectionMatrix.clone() : null,
+            projectionMatrixInverse: camera.projectionMatrixInverse?.clone ? camera.projectionMatrixInverse.clone() : null,
+          };
+        }
+        activeInst.currentSyncCamera(camera);
+      } else if (camera) {
+        if (camera.__motoliiSavedCam) {
+          const saved = camera.__motoliiSavedCam;
+          camera.__motoliiSavedCam = null;
+          camera.matrixAutoUpdate = saved.matrixAutoUpdate;
+          if (saved.position && camera.position?.copy) camera.position.copy(saved.position);
+          if (saved.quaternion && camera.quaternion?.copy) camera.quaternion.copy(saved.quaternion);
+          if (saved.matrix && camera.matrix?.copy) camera.matrix.copy(saved.matrix);
+          if (saved.matrixWorld && camera.matrixWorld?.copy) camera.matrixWorld.copy(saved.matrixWorld);
+          if (saved.matrixWorldInverse && camera.matrixWorldInverse?.copy) camera.matrixWorldInverse.copy(saved.matrixWorldInverse);
+          if (saved.projectionMatrix && camera.projectionMatrix?.copy) camera.projectionMatrix.copy(saved.projectionMatrix);
+          if (saved.projectionMatrixInverse && camera.projectionMatrixInverse?.copy) camera.projectionMatrixInverse.copy(saved.projectionMatrixInverse);
+        }
+        if (activeInst.isStandaloneLoop && typeof camera.aspect === 'number') {
+          const nextAspect = activeInst.canvas.width / Math.max(1, activeInst.canvas.height);
+          if (Math.abs(camera.aspect - nextAspect) > 1e-4) {
+            camera.aspect = nextAspect;
+            if (typeof camera.updateProjectionMatrix === 'function') {
+              camera.updateProjectionMatrix();
+            }
+          }
+        }
+      }
+
+      if (sceneBg < 0.5) {
+        if (scene && scene.background != null) scene.background = null;
+        if (scene && 'backgroundNode' in scene && scene.backgroundNode != null) scene.backgroundNode = null;
+        if (hasClearAlpha) renderer.setClearAlpha(0);
+      } else if (renderer.__motoliiScriptAlpha === false && hasClearAlpha) {
+        renderer.setClearAlpha(1);
+      }
+
+      try {
+        return doRender();
+      } finally {
+        if (scene) {
+          scene.background = prevBg;
+          if ('backgroundNode' in scene) scene.backgroundNode = prevBgNode;
+        }
+        if (hasClearAlpha) renderer.setClearAlpha(prevAlpha);
+      }
+    },
+  }),
+  configurable: false,
+  writable: false,
+  enumerable: false,
+});
 globalThis.document = {
   getElementById(id) { return id === 'canvas' ? activeInst.canvas : null; },
   createElement(tag) {
@@ -703,9 +872,21 @@ function getOrCreateInstance(req) {
   return inst;
 }
 
+function disposeThreeRenderers(inst) {
+  if (!inst || !Array.isArray(inst.threeRenderers)) return;
+  for (const r of inst.threeRenderers) {
+    try {
+      if (r && typeof r.dispose === 'function') r.dispose();
+    } catch {}
+  }
+  inst.threeRenderers = [];
+  inst.hasThreeScene = false;
+}
+
 function releaseInstance(id) {
   const inst = instances.get(id);
   if (!inst) return;
+  disposeThreeRenderers(inst);
   if (inst.fallbackOutputTex) {
     inst.fallbackOutputTex.destroy();
     inst.fallbackOutputTex = null;
@@ -734,6 +915,7 @@ function releaseInstance(id) {
 }
 
 async function loadScript(inst) {
+  disposeThreeRenderers(inst);
   inst.gui = new MotoliiGui();
   inst.rafQueue = [];
   activateInstance(inst);
@@ -750,6 +932,16 @@ async function loadScript(inst) {
       width: inst.canvas.width,
       height: inst.canvas.height,
     });
+  }
+  // Await pending WebGPURenderer.init() promises (e.g. verbatim Three.js async init() IIFEs)
+  // so lil-gui controls and setAnimationLoop callbacks are registered before describe/render.
+  for (let pass = 0; pass < 3; pass++) {
+    const pending = inst.threeRenderers
+      .filter((r) => r.__motoliiInitPending && r.__motoliiInitPromise)
+      .map((r) => r.__motoliiInitPromise);
+    if (pending.length === 0) break;
+    await Promise.allSettled(pending);
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }
 
@@ -776,6 +968,27 @@ function buildDescribe(inst) {
       params.push(c.def);
     }
   }
+  if (inst.hasThreeScene) {
+    if (!seen.has('scene_bg')) {
+      seen.add('scene_bg');
+      params.push({
+        kind: 'select',
+        name: 'scene_bg',
+        label: 'Scene BG',
+        choices: ['Transparent', 'Scene'],
+        default: 0,
+      });
+    }
+    if (!seen.has('sync_camera')) {
+      seen.add('sync_camera');
+      params.push({
+        kind: 'check',
+        name: 'sync_camera',
+        label: 'Comp Camera',
+        default: 0,
+      });
+    }
+  }
   return {
     ok: true,
     title: (inst.userMod && typeof inst.userMod.TITLE === 'string' && inst.userMod.TITLE) || header.title || '',
@@ -783,7 +996,7 @@ function buildDescribe(inst) {
     needsInput: inst.userMod && inst.userMod.NEEDS_INPUT !== undefined ? Boolean(inst.userMod.NEEDS_INPUT) : false,
     needsDepth: Boolean(inst.userMod && inst.userMod.NEEDS_DEPTH),
     outputsDepth: Boolean(inst.userMod && inst.userMod.OUTPUTS_DEPTH),
-    needsCamera: Boolean(inst.userMod && inst.userMod.NEEDS_CAMERA),
+    needsCamera: Boolean(inst.hasThreeScene || (inst.userMod && inst.userMod.NEEDS_CAMERA)),
     needsMesh: Boolean(inst.userMod && inst.userMod.NEEDS_MESH),
     needsAudio: Boolean(inst.userMod && inst.userMod.NEEDS_AUDIO),
     needsScene: Boolean(inst.userMod && inst.userMod.NEEDS_SCENE),
@@ -1068,6 +1281,9 @@ async function handleRender(inst, req) {
       }
       return true;
     };
+    inst.currentParams = params;
+    inst.currentSyncCamera = syncThreeCamera;
+    inst.isStandaloneLoop = false;
     if (typeof inst.userMod.render === 'function') {
       const res = await inst.userMod.render({
         device,
@@ -1098,10 +1314,26 @@ async function handleRender(inst, req) {
         else if (res.depth) pendingDepth = res.depth;
       }
     } else {
-      const q = inst.rafQueue;
-      inst.rafQueue = [];
       const nowMs = Number(req.time || 0) * 1000;
-      for (const fn of q) fn(nowMs);
+      let ranLoop = false;
+      for (const r of inst.threeRenderers) {
+        await r.init();
+        if (r.__motoliiLastW !== w || r.__motoliiLastH !== h) {
+          r.setSize(w, h, false);
+          r.__motoliiLastW = w;
+          r.__motoliiLastH = h;
+        }
+        if (typeof r.__motoliiLoopCb === 'function') {
+          inst.isStandaloneLoop = true;
+          await r.__motoliiLoopCb(nowMs);
+          ranLoop = true;
+        }
+      }
+      if (!ranLoop) {
+        const q = inst.rafQueue;
+        inst.rafQueue = [];
+        for (const fn of q) await fn(nowMs);
+      }
     }
     dawn.waitQueueDone(hostHandle);
   } catch (e) {

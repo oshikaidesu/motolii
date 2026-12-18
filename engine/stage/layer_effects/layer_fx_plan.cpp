@@ -236,7 +236,9 @@ bool layer_fx_step_auto_self_of(const ScreenStack& st, size_t stepIdx,
   if (const StepComposite* comp = layer_fx_step_comp_of(st, stepIdx);
       comp && comp->bgOpacity > 1e-4f)
     return true;
-  return plugin.gpuFx() && plugin.gpuFx()->fillsAlpha;
+  if (const ScreenFx* fx = plugin.gpuFx()) return fx->fillsAlpha;
+  const FxCaps caps = plugin.caps();
+  return caps.fillsAlpha && !caps.wide;
 }
 
 bool layer_fx_is_step0_opaque_generator(const ScreenStack& st) {

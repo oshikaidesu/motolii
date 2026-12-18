@@ -102,6 +102,63 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
   return "";
 }
 
+bool shader_reads_input(const std::string& form, const std::string& src) {
+  if (form == "wgsl")
+    return adapter_has(src, "texture_2d") ||
+           adapter_has(src, "texture_external") ||
+           adapter_has(src, "textureSample") ||
+           adapter_has(src, "textureLoad");
+  return adapter_has(src, "inputImage") || adapter_has(src, "iChannel0") ||
+         adapter_has(src, "IMG_NORM_PIXEL") || adapter_has(src, "IMG_PIXEL");
+}
+
+int apply_shader_fx_layer(Doc& d, int picked, const std::string& fxPath,
+                          const std::string& layerName, bool readsInput) {
+  int layer = picked;
+  if (!layer) {
+    layer = doc_add(d, "shape", "rect");
+    if (!layer) return 0;
+    doc_fit(d, layer, "stretch");
+    if (readsInput) doc_say(d, layer, "fill", "behind");
+    doc_say(d, layer, "name", layerName.c_str());
+  }
+  if (!doc_fx_file(d, layer, fxPath.c_str(), d.stage->now)) return 0;
+  return layer;
+}
+
+bool is_direct_fx_file(const std::string& path) {
+  const std::string low = ascii_lower(path);
+  static constexpr const char* kExts[] = {
+      ".blend", ".blend.py", ".tsl.js", ".webgpu.js", ".webgl.js",
+      ".wgsl",  ".fs",       ".glsl",   ".py",        ".ts"};
+  for (const char* e : kExts) {
+    const size_t n = std::char_traits<char>::length(e);
+    if (low.size() >= n && low.compare(low.size() - n, n, e) == 0) return true;
+  }
+  return false;
+}
+
+bool direct_fx_reads_input(const std::string& path) {
+  const std::string low = ascii_lower(path);
+  const auto ends = [&](const char* e) {
+    const size_t n = std::char_traits<char>::length(e);
+    return low.size() >= n && low.compare(low.size() - n, n, e) == 0;
+  };
+  if (ends(".wgsl")) return shader_reads_input("wgsl", read_text(path));
+  if (ends(".fs") || ends(".glsl"))
+    return shader_reads_input("glsl", read_text(path));
+  return false;
+}
+
+bool is_shader_form(const std::string& form) {
+  return form == "wgsl" || form == "shadertoy" || form == "sandbox" ||
+         form == "twigl" || form == "bonzomatic";
+}
+
+const char* shader_form_ext(const std::string& form) {
+  return form == "wgsl" ? ".wgsl" : (form == "shadertoy" ? ".glsl" : ".fs");
+}
+
 }  // namespace
 
 int doc_door(Doc& d, const std::string& said, int picked) {
@@ -133,26 +190,15 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       return d.error = "could not download " + raw_url, 0;
     word = dst.generic_string();
   }
-  if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong)) {
-    const std::string low = ascii_lower(word);
-    auto ends_with = [&](const char* e) {
-      const size_t n = std::char_traits<char>::length(e);
-      return low.size() >= n && low.compare(low.size() - n, n, e) == 0;
-    };
-    if (ends_with(".blend") || ends_with(".blend.py") || ends_with(".tsl.js") ||
-        ends_with(".webgpu.js") || ends_with(".webgl.js") ||
-        ends_with(".py") || ends_with(".ts")) {
-      doc_act(d);
-      int layer = picked;
-      const std::string stem =
-          std::filesystem::path(word).stem().generic_string();
-      if (!layer && (layer = doc_add(d, "shape", "rect")) &&
-          doc_say(d, layer, "name", stem.c_str()))
-        doc_fit(d, layer, "stretch");
-      if (!layer) return d.act.ok = false, doc_acted(d), 0;
-      doc_fx_file(d, layer, word.c_str(), d.stage->now);
-      return doc_acted(d) ? layer : 0;
-    }
+  if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong) &&
+      is_direct_fx_file(word)) {
+    doc_act(d);
+    const std::string stem =
+        std::filesystem::path(word).stem().generic_string();
+    const int layer =
+        apply_shader_fx_layer(d, picked, word, stem, direct_fx_reads_input(word));
+    if (!layer) return d.act.ok = false, doc_acted(d), 0;
+    return doc_acted(d) ? layer : 0;
   }
   std::string text = word;
   if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong))
@@ -243,13 +289,11 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, layer, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? layer : 0;
   }
-  const bool shader = form == "shadertoy" || form == "sandbox" ||
-                      form == "twigl" || form == "bonzomatic";
+  const bool shader = is_shader_form(form);
   if (!shader && !script_is_sketch(told))
     return d.error = "this is not code that Motolii can read", 0;
-  // Pass GLSL unmodified to ANGLE (Shadertoy as .glsl, others as .fs).
-  const std::filesystem::path file =
-      stored(form == "shadertoy" ? ".glsl" : (shader ? ".fs" : ".js"));
+  // Pass WGSL directly (.wgsl) and GLSL unmodified to ANGLE (Shadertoy as .glsl, others as .fs).
+  const std::filesystem::path file = stored(shader ? shader_form_ext(form) : ".js");
   const std::string name = adapter_name(form);
   if (word != came && !kept)
     adapter_files(text, std::filesystem::path(word).parent_path(), file);
@@ -263,15 +307,12 @@ int doc_door(Doc& d, const std::string& said, int picked) {
   const bool effect = shader;
   doc_act(d);
   int layer = 0;
-  if (effect &&
-      (adapter_has(text, "inputImage") || adapter_has(text, "iChannel0")) &&
-      picked) {
-    if (doc_fx_file(d, picked, fx.c_str(), d.stage->now)) layer = picked;
-  } else if (effect) {
-    if ((layer = doc_add(d, "shape", "rect")) &&
-        doc_say(d, layer, "name", name.c_str()) &&
-        doc_fx_file(d, layer, fx.c_str(), d.stage->now))
-      doc_fit(d, layer, "stretch");
+  if (effect) {
+    const bool readsInput = shader_reads_input(form, text);
+    const std::string title =
+        (!picked && readsInput) ? (name + " (Whole Screen)") : name;
+    layer = apply_shader_fx_layer(d, picked, fx, title, readsInput);
+    if (!layer) d.act.ok = false;
   } else if (form == "three") {
     Script run(
         file.generic_string(),

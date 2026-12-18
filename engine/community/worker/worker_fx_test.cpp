@@ -1077,5 +1077,99 @@ TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
   close_stage(s);
 }
 
+TEST(WorkerFx, VerbatimThreeTslScenePreservesTransparentBgAndTogglesSceneBg) {
+  if (!SharedImage::supports_external_sharing()) {
+    GTEST_SKIP() << "GPU surface sharing not supported on this platform";
+  }
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto tmp_dir =
+      std::filesystem::temp_directory_path() / "motolii_verbatim_tsl_test";
+  std::filesystem::create_directories(tmp_dir);
+  const auto tsl_file = tmp_dir / "verbatim_scene.tsl.js";
+  {
+    std::ofstream out(tsl_file);
+    out << R"(
+import * as THREE from 'three/webgpu';
+import { color } from 'three/tsl';
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+camera.position.set(0, 0, 4.0);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x102060);
+scene.backgroundNode = color(0x102060);
+if (!Object.isFrozen(globalThis.__motoliiThreeHooks)) {
+  throw new Error('__motoliiThreeHooks must be frozen across multiplexed layers');
+}
+
+const mat = new THREE.MeshBasicNodeMaterial();
+mat.colorNode = color(0xff4040);
+const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), mat);
+scene.add(mesh);
+
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+renderer.setAnimationLoop((ms) => {
+  mesh.rotation.y = (ms * 0.001) * 0.5;
+  renderer.render(scene, camera);
+});
+)";
+  }
+
+  const WorkerDescribe desc = worker_fx_describe(tsl_file.generic_string());
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_TRUE(desc.needs_camera);
+  bool has_scene_bg = false, has_sync_cam = false;
+  for (const auto& p : desc.params) {
+    if (p.name == "scene_bg") has_scene_bg = true;
+    if (p.name == "sync_camera") has_sync_cam = true;
+  }
+  EXPECT_TRUE(has_scene_bg);
+  EXPECT_TRUE(has_sync_cam);
+
+  Stage s = open_stage(256, 256);
+  if (!s.dawn || !s.dawn_device()) {
+    close_stage(s);
+    std::filesystem::remove_all(tmp_dir);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+  WGPUTexture out_wgpu = s.dawn->create_texture(
+      256, 256, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+      "verbatim_tsl_out");
+  {
+    auto run = worker_fx_open(s, tsl_file.generic_string());
+    s.now = 0.25;
+    // Default scene_bg = 0 (Transparent): center red mesh opaque, corner transparent.
+    worker_fx_draw_step(s, *run, nullptr, out_wgpu, {}, 256, 256);
+    s.dawn->wait_idle();
+    std::vector<uint8_t> px(256u * 256u * 4u, 0);
+    s.dawn->readback_rgba8(out_wgpu, 256, 256, px.data());
+    const size_t center = (128u * 256u + 128u) * 4u;
+    const size_t corner = (8u * 256u + 8u) * 4u;
+    EXPECT_GT(px[center + 3], 200);
+    EXPECT_GT(px[center + 0], 180);
+    EXPECT_LT(px[corner + 3], 10);
+
+    // scene_bg = 1 (Scene): original dark blue scene.background renders opaque.
+    auto scene_bg_on = [](const std::string&, const std::string& name,
+                          double usual) {
+      return name == "scene_bg" ? 1.0 : usual;
+    };
+    worker_fx_draw_step(s, *run, nullptr, out_wgpu, scene_bg_on, 256, 256);
+    s.dawn->wait_idle();
+    s.dawn->readback_rgba8(out_wgpu, 256, 256, px.data());
+    EXPECT_GT(px[corner + 3], 200);
+    EXPECT_GT(px[corner + 2], 40);
+  }
+  s.dawn->release_texture(out_wgpu);
+  close_stage(s);
+  std::filesystem::remove_all(tmp_dir);
+}
+
 }  // namespace
 }  // namespace motolii

@@ -128,6 +128,7 @@ class AnglePlugin final : public FxPlugin {
     if (run_) {
       c.readsBehind = run_->reads_behind, c.readsBackdropDirect = run_->reads_backdrop;
       c.hasEndImage = run_->has_end_image, c.opaqueGenerator = !run_->has_image_inputs;
+      c.fillsAlpha = !run_->has_image_inputs;
       c.cacheable = !run_->has_image_inputs && !run_->has_persistent && !run_->has_audio;
       c.wantsBottomLeft = true;
     }

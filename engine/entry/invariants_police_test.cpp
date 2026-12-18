@@ -43,6 +43,7 @@
 #include "document/evaluate/shown.h"
 #include "document/kinds.h"
 #include "document/match.h"
+#include "document/scripts/import_adapter.h"
 #include "entry/calls/calls_later_internal.h"
 #include "entry/motolii_handle.h"
 #include "stage/live.h"
@@ -2851,6 +2852,152 @@ TEST_F(InvariantPolice, AuditWavesPolice_ClearExportTextAlignAndSlidePasteKeys) 
   EXPECT_NE(pathWord.find('C'), std::string::npos)
       << "First vertex outgoing handle was dropped: " << pathWord;
 
+  EXPECT_EQ(runtime_error_count(), errBefore);
+}
+
+TEST_F(InvariantPolice, WhiteBackgroundCompositionInvariants) {
+  const uint64_t errBefore = runtime_error_count();
+  PoliceRig rig;
+  if (!rig.stage.dawn) GTEST_SKIP() << "Dawn WebGPU unavailable";
+
+  auto pxAt = [](const std::vector<uint8_t>& buf, int x, int y) {
+    const size_t o = ((size_t)y * PoliceRig::kW + (size_t)x) * 4u;
+    return std::array<int, 4>{buf[o], buf[o + 1], buf[o + 2], buf[o + 3]};
+  };
+  const int cx = PoliceRig::kW / 2, cy = PoliceRig::kH / 2;
+
+  auto setupWhiteBg = [&](Doc& d) {
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "ffffff");
+  };
+
+  std::vector<std::string> createdFiles;
+  auto trackFxFiles = [&](Doc& d, int layer) {
+    std::istringstream ss(doc_word(d, layer, "fx"));
+    for (std::string tok; ss >> tok;) {
+      const size_t sep = tok.find(':');
+      const std::string p =
+          (sep != std::string::npos && sep <= 8) ? tok.substr(sep + 1) : tok;
+      if (!p.empty()) createdFiles.push_back(p);
+    }
+  };
+
+  const std::string rawGenWgsl =
+      "@fragment fn fragMain(@location(0) uv: vec2f) -> @location(0) vec4f {\n"
+      "  return vec4f(0.15, 0.55, 0.90, 1.0);\n"
+      "}\n";
+  const std::string rawPassthroughFilterWgsl =
+      "@group(0) @binding(0) var src: texture_2d<f32>;\n"
+      "@group(0) @binding(1) var smp: sampler;\n"
+      "@fragment fn filterMain(@location(0) uv: vec2f) -> @location(0) vec4f {\n"
+      "  return textureSampleLevel(src, smp, uv, 0.0);\n"
+      "}\n";
+
+  // 1. Single object + pasted 0-texture WGSL generator: masks to object, keeps white BG.
+  {
+    SCOPED_TRACE("single_object_pasted_0tex_wgsl_generator");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int circle = doc_add(d, "shape", "circle");
+    ASSERT_GT(circle, 0);
+    doc_say(d, circle, "fill", "ff0000");
+    doc_say(d, circle, "stroke", "");
+    doc_set(d, circle, "size", 0.55);
+    const int applied = doc_door(d, rawGenWgsl, circle);
+    ASSERT_EQ(applied, circle) << d.error;
+    trackFxFiles(d, circle);
+    const auto frame = rig.Render(0.0);
+    const auto center = pxAt(frame, cx, cy);
+    const auto corner = pxAt(frame, 8, 8);
+    EXPECT_NEAR(center[0], 38, 12);
+    EXPECT_NEAR(center[1], 140, 12);
+    EXPECT_NEAR(center[2], 230, 12);
+    EXPECT_GE(corner[0], 253);
+    EXPECT_GE(corner[1], 253);
+    EXPECT_GE(corner[2], 253);
+  }
+
+  // 2. Composite Group + opaque WGSL generator: clips to group silhouette, keeps white BG.
+  {
+    SCOPED_TRACE("composite_group_opaque_wgsl_keeps_white_bg");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int grp = doc_add(d, "shape", "null");
+    ASSERT_GT(grp, 0);
+    doc_say(d, grp, "group_apply", "composite");
+    const int child = doc_add(d, "shape", "circle");
+    ASSERT_GT(child, 0);
+    doc_say(d, child, "fill", "ff0000");
+    doc_say(d, child, "stroke", "");
+    doc_set(d, child, "size", 0.5);
+    doc_set(d, child, "parent", (double)grp);
+    const int applied = doc_door(d, rawGenWgsl, grp);
+    ASSERT_EQ(applied, grp) << d.error;
+    trackFxFiles(d, grp);
+    const auto frame = rig.Render(0.0);
+    const auto center = pxAt(frame, cx, cy);
+    const auto corner = pxAt(frame, 8, 8);
+    EXPECT_NEAR(center[2], 230, 12);
+    EXPECT_GE(corner[0], 253);
+    EXPECT_GE(corner[1], 253);
+    EXPECT_GE(corner[2], 253);
+  }
+
+  // 3. Copy Background (no FX & pasted whole-screen WGSL filter) preserves white BG and mid-gray.
+  {
+    SCOPED_TRACE("copy_background_tonekeep_and_whole_screen_wgsl");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int gray = doc_add(d, "shape", "rect");
+    ASSERT_GT(gray, 0);
+    doc_say(d, gray, "fill", "808080");
+    doc_say(d, gray, "stroke", "");
+    doc_set(d, gray, "size", 0.6);
+    const auto base = rig.Render(0.0);
+    const auto baseCenter = pxAt(base, cx, cy);
+    const auto baseCorner = pxAt(base, 8, 8);
+    EXPECT_NEAR(baseCenter[0], 128, 4);
+    EXPECT_GE(baseCorner[0], 253);
+
+    // 3a. Copy Background with NO FX must not double-apply toneKeep.
+    const int adjPlain = doc_add(d, "shape", "rect");
+    ASSERT_GT(adjPlain, 0);
+    doc_fit(d, adjPlain, "stretch");
+    doc_say(d, adjPlain, "fill", "behind");
+    const auto plainFrame = rig.Render(0.0);
+    const auto plainCenter = pxAt(plainFrame, cx, cy);
+    const auto plainCorner = pxAt(plainFrame, 8, 8);
+    EXPECT_NEAR(plainCenter[0], baseCenter[0], 5);
+    EXPECT_NEAR(plainCenter[1], baseCenter[1], 5);
+    EXPECT_NEAR(plainCenter[2], baseCenter[2], 5);
+    EXPECT_GE(plainCorner[0], 253);
+    EXPECT_GE(plainCorner[1], 253);
+    EXPECT_GE(plainCorner[2], 253);
+
+    // 3b. Unselected paste of filter WGSL auto-creates Copy Background (`fill="behind"`)
+    //     and preserves both flat white BG and mid-gray without toneKeep washout.
+    const int adjFx = doc_door(d, rawPassthroughFilterWgsl, 0);
+    ASSERT_GT(adjFx, 0) << d.error;
+    EXPECT_EQ(doc_word(d, adjFx, "fill"), "behind");
+    trackFxFiles(d, adjFx);
+    const auto fxFrame = rig.Render(0.0);
+    const auto fxCenter = pxAt(fxFrame, cx, cy);
+    const auto fxCorner = pxAt(fxFrame, 8, 8);
+    EXPECT_NEAR(fxCenter[0], baseCenter[0], 5);
+    EXPECT_NEAR(fxCenter[1], baseCenter[1], 5);
+    EXPECT_NEAR(fxCenter[2], baseCenter[2], 5);
+    EXPECT_GE(fxCorner[0], 253);
+    EXPECT_GE(fxCorner[1], 253);
+    EXPECT_GE(fxCorner[2], 253);
+  }
+
+  for (const std::string& p : createdFiles) {
+    std::error_code ec;
+    std::filesystem::remove(p, ec);
+  }
   EXPECT_EQ(runtime_error_count(), errBefore);
 }
 

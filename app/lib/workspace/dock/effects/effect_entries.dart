@@ -142,7 +142,9 @@ EffectEntries effectEntries({
           : i.same && TileReview.needs('', id).isNotEmpty
           ? effectNeedsMessage(TileReview.needs('', id))
           : i.about.isEmpty
-          ? (picked ? 'Applies to selected layer' : 'Applies to layers below')
+          ? (picked
+                ? 'Applies to ${_selectedLayerLabel(ws)}'
+                : 'Applies to Whole Screen (Copy Background)')
           : i.about,
       tile: (small, menu) => ShelfTile(
         ShelfItem(id, name, picture: i.picture),
@@ -301,6 +303,13 @@ Widget _sameBadge(String tag) {
       child: Glyph(glyph, size: Shape.z(10), color: Grey.g76),
     ),
   );
+}
+
+String _selectedLayerLabel(WorkspaceController ws) {
+  final name =
+      ws.layers.where((l) => l.id == ws.selected).firstOrNull?.name.trim() ??
+      '';
+  return name.isEmpty ? 'selected layer' : name;
 }
 
 /// The description of a layer effect: the document's value for it, and what the selected layer has for it now.

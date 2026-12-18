@@ -482,7 +482,8 @@ void sync_layer_fx_steps_and_cull(Stage& s, Doc& d, int layer, ThingFx& e,
                            !e.st.readsBackdropDirect && !e.st.wide;
   bool bounded = baseBounded, anyFrame = false;
   double totalPadPx = 0.0;
-  e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
+  e.st.isAdjustmentLayer =
+      doc_holds_fx(d, layer) && !aimCache.parentLayers.count(layer);
   e.st.stepComposites.assign(e.st.rack.size(), StepComposite{});
   for (size_t si = 0; si < e.st.rack.size(); ++si)
     sync_single_fx_step(s, d, layer, e, si, now, fxWord, bounded, anyFrame,
@@ -501,7 +502,7 @@ void sync_layer_fx_steps_and_cull(Stage& s, Doc& d, int layer, ThingFx& e,
       !d.held.touches(layer)) {
     if (doc_number(d, layer, "opacity", now, 1.0) <= 0.0) {
       cull = true;
-    } else if (bounded && !doc_holds_fx(d, layer)) {
+    } else if (bounded && !doc_holds_fx(d, layer) && !e.st.isAdjustmentLayer) {
       if (double seenNow[4]; doc_seen_box(d, layer, now, seenNow)) {
         const double padPts = (totalPadPx + 16.0) / thing_fx_ppp(s);
         cull = seenNow[2] + padPts < work[0] || seenNow[0] - padPts > work[2] ||

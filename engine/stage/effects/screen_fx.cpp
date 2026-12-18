@@ -61,6 +61,22 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   }
 }
 
+bool draw_inputs_ready(const Stage& s, const ScreenFx& fx, WGPUTexture fromW,
+                       WGPUTexture toW) {
+  return fx.gpuPass && s.dawn && toW && (fx.textureCount == 0 || fromW);
+}
+
+void draw_screen_pass(Stage& s, const ScreenFx& fx,
+                      const std::vector<WGPUTexture>& read, WGPUTexture dst,
+                      bool blendOver) {
+  DawnDrawOptions opts = make_draw_opts(blendOver);
+  opts.sampler_mode = fx.sampler;
+  opts.uniform_data = fx.paramBuf.empty() ? nullptr : fx.paramBuf.data();
+  opts.uniform_bytes = fx.bytes;
+  fx.gpuPass->draw_ex(*s.dawn, read.empty() ? nullptr : read.data(),
+                      (int)read.size(), dst, opts);
+}
+
 }  // namespace
 
 void screen_place_wgpu(Stage& s, WGPUTexture fromW, WGPUTexture toW, uint32_t h,
@@ -107,7 +123,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   if (fx.isCompute)
     return screen_compute_wgpu(s, st, fx, fromW, toW, numbers, w, h, over);
-  if (!fx.gpuPass || !s.dawn || !fromW || !toW) return;
+  if (!draw_inputs_ready(s, fx, fromW, toW)) return;
 
   const bool useOwn =
       fx.source ||
@@ -131,7 +147,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   const bool seekReset =
       fx.lastNow > -1e8 && s.now < fx.lastNow - 1e-4;
   fx.lastNow = s.now;
-  if (fx.historyFrames) {
+  if (fx.historyFrames && fromW) {
     const uint32_t hw = (uint32_t)std::max(2L, std::lround(w * fx.historyShare)),
                    hh = (uint32_t)std::max(2L, std::lround(h * fx.historyShare));
     bool resetHist = seekReset;
@@ -188,8 +204,9 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   std::vector<PooledTarget*> pooled(fx.targets.size(), nullptr);
   std::vector<WGPUTexture> read((size_t)fx.textureCount, fromW);
   const auto gather = [&] {
-    size_t target = 0;
+    if (read.empty()) return;
     const size_t own = read.size() - fx.others.size();
+    size_t target = 0;
     for (size_t k = 1; k < own; ++k) {
       if ((fx.layered >> k) & 1u) {
         read[k] = fx.history;
@@ -228,11 +245,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
     }
   };
   const auto drawPass = [&](WGPUTexture dst, bool blendOver) {
-    DawnDrawOptions opts = make_draw_opts(blendOver);
-    opts.sampler_mode = fx.sampler;
-    opts.uniform_data = fx.paramBuf.empty() ? nullptr : fx.paramBuf.data();
-    opts.uniform_bytes = fx.bytes;
-    fx.gpuPass->draw_ex(*s.dawn, read.data(), (int)read.size(), dst, opts);
+    draw_screen_pass(s, fx, read, dst, blendOver);
   };
   if (fx.passes.empty()) {
     gather();
@@ -342,6 +355,22 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.backdropWgpu = nullptr, st.backdropSrgbWgpu = nullptr;
   st.seen = nullptr, st.seenWgpu = nullptr;
   st.files.clear();
+}
+
+bool draw_inputs_ready(const Stage& s, const ScreenFx& fx, WGPUTexture fromW,
+                       WGPUTexture toW) {
+  return fx.gpuPass && s.dawn && toW && (fx.textureCount == 0 || fromW);
+}
+
+void draw_screen_pass(Stage& s, const ScreenFx& fx,
+                      const std::vector<WGPUTexture>& read, WGPUTexture dst,
+                      bool blendOver) {
+  DawnDrawOptions opts = make_draw_opts(blendOver);
+  opts.sampler_mode = fx.sampler;
+  opts.uniform_data = fx.paramBuf.empty() ? nullptr : fx.paramBuf.data();
+  opts.uniform_bytes = fx.bytes;
+  fx.gpuPass->draw_ex(*s.dawn, read.empty() ? nullptr : read.data(),
+                      (int)read.size(), dst, opts);
 }
 
 }  // namespace motolii

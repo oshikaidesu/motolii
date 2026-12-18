@@ -269,6 +269,7 @@ void doc_layers_fx(Doc& d) {
     s.aim.push_back([&d, aimCache] {
       std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
       aimCache->belowMap.clear(), aimCache->maskSources.clear();
+      aimCache->parentLayers.clear();
       for (const auto& [cutLayer, cut] : d.on_stage.cuts) {
         if (cut.from > 0) aimCache->maskSources.insert(cut.from);
         for (const DocOnStage::CutSlot& extra : cut.extra)
@@ -278,6 +279,9 @@ void doc_layers_fx(Doc& d) {
       for (int id : doc_laid(d)) {
         aimCache->belowMap[id] = prev;
         if (is_visible_non_null(d, id)) prev = id;
+        if (const int p = (int)std::lround(doc_number(d, id, "parent", 0, 0));
+            p > 0)
+          aimCache->parentLayers.insert(p);
       }
       const double now = d.stage ? d.stage->now : 0.0;
       for (const auto& [otherLayer, otherFx] : d.effects.layerFx)
