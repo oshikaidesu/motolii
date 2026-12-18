@@ -152,4 +152,36 @@ void main() {
       expect(opacityOfKey(tester, moreKey), 0.0);
     },
   );
+
+  testWidgets(
+    'Blending absorbs Clip into a hover-revealed button and pins it when active',
+    (tester) async {
+      final told = <Map<String, double>>[];
+      await mount(
+        tester,
+        numbers: const {'v_blend': 0, 'v_clip': 0},
+        onValues: (m) => told.add(Map.of(m)),
+      );
+      // No standalone Clip tile below the blend bar; compact clip button hides at rest.
+      expect(find.text('Clip'), findsNothing);
+      expect(find.byKey(const ValueKey('blend-clip')), findsNothing);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('normal')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('blend-clip')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('blend-clip')));
+      await tester.pumpAndSettle();
+      expect(told.last['v_clip'], 1.0);
+
+      // Active clip stays pinned even when pointer leaves the Blending bar.
+      await mount(tester, numbers: const {'v_blend': 0, 'v_clip': 1});
+      await mouse.moveTo(const Offset(0, 800));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('blend-clip')), findsOneWidget);
+    },
+  );
 }

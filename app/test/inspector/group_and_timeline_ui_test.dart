@@ -1,4 +1,6 @@
 // Verifies GroupBody mask segmented control (Off/Mask/Exclude) and Timeline compositing role badges.
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -199,6 +201,108 @@ void main() {
       expect(find.text('Mask · 2'), findsOneWidget);
       expect(find.text('Wave Lens'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TimelineLabelRow hides inactive row icons at rest, reveals them on hover, and keeps active flags visible',
+    (tester) async {
+      double opacityOf(Key key) {
+        final f = find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(AnimatedOpacity),
+        );
+        return tester.widget<AnimatedOpacity>(f.first).opacity;
+      }
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 280,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TimelineLabelRow(
+                  index: 0,
+                  depth: 0,
+                  row: const TimelineRow(
+                    id: 10,
+                    name: 'Calm Layer',
+                    kind: ws_layer.LayerKind.shape,
+                    inF: 0,
+                    outF: 120,
+                    keys: [],
+                    picked: {},
+                  ),
+                  hidden: false,
+                  solo: false,
+                  lanes: null,
+                  onLanes: () {},
+                  onSelect: () {},
+                  onEye: () {},
+                  onSolo: () {},
+                  onLock: () {},
+                  clip: false,
+                  onClip: () {},
+                  onMenu: (_) {},
+                ),
+                TimelineLabelRow(
+                  index: 1,
+                  depth: 0,
+                  row: const TimelineRow(
+                    id: 11,
+                    name: 'Locked & Clipped',
+                    kind: ws_layer.LayerKind.shape,
+                    inF: 0,
+                    outF: 120,
+                    keys: [],
+                    picked: {},
+                    locked: true,
+                  ),
+                  hidden: true,
+                  solo: false,
+                  lanes: null,
+                  onLanes: () {},
+                  onSelect: () {},
+                  onEye: () {},
+                  onSolo: () {},
+                  onLock: () {},
+                  clip: true,
+                  onClip: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Default row keeps all inactive controls hidden at rest.
+      expect(opacityOf(const ValueKey('ws-tl-eye-10')), 0.0);
+      expect(opacityOf(const ValueKey('ws-tl-solo-10')), 0.0);
+      expect(opacityOf(const ValueKey('ws-tl-lock-10')), 0.0);
+      expect(opacityOf(const ValueKey('ws-tl-clip-10')), 0.0);
+      expect(opacityOf(const ValueKey('ws-tl-more-10')), 0.0);
+
+      // Active exceptions (hidden, locked, clipped) remain visible at rest.
+      expect(opacityOf(const ValueKey('ws-tl-eye-11')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-lock-11')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-clip-11')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-solo-11')), 0.0);
+
+      // Hovering the calm row smoothly reveals all its action icons.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('Calm Layer')));
+      await tester.pumpAndSettle();
+
+      expect(opacityOf(const ValueKey('ws-tl-eye-10')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-solo-10')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-lock-10')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-clip-10')), 1.0);
+      expect(opacityOf(const ValueKey('ws-tl-more-10')), 1.0);
     },
   );
 }

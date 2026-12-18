@@ -20,6 +20,8 @@ struct Params {
   space: u32,
   /// @label(Parent) @enum(None, Title) @default(0)
   parent: u32,
+  /// @label(Post Process) @ui(toggle) @default(1)
+  post_process: f32,
   /// @label(Position X) @ui(bipolar) @range(-3840, 3840) @unit(px) @default(960)
   x: f32,
   /// @label(Position Y) @ui(bipolar) @range(-2160, 2160) @unit(px) @default(540)
@@ -54,7 +56,11 @@ void main() {
   late List<Map<String, double>> told;
   late WorkspaceController ws;
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    Map<String, double> numbers = const {},
+    Map<String, bool> flags = const {},
+  }) async {
     told = [];
     ws = WorkspaceController();
     addTearDown(ws.dispose);
@@ -84,7 +90,7 @@ void main() {
                 ),
               ],
             ),
-            snapshot: const InspectorSnapshot(),
+            snapshot: InspectorSnapshot(numbers: numbers, flags: flags),
             actions: const CardActions(),
             edits: InspectorEdits(
               onValues: (changed, {required live}) => told.add(Map.of(changed)),
@@ -159,6 +165,35 @@ void main() {
       await tester.tapAt(center + Offset(0, ringR));
       await tester.pump();
       expect(told.lastWhere((t) => t.containsKey('v_rotate'))['v_rotate'], 0);
+    },
+  );
+
+  testWidgets(
+    'Transform tucks default Parent and Post Process into a quiet fold and promotes active rows inline',
+    (tester) async {
+      await mount(tester, numbers: const {'v_parent': 0, 'v_post_process': 1});
+      expect(
+        find.byKey(const ValueKey('transform-options-fold')),
+        findsOneWidget,
+      );
+      expect(find.text('Parent · Post Process'), findsOneWidget);
+      expect(find.text('None'), findsNothing);
+
+      // Expanding the fold reveals the untouched default rows.
+      await tester.tap(find.byKey(const ValueKey('transform-options-fold')));
+      await tester.pumpAndSettle();
+      expect(find.text('None'), findsOneWidget);
+      expect(find.text('Post Process'), findsOneWidget);
+
+      // Active Parent promotes inline automatically while default Post Process stays tucked.
+      await mount(
+        tester,
+        numbers: const {'v_parent': 1, 'v_post_process': 1},
+        flags: const {'transform.options': false},
+      );
+      expect(find.text('Title'), findsOneWidget);
+      expect(find.text('Post Process'), findsOneWidget);
+      expect(find.text('Parent · Post Process'), findsNothing);
     },
   );
 }

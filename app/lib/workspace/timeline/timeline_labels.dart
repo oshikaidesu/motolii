@@ -189,12 +189,56 @@ class TimelineLabelRow extends StatefulWidget {
 
 class _LabelRowState extends State<TimelineLabelRow> {
   bool _h = false;
+
+  Widget _buildEye(TimelineRow r, {required bool isAudio}) {
+    if (isAudio) {
+      final audioMuted = widget.hidden || r.audioMuted;
+      return _Toggle(
+        audioMuted ? _AudioGlyphs.speakerOff : _AudioGlyphs.speaker,
+        key: ValueKey('ws-tl-mute-${r.id}'),
+        on: false,
+        lit: !audioMuted,
+        visible: _h || audioMuted,
+        tip: audioMuted ? 'Unmute Audio' : 'Mute Audio',
+        onTap: widget.onEye,
+      );
+    }
+    return _Toggle(
+      widget.hidden ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+      key: ValueKey('ws-tl-eye-${r.id}'),
+      on: false,
+      lit: !widget.hidden,
+      visible: _h || widget.hidden,
+      tip: widget.hidden ? 'Show Layer' : 'Hide Layer',
+      onTap: widget.onEye,
+    );
+  }
+
+  Widget? _buildLink(
+    TimelineRow r, {
+    required bool isGroup,
+    required bool sel,
+  }) {
+    final hasLinks =
+        r.linkedGroupColors.isNotEmpty || (isGroup && r.linkedMemberCount > 0);
+    if (widget.onLink == null && !hasLinks) return null;
+    return _LinkButton(
+      key: ValueKey('ws-tl-link-${r.id}'),
+      isGroup: isGroup,
+      groupTone: r.tone ?? WindowTokens.accent,
+      linkedGroupColors: r.linkedGroupColors,
+      linkedMemberCount: r.linkedMemberCount,
+      lit: _h || sel,
+      visible: _h || hasLinks,
+      onLink: widget.onLink,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = widget.row, sel = r.selected;
     final isGroup = r.kind == LayerKind.group;
     final isAudio = r.kind == LayerKind.audio;
-    final audioMuted = widget.hidden || r.audioMuted;
     return MouseRegion(
       onEnter: (_) => setState(() => _h = true),
       onExit: (_) => setState(() => _h = false),
@@ -237,64 +281,43 @@ class _LabelRowState extends State<TimelineLabelRow> {
               TimelineThumbnail(r),
             ],
           ),
-          eye: isAudio
-              ? _Toggle(
-                  audioMuted ? _AudioGlyphs.speakerOff : _AudioGlyphs.speaker,
-                  key: ValueKey('ws-tl-mute-${r.id}'),
-                  on: false,
-                  lit: !audioMuted,
-                  tip: audioMuted ? 'Unmute Audio' : 'Mute Audio',
-                  onTap: widget.onEye,
-                )
-              : _Toggle(
-                  widget.hidden ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                  on: false,
-                  lit: !widget.hidden,
-                  tip: widget.hidden ? 'Show Layer' : 'Hide Layer',
-                  onTap: widget.onEye,
-                ),
+          eye: _buildEye(r, isAudio: isAudio),
           solo: _Toggle(
             TimelineGlyphs.solo,
+            key: ValueKey('ws-tl-solo-${r.id}'),
             on: widget.solo,
             lit: _h || sel,
+            visible: _h || widget.solo,
             tip: widget.solo ? 'Unsolo Layer' : 'Solo Layer',
             onTap: widget.onSolo,
           ),
           lock: _Toggle(
             r.locked ? TimelineGlyphs.lock : TimelineGlyphs.unlock,
+            key: ValueKey('ws-tl-lock-${r.id}'),
             on: false,
             lit: r.locked || _h || sel,
+            visible: _h || r.locked,
             strong: r.locked,
             tip: r.locked ? 'Unlock Layer' : 'Lock Layer',
             onTap: widget.onLock,
           ),
           clip: _Toggle(
             TimelineGlyphs.clip,
+            key: ValueKey('ws-tl-clip-${r.id}'),
             on: widget.clip,
             lit: widget.clip || _h || sel,
+            visible: _h || widget.clip,
             tip: widget.clip ? 'Release Clipping Mask' : 'Clip to Layer Below',
             onTap: widget.onClip,
           ),
-          link:
-              widget.onLink != null ||
-                  r.linkedGroupColors.isNotEmpty ||
-                  (isGroup && r.linkedMemberCount > 0)
-              ? _LinkButton(
-                  key: ValueKey('ws-tl-link-${r.id}'),
-                  isGroup: isGroup,
-                  groupTone: r.tone ?? WindowTokens.accent,
-                  linkedGroupColors: r.linkedGroupColors,
-                  linkedMemberCount: r.linkedMemberCount,
-                  lit: _h || sel,
-                  onLink: widget.onLink,
-                )
-              : null,
+          link: _buildLink(r, isGroup: isGroup, sel: sel),
           linkAccent: r.linkHighlight,
           more: widget.onMenu == null
               ? null
               : _MenuButton(
                   key: ValueKey('ws-tl-more-${r.id}'),
                   lit: _h || sel,
+                  visible: _h,
                   tip: isGroup ? 'Group Actions' : 'Layer Actions',
                   onMenu: widget.onMenu!,
                 ),
@@ -311,38 +334,44 @@ class _Toggle extends StatelessWidget {
     super.key,
     required this.on,
     required this.lit,
+    this.visible = true,
     this.strong = false,
     this.tip = '',
     required this.onTap,
   });
   final GlyphKind g;
-  final bool on, lit, strong;
+  final bool on, lit, visible, strong;
   final String tip;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Pressable(
-    tip: tip,
-    onTap: onTap,
-    builder: (_, hot) => SizedBox(
-      width: Shape.z(20),
-      height: TimelineMetrics.row - 1,
-      child: Center(
-        child: Container(
-          width: Shape.z(17),
-          height: Shape.z(17),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on
-                ? WindowTokens.accent
-                : (strong ? Grey.g26 : (hot ? WindowTokens.raised : null)),
-            borderRadius: Shape.round(WindowTokens.chipRadius),
-          ),
-          child: Glyph(
-            g,
-            size: 10,
-            color: on
-                ? WindowTokens.onAccent
-                : (strong || hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: visible ? 1.0 : 0.0,
+    duration: Motion.durOf(context, Motion.effectsFastDur),
+    curve: Motion.curveOf(context, Motion.effectsFastCurve),
+    child: Pressable(
+      tip: tip,
+      onTap: onTap,
+      builder: (_, hot) => SizedBox(
+        width: Shape.z(20),
+        height: TimelineMetrics.row - 1,
+        child: Center(
+          child: Container(
+            width: Shape.z(17),
+            height: Shape.z(17),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on
+                  ? WindowTokens.accent
+                  : (strong ? Grey.g26 : (hot ? WindowTokens.raised : null)),
+              borderRadius: Shape.round(WindowTokens.chipRadius),
+            ),
+            child: Glyph(
+              g,
+              size: 10,
+              color: on
+                  ? WindowTokens.onAccent
+                  : (strong || hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+            ),
           ),
         ),
       ),
@@ -360,6 +389,7 @@ class _LinkButton extends StatelessWidget {
     required this.linkedGroupColors,
     required this.linkedMemberCount,
     required this.lit,
+    this.visible = true,
     required this.onLink,
   });
 
@@ -368,6 +398,7 @@ class _LinkButton extends StatelessWidget {
   final List<Color> linkedGroupColors;
   final int linkedMemberCount;
   final bool lit;
+  final bool visible;
   final ValueChanged<Offset>? onLink;
 
   @override
@@ -390,51 +421,56 @@ class _LinkButton extends StatelessWidget {
             linkedGroupColors.first.computeLuminance() > 0.45
         ? Color.lerp(linkedGroupColors.first, Grey.g100, 0.48)!
         : (hasMemberLinks ? linkedGroupColors.first : Grey.g76);
-    return Builder(
-      builder: (ctx) => Pressable(
-        tip: tip,
-        onTap: onLink == null
-            ? null
-            : () {
-                final box = ctx.findRenderObject() as RenderBox?;
-                final pos = box == null
-                    ? Offset.zero
-                    : box.localToGlobal(Offset(0, box.size.height));
-                onLink!(pos);
-              },
-        builder: (_, hot) => SizedBox(
-          width: Shape.z(20),
-          height: TimelineMetrics.row - 1,
-          child: Center(
-            child: Container(
-              width: Shape.z(17),
-              height: Shape.z(17),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hot
-                    ? WindowTokens.raised
-                    : hasGroupLinks
-                    ? groupTone.withValues(alpha: Grey.light ? 0.26 : 0.20)
-                    : null,
-                border: !hot && hasGroupLinks && Grey.light
-                    ? Border.all(
-                        color: linkInk.withValues(alpha: 0.35),
-                        width: 0.75,
-                      )
-                    : null,
-                borderRadius: Shape.round(WindowTokens.chipRadius),
+    return AnimatedOpacity(
+      opacity: visible ? 1.0 : 0.0,
+      duration: Motion.durOf(context, Motion.effectsFastDur),
+      curve: Motion.curveOf(context, Motion.effectsFastCurve),
+      child: Builder(
+        builder: (ctx) => Pressable(
+          tip: tip,
+          onTap: onLink == null
+              ? null
+              : () {
+                  final box = ctx.findRenderObject() as RenderBox?;
+                  final pos = box == null
+                      ? Offset.zero
+                      : box.localToGlobal(Offset(0, box.size.height));
+                  onLink!(pos);
+                },
+          builder: (_, hot) => SizedBox(
+            width: Shape.z(20),
+            height: TimelineMetrics.row - 1,
+            child: Center(
+              child: Container(
+                width: Shape.z(17),
+                height: Shape.z(17),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: hot
+                      ? WindowTokens.raised
+                      : hasGroupLinks
+                      ? groupTone.withValues(alpha: Grey.light ? 0.26 : 0.20)
+                      : null,
+                  border: !hot && hasGroupLinks && Grey.light
+                      ? Border.all(
+                          color: linkInk.withValues(alpha: 0.35),
+                          width: 0.75,
+                        )
+                      : null,
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                ),
+                child: hasMemberLinks && !hot
+                    ? _LinkDots(colors: linkedGroupColors)
+                    : Glyph(
+                        TimelineGlyphs.link,
+                        size: 10,
+                        color: hasGroupLinks
+                            ? linkInk
+                            : hasMemberLinks
+                            ? memberInk
+                            : (hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+                      ),
               ),
-              child: hasMemberLinks && !hot
-                  ? _LinkDots(colors: linkedGroupColors)
-                  : Glyph(
-                      TimelineGlyphs.link,
-                      size: 10,
-                      color: hasGroupLinks
-                          ? linkInk
-                          : hasMemberLinks
-                          ? memberInk
-                          : (hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
-                    ),
             ),
           ),
         ),
@@ -489,32 +525,39 @@ class _MenuButton extends StatelessWidget {
   const _MenuButton({
     super.key,
     required this.lit,
+    this.visible = true,
     required this.tip,
     required this.onMenu,
   });
   final bool lit;
+  final bool visible;
   final String tip;
   final ValueChanged<Offset> onMenu;
 
   @override
-  Widget build(BuildContext context) => Builder(
-    builder: (ctx) => Pressable(
-      tip: tip,
-      onTap: () {
-        final box = ctx.findRenderObject() as RenderBox?;
-        final pos = box == null
-            ? Offset.zero
-            : box.localToGlobal(Offset(0, box.size.height));
-        onMenu(pos);
-      },
-      builder: (_, hot) => SizedBox(
-        width: Shape.z(20),
-        height: TimelineMetrics.row - 1,
-        child: Center(
-          child: Glyph(
-            TimelineGlyphs.more,
-            size: 10,
-            color: hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38),
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: visible ? 1.0 : 0.0,
+    duration: Motion.durOf(context, Motion.effectsFastDur),
+    curve: Motion.curveOf(context, Motion.effectsFastCurve),
+    child: Builder(
+      builder: (ctx) => Pressable(
+        tip: tip,
+        onTap: () {
+          final box = ctx.findRenderObject() as RenderBox?;
+          final pos = box == null
+              ? Offset.zero
+              : box.localToGlobal(Offset(0, box.size.height));
+          onMenu(pos);
+        },
+        builder: (_, hot) => SizedBox(
+          width: Shape.z(20),
+          height: TimelineMetrics.row - 1,
+          child: Center(
+            child: Glyph(
+              TimelineGlyphs.more,
+              size: 10,
+              color: hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38),
+            ),
           ),
         ),
       ),

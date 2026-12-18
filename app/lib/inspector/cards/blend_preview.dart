@@ -19,6 +19,11 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/primitives/list_select.dart';
@@ -29,6 +34,14 @@ import 'package:motolii/widgets/painting/paint_helpers.dart' show drawWell;
 class BlendPreview extends StatefulWidget {
   const BlendPreview(this.card, {super.key});
   final CardDeclaration card;
+
+  static const Set<String> drawn = {
+    'blend',
+    'clip',
+    'clip_matte',
+    'clip_invert',
+    'clip_feather',
+  };
 
   static double get height => Shape.z(52);
   static double get compactHeight => Shape.z(30);
@@ -42,6 +55,7 @@ class _BlendPreviewState extends State<BlendPreview> {
   final _focus = FocusNode(debugLabel: 'blend-preview');
   // The mode hovered in the list, previewed live before committing.
   final _pending = ValueNotifier<int?>(null);
+  bool _hovered = false;
   bool _held = false;
   bool _moved = false;
   double _fromX = 0;
@@ -79,20 +93,81 @@ class _BlendPreviewState extends State<BlendPreview> {
       ]),
       builder: (context, _) {
         final clipped = (doc.get(clipId) ?? 0) > 0.5;
-        return Padding(
-          padding: EdgeInsets.only(bottom: Shape.s(6)),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (opts.isNotEmpty) _buildBlendStrip(doc, blendId, opts),
-              if (clipped) _matteControls(doc, params),
-            ],
+        final showClipBtn = hasClip && (_hovered || clipped || opts.isEmpty);
+        return MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: Shape.s(6)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (opts.isNotEmpty)
+                      Expanded(child: _buildBlendStrip(doc, blendId, opts)),
+                    if (hasClip)
+                      _buildClipToggle(
+                        context: context,
+                        doc: doc,
+                        clipId: clipId,
+                        clipped: clipped,
+                        visible: showClipBtn,
+                        padLeft: opts.isNotEmpty,
+                      ),
+                  ],
+                ),
+                if (clipped) _matteControls(doc, params),
+              ],
+            ),
           ),
         );
       },
     );
   }
+
+  Widget _buildClipToggle({
+    required BuildContext context,
+    required InspectorValues doc,
+    required String clipId,
+    required bool clipped,
+    required bool visible,
+    required bool padLeft,
+  }) => AnimatedSize(
+    duration: Motion.durOf(context, Motion.spatialFastDur),
+    curve: Motion.curveOf(context, Motion.spatialFastCurve),
+    alignment: Alignment.centerRight,
+    child: visible
+        ? Padding(
+            padding: EdgeInsets.only(left: padLeft ? Shape.s(6) : 0),
+            child: Pressable(
+              key: const ValueKey('blend-clip'),
+              tip: clipped ? 'Release clipping mask' : 'Clip to layer below',
+              onTap: () => doc.set(clipId, clipped ? 0 : 1),
+              builder: (_, hot) => Container(
+                width: Shape.z(28),
+                height: Shape.z(28),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: clipped
+                      ? WindowTokens.accent
+                      : (hot ? Grey.g20 : Grey.g10),
+                  borderRadius: Shape.round(6),
+                ),
+                child: Glyph(
+                  TimelineGlyphs.clip,
+                  size: Shape.z(12),
+                  color: clipped
+                      ? WindowTokens.onAccent
+                      : (hot ? Grey.g95 : Grey.g63),
+                ),
+              ),
+            ),
+          )
+        : const SizedBox.shrink(),
+  );
 
   Widget _buildBlendStrip(
     InspectorValues doc,

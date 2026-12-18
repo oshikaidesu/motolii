@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/chooser.dart';
+import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -228,65 +229,116 @@ class TransformBody extends StatelessWidget {
                 unit: op.unit,
                 cells: [field(opacityId)],
               ),
-            if (params[parentId] case final p?)
-              TransformRow(
-                mark: (c, s) => drawChain(
-                  c,
-                  s,
-                  (doc.get(parentId) ?? 0) > 0 ? Grey.g76 : Grey.g44,
-                ),
-                label: 'Parent',
-                cells: [
-                  SizedBox(
-                    height: InspectorSkin.cell,
-                    child: Chooser(id: parentId, options: p.options),
-                  ),
-                ],
-              ),
-            if (params.containsKey(postProcessId))
-              TransformRow(
-                mark: (c, s) => drawPostProcess(
-                  c,
-                  s,
-                  (doc.get(postProcessId) ?? 0) > 0.5 ? Grey.g76 : Grey.g44,
-                ),
-                label: 'Post Process',
-                cells: [
-                  SizedBox(
-                    height: InspectorSkin.cell,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (doc.layer.mixed.contains(postProcessId)) ...[
-                            Text(
-                              'Mixed',
-                              style: TextStyles.micro(Grey.g56)
-                                  .copyWith(fontStyle: FontStyle.italic),
-                            ),
-                            SizedBox(width: Shape.s(6)),
-                          ],
-                          Forms.worn.onOff(
-                            context,
-                            SwitchSpec(
-                              on:
-                                  !doc.layer.mixed.contains(postProcessId) &&
-                                  (doc.get(postProcessId) ?? 0) > 0.5,
-                              onChanged: (on) =>
-                                  doc.set(postProcessId, on ? 1 : 0),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            ..._buildSecondaryRows(
+              context: context,
+              doc: doc,
+              params: params,
+              parentId: parentId,
+              postProcessId: postProcessId,
+            ),
           ],
         );
       },
     );
+  }
+
+  List<Widget> _buildSecondaryRows({
+    required BuildContext context,
+    required InspectorValues doc,
+    required Map<String, Parameter> params,
+    required String parentId,
+    required String postProcessId,
+  }) {
+    final parentParam = params[parentId];
+    final postParam = params[postProcessId];
+    if (parentParam == null && postParam == null) return const <Widget>[];
+
+    final parentActive =
+        parentParam != null &&
+        ((doc.get(parentId) ?? 0) > 0 || doc.layer.mixed.contains(parentId));
+    final postActive =
+        postParam != null &&
+        (((doc.get(postProcessId) ?? postParam.def) - postParam.def).abs() >
+                0.5 ||
+            doc.layer.mixed.contains(postProcessId));
+
+    Widget parentRow() => TransformRow(
+      mark: (c, s) =>
+          drawChain(c, s, (doc.get(parentId) ?? 0) > 0 ? Grey.g76 : Grey.g44),
+      label: 'Parent',
+      cells: [
+        SizedBox(
+          height: InspectorSkin.cell,
+          child: Chooser(id: parentId, options: parentParam!.options),
+        ),
+      ],
+    );
+
+    Widget postProcessRow() => TransformRow(
+      mark: (c, s) => drawPostProcess(
+        c,
+        s,
+        (doc.get(postProcessId) ?? 0) > 0.5 ? Grey.g76 : Grey.g44,
+      ),
+      label: 'Post Process',
+      cells: [
+        SizedBox(
+          height: InspectorSkin.cell,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (doc.layer.mixed.contains(postProcessId)) ...[
+                  Text(
+                    'Mixed',
+                    style: TextStyles.micro(Grey.g56)
+                        .copyWith(fontStyle: FontStyle.italic),
+                  ),
+                  SizedBox(width: Shape.s(6)),
+                ],
+                Forms.worn.onOff(
+                  context,
+                  SwitchSpec(
+                    on:
+                        !doc.layer.mixed.contains(postProcessId) &&
+                        (doc.get(postProcessId) ?? 0) > 0.5,
+                    onChanged: (on) => doc.set(postProcessId, on ? 1 : 0),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    // Active parenting or non-default Post Process stays immediately visible;
+    // untouched default rows tuck into one quiet disclosure row.
+    final foldedLabels = <String>[
+      if (parentParam != null && !parentActive) 'Parent',
+      if (postParam != null && !postActive) 'Post Process',
+    ];
+    final open = doc.flags['transform.options'] ?? false;
+    return [
+      if (parentActive) parentRow(),
+      if (postActive) postProcessRow(),
+      if (foldedLabels.isNotEmpty)
+        InspectorFold(
+          triggerKey: const ValueKey('transform-options-fold'),
+          label: foldedLabels.join(' · '),
+          open: open,
+          onChanged: (v) => doc.flag('transform.options', v),
+          panel: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (parentParam != null && !parentActive) parentRow(),
+              if (postParam != null && !postActive) postProcessRow(),
+            ],
+          ),
+        ),
+    ];
   }
 
   Color _lit(TransformZone z) =>

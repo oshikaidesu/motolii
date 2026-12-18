@@ -44,7 +44,7 @@ final hostCards =
       ),
       // The optional cards keep their number tiles below the picture, as Trim Paths did.
       'Blending': (
-        drawn: const {'blend', 'clip_matte', 'clip_invert', 'clip_feather'},
+        drawn: BlendPreview.drawn,
         absorbs: const {},
         body: (card) => BlendPreview(card),
         fold: null,
