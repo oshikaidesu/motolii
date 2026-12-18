@@ -3102,5 +3102,136 @@ TEST_F(InvariantPolice, WhiteBackgroundCompositionInvariants) {
   EXPECT_EQ(runtime_error_count(), errBefore);
 }
 
+TEST_F(InvariantPolice, ExtrudedOpacityAndMultiCopyMatteOnWhiteBackdrop) {
+  PoliceRig rig;
+  const int errBefore = runtime_error_count();
+  const int cx = PoliceRig::kW / 2;
+  const int cy = PoliceRig::kH / 2;
+
+  auto setupWhiteBg = [](Doc& d) {
+    doc_say(d, 0, "behind", "colour");
+    doc_say(d, 0, "background", "ffffff");
+  };
+  auto pxAt = [](const std::vector<uint8_t>& rgba, int x, int y) {
+    const size_t off =
+        ((size_t)y * (size_t)PoliceRig::kW + (size_t)x) * 4u;
+    return std::array<int, 3>{rgba[off], rgba[off + 1], rgba[off + 2]};
+  };
+
+  // 1. Concave 3D extruded star at partial opacity (0.55) over #FFFFFF must fade
+  //    both front face and extruded side walls uniformly (no opaque dark overdraw).
+  {
+    SCOPED_TRACE("concave_3d_extruded_star_opacity_55_on_white");
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+    const int star = doc_add(d, "shape", "star");
+    ASSERT_GT(star, 0);
+    doc_say(d, star, "fill", "1e2430");
+    doc_say(d, star, "stroke", "");
+    doc_set(d, star, "size", 1.35);
+    doc_set(d, star, "scale_z", 1.5);
+    doc_set(d, star, "rotate_x", 24.0);
+    doc_set(d, star, "rotate_y", 36.0);
+    doc_set(d, star, "opacity", 0.55);
+
+    const auto frame = rig.Render(0.0);
+    const auto corner = pxAt(frame, 8, 8);
+    EXPECT_GE(corner[0], 253);
+    EXPECT_GE(corner[1], 253);
+    EXPECT_GE(corner[2], 253);
+
+    int shapePx = 0;
+    int darkOverdrawPx = 0;
+    for (int y = 0; y < PoliceRig::kH; ++y) {
+      for (int x = 0; x < PoliceRig::kW; ++x) {
+        const auto p = pxAt(frame, x, y);
+        const int lum = (p[0] + p[1] + p[2]) / 3;
+        if (lum < 230) {
+          ++shapePx;
+          if (lum < 85) ++darkOverdrawPx;
+        }
+      }
+    }
+    EXPECT_GT(shapePx, 1500) << "Extruded translucent star missing from frame";
+    EXPECT_EQ(darkOverdrawPx, 0)
+        << "Extruded side wall overdrew to dark opaque pixels instead of fading at opacity=0.55";
+
+    // Negative Z-extrusion must also remain visible with handedness-aware back-face discard.
+    doc_set(d, star, "scale_z", -1.5);
+    doc_set(d, star, "opacity", 1.0);
+    const auto negFrame = rig.Render(0.0);
+    int negPx = 0;
+    for (int y = 0; y < PoliceRig::kH; ++y) {
+      for (int x = 0; x < PoliceRig::kW; ++x) {
+        const auto p = pxAt(negFrame, x, y);
+        if ((p[0] + p[1] + p[2]) / 3 < 200) ++negPx;
+      }
+    }
+    EXPECT_GT(negPx, 1500) << "Negative scale_z extruded star vanished";
+  }
+
+  // 2. Multi-copy repeater mask (`copies > 1` + `copy_on`) in a Mask Group must
+  //    reveal the clipped target across ALL copies and clean up shared matte MIs safely.
+  {
+    SCOPED_TRACE("multi_copy_repeater_mask_group_reveals_all_copies");
+    rig.ResetDoc();
+    Doc& d = *rig.doc;
+    setupWhiteBg(d);
+
+    const int guide = doc_add(d, "shape", "circle");
+    ASSERT_GT(guide, 0);
+    doc_set(d, guide, "size", 1.55);
+    doc_set(d, guide, "opacity", 0.0);
+
+    const int grp = doc_add(d, "shape", "null");
+    ASSERT_GT(grp, 0);
+    doc_say(d, grp, "group_mask", "mask");
+
+    const int target = doc_add(d, "shape", "rect");
+    ASSERT_GT(target, 0);
+    doc_set(d, target, "parent", (double)grp);
+    doc_say(d, target, "fill", "e02424");
+    doc_say(d, target, "stroke", "");
+    doc_set(d, target, "size", 2.4);
+    doc_set(d, target, "scale_x", 1.8);
+
+    const int dots = doc_add(d, "shape", "circle");
+    ASSERT_GT(dots, 0);
+    doc_set(d, dots, "parent", (double)grp);
+    doc_say(d, dots, "fill", "111111");
+    doc_say(d, dots, "stroke", "");
+    doc_set(d, dots, "size", 0.55);
+    doc_set(d, dots, "copies", 6.0);
+    doc_set(d, dots, "copy_on", (double)guide);
+
+    const auto frame = rig.Render(0.0);
+    // Center hole and outer corners stay #FFFFFF while both left and right halves show red copies.
+    EXPECT_GE(pxAt(frame, 8, 8)[0], 253);
+    EXPECT_GE(pxAt(frame, 8, 8)[2], 253);
+    EXPECT_GE(pxAt(frame, cx, cy)[0], 253);
+    EXPECT_GE(pxAt(frame, cx, cy)[2], 253);
+
+    int leftRed = 0, rightRed = 0;
+    for (int y = 0; y < PoliceRig::kH; ++y) {
+      for (int x = 0; x < PoliceRig::kW; ++x) {
+        const auto p = pxAt(frame, x, y);
+        if (p[0] > 180 && p[1] < 90 && p[2] < 90) {
+          if (x < cx - 20) ++leftRed;
+          if (x > cx + 20) ++rightRed;
+        }
+      }
+    }
+    EXPECT_GT(leftRed, 300) << "Repeater mask missed left-side copies";
+    EXPECT_GT(rightRed, 300) << "Repeater mask missed right-side copies";
+
+    // Changing copy count triggers `drop_matte_shapes` / `doc_unshape` on shared matte MI.
+    doc_set(d, dots, "copies", 3.0);
+    const auto rebuilt = rig.Render(0.0);
+    EXPECT_GE(pxAt(rebuilt, 8, 8)[2], 253);
+  }
+
+  EXPECT_EQ(runtime_error_count(), errBefore);
+}
+
 }  // namespace
 }  // namespace motolii

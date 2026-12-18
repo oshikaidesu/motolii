@@ -294,6 +294,8 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
                                      TextureSampler::MagFilter::LINEAR));
   shape->setParameter("byLight", byLight ? 1.f : 0.f);
   shape->setParameter("strength", strength);
+  if (shape->getMaterial()->hasParameter("window"))
+    shape->setParameter("window", float4{0.f});
   if (!frameTexture) shape->setCullingMode(backend::CullingMode::BACK);
   return into;
 }

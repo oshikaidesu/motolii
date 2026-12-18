@@ -72,13 +72,14 @@ vertex {
         material.copyOf = vec4(float(getInstanceIndex()), 0.0, 0.0, 0.0);
         if (materialParams.deep.z > 0.0) deepVertex(material);
         else if (materialParams.deep.w > 1.5) {
-            // Extruded 3D vector mesh: pass world normal (xyz) and local-space normal Z (w)
-            // so unlit shading and Front/Side/Back parts use exact analytical geometry.
+            // Extruded 3D vector mesh: pass world normal (xyz), local-space normal Z (w),
+            // and handedness sign so interior back-faces are discarded cleanly even under negative scale.
             highp mat3 m = mat3(getWorldFromModelMatrix());
             highp vec3 wn = normalize(material.worldNormal);
             highp vec3 wz = m[2];
             highp float lz = length(wz) > 1e-6 ? dot(wn, normalize(wz)) : 1.0;
             material.deepAt = vec4(wn, lz);
+            material.deepEye = vec4(determinant(m) >= 0.0 ? 1.0 : -1.0, 0.0, 0.0, 0.0);
         }
     }
 }
@@ -136,6 +137,7 @@ fragment {
         gl_FragDepth = gl_FragCoord.z;
         if (materialParams.deep.z > 0.0) deepMeet(uv, deepShade, deepShine, deepEdge, deepPart);
         else if (materialParams.deep.w > 1.5) {
+            if (gl_FrontFacing != (variable_deepEye.x > 0.0)) discard;
             highp float lz = variable_deepAt.w;
             deepPart = lz > 0.5 ? 0 : (lz < -0.5 ? 3 : 2);
 #if !defined(LIT)

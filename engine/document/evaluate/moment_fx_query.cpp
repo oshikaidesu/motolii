@@ -14,6 +14,7 @@
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
+#include "document/evaluate/material.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
@@ -110,6 +111,19 @@ bool screen_ref_mask_homography(const Stage& s, const ThingFx& dst,
       ay * m[1][1] + by * m[1][3], ay * m[3][1] + by * m[3][3], m[0][3],
       m[1][3], m[3][3]);
   return true;
+}
+
+// Semi-transparent or blended 3D extruded vector meshes composite via an offscreen
+// Z-buffered pass so concave/side-wall overdraw never double-darkens against backdrop.
+bool extruded_needs_flat_sheet(Doc& d, int layer, const DocShownLayer* sh,
+                               double now) {
+  if (!sh || !sh->drawn || !sh->drawn->cut || sh->drawn->boxed.z <= 0.f ||
+      !doc_extruded(d, layer, now))
+    return false;
+  if (doc_blend_way_sample(d, layer, now) > 0.5f) return true;
+  const double op = doc_number(d, layer, "opacity", now, 1.0) *
+                    doc_group_opacity(d, layer, now);
+  return op < 0.999;
 }
 
 }  // namespace
@@ -361,11 +375,14 @@ bool doc_own_fx(Doc& d, int layer) {
   }
   for (const int g : doc_each_groups_for(d, layer))
     if (doc_fx_any_screen(d, g)) return true;
-  // Render 2d-space 3D layers offscreen so they composite in timeline order.
+  // Render 2d-space 3D layers and translucent/blended extruded shapes offscreen
+  // so hardware Z-buffering resolves self-occlusion before flat sheet compositing.
+  const double now = d.stage ? d.stage->now : 0.0;
+  if (extruded_needs_flat_sheet(d, layer, sh, now)) return true;
   return sh && sh->space == 2 &&
          (sh->solid || sh->shape ||
           (sh->drawn && sh->drawn->boxed.z > 0.f &&
-           doc_extruded(d, layer, d.stage ? d.stage->now : 0.0)));
+           doc_extruded(d, layer, now)));
 }
 
 namespace {
@@ -494,6 +511,9 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
                 moment_fx_build_steps(d, layer, d.stage->now));
   if (any_layer_fx_matches(d, layer, solid_is)) return false;
   const DocShownLayer* sh = shown_of(d, layer);
+  if (dc != "z_merge" &&
+      extruded_needs_flat_sheet(d, layer, sh, d.stage ? d.stage->now : 0.0))
+    return false;
   float2 half{0.f};
   float deep = 0.f;
   const bool is3dMesh =

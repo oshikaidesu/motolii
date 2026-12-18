@@ -15,6 +15,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/place.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
 #include "media/video/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
@@ -194,34 +195,84 @@ struct ResolvedMatteEntry {
   std::string key;
 };
 
-std::string matte_entry_key(const DocClipSpec& spec,
+int matte_source_count(Doc& d, const MatteSource& src) {
+  if (src.drawn && !src.drawn->letters.empty())
+    return (int)src.drawn->letters.size();
+  return std::max(1, doc_members(d, src.layer));
+}
+
+std::vector<mat4f> matte_source_places(Doc& d, const MatteSource& src,
+                                       double now) {
+  const int n = matte_source_count(d, src);
+  const bool staggered = doc_staggered(d, src.layer, now);
+  const mat4f base = mat4f(doc_place(d, src.layer, now));
+  std::vector<mat4f> out;
+  out.reserve((size_t)n);
+  for (int c = 0; c < n; ++c)
+    out.push_back((c || staggered)
+                      ? mat4f(doc_place(d, src.layer, now, 0, c, staggered))
+                      : base);
+  return out;
+}
+
+int add_matte_source(Doc& d, Stage& s, const MatteSource& src, bool luma,
+                     double now, int id) {
+  const std::vector<mat4f> places = matte_source_places(d, src, now);
+  if (src.drawn && !src.drawn->letters.empty()) {
+    const float mode = src.drawn->lettersDown ? 2.f : 1.f;
+    for (size_t c = 0; c < places.size() && c < src.drawn->letters.size(); ++c) {
+      id = matte(s, src.sheet, {places[c]}, src.tex, luma, 1.f, id);
+      if (id < 0 || s.renderables.empty()) break;
+      const filament::math::float2 cut = src.drawn->letters[c];
+      stage_entity_for_each_material(
+          s, s.renderables.back().thing, [&](MaterialInstance* mi) {
+            if (stage_mi_has_param(mi, "window"))
+              stage_param_float4(mi, "window",
+                                 filament::math::float4{cut.x, cut.y, mode, 0.f});
+          });
+    }
+    return id;
+  }
+  return matte(s, src.sheet, places, src.tex, luma, 1.f, id);
+}
+
+std::string matte_entry_key(Doc& d, const DocClipSpec& spec,
                             const std::vector<MatteSource>& sources) {
   std::string key = spec.matteMode + "|" + std::to_string(spec.invert) + "|" +
                     std::to_string(spec.feather);
-  for (const MatteSource& src : sources)
+  for (const MatteSource& src : sources) {
+    const size_t letters = src.drawn ? src.drawn->letters.size() : 0;
     key += "|" + std::to_string(src.layer) + ":" +
            std::to_string(reinterpret_cast<uintptr_t>(src.sheet)) + ":" +
-           std::to_string(reinterpret_cast<uintptr_t>(src.tex));
+           std::to_string(reinterpret_cast<uintptr_t>(src.tex)) + ":" +
+           std::to_string(matte_source_count(d, src)) + ":" +
+           std::to_string(letters);
+  }
   return key;
 }
 
 bool sync_matte_slot(Doc& d, Stage& s, DocOnStage::CutSlot& slot,
                      const ResolvedMatteEntry& entry, double now) {
+  const bool luma = entry.spec.matteMode == "luma";
   if (slot.from != entry.spec.by || slot.how != entry.key || slot.matte < 0) {
     if (slot.matte >= 0) drop_matte_shapes(s, slot.matte);
     int id = slot.matte;
     for (const MatteSource& src : entry.sources)
-      id = matte(s, src.sheet, {mat4f(doc_place(d, src.layer, now))}, src.tex,
-                 entry.spec.matteMode == "luma", 1.f, id);
+      id = add_matte_source(d, s, src, luma, now, id);
     slot = {id, entry.spec.by, entry.sources[0].drawn, entry.sources[0].tex, entry.key};
     return true;
   }
   if (slot.matte < (int)s.mattes.size() && s.mattes[(size_t)slot.matte].scene) {
     Scene* sc = s.mattes[(size_t)slot.matte].scene;
+    std::vector<mat4f> allPlaces;
+    for (const MatteSource& src : entry.sources) {
+      auto p = matte_source_places(d, src, now);
+      allPlaces.insert(allPlaces.end(), p.begin(), p.end());
+    }
     size_t k = 0;
     for (Stage::Renderable& r : s.renderables) {
-      if (!r.matte || !stage_scene_has(sc, r.thing) || k >= entry.sources.size()) continue;
-      r.place = mat4f(doc_place(d, entry.sources[k++].layer, now));
+      if (!r.matte || !stage_scene_has(sc, r.thing) || k >= allPlaces.size()) continue;
+      r.place = allPlaces[k++];
       doc_set_entity_transform(s, r.thing, r.place);
     }
   }
@@ -319,7 +370,7 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t,
       if (!spec.active || entries.size() >= 3) continue;
       auto sources = collect_matte_sources(d, s, spec.by, lie);
       if (sources.empty()) continue;
-      std::string key = matte_entry_key(spec, sources);
+      std::string key = matte_entry_key(d, spec, sources);
       entries.push_back({spec, std::move(sources), std::move(key)});
     }
   }

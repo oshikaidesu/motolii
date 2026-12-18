@@ -14,14 +14,20 @@ material {
     parameters : [
         { type : sampler2d, name : picture },
         { type : float, name : byLight },
-        { type : float, name : strength }
+        { type : float, name : strength },
+        { type : float4, name : window }
     ]
 }
 
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        vec4 p = textureLod(materialParams_picture, getUV0(), 0.0);
+        highp vec2 uv = getUV0();
+        if (materialParams.window.z > 0.5) {
+            float along = materialParams.window.z > 1.5 ? uv.y : uv.x;
+            if (along < materialParams.window.x || along >= materialParams.window.y) discard;
+        }
+        vec4 p = textureLod(materialParams_picture, uv, 0.0);
         // `picture` is premultiplied (Canvas2D / FX / white_point), so dot(p.rgb, lumaW) already carries p.a.
         // Keeping src.a = strength * p.a makes Filament's transparent blend match Dawn's group RGBA luma matte.
         float luma = clamp(dot(p.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);

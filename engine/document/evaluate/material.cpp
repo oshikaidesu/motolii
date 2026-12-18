@@ -110,15 +110,24 @@ filament::math::mat4f doc_entity_world_transform(Stage& s, utils::Entity e) {
 
 void doc_unshape(Stage& s,
                  const std::function<bool(const Stage::Renderable&)>& which) {
+  std::vector<MaterialInstance*> looks;
   for (size_t i = s.renderables.size(); i-- > 0;) {
     if (!s.renderables[i].matte || !which(s.renderables[i])) continue;
     const utils::Entity e = s.renderables[i].thing;
     MaterialInstance* look = stage_entity_material_at(s, e, 0);
+    if (look && std::find(looks.begin(), looks.end(), look) == looks.end())
+      looks.push_back(look);
     for (Stage::Matte& mt : s.mattes)
       if (mt.scene) stage_scene_remove(mt.scene, e);
     stage_destroy_entity(s, e);
-    stage_destroy_material_instance(s, look);
     s.renderables.erase(s.renderables.begin() + (long)i);
+  }
+  for (MaterialInstance* look : looks) {
+    const bool stillUsed = std::any_of(
+        s.renderables.begin(), s.renderables.end(), [&](const Stage::Renderable& r) {
+          return stage_entity_material_at(s, r.thing, 0) == look;
+        });
+    if (!stillUsed) stage_destroy_material_instance(s, look);
   }
 }
 
